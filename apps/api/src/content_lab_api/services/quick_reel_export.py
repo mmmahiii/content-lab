@@ -27,6 +27,7 @@ import tempfile
 import time
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -35,9 +36,16 @@ from content_lab_editing import (
     build_music_provider,
     build_tts_provider,
     build_voiceover_track,
-    render_basic_vertical_edit,
     voiceover_lines_from_spoken_script,
 )
+from content_lab_editing.overlays import (
+    TextOverlay,
+    build_drawtext_filters,
+    build_rendered_overlay_manifest,
+    normalize_overlay_timeline,
+)
+from content_lab_editing.soundtrack import mix_soundtrack
+from content_lab_editing.voiceover import MOCK_VOICEOVER_TAG
 from PIL import Image, ImageFilter, ImageOps
 
 from content_lab_api.services.quick_reel_media import (
@@ -112,38 +120,49 @@ def export_quick_reel(
         workdir = Path(tmp)
         backdrop = workdir / "backdrop.png"
         _gradient(ENERGY_BACKDROPS.get(composed.pace, ENERGY_BACKDROPS["punchy"]), backdrop)
-        source_video = workdir / "visuals.mp4"
+        cues = [cue.model_dump(mode="json") for cue in composed.overlay_timeline]
+        overlays = normalize_overlay_timeline(
+            cues, clip_duration_seconds=duration, frame_width=WIDTH, frame_height=HEIGHT
+        )
         t0 = time.monotonic()
+        voice, music = _soundtrack(composed, settings=settings, workdir=workdir)
+        soundtrack = mix_soundtrack(
+            voiceover=voice,
+            music=music,
+            duration_seconds=duration,
+            output_path=workdir / "soundtrack.wav",
+            ffmpeg_bin=ffmpeg_bin,
+        )
+        t1 = time.monotonic()
+        # One encode: captions are drawn inside each scene's graph, and the finished
+        # soundtrack is muxed into the stream-joined scenes (no second full re-encode).
+        final_video = workdir / "final_video.mp4"
         _compose_visuals(
             composed,
             visuals=visuals,
             backdrop=backdrop,
             storage=storage,
             workdir=workdir,
-            output_path=source_video,
+            output_path=final_video,
+            overlays=overlays,
+            soundtrack=None if soundtrack is None else soundtrack.path,
+            mock_voice=voice is not None and voice.is_mock,
             ffmpeg_bin=ffmpeg_bin,
         )
-        t1 = time.monotonic()
-        voice, music = _soundtrack(composed, settings=settings, workdir=workdir)
         t2 = time.monotonic()
-        artifact = render_basic_vertical_edit(
-            source_uri=source_video,
-            workdir=workdir / "edit",
-            overlay_timeline=[cue.model_dump(mode="json") for cue in composed.overlay_timeline],
-            expected_timeline_duration_seconds=duration,
-            voiceover=voice,
-            music=music,
-            ffmpeg_bin=ffmpeg_bin,
-            ffprobe_bin=ffprobe_bin,
-        )
+        trace = build_rendered_overlay_manifest(
+            timeline=cues,
+            clip_duration_seconds=duration,
+            frame_width_px=WIDTH,
+            frame_height_px=HEIGHT,
+        ).as_json_dict()
         t3 = time.monotonic()
         prefix = render_prefix(settings, org_id=org_id, render_id=export_id)
         storage.put_object(
-            data=artifact.final_video_path.read_bytes(),
+            data=final_video.read_bytes(),
             storage_uri=f"{prefix}/final_video.mp4",
             content_type="video/mp4",
         )
-        trace = artifact.rendered_overlay_manifest.as_json_dict()
     t4 = time.monotonic()
     report = run_quick_reel_qa(
         org_id=org_id,
@@ -160,9 +179,9 @@ def export_quick_reel(
         ffprobe_bin=ffprobe_bin,
     )
     timings = {
-        "visuals_seconds": round(t1 - t0, 2),
-        "soundtrack_seconds": round(t2 - t1, 2),
-        "captions_and_mix_seconds": round(t3 - t2, 2),
+        "soundtrack_seconds": round(t1 - t0, 2),
+        "video_seconds": round(t2 - t1, 2),
+        "trace_seconds": round(t3 - t2, 2),
         "qa_seconds": round(time.monotonic() - t4, 2),
     }
     logger.info("Quick Reel export %s timings %s", export_id, timings)
@@ -178,6 +197,9 @@ def _compose_visuals(
     workdir: Path,
     output_path: Path,
     ffmpeg_bin: str,
+    overlays: Sequence[TextOverlay] = (),
+    soundtrack: Path | None = None,
+    mock_voice: bool = False,
 ) -> None:
     """Render each scene with a minimal FFmpeg graph, in parallel, then stream-join them.
 
@@ -213,7 +235,7 @@ def _compose_visuals(
         cover = bool(visual and visual.get("fit") == "cover")
         _render_scene(
             prepared, cover=cover, backdrop=big_backdrop, duration=end - start, output_path=out,
-            ffmpeg_bin=ffmpeg_bin,
+            captions=_scene_captions(overlays, start=start, end=end), ffmpeg_bin=ffmpeg_bin,
         )  # fmt: skip
         return out
 
@@ -221,11 +243,49 @@ def _compose_visuals(
         parts = list(pool.map(render, scenes))
     concat_list = workdir / "scenes.txt"
     concat_list.write_text("".join(f"file '{part.as_posix()}'\n" for part in parts))
-    _run(
-        [ffmpeg_bin, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_list),
-         "-c", "copy", str(output_path)],
-        "Failed to join Quick Reel scenes",
-    )  # fmt: skip
+    command = [
+        ffmpeg_bin,
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        str(concat_list),
+    ]
+    if soundtrack is not None:
+        command += ["-i", str(soundtrack), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac",
+                    "-b:a", "192k", "-ar", "48000", "-ac", "2"]  # fmt: skip
+        if mock_voice:
+            command += ["-metadata", f"comment={MOCK_VOICEOVER_TAG}"]
+    else:
+        # Every reel needs an audio stream; silent only when no voice or music is configured.
+        command += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0",
+                    "-map", "1:a:0", "-c:a", "aac", "-shortest"]  # fmt: skip
+    command += ["-c:v", "copy", "-movflags", "+faststart", str(output_path)]
+    _run(command, "Failed to join Quick Reel scenes")
+
+
+def _scene_captions(
+    overlays: Sequence[TextOverlay], *, start: float, end: float
+) -> tuple[str, ...]:
+    """drawtext clauses for the cues visible in [start, end), shifted to scene-local time."""
+
+    local: list[TextOverlay] = []
+    for overlay in overlays:
+        o_start = float(overlay.start_seconds)
+        o_end = float(overlay.end_seconds) if overlay.end_seconds is not None else end
+        lo, hi = max(o_start, start), min(o_end, end)
+        if hi - lo > 1e-3:
+            local.append(replace(overlay, start_seconds=lo - start, end_seconds=hi - start))
+    return tuple(
+        str(clause)
+        for clause in build_drawtext_filters(
+            None, normalized_timeline=tuple(local), validate_layout=False
+        )
+    )
 
 
 def _prepare_still(
@@ -261,6 +321,7 @@ def _render_scene(
     duration: float,
     output_path: Path,
     ffmpeg_bin: str,
+    captions: Sequence[str] = (),
 ) -> None:
     d = f"{duration:.3f}"
     # Each still is decoded once and repeated by the loop filter (-loop 1 re-decoded the PNG
@@ -290,6 +351,8 @@ def _render_scene(
             )
         else:
             graph += ",format=yuv420p[v]"
+    if captions:
+        graph = graph.replace("format=yuv420p[v]", ",".join(captions) + ",format=yuv420p[v]")
     _run(
         [ffmpeg_bin, "-y", "-v", "error", *inputs, "-filter_complex", graph, "-map", "[v]",
          "-t", d, "-r", str(FPS), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12",
