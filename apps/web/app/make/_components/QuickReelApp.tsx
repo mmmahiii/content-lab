@@ -1,7 +1,15 @@
 'use client';
 
 import { X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import { Button } from '@/components/ui/button';
 import { PhoneFrame } from '@/components/ui/phone-frame';
@@ -24,6 +32,7 @@ import { KeyboardHelp } from './KeyboardHelp';
 import { SeedScreen } from './SeedScreen';
 import { ShipScreen, type ReviewState } from './ShipScreen';
 import { useExport } from './useExport';
+import { useRender } from './useRender';
 
 const noopSubscribe = () => () => {};
 const zero = () => 0;
@@ -105,6 +114,8 @@ export default function QuickReelApp() {
   const [review, setReview] = useState<ReviewState>({ status: 'idle' });
   // The MP4 comes from the API's FFmpeg export (seconds) rather than a Remotion render.
   const render = useExport(api);
+  // Optional: the same timeline through Remotion, for the kinetic captions the preview shows.
+  const animated = useRender(api);
   const reviewRequestId = useRef<string | null>(null);
   useSyncExternalStore(session?.subscribe ?? noopSubscribe, session?.getVersion ?? zero, zero);
 
@@ -119,7 +130,9 @@ export default function QuickReelApp() {
   const hookIndex = state.hookIndex;
   const branches = hookIndex !== null ? session?.peekBranches(hookIndex) : undefined;
   const defaults = branches?.default_selection;
-  const fullSelection: Selection | undefined = defaults ? fillSelection(state.selection, defaults) : undefined;
+  const fullSelection: Selection | undefined = defaults
+    ? fillSelection(state.selection, defaults)
+    : undefined;
   const composed = hookIndex !== null ? session?.activeReel(hookIndex, state.selection) : undefined;
   // Voice + music per reel (keyed by hook + choices); undefined = not fetched yet, null = none.
   const [soundtracks, setSoundtracks] = useState<Record<string, string | null>>({});
@@ -158,6 +171,7 @@ export default function QuickReelApp() {
       setSession(s);
       setReview({ status: 'idle' });
       render.reset();
+      animated.reset();
       dispatch({
         type: 'SEED',
         seed: { orgId: workspace.orgId, pageId: page.id, topic, surprise: isSurprise },
@@ -171,12 +185,13 @@ export default function QuickReelApp() {
         })
         .catch(fail);
     },
-    [api, workspace.orgId, page, pageVisualsState.labels, render, surprise, fail],
+    [api, workspace.orgId, page, pageVisualsState.labels, render, animated, surprise, fail],
   );
 
   // Once a hook is chosen, compose every combination in the background (no LLM, cheap).
   useEffect(() => {
-    if (session && hookIndex !== null) void session.prefetchAll(hookIndex, {}).catch(() => undefined);
+    if (session && hookIndex !== null)
+      void session.prefetchAll(hookIndex, {}).catch(() => undefined);
   }, [session, hookIndex]);
 
   // The reel is final at the drop: fetch its soundtrack (voice + music), then render the MP4
@@ -208,8 +223,18 @@ export default function QuickReelApp() {
   // Start the MP4 the moment the reel is final (the drop): the export builds its own
   // soundtrack, so it does not wait for the player's, and is usually done by Ship.
   const { start: startExport } = render;
-  const exportInputs = useRef({ seed: state.seed, branches, fullSelection, assets: pageVisualsState.assets });
-  exportInputs.current = { seed: state.seed, branches, fullSelection, assets: pageVisualsState.assets };
+  const exportInputs = useRef({
+    seed: state.seed,
+    branches,
+    fullSelection,
+    assets: pageVisualsState.assets,
+  });
+  exportInputs.current = {
+    seed: state.seed,
+    branches,
+    fullSelection,
+    assets: pageVisualsState.assets,
+  };
   const startCurrentExport = useCallback(() => {
     const { seed, branches: current, fullSelection: selection, assets } = exportInputs.current;
     if (!seed || !current || !selection) return;
@@ -248,7 +273,8 @@ export default function QuickReelApp() {
   );
 
   const cards: ChoiceCard[] = useMemo(() => {
-    if (state.phase.name !== 'choosing' || !session || hookIndex === null || !branches || !defaults) return [];
+    if (state.phase.name !== 'choosing' || !session || hookIndex === null || !branches || !defaults)
+      return [];
     const moment = state.phase.moment;
     const chosen = state.mode === 'change' ? {} : state.selection;
     const base = state.mode === 'change' ? fillSelection(state.selection, defaults) : defaults;
@@ -261,11 +287,26 @@ export default function QuickReelApp() {
     });
     // session.version changes re-render this component; include it so previews appear.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.phase, state.mode, state.selection, session, session?.version, hookIndex, branches, defaults, visuals]);
+  }, [
+    state.phase,
+    state.mode,
+    state.selection,
+    session,
+    session?.version,
+    hookIndex,
+    branches,
+    defaults,
+    visuals,
+  ]);
 
   const caption = useMemo(() => {
     if (!composed || hookIndex === null || !state.hooks) return '';
-    return buildCaption({ hook: state.hooks[hookIndex], composed, page, topic: state.seed?.topic ?? '' });
+    return buildCaption({
+      hook: state.hooks[hookIndex],
+      composed,
+      page,
+      topic: state.seed?.topic ?? '',
+    });
   }, [composed, hookIndex, state.hooks, page, state.seed?.topic]);
 
   const copyCaption = useCallback(async () => {
@@ -309,30 +350,53 @@ export default function QuickReelApp() {
     } catch (e) {
       setReview({ status: 'failed', message: e instanceof Error ? e.message : String(e) });
     }
-  }, [api, session, hookIndex, branches, fullSelection, state.seed, caption, pageVisualsState.assets, render.job, notify]);
+  }, [
+    api,
+    session,
+    hookIndex,
+    branches,
+    fullSelection,
+    state.seed,
+    caption,
+    pageVisualsState.assets,
+    render.job,
+    notify,
+  ]);
 
   const remix = useCallback(async () => {
     if (!session || hookIndex === null || !branches || !fullSelection) return;
     const selection = randomSelection(branches.branches, Math.random, { avoid: fullSelection });
     try {
       await session.compose(hookIndex, selection);
+      animated.reset();
       dispatch({ type: 'REMIX', selection });
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), 'danger');
     }
-  }, [session, hookIndex, branches, fullSelection, notify]);
+  }, [session, hookIndex, branches, fullSelection, notify, animated]);
 
   const surpriseNow = useCallback(() => {
     if (!session || !state.hooks) return;
     const index = hookIndex ?? state.focusedHook;
     const keep = state.phase.name === 'choosing' && state.mode === 'build' ? state.selection : {};
     surprise(session, index, keep).catch(fail);
-  }, [session, state.hooks, hookIndex, state.focusedHook, state.phase.name, state.mode, state.selection, surprise, fail]);
+  }, [
+    session,
+    state.hooks,
+    hookIndex,
+    state.focusedHook,
+    state.phase.name,
+    state.mode,
+    state.selection,
+    surprise,
+    fail,
+  ]);
 
   const downloadLink = useRef<() => void>(() => {});
   downloadLink.current = () => {
     const job = render.job;
-    if (job?.status === 'done' && job.videoUrl) window.location.assign(`${job.videoUrl}?download=1`);
+    if (job?.status === 'done' && job.videoUrl)
+      window.location.assign(`${job.videoUrl}?download=1`);
   };
 
   // Desktop keyboard: arrows, 1/2/3, Enter (and a few ship shortcuts).
@@ -358,7 +422,9 @@ export default function QuickReelApp() {
           return;
         }
         case 'moveCard':
-          return setFocusedCard((i) => (cards.length ? (i + action.delta + cards.length) % cards.length : 0));
+          return setFocusedCard((i) =>
+            cards.length ? (i + action.delta + cards.length) % cards.length : 0,
+          );
         case 'surprise':
           return surpriseNow();
         case 'skipDrop':
@@ -377,6 +443,7 @@ export default function QuickReelApp() {
 
   const restart = () => {
     render.reset();
+    animated.reset();
     setSession(null);
     dispatch({ type: 'RESTART' });
   };
@@ -384,7 +451,10 @@ export default function QuickReelApp() {
   const phase = state.phase;
   const hook = hookIndex !== null ? state.hooks?.[hookIndex] : undefined;
   const choiceLabels = Object.fromEntries(
-    MOMENTS.map((m) => [m, branches && fullSelection ? optionLabel(branches.branches, m, fullSelection[m]) : '']),
+    MOMENTS.map((m) => [
+      m,
+      branches && fullSelection ? optionLabel(branches.branches, m, fullSelection[m]) : '',
+    ]),
   ) as Record<Moment, string>;
 
   let screen: React.ReactNode = null;
@@ -462,6 +532,9 @@ export default function QuickReelApp() {
         review={review}
         choiceLabels={choiceLabels}
         onDownload={() => notify('Downloading MP4', 'neutral')}
+        animated={animated.job}
+        animatedError={animated.error}
+        onStartAnimated={() => void animated.start(finalTimeline)}
         onRetryRender={() => {
           render.reset();
           startCurrentExport();
@@ -469,7 +542,10 @@ export default function QuickReelApp() {
         onCopyCaption={() => void copyCaption()}
         onSendToReview={() => void sendToReview()}
         onRemix={() => void remix()}
-        onChangeOne={(moment) => dispatch({ type: 'CHANGE_ONE', moment })}
+        onChangeOne={(moment) => {
+          animated.reset();
+          dispatch({ type: 'CHANGE_ONE', moment });
+        }}
         onRestart={restart}
       />
     );

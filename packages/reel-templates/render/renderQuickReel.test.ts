@@ -21,7 +21,9 @@ vi.mock('../src/fonts', () => ({ REEL_FONT_FAMILY: 'Test', waitForReelFont: asyn
 const timeline = quickReelFixtures.punchy;
 const entryPoint = path.resolve(__dirname, '../src/entry.ts');
 
-function fakeRemotion(trace = buildOverlayRenderTrace(timeline, { fontFamily: 'Test', measure: fakeMeasure })) {
+function fakeRemotion(
+  trace = buildOverlayRenderTrace(timeline, { fontFamily: 'Test', measure: fakeMeasure }),
+) {
   const api: RemotionApi = {
     bundle: vi.fn(async () => 'http://bundle.test'),
     selectComposition: vi.fn(async ({ id, inputProps }) => ({
@@ -50,6 +52,26 @@ afterEach(async () => {
 });
 
 describe('renderQuickReel', () => {
+  it('fails (rather than hanging) when the Remotion browser cannot be downloaded', async () => {
+    const remotion = fakeRemotion();
+    remotion.ensureBrowser = vi.fn(async () => {
+      throw new Error('getaddrinfo ENOTFOUND remotion.media');
+    });
+    await expect(renderQuickReel({ timeline, outDir, entryPoint, remotion })).rejects.toThrow(
+      /Chrome Headless Shell.*ENOTFOUND/,
+    );
+    expect(remotion.selectComposition).not.toHaveBeenCalled();
+    // An explicit browser skips the download.
+    await renderQuickReel({
+      timeline,
+      outDir,
+      entryPoint,
+      remotion,
+      browserExecutable: '/bin/chrome',
+    });
+    expect(remotion.ensureBrowser).toHaveBeenCalledTimes(1);
+  });
+
   it('traces in the browser first, renders H.264 and writes the trace next to the MP4', async () => {
     const remotion = fakeRemotion();
     const progress: number[] = [];
@@ -87,7 +109,9 @@ describe('renderQuickReel', () => {
       renderQuickReel({ timeline, outDir, basename: 'bad', entryPoint, remotion }),
     ).rejects.toBeInstanceOf(TraceCheckError);
     expect(remotion.renderMedia).not.toHaveBeenCalled();
-    const kept = JSON.parse(await readFile(path.join(outDir, 'bad.overlay_render_trace.json'), 'utf8'));
+    const kept = JSON.parse(
+      await readFile(path.join(outDir, 'bad.overlay_render_trace.json'), 'utf8'),
+    );
     expect(kept.status).toBe('fail');
   });
 

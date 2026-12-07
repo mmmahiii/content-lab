@@ -19,7 +19,11 @@ export type ReviewState =
   | { status: 'sent'; reelId: string }
   | { status: 'failed'; message: string };
 
-const MOMENT_NAME: Record<Moment, string> = { structure: 'Story', energy: 'Energy', ending: 'Ending' };
+const MOMENT_NAME: Record<Moment, string> = {
+  structure: 'Story',
+  energy: 'Energy',
+  ending: 'Ending',
+};
 
 export interface ShipScreenProps {
   timeline: ReelTimeline;
@@ -30,6 +34,10 @@ export interface ShipScreenProps {
   review: ReviewState;
   choiceLabels: Record<Moment, string>;
   onDownload: () => void;
+  /** Optional slower Remotion render with the animated (kinetic) captions of the preview. */
+  animated?: RenderJobView | null;
+  animatedError?: string | null;
+  onStartAnimated?: () => void;
   onRetryRender: () => void;
   onCopyCaption: () => void;
   onSendToReview: () => void;
@@ -38,12 +46,55 @@ export interface ShipScreenProps {
   onRestart: () => void;
 }
 
+function AnimatedExport({
+  job,
+  error,
+  onStart,
+}: {
+  job: RenderJobView | null;
+  error: string | null;
+  onStart: () => void;
+}) {
+  if (job?.status === 'done' && job.videoUrl) {
+    return (
+      <a
+        href={`${job.videoUrl}?download=1`}
+        download={`quick-reel-animated-${job.renderId}.mp4`}
+        className="block text-center text-xs font-semibold text-accent underline-offset-2 hover:underline"
+      >
+        Download animated-captions MP4
+      </a>
+    );
+  }
+  if (job && (job.status === 'queued' || job.status === 'rendering')) {
+    return (
+      <p className="text-center text-xs text-fg-muted" aria-live="polite">
+        Rendering animated captions · {Math.round((job.progress ?? 0) * 100)}%
+      </p>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onStart}
+      className="block w-full text-center text-xs text-fg-muted hover:text-fg"
+    >
+      {error || job?.status === 'failed'
+        ? 'Animated render failed, try again'
+        : 'Also export with animated captions (slower)'}
+    </button>
+  );
+}
+
 function DownloadButton({
   render,
   renderError,
   onDownload,
   onRetry,
-}: Pick<ShipScreenProps, 'render' | 'renderError'> & { onDownload: () => void; onRetry: () => void }) {
+}: Pick<ShipScreenProps, 'render' | 'renderError'> & {
+  onDownload: () => void;
+  onRetry: () => void;
+}) {
   if (render?.status === 'done' && render.videoUrl) {
     return (
       <a
@@ -62,7 +113,9 @@ function DownloadButton({
         <Button variant="glass" size="lg" className="w-full" onClick={onRetry}>
           <RotateCcw className="h-5 w-5" /> Retry MP4 render
         </Button>
-        <p className="line-clamp-2 text-center text-xs text-danger">{renderError ?? render?.error ?? 'Render stopped'}</p>
+        <p className="line-clamp-2 text-center text-xs text-danger">
+          {renderError ?? render?.error ?? 'Render stopped'}
+        </p>
       </div>
     );
   }
@@ -77,7 +130,9 @@ function DownloadButton({
       />
       <span className="relative flex items-center gap-2">
         <Download className="h-5 w-5" />
-        {render?.status === 'rendering' ? `Rendering MP4 · ${Math.round(progress * 100)}%` : 'Preparing MP4…'}
+        {render?.status === 'rendering'
+          ? `Rendering MP4 · ${Math.round(progress * 100)}%`
+          : 'Preparing MP4…'}
       </span>
     </Button>
   );
@@ -110,6 +165,13 @@ export function ShipScreen(props: ShipScreenProps) {
           onDownload={props.onDownload}
           onRetry={props.onRetryRender}
         />
+        {props.onStartAnimated ? (
+          <AnimatedExport
+            job={props.animated ?? null}
+            error={props.animatedError ?? null}
+            onStart={props.onStartAnimated}
+          />
+        ) : null}
         <div className="grid grid-cols-2 gap-2">
           <Button onClick={props.onCopyCaption}>
             <Copy className="h-4 w-4" /> Copy caption
@@ -119,7 +181,11 @@ export function ShipScreen(props: ShipScreenProps) {
             disabled={props.review.status === 'sending' || props.review.status === 'sent'}
             className={cn(props.review.status === 'sent' && 'text-signal')}
           >
-            {props.review.status === 'sent' ? <Check className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+            {props.review.status === 'sent' ? (
+              <Check className="h-4 w-4" />
+            ) : (
+              <Send className="h-4 w-4" />
+            )}
             {props.review.status === 'sent'
               ? 'In review'
               : props.review.status === 'sending'
@@ -137,7 +203,8 @@ export function ShipScreen(props: ShipScreenProps) {
           <div className="flex flex-wrap gap-2" role="group" aria-label="Change one thing">
             {(Object.keys(MOMENT_NAME) as Moment[]).map((moment) => (
               <Chip key={moment} onClick={() => props.onChangeOne(moment)}>
-                <span className="text-fg-subtle">{MOMENT_NAME[moment]}</span> {props.choiceLabels[moment]}
+                <span className="text-fg-subtle">{MOMENT_NAME[moment]}</span>{' '}
+                {props.choiceLabels[moment]}
               </Chip>
             ))}
           </div>
@@ -146,10 +213,14 @@ export function ShipScreen(props: ShipScreenProps) {
           <p className="text-center text-xs text-danger">{props.review.message}</p>
         ) : null}
         {props.review.status === 'sent' ? (
-          <p className="text-center text-xs text-fg-muted">Saved to {props.pageName}&apos;s review queue.</p>
+          <p className="text-center text-xs text-fg-muted">
+            Saved to {props.pageName}&apos;s review queue.
+          </p>
         ) : null}
         <details className="group rounded-2xl border border-line bg-white/4 px-3 py-2 text-sm">
-          <summary className="cursor-pointer list-none text-xs font-semibold text-fg-muted">Caption</summary>
+          <summary className="cursor-pointer list-none text-xs font-semibold text-fg-muted">
+            Caption
+          </summary>
           <p className="mt-2 max-h-28 overflow-y-auto whitespace-pre-line text-xs leading-relaxed text-fg-muted">
             {props.caption}
           </p>

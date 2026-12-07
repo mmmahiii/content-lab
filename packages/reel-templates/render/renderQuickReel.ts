@@ -21,6 +21,8 @@ export const QUICK_REEL_TRACE_COMPOSITION = 'QuickReelTrace';
 /** The subset of @remotion/bundler + @remotion/renderer used here (injectable for tests). */
 export interface RemotionApi {
   bundle(options: { entryPoint: string }): Promise<string>;
+  /** Download Chrome Headless Shell if missing (rejects instead of hanging when offline). */
+  ensureBrowser?(): Promise<unknown>;
   selectComposition(options: {
     serveUrl: string;
     id: string;
@@ -36,7 +38,13 @@ export interface RemotionApi {
     props: Record<string, unknown>;
   }>;
   renderMedia(options: {
-    composition: { id: string; durationInFrames: number; fps: number; width: number; height: number };
+    composition: {
+      id: string;
+      durationInFrames: number;
+      fps: number;
+      width: number;
+      height: number;
+    };
     serveUrl: string;
     codec: 'h264';
     outputLocation: string;
@@ -57,7 +65,9 @@ export interface RemotionApi {
 export class TraceCheckError extends Error {
   constructor(readonly trace: OverlayRenderTrace) {
     const bad = trace.overlays
-      .filter((o) => o.clipped || !o.fits_frame || !o.safe_area_passed || o.collision_check !== 'passed')
+      .filter(
+        (o) => o.clipped || !o.fits_frame || !o.safe_area_passed || o.collision_check !== 'passed',
+      )
       .map((o) => `#${o.index} "${o.source_text}"`);
     super(`Overlay render trace failed for ${bad.join(', ') || 'the reel'}`);
     this.name = 'TraceCheckError';
@@ -134,6 +144,7 @@ async function loadRemotion(): Promise<RemotionApi> {
   ]);
   return {
     bundle: (options) => bundler.bundle(options),
+    ensureBrowser: () => renderer.ensureBrowser(),
     selectComposition: (options) => renderer.selectComposition(options) as never,
     renderMedia: (options) => renderer.renderMedia(options as never) as never,
   };
@@ -155,10 +166,46 @@ export function getServeUrl(remotion: RemotionApi, entryPoint: string): Promise<
   return serveUrl;
 }
 
+let browserReady: Promise<unknown> | null = null;
+const BROWSER_DOWNLOAD_TIMEOUT_MS = 180_000;
+
+/**
+ * Without an explicit browser, Remotion downloads Chrome Headless Shell on first use. When
+ * that download fails inside selectComposition the error escapes as an unhandled rejection and
+ * the render never settles, so fetch it up front where a failure rejects this render.
+ */
+async function ensureBrowser(remotion: RemotionApi, browserExecutable: string | null | undefined) {
+  if (browserExecutable || !remotion.ensureBrowser) return;
+  // Remotion's downloader can also lose the error and never settle, so bound the wait.
+  browserReady ??= Promise.race([
+    remotion.ensureBrowser(),
+    new Promise((_, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error('timed out after 3 minutes')),
+        BROWSER_DOWNLOAD_TIMEOUT_MS,
+      );
+      timer.unref?.();
+    }),
+  ]);
+  try {
+    await browserReady;
+  } catch (e) {
+    browserReady = null;
+    throw new Error(
+      `Could not download Chrome Headless Shell for Remotion (${e instanceof Error ? e.message : String(e)}). ` +
+        'Check the network, or set REMOTION_BROWSER_EXECUTABLE to a local Chrome.',
+    );
+  }
+}
+
 export async function traceQuickReel(
-  options: Pick<RenderQuickReelOptions, 'timeline' | 'entryPoint' | 'browserExecutable' | 'remotion'>,
+  options: Pick<
+    RenderQuickReelOptions,
+    'timeline' | 'entryPoint' | 'browserExecutable' | 'remotion'
+  >,
 ): Promise<OverlayRenderTrace> {
   const remotion = options.remotion ?? (await loadRemotion());
+  await ensureBrowser(remotion, options.browserExecutable);
   const serveUrl = await getServeUrl(remotion, resolveEntryPoint(options.entryPoint));
   const composition = await remotion.selectComposition({
     serveUrl,
@@ -223,7 +270,9 @@ export async function renderQuickReel(
     timeoutInMilliseconds: 60_000,
     onProgress: ({ progress }) => options.onProgress?.(progress),
   });
-  console.info(`[quick-reel-timing] trace=${tTrace - t0}ms select=${tSelect - tTrace}ms render=${Date.now() - tSelect}ms concurrency=${options.concurrency}`);
+  console.info(
+    `[quick-reel-timing] trace=${tTrace - t0}ms select=${tSelect - tTrace}ms render=${Date.now() - tSelect}ms concurrency=${options.concurrency}`,
+  );
   await writeFile(tracePath, `${JSON.stringify(trace, null, 2)}\n`);
   await rename(partial, videoPath);
 
