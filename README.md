@@ -27,7 +27,24 @@ Local-first MVP for **ready-to-post reel packages** (MP4 + cover + captions + po
 | pnpm | 9 | Workspace package manager for JS side |
 | FFmpeg | 6+ recommended | Deterministic media processing (clip normalisation, overlays, packaging). Required by the worker for reel composition. Install: `brew install ffmpeg` (macOS), `sudo apt install ffmpeg` (Ubuntu), `winget install ffmpeg` or `choco install ffmpeg` (Windows). |
 
-## Quickstart (local)
+## Start here (one command)
+
+Needs Docker running, plus Poetry, pnpm and FFmpeg on PATH.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1     # Windows
+```
+
+```bash
+./start.sh                                               # macOS / Linux
+```
+
+This starts Postgres, Redis and MinIO in Docker (prebuilt images, seconds), runs migrations,
+seeds a demo org with a cooking page and images, then runs the API (:8000) and web app (:3000)
+straight from the checkout and opens http://127.0.0.1:3000. No Docker image builds; logs go to
+`.dev-stack/`. Without `ELEVENLABS_API_KEY` in `.env`, voiceovers are a test tone.
+
+## Quickstart (local, manual)
 
 > **TL;DR** — `cp infra/.env.example .env && make infra-up && make migrate && make api`
 >
