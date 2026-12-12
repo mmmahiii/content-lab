@@ -40,3 +40,32 @@ export async function proxyJsonPost(request: Request, apiPath: string): Promise<
     },
   });
 }
+
+/** Forward a GET (with the incoming query string) to the API and relay its status and body. */
+export async function proxyJsonGet(request: Request, apiPath: string): Promise<NextResponse> {
+  const search = new URL(request.url).search;
+  let response: Response;
+  try {
+    response = await fetch(`${resolveApiBaseUrl()}${apiPath}${search}`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'X-Actor-Id': request.headers.get('x-actor-id') ?? 'operator:ui-rebuild',
+      },
+      cache: 'no-store',
+    });
+  } catch {
+    return NextResponse.json(
+      { detail: 'API is not reachable. Start the backend on port 8000, then try again.' },
+      { status: 503 },
+    );
+  }
+
+  return new NextResponse(await response.text(), {
+    status: response.status,
+    headers: {
+      'Content-Type': response.headers.get('content-type') ?? 'application/json',
+      'X-Request-Id': response.headers.get('x-request-id') ?? '',
+    },
+  });
+}

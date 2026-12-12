@@ -23,7 +23,7 @@ runs a large set of QA checks, and outputs a **ready-to-post package** (MP4 + co
 | Video generation | Runway `gen4.5` client exists (needs `RUNWAY_API_KEY`) |
 | "Learns from performance" (charter vision) | **Not built.** `packages/features` and `ingestion` are empty one-line stubs. |
 | Content variety | Niche-specific rules now live in `content_lab_creative/niche.py` (cooking, luxury, business, fitness, finance, beauty, travel; register more). Some QA motion checks (sizzle/steam) and planner prompt examples are still food-flavoured. |
-| Web UI | Old UI archived to `legacy/ui/2026-09-08/`. `apps/web` has the ~30 API proxy routes, a small design system, and **Quick Reel at `/make`** (Nov 2026, see [Quick Reel](#quick-reel-make-2026-11-25)). Studio is not built. |
+| Web UI | Old UI archived to `legacy/ui/2026-09-08/`. `apps/web` has the ~30 API proxy routes, a small design system, and **Quick Reel at `/make`** (Nov 2026, see [Quick Reel](#quick-reel-make-2026-11-25)). **Studio at `/studio`** (Dec 2026): Create hub (Quick Reel live, other formats listed as coming next), Review queue over every page's reels (approve / archive / record manual post via `reels/*`), Pages overview. `/` redirects to `/studio`. |
 | End-to-end run | Verified through the Docker API in `smoke_test` mode (2026-11-26): 12 s and 20 s reels with voice, no blank tail. See [Pipeline fixes](#pipeline-fixes-2026-11-26). |
 
 ### The 2 failing tests
@@ -412,7 +412,7 @@ Real-render test: `cd packages/reel-templates && RENDER_INTEGRATION=1 pnpm test:
 - **Audio:** no music bed or voiceover; `music_mood` is shown but not played. The MP4 is silent.
 - MP4s stay on the web server's disk; Send to Review stores the render id, not the file. Next:
   upload the MP4 + trace to MinIO and run `packages/qa` on them.
-- Studio Review UI does not exist yet; reviewers use the reels API.
+- Studio Review (`/studio/review`) lists and transitions reels; it plays the MP4 only when Send to Review stored an export id.
 - Fallback hooks/branches are generic templates; real variety needs `ANTHROPIC_API_KEY`.
 - Pre-resize asset representations to 1080 px for faster previews and renders.
 - Remotion licence: `acknowledgeRemotionLicense` is deliberately not set (UI_PLAN open decision 4).
