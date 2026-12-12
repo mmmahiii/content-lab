@@ -73,16 +73,25 @@ function AnimatedExport({
       </p>
     );
   }
+  const failed = Boolean(error) || job?.status === 'failed';
+  // Say why: "Could not download Chrome Headless Shell ... set REMOTION_BROWSER_EXECUTABLE"
+  // is fixable by the operator, and retrying blind never is.
+  const reason = error ?? (job?.status === 'failed' ? job.error : null);
   return (
-    <button
-      type="button"
-      onClick={onStart}
-      className="block w-full text-center text-xs text-fg-muted hover:text-fg"
-    >
-      {error || job?.status === 'failed'
-        ? 'Animated render failed, try again'
-        : 'Also export with animated captions (slower)'}
-    </button>
+    <div className="space-y-1">
+      <button
+        type="button"
+        onClick={onStart}
+        className="block w-full text-center text-xs text-fg-muted hover:text-fg"
+      >
+        {failed ? 'Animated render failed, try again' : 'Also export with animated captions (slower)'}
+      </button>
+      {failed && reason ? (
+        <p role="status" className="line-clamp-3 text-center text-[11px] leading-snug text-fg-subtle">
+          {reason}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

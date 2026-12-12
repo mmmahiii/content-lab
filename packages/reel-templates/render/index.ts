@@ -3,6 +3,7 @@ export {
   getServeUrl,
   QUICK_REEL_COMPOSITION,
   QUICK_REEL_TRACE_COMPOSITION,
+  remotionLicenseKey,
   renderQuickReel,
   resolveEntryPoint,
   timelineRenderId,

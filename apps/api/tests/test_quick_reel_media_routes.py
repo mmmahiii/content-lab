@@ -334,3 +334,74 @@ def test_ffmpeg_export_builds_a_voiced_mp4_quickly_and_feeds_send_to_review(
         sent.json()["metadata"]["quick_reel"]["qa"]["video_storage_uri"]
         == report["video_storage_uri"]
     )
+
+
+def test_a_page_with_invalid_metadata_can_still_make_a_quick_reel(
+    client: TestClient,  # noqa: F811
+    scope: dict[str, Any],  # noqa: F811
+    storage: _MemoryStorage,
+    db_session: Session,
+) -> None:
+    """Regression: one bad page used to 500 the page list, which blocked /make for the org.
+
+    The list now flags it (``metadata_valid=false``); every Quick Reel step must also work on
+    it, so the operator can make a reel and repair the metadata later.
+    """
+
+    from content_lab_api.models import Page
+
+    page = db_session.get(Page, scope["page"])
+    assert page is not None
+    page.metadata_ = {"persona": {"content_pillars": ["x"]}, "constraints": "not-a-dict"}
+    db_session.flush()
+
+    listed = client.get(f"/orgs/{scope['org']}/pages")
+    assert listed.status_code == 200, listed.text
+    items = listed.json()
+    items = items if isinstance(items, list) else items["items"]
+    broken = next(p for p in items if p["id"] == str(scope["page"]))
+    assert broken["metadata_valid"] is False and broken["metadata_errors"]
+
+    hooks = client.post(
+        f"/orgs/{scope['org']}/pages/{scope['page']}/hooks", json={"topic": "crispy potatoes"}
+    )
+    assert hooks.status_code == 200, hooks.text
+    hook = hooks.json()["hooks"][0]
+    branches = client.post(
+        _page_url(scope, "branches"), json={"hook": hook, "topic": "crispy potatoes"}
+    )
+    assert branches.status_code == 200, branches.text
+    body = {
+        "hook": hook,
+        "branches": branches.json()["branches"],
+        "selection": branches.json()["default_selection"],
+    }
+    assert client.post(_page_url(scope, "compose"), json=body).status_code == 200
+    soundtrack = client.post(_page_url(scope, "soundtrack"), json=body)
+    assert soundtrack.status_code == 200, soundtrack.text
+
+    exported = client.post(_page_url(scope, "exports"), json={**body, "visuals": []})
+    assert exported.status_code == 200, exported.text
+    report = exported.json()
+    assert report["status"] in {"pass", "warn"}, report["blocking_failures"]
+
+    sent = client.post(
+        _page_url(scope, "reels"),
+        json={
+            **body,
+            "topic": "crispy potatoes",
+            "caption": "Crispy potatoes.",
+            "generation_source": "fallback",
+            "client_request_id": "00000000-0000-4000-8000-00000000b10c",
+            "render": {
+                "render_id": report["export_id"],
+                "duration_seconds": report["duration_seconds"],
+                "width": 1080,
+                "height": 1920,
+                "fps": 30,
+                "overlay_trace_status": "pass",
+            },
+        },
+    )
+    assert sent.status_code == 201, sent.text
+    assert sent.json()["status"] == "ready"
