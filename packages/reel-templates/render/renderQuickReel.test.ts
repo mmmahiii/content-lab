@@ -9,6 +9,7 @@ import { buildOverlayRenderTrace } from '../src/trace';
 import {
   canonicalJson,
   QUICK_REEL_COMPOSITION,
+  remotionLicenseKey,
   renderQuickReel,
   resolveEntryPoint,
   timelineRenderId,
@@ -138,6 +139,45 @@ describe('render ids and entry resolution', () => {
     expect(resolveEntryPoint(undefined, repo)).toBe(entryPoint);
     expect(resolveEntryPoint(undefined, path.join(repo, 'apps/web'))).toBe(entryPoint);
     expect(() => resolveEntryPoint('/nope/entry.ts')).toThrow(/not found/);
+  });
+
+  it('sends the Remotion licence key from REMOTION_LICENSE_KEY, or null for the free licence', async () => {
+    const previous = process.env.REMOTION_LICENSE_KEY;
+    try {
+      delete process.env.REMOTION_LICENSE_KEY;
+      const free = fakeRemotion();
+      await renderQuickReel({ timeline, outDir, basename: 'free', entryPoint, remotion: free });
+      expect(vi.mocked(free.renderMedia).mock.calls[0][0].licenseKey).toBeNull();
+
+      process.env.REMOTION_LICENSE_KEY = ' rm_pub_abc123XYZ ';
+      const licensed = fakeRemotion();
+      await renderQuickReel({ timeline, outDir, basename: 'pro', entryPoint, remotion: licensed });
+      expect(vi.mocked(licensed.renderMedia).mock.calls[0][0].licenseKey).toBe('rm_pub_abc123XYZ');
+
+      // An explicit option wins over the environment.
+      const explicit = fakeRemotion();
+      await renderQuickReel({
+        timeline,
+        outDir,
+        basename: 'explicit',
+        entryPoint,
+        remotion: explicit,
+        licenseKey: null,
+      });
+      expect(vi.mocked(explicit.renderMedia).mock.calls[0][0].licenseKey).toBeNull();
+    } finally {
+      if (previous === undefined) delete process.env.REMOTION_LICENSE_KEY;
+      else process.env.REMOTION_LICENSE_KEY = previous;
+    }
+  });
+
+  it('reads the licence key strictly: blank is free, junk is an error', () => {
+    expect(remotionLicenseKey({})).toBeNull();
+    expect(remotionLicenseKey({ REMOTION_LICENSE_KEY: '   ' })).toBeNull();
+    expect(remotionLicenseKey({ REMOTION_LICENSE_KEY: 'rm_pub_12345678' })).toBe('rm_pub_12345678');
+    expect(() => remotionLicenseKey({ REMOTION_LICENSE_KEY: 'has spaces in it' })).toThrow(
+      /REMOTION_LICENSE_KEY/,
+    );
   });
 
   it('uses the composition id registered in Root', () => {
