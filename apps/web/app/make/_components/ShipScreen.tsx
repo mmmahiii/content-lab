@@ -2,6 +2,7 @@
 
 import { motion } from 'framer-motion';
 import { Check, Copy, Download, RotateCcw, Send, Shuffle, SlidersHorizontal } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 
 import type { ReelTimeline } from '@content-lab/reel-templates';
@@ -214,7 +215,13 @@ export function ShipScreen(props: ShipScreenProps) {
         ) : null}
         {props.review.status === 'sent' ? (
           <p className="text-center text-xs text-fg-muted">
-            Saved to {props.pageName}&apos;s review queue.
+            Saved to {props.pageName}&apos;s review queue.{' '}
+            <Link
+              href="/studio/review"
+              className="font-semibold text-fg underline underline-offset-2"
+            >
+              Open Review
+            </Link>
           </p>
         ) : null}
         <details className="group rounded-2xl border border-line bg-white/4 px-3 py-2 text-sm">

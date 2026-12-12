@@ -1,6 +1,7 @@
 'use client';
 
-import { X } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
+import Link from 'next/link';
 import {
   useCallback,
   useEffect,
@@ -552,7 +553,19 @@ export default function QuickReelApp() {
   }
 
   return (
-    <PhoneFrame aside={<KeyboardHelp phase={phase} />}>
+    <PhoneFrame
+      aside={
+        <div className="space-y-6">
+          <Link
+            href="/studio"
+            className="inline-flex items-center gap-2 text-sm font-semibold text-fg-muted hover:text-fg"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden /> Studio
+          </Link>
+          <KeyboardHelp phase={phase} />
+        </div>
+      }
+    >
       {screen}
       {phase.name !== 'seed' && phase.name !== 'drop' ? (
         <Button
