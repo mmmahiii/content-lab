@@ -176,7 +176,9 @@ export function ReviewQueue({ initialLane }: { initialLane?: string }) {
 
   const pageList = useMemo(() => (pages.status === 'ready' ? pages.data : []), [pages]);
   const pageById = useMemo(() => new Map(pageList.map((page) => [page.id, page])), [pageList]);
-  const scoped = pageFilter ? reels.filter((reel) => reel.page_id === pageFilter) : reels;
+  // A filter from another org (after switching) no longer matches any page: drop it.
+  const activeFilter = pageFilter && pageById.has(pageFilter) ? pageFilter : null;
+  const scoped = activeFilter ? reels.filter((reel) => reel.page_id === activeFilter) : reels;
   const counts = countLanes(scoped);
   const visible = newestFirst(scoped.filter((reel) => laneOf(reel) === lane));
   const laneMeta = LANES.find((item) => item.id === lane)!;
@@ -237,13 +239,13 @@ export function ReviewQueue({ initialLane }: { initialLane?: string }) {
 
       {pageList.length > 1 ? (
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1" aria-label="Filter by page">
-          <Chip selected={pageFilter === null} onClick={() => setPageFilter(null)}>
+          <Chip selected={activeFilter === null} onClick={() => setPageFilter(null)}>
             All pages
           </Chip>
           {pageList.map((page) => (
             <Chip
               key={page.id}
-              selected={pageFilter === page.id}
+              selected={activeFilter === page.id}
               onClick={() => setPageFilter(page.id)}
             >
               {page.display_name}

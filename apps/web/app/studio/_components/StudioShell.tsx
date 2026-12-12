@@ -95,7 +95,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
         >
           {links}
         </nav>
-        <div className="mt-auto hidden md:block">
+        <div className="md:mt-auto">
           <OrgPicker />
         </div>
       </aside>
