@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from content_lab_factory.reels.planner import PlanContext, draft_plan, police, similarity
+from content_lab_factory.reels.spec import SOFT_LUXURY_POV, TemplateSpec
+from content_lab_factory.reels.templates import TemplateError, draft_from_english
+
+
+def test_starter_template_is_seeded(factory):
+    rows = factory.templates.list()
+    assert [r["name"] for r in rows] == ["Soft-luxury couple POV"]
+    spec = factory.templates.spec(rows[0]["id"])
+    assert spec.beats[0].text == "hook" and 7 <= spec.target_seconds <= 13
+
+
+def test_template_versions_and_validation(factory):
+    t = factory.templates.create(name="Tips", spec=SOFT_LUXURY_POV.model_dump())
+    assert t["id"] == "TPL_002" and t["version"] == 1
+    spec = t["spec"] | {"reel_type": "3 tips"}
+    t2 = factory.templates.update(t["id"], spec=spec)
+    assert t2["version"] == 2 and t2["spec"]["reel_type"] == "3 tips"
+    assert factory.templates.update(t["id"], name="Renamed")["version"] == 2
+    with pytest.raises(TemplateError):
+        factory.templates.create(name="bad", spec={"reel_type": "x", "beats": []})
+
+
+def test_open_ended_spec_cleans_cameras():
+    spec = TemplateSpec.model_validate(
+        {
+            "reel_type": "claymation story",
+            "beats": [{"role": "hook", "seconds": 2, "shot": {"cameras": ["spin", "push_in"]}}],
+            "min_seconds": 9,
+            "max_seconds": 4,
+        }
+    )
+    assert spec.beats[0].shot.cameras == ["push_in"]
+    assert (spec.min_seconds, spec.max_seconds) == (4, 9)
+
+
+def test_draft_from_english_without_claude():
+    spec, source = draft_from_english(
+        "15 motivational reels with football clips and big white captions", writer=None
+    )
+    assert source == "built-in"
+    assert spec.text.look == "boxed" and spec.beats[0].text == "hook"
+
+
+def test_draft_plan_avoids_recent_hooks():
+    ctx = PlanContext(
+        recent_hooks=["He doesn't know I saw what he wrote in his notes app"], seed="a"
+    )
+    plans = {
+        draft_plan(SOFT_LUXURY_POV, PlanContext(recent_hooks=ctx.recent_hooks, seed=str(i))).hook
+        for i in range(15)
+    }
+    assert "He doesn't know I saw what he wrote in his notes app" not in plans
+    assert len(plans) > 1
+
+
+def test_police_repairs_and_blocks():
+    ctx = PlanContext(seed="x")
+    plan = draft_plan(SOFT_LUXURY_POV, ctx)
+    data = plan.model_dump()
+    data["hashtags"] = ["couples", "#couples", "#a b", "#one", "#two", "#three", "#four", "#five"]
+    data["beats"][0]["seconds"] = 20.0
+    data["beats"][1]["shot"]["camera"] = "spin"
+    data["beats"][1]["text"] = "so sweet 😍 #love"
+    fixed, findings = police(type(plan).model_validate(data), SOFT_LUXURY_POV, ctx)
+    assert fixed.hashtags[0] == "#couples" and len(fixed.hashtags) == 5
+    assert sum(b.seconds for b in fixed.beats) <= SOFT_LUXURY_POV.max_seconds + 0.05
+    assert fixed.beats[1].shot.camera in SOFT_LUXURY_POV.beats[1].shot.cameras
+    assert "😍" not in fixed.beats[1].text and "#" not in fixed.beats[1].text
+    assert fixed.beats[0].text == fixed.hook
+    assert not [f for f in findings if f.severity == "blocker"]
+
+    data = plan.model_dump()
+    data["captions"] = ["In today's video we look at red flag boyfriends"]
+    _, findings = police(type(plan).model_validate(data), SOFT_LUXURY_POV, ctx)
+    checks = {f.check for f in findings if f.severity == "blocker"}
+    assert {"filler", "off_limits"} <= checks
+
+    repeat = PlanContext(recent_hooks=[plan.hook + "!"], seed="x")
+    _, findings = police(plan, SOFT_LUXURY_POV, repeat)
+    assert any(f.check == "repetition" for f in findings)
+
+
+def test_similarity():
+    assert similarity("He thinks I didn't notice", "he thinks i didnt notice") >= 0.6
+    assert similarity("quiet love", "loud gym") == 0
+
+
+def test_claude_writer_records_spend(factory, config):
+    from content_lab_factory.factory import Factory
+    from content_lab_factory.reels.spec import TemplateSpec as TS
+
+    class FakeMessages:
+        def parse(self, **kwargs):
+            assert kwargs["output_format"] is TS
+            assert kwargs["fallbacks"] == "default"
+            return SimpleNamespace(
+                parsed_output=SOFT_LUXURY_POV,
+                stop_reason="end_turn",
+                model="claude-opus-5-5",
+                usage=SimpleNamespace(
+                    input_tokens=2000,
+                    output_tokens=1000,
+                    cache_read_input_tokens=0,
+                    cache_creation_input_tokens=0,
+                ),
+            )
+
+    client = SimpleNamespace(beta=SimpleNamespace(messages=FakeMessages()))
+    f = Factory.build(config, llm_client=client)
+    spec, source = draft_from_english("A soft couple POV reel with a secret hook", writer=f.writer)
+    assert source == "claude" and spec.reel_type == SOFT_LUXURY_POV.reel_type
+    status = f.spend.status()
+    assert status.calls == 1
+    assert status.spent_gbp == pytest.approx((2000 * 4 + 1000 * 20) / 1e6 * 0.79)

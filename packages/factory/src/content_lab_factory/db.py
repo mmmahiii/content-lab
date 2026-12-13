@@ -1,0 +1,318 @@
+"""SQLite storage: one file, one user, no server to run.
+
+JSON-shaped fields are stored as TEXT and decoded by the store helpers. Every write goes
+through :class:`Database`, which serialises access with a lock (SQLite + threads).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = 1
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS counters (prefix TEXT PRIMARY KEY, next INTEGER NOT NULL);
+
+-- The asset bank. id is permanent and human-readable (BG_0001, SCENE_0042, HOOK_0007).
+CREATE TABLE IF NOT EXISTS assets (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL,                 -- draft | approved | rejected | retired
+  page_id TEXT,                         -- NULL = usable by any page
+  tags TEXT NOT NULL DEFAULT '{}',      -- {"niche": [...], "emotion": [...], ...}
+  attrs TEXT NOT NULL DEFAULT '{}',     -- width/height/duration/has_alpha/text/spec
+  cast_ids TEXT NOT NULL DEFAULT '[]',  -- characters shown in this asset
+  rights TEXT NOT NULL DEFAULT '{}',    -- source, licence, expires, notes
+  provenance TEXT NOT NULL DEFAULT '{}',-- how it was made: provider, model, prompt, sources, cost
+  flags TEXT NOT NULL DEFAULT '[]',     -- e.g. "placeholder", "looks_fake"
+  current_version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assets_kind ON assets(kind, status);
+
+CREATE TABLE IF NOT EXISTS asset_versions (
+  asset_id TEXT NOT NULL REFERENCES assets(id),
+  version INTEGER NOT NULL,
+  file TEXT,                            -- path relative to the files dir
+  sha256 TEXT,
+  mime TEXT,
+  bytes INTEGER,
+  note TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (asset_id, version)
+);
+
+-- Which assets suit each other (set by hand or learned later). Stored once per pair (a < b).
+CREATE TABLE IF NOT EXISTS compatibility (
+  a TEXT NOT NULL, b TEXT NOT NULL, score REAL NOT NULL, reason TEXT,
+  PRIMARY KEY (a, b)
+);
+
+-- Every time an asset goes into a reel, and how it was transformed there.
+CREATE TABLE IF NOT EXISTS asset_usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  asset_id TEXT NOT NULL,
+  reel_id TEXT NOT NULL,
+  page_id TEXT,
+  role TEXT,
+  decision TEXT,                        -- reuse | reuse_with_transform | create
+  transform TEXT NOT NULL DEFAULT '{}',
+  used_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS usage_asset ON asset_usage(asset_id, used_at);
+
+CREATE TABLE IF NOT EXISTS pages (
+  id TEXT PRIMARY KEY,
+  handle TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  status TEXT NOT NULL,                 -- active | paused
+  dna TEXT NOT NULL DEFAULT '{}',
+  dna_status TEXT NOT NULL DEFAULT 'none', -- none | draft | approved
+  daily_target INTEGER NOT NULL DEFAULT 3,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS page_sources (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  page_id TEXT NOT NULL,
+  kind TEXT NOT NULL,                   -- screenshot | caption | note | insights
+  file TEXT,
+  text TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS characters (
+  id TEXT PRIMARY KEY,                  -- PERSON_001
+  page_id TEXT,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL,                 -- draft | approved | retired
+  profile TEXT NOT NULL DEFAULT '{}',
+  reference_asset_ids TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS templates (
+  id TEXT PRIMARY KEY,                  -- TPL_001
+  name TEXT NOT NULL,
+  page_id TEXT,
+  status TEXT NOT NULL,                 -- draft | active | archived
+  description TEXT NOT NULL DEFAULT '',
+  spec TEXT NOT NULL DEFAULT '{}',
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reels (
+  id TEXT PRIMARY KEY,                  -- REEL_0001
+  page_id TEXT,
+  template_id TEXT,
+  family_id TEXT,
+  variant TEXT,
+  status TEXT NOT NULL,                 -- planned | rendering | ready | failed | approved | killed | posted
+  plan TEXT NOT NULL DEFAULT '{}',
+  recipe TEXT NOT NULL DEFAULT '{}',
+  qa TEXT NOT NULL DEFAULT '{}',
+  package_dir TEXT,
+  cost_gbp REAL NOT NULL DEFAULT 0,
+  error TEXT,
+  for_date TEXT,
+  posted_at TEXT,
+  post_url TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reels_page ON reels(page_id, status, for_date);
+
+CREATE TABLE IF NOT EXISTS results (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reel_id TEXT NOT NULL,
+  views INTEGER, reach INTEGER, likes INTEGER, comments INTEGER, shares INTEGER,
+  saves INTEGER, follows INTEGER,
+  avg_watch_seconds REAL, retention_pct REAL,
+  hours_after_post REAL,
+  note TEXT,
+  entered_at TEXT NOT NULL
+);
+
+-- Every paid call (or blocked attempt). cost_gbp is the estimate at call time.
+CREATE TABLE IF NOT EXISTS spend (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  month TEXT NOT NULL,                  -- YYYY-MM in the configured timezone
+  provider TEXT NOT NULL,
+  model TEXT,
+  purpose TEXT NOT NULL,
+  units TEXT NOT NULL DEFAULT '{}',
+  cost_gbp REAL NOT NULL,
+  subject TEXT,                         -- asset / reel / page id it was for
+  status TEXT NOT NULL DEFAULT 'ok'     -- ok | failed | blocked
+);
+CREATE INDEX IF NOT EXISTS spend_month ON spend(month);
+
+-- The paper trail: what happened, to what, and why.
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS events_subject ON events(subject, at);
+"""
+
+JSON_COLUMNS = frozenset(
+    {
+        "tags",
+        "attrs",
+        "cast_ids",
+        "rights",
+        "provenance",
+        "flags",
+        "transform",
+        "dna",
+        "profile",
+        "reference_asset_ids",
+        "spec",
+        "plan",
+        "recipe",
+        "qa",
+        "units",
+        "detail",
+    }
+)
+
+
+def now_iso() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def decode_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    out: dict[str, Any] = {}
+    for key in row.keys():  # noqa: SIM118 - sqlite3.Row is not a mapping
+        value = row[key]
+        if key in JSON_COLUMNS and isinstance(value, str):
+            with suppress(json.JSONDecodeError):
+                value = json.loads(value)
+        out[key] = value
+    return out
+
+
+class Database:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA foreign_keys=ON")
+        self._lock = threading.RLock()
+        with self._lock:
+            # executescript manages its own transaction.
+            self._conn.executescript(SCHEMA)
+            self._conn.execute(
+                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
+                (str(SCHEMA_VERSION),),
+            )
+
+    @contextmanager
+    def tx(self) -> Iterator[sqlite3.Connection]:
+        """One transaction; nested calls join the outer one."""
+
+        with self._lock:
+            if self._conn.in_transaction:
+                yield self._conn
+                return
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._conn
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            self._conn.execute("COMMIT")
+
+    def execute(self, sql: str, params: Sequence[Any] | Mapping[str, Any] = ()) -> sqlite3.Cursor:
+        with self._lock:
+            return self._conn.execute(sql, params)
+
+    def one(
+        self, sql: str, params: Sequence[Any] | Mapping[str, Any] = ()
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            return decode_row(self._conn.execute(sql, params).fetchone())
+
+    def all(self, sql: str, params: Sequence[Any] | Mapping[str, Any] = ()) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        return [decode_row(r) for r in rows if r is not None]  # type: ignore[misc]
+
+    def scalar(self, sql: str, params: Sequence[Any] = ()) -> Any:
+        with self._lock:
+            row = self._conn.execute(sql, params).fetchone()
+        return None if row is None else row[0]
+
+    def next_id(self, prefix: str, width: int = 4) -> str:
+        """Permanent readable ids: BG_0001, BG_0002, ... never reused."""
+
+        with self.tx() as conn:
+            row = conn.execute("SELECT next FROM counters WHERE prefix = ?", (prefix,)).fetchone()
+            number = int(row[0]) if row else 1
+            conn.execute(
+                "INSERT INTO counters(prefix, next) VALUES (?, ?) "
+                "ON CONFLICT(prefix) DO UPDATE SET next = excluded.next",
+                (prefix, number + 1),
+            )
+        return f"{prefix}_{number:0{width}d}"
+
+    def get_setting(self, key: str, default: Any = None) -> Any:
+        row = self.one("SELECT value FROM settings WHERE key = ?", (key,))
+        if row is None:
+            return default
+        try:
+            return json.loads(row["value"])
+        except json.JSONDecodeError:
+            return default
+
+    def set_setting(self, key: str, value: Any) -> None:
+        self.execute(
+            "INSERT INTO settings(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, json.dumps(value)),
+        )
+
+    def log_event(self, subject: str, kind: str, detail: Mapping[str, Any] | None = None) -> None:
+        self.execute(
+            "INSERT INTO events(at, subject, kind, detail) VALUES (?, ?, ?, ?)",
+            (now_iso(), subject, kind, dumps(dict(detail or {}))),
+        )
+
+    def events_for(self, subject: str, limit: int = 100) -> list[dict[str, Any]]:
+        return self.all(
+            "SELECT at, kind, detail FROM events WHERE subject = ? ORDER BY id DESC LIMIT ?",
+            (subject, limit),
+        )
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()

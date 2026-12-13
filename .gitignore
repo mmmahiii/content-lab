@@ -40,3 +40,6 @@ outputs/
 # Quick Reel local renders (MP4 + overlay render trace)
 .quick-reel-renders/
 .quick-reel-data/
+
+# Content Lab factory data (database, assets, reel packages)
+.content-lab/
