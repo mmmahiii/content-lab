@@ -18,6 +18,7 @@ import { useToast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
 import {
   gbp,
+  pence,
   sendJson,
   timeAgo,
   useFactory,
@@ -74,6 +75,8 @@ export function describeEvent(event: ActivityEvent): string {
       return `${event.subject} got a look reference`;
     case 'keys_changed':
       return 'API keys updated';
+    case 'reel_cap_changed':
+      return `Per-reel limit set to ${pence(Number(d.reel_cap_gbp))}`;
     case 'cap_changed':
       return `Monthly cap set to ${gbp(Number(d.cap_gbp))}`;
     default:
@@ -158,7 +161,68 @@ function SpendCard({ spend, onChange }: { spend: SpendStatus; onChange: () => vo
         ) : null}
         <span>Paid calls stop automatically at the cap.</span>
       </div>
+      <ReelLimit spend={spend} onChange={onChange} />
     </Card>
+  );
+}
+
+function ReelLimit({ spend, onChange }: { spend: SpendStatus; onChange: () => void }) {
+  const notify = useToast();
+  const [editing, setEditing] = useState(false);
+  const [limit, setLimit] = useState(String(Math.round(spend.reel_cap_gbp * 1000) / 10));
+  const save = async () => {
+    const value = Number(limit);
+    if (!Number.isFinite(value) || value < 0) return notify('Enter an amount in pence', 'danger');
+    try {
+      await sendJson('/settings', 'PUT', { reel_cap_gbp: value / 100 });
+      setEditing(false);
+      onChange();
+      notify('Per-reel limit updated', 'success');
+    } catch (err) {
+      notify((err as Error).message, 'danger');
+    }
+  };
+  return (
+    <div className="mt-5 border-t border-white/8 pt-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <div className="text-sm font-medium">
+            Each reel costs at most{' '}
+            <span className="tabular-nums">{pence(spend.reel_cap_gbp)}</span>
+          </div>
+          <div className="mt-1 text-xs text-fg-muted">
+            {spend.reels_made
+              ? `${spend.reels_made} reels this month · ${pence(spend.avg_reel_gbp)} on average · dearest ${pence(spend.top_reel_gbp)}`
+              : 'No reels made this month yet.'}
+            {spend.setup_gbp ? ` · ${pence(spend.setup_gbp)} one-time starter pictures` : ''}
+          </div>
+        </div>
+        {editing ? (
+          <div className="flex items-center gap-2">
+            <input
+              aria-label="Per-reel limit in pence"
+              className={cn(inputClass, 'w-20')}
+              inputMode="decimal"
+              value={limit}
+              onChange={(e) => setLimit(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && save()}
+            />
+            <span className="text-sm text-fg-muted">p</span>
+            <Button size="sm" variant="primary" onClick={save}>
+              Save
+            </Button>
+          </div>
+        ) : (
+          <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+            <Pencil className="h-3.5 w-3.5" /> Change limit
+          </Button>
+        )}
+      </div>
+      <p className="mt-2 text-xs text-fg-subtle">
+        A reel that would go over reuses pictures from the bank instead, or stops. It never
+        overspends.
+      </p>
+    </div>
   );
 }
 

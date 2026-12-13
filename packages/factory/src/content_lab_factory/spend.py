@@ -55,6 +55,11 @@ class SpendStatus:
     paused: bool
     calls: int
     blocked_calls: int
+    reel_cap_gbp: float = 0.10
+    reels_made: int = 0
+    avg_reel_gbp: float = 0.0
+    top_reel_gbp: float = 0.0
+    setup_gbp: float = 0.0
 
     @property
     def remaining_gbp(self) -> float:
@@ -70,7 +75,16 @@ class SpendStatus:
             "calls": self.calls,
             "blocked_calls": self.blocked_calls,
             "used_pct": round(100 * self.spent_gbp / self.cap_gbp, 1) if self.cap_gbp else 100.0,
+            "reel_cap_gbp": round(self.reel_cap_gbp, 4),
+            "reels_made": self.reels_made,
+            "avg_reel_gbp": round(self.avg_reel_gbp, 4),
+            "top_reel_gbp": round(self.top_reel_gbp, 4),
+            "setup_gbp": round(self.setup_gbp, 4),
         }
+
+
+def _pence(gbp: float) -> str:
+    return f"{gbp * 100:.1f}p" if gbp < 1 else f"£{gbp:.2f}"
 
 
 def llm_cost_usd(
@@ -95,25 +109,38 @@ def image_cost_usd(model: str, count: int = 1) -> float:
 
 
 class SpendGuard:
-    def __init__(self, db: Database, *, usd_to_gbp: float, default_cap_gbp: float, tz: str):
+    def __init__(
+        self,
+        db: Database,
+        *,
+        usd_to_gbp: float,
+        default_cap_gbp: float,
+        tz: str,
+        default_reel_cap_gbp: float = 0.10,
+    ):
         self.db = db
+        self.default_reel_cap_gbp = default_reel_cap_gbp
         self.usd_to_gbp = usd_to_gbp
         self.default_cap_gbp = default_cap_gbp
         self.tz = ZoneInfo(tz)
         # Estimates of paid calls that are running right now, so overlapping calls can't
         # all pass against the same remaining budget. Released by record() or release().
         self._lock = threading.Lock()
-        self._reserved: dict[str, tuple[float, float]] = {}  # token -> (gbp, expires)
+        self._reserved: dict[
+            str, tuple[float, float, str | None]
+        ] = {}  # token -> (gbp, expires, subject)
 
     RESERVATION_TTL_S = 15 * 60
 
-    def reserved_gbp(self) -> float:
+    def reserved_gbp(self, subject: str | None = None) -> float:
         now = time.monotonic()
-        for token in [t for t, (_gbp, exp) in self._reserved.items() if exp < now]:
+        for token in [t for t, (_gbp, exp, _s) in self._reserved.items() if exp < now]:
             self._reserved.pop(token, None)
-        return sum(gbp for gbp, _exp in self._reserved.values())
+        return sum(
+            gbp for gbp, _exp, s in self._reserved.values() if subject is None or s == subject
+        )
 
-    def would_allow(self, estimate_gbp: float) -> bool:
+    def would_allow(self, estimate_gbp: float, subject: str | None = None) -> bool:
         """Whether a call of this estimate would pass right now (checks only, spends nothing)."""
 
         with self._lock:
@@ -121,7 +148,39 @@ class SpendGuard:
             return (
                 not status.paused
                 and status.spent_gbp + self.reserved_gbp() + estimate_gbp <= status.cap_gbp
+                and self._reel_left(subject) >= estimate_gbp
             )
+
+    # ---- per-reel limit -------------------------------------------------------------
+    # Every paid call made for a reel carries the reel's id as its subject. A reel may
+    # never cost more than this limit: calls that would pass it are refused, and the
+    # reel line reuses what's in the bank (or stops) instead.
+
+    @property
+    def reel_cap_gbp(self) -> float:
+        return float(self.db.get_setting("per_reel_cap_gbp", self.default_reel_cap_gbp))
+
+    def set_reel_cap(self, cap_gbp: float) -> None:
+        if cap_gbp < 0:
+            raise ValueError("limit must be zero or more")
+        self.db.set_setting("per_reel_cap_gbp", round(float(cap_gbp), 4))
+        self.db.log_event("network", "reel_cap_changed", {"reel_cap_gbp": cap_gbp})
+
+    @staticmethod
+    def is_reel(subject: str | None) -> bool:
+        return bool(subject) and str(subject).startswith("REEL_")
+
+    def _reel_left(self, subject: str | None) -> float:
+        """Money this reel may still spend (infinite for anything that isn't a reel)."""
+
+        if not self.is_reel(subject):
+            return float("inf")
+        assert subject is not None
+        return self.reel_cap_gbp - self.spent_on(subject) - self.reserved_gbp(subject)
+
+    def reel_left_gbp(self, subject: str) -> float:
+        with self._lock:
+            return max(self._reel_left(subject), 0.0)
 
     def release(self, reservation: str | None) -> None:
         if reservation:
@@ -156,12 +215,22 @@ class SpendGuard:
         month = month or self.month()
         row = self.db.one(
             "SELECT COALESCE(SUM(CASE WHEN status != 'blocked' THEN cost_gbp END), 0) AS spent,"
+            " COALESCE(SUM(CASE WHEN status != 'blocked' AND subject LIKE 'SETUP:%'"
+            " THEN cost_gbp END), 0) AS setup,"
             " SUM(CASE WHEN status != 'blocked' THEN 1 ELSE 0 END) AS calls,"
             " SUM(CASE WHEN status = 'blocked' THEN 1 ELSE 0 END) AS blocked"
             " FROM spend WHERE month = ?",
             (month,),
         )
         assert row is not None
+        reels = self.db.one(
+            "SELECT COUNT(*) AS n, COALESCE(AVG(cost_gbp), 0) AS avg,"
+            " COALESCE(MAX(cost_gbp), 0) AS top FROM reels"
+            " WHERE substr(created_at, 1, 7) = ? AND status IN"
+            " ('ready', 'approved', 'posted', 'killed', 'failed')"
+            ' AND recipe NOT LIKE \'%"made_in": "Quick Reel"%\'',
+            (month,),
+        )
         return SpendStatus(
             month=month,
             spent_gbp=float(row["spent"] or 0),
@@ -169,6 +238,11 @@ class SpendGuard:
             paused=self.paused,
             calls=int(row["calls"] or 0),
             blocked_calls=int(row["blocked"] or 0),
+            reel_cap_gbp=self.reel_cap_gbp,
+            reels_made=int(reels["n"] or 0) if reels else 0,
+            avg_reel_gbp=float(reels["avg"] or 0) if reels else 0.0,
+            top_reel_gbp=float(reels["top"] or 0) if reels else 0.0,
+            setup_gbp=float(row["setup"] or 0),
         )
 
     def authorize(
@@ -199,9 +273,21 @@ class SpendGuard:
                     + (f", £{reserved:.2f} in calls still running" if reserved else "")
                     + "), so paid calls are stopped until next month or until the cap is raised."
                 )
+            elif self._reel_left(subject) < estimate_gbp:
+                reason = "reel_cap"
+                left = max(self._reel_left(subject), 0.0)
+                message = (
+                    f"{subject} would go over the {_pence(self.reel_cap_gbp)} per-reel limit"
+                    f" ({_pence(left)} left, this call could cost up to {_pence(estimate_gbp)}),"
+                    " so it reuses what's already in the bank instead."
+                )
             if reason is None:
                 token = uuid.uuid4().hex
-                self._reserved[token] = (estimate_gbp, time.monotonic() + self.RESERVATION_TTL_S)
+                self._reserved[token] = (
+                    estimate_gbp,
+                    time.monotonic() + self.RESERVATION_TTL_S,
+                    subject,
+                )
                 return token
         self._insert(
             provider=provider,

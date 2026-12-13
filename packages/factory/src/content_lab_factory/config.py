@@ -29,6 +29,8 @@ class FactoryConfig:
     usd_to_gbp: float = 0.79
     # Starting monthly cap; changed later from the control panel (stored in the database).
     default_monthly_cap_gbp: float = 100.0
+    # Starting most one reel may cost (10p); changed from the control panel.
+    default_reel_cap_gbp: float = 0.10
     timezone: str = "Europe/London"
     ffmpeg_bin: str = "ffmpeg"
     ffprobe_bin: str = "ffprobe"
@@ -63,6 +65,7 @@ class FactoryConfig:
             image_model=source.get("CONTENT_LAB_IMAGE_MODEL") or "gemini-nano-banana-2.1",
             usd_to_gbp=_float(source, "CONTENT_LAB_USD_TO_GBP", 0.79),
             default_monthly_cap_gbp=_float(source, "CONTENT_LAB_MONTHLY_CAP_GBP", 100.0),
+            default_reel_cap_gbp=_float(source, "CONTENT_LAB_PER_REEL_CAP_GBP", 0.10),
             timezone=source.get("CONTENT_LAB_TIMEZONE") or "Europe/London",
             ffmpeg_bin=source.get("FFMPEG_BIN") or "ffmpeg",
             ffprobe_bin=source.get("FFPROBE_BIN") or "ffprobe",

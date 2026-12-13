@@ -92,6 +92,7 @@ def overview() -> dict[str, Any]:
 class SettingsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     monthly_cap_gbp: float | None = Field(default=None, ge=0, le=100_000)
+    reel_cap_gbp: float | None = Field(default=None, ge=0, le=100)
     paused: bool | None = None
 
 
@@ -100,6 +101,8 @@ def update_settings(body: SettingsIn) -> dict[str, Any]:
     f = factory()
     if body.monthly_cap_gbp is not None:
         f.spend.set_cap(body.monthly_cap_gbp)
+    if body.reel_cap_gbp is not None:
+        f.spend.set_reel_cap(body.reel_cap_gbp)
     if body.paused is not None:
         f.spend.set_paused(body.paused)
     return f.spend.status().as_dict()

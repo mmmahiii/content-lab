@@ -24,6 +24,7 @@ import {
   REEL_STATUS_LABELS,
   REEL_STATUS_TONES,
   gbp,
+  pence,
   inProgress,
   sendJson,
   timeAgo,
@@ -66,7 +67,7 @@ function describeReelEvent(event: ActivityEvent): string {
     case 'made':
       return d.status === 'failed'
         ? 'Made, but failed a check'
-        : `Made for ${gbp(Number(d.cost_gbp ?? 0))}`;
+        : `Made for ${pence(Number(d.cost_gbp ?? 0))}`;
     case 'plan_rejected':
       return 'Plan broke a template rule, so nothing was rendered';
     case 'failed':
@@ -161,7 +162,7 @@ export function ReelDetailView({ id }: { id: string }) {
                 </Link>
               </>
             ) : null}
-            · {gbp(data.cost_gbp)} · {timeAgo(data.created_at)}
+            · {pence(data.cost_gbp)} · {timeAgo(data.created_at)}
           </span>
         }
         actions={

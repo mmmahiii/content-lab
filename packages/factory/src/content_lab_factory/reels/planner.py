@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
 from content_lab_factory.reels.spec import TemplateSpec
+from content_lab_factory.spend import SpendBlocked
 
 
 class PlannedShot(BaseModel):
@@ -132,13 +133,17 @@ def plan_reel(
                 prompt=plan_prompt(template, ctx),
                 output=ReelPlan,
                 subject=subject,
-                max_tokens=5000,
-                effort="medium",
+                # A reel plan is short: low effort keeps it to about 2-3p.
+                max_tokens=3000,
+                effort="low",
                 estimate_input_tokens=3500,
             )
             return plan, "claude"
         except WriterUnavailable:
             pass
+        except SpendBlocked as exc:
+            if exc.reason != "reel_cap":
+                raise
     return draft_plan(template, ctx), "built-in"
 
 

@@ -90,7 +90,9 @@ class ClaudeWriter:
             purpose=purpose,
             estimate_gbp=self.estimate_gbp(
                 input_tokens=estimate_input_tokens + 1600 * len(images),
-                output_tokens=max_tokens // 2,
+                # For a reel, reserve the most the call can cost, so the per-reel
+                # limit can never be passed.
+                output_tokens=max_tokens if self.spend.is_reel(subject) else max_tokens // 2,
             ),
             subject=subject,
         )

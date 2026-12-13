@@ -154,6 +154,7 @@ def test_reel_stops_cleanly_at_the_cap(config):
 
     f = Factory.build(config, image_provider=Paid())
     f.spend.set_cap(0.15)  # room for one picture, not a whole reel
+    f.spend.set_reel_cap(1.0)  # test the monthly cap on its own
     t = f.templates.create(name="Fast POV", spec=FAST)
     [reel_id] = f.line.queue(template_id=t["id"])
     f.line.wait_idle()
@@ -162,4 +163,65 @@ def test_reel_stops_cleanly_at_the_cap(config):
     status = f.spend.status()
     assert status.spent_gbp <= status.cap_gbp  # it stopped before going over
     assert f.spend.reserved_gbp() == 0
+    f.db.close()
+
+
+def _paid_provider(cost_usd):
+    from content_lab_factory.providers.images import GeneratedImage, PlaceholderImageProvider
+
+    class Paid(PlaceholderImageProvider):
+        name = "fake-paid"
+        model = "gemini-nano-banana-2.1"
+
+        def estimate_usd(self, count=1):
+            return cost_usd * count
+
+        def generate(self, prompt, **kw):
+            img = super().generate(prompt, **kw)
+            return GeneratedImage(
+                png=img.png, provider=self.name, model=self.model, cost_usd=cost_usd
+            )
+
+    return Paid()
+
+
+def test_reel_never_goes_over_its_limit(config):
+    from content_lab_factory.factory import Factory
+
+    f = Factory.build(config, image_provider=_paid_provider(0.0336))  # ~2.7p a picture
+    t = f.templates.create(name="Fast POV", spec=FAST)
+    [first] = f.line.queue(template_id=t["id"])
+    f.line.wait_idle()
+    reel = f.line.require(first)
+    assert reel["status"] == "ready", reel["error"]
+    assert 0 < reel["cost_gbp"] <= 0.10
+    # The next reel reuses the pictures the first one paid for.
+    [second] = f.line.queue(template_id=t["id"])
+    f.line.wait_idle()
+    assert f.line.require(second)["cost_gbp"] < reel["cost_gbp"]
+    status = f.spend.status().as_dict()
+    assert status["reel_cap_gbp"] == 0.10 and status["reels_made"] == 2
+    assert status["top_reel_gbp"] <= 0.10
+    f.db.close()
+
+
+def test_reel_stops_rather_than_overspend(config):
+    from content_lab_factory.factory import Factory
+
+    f = Factory.build(config, image_provider=_paid_provider(0.0336))
+    f.spend.set_reel_cap(0.03)  # room for one picture per reel
+    t = f.templates.create(name="Fast POV", spec=FAST)
+    [first] = f.line.queue(template_id=t["id"])
+    f.line.wait_idle()
+    # The page's first few pictures are one-time setup; the reel stays inside its limit.
+    assert f.spend.spent_on(first) <= 0.03
+    assert f.spend.status().setup_gbp > 0
+    # Once the starter set exists, a reel that would need more stops instead.
+    f.spend.set_reel_cap(0.0)
+    f.db.execute("UPDATE assets SET status = 'retired' WHERE kind IN ('scene', 'background')")
+    [second] = f.line.queue(template_id=t["id"])
+    f.line.wait_idle()
+    reel = f.line.require(second)
+    assert f.spend.spent_on(second) == 0
+    assert reel["status"] == "failed" and "limit" in reel["error"]
     f.db.close()

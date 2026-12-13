@@ -52,6 +52,7 @@ wins over the shell. You can also set them in the shell before `scripts/start.sh
 | `GEMINI_API_KEY` | Real images for backgrounds, scene stills and characters. Without it, free stand-in images are made and marked as placeholders. |
 | `ANTHROPIC_API_KEY` | Claude writes reel plans and reads your page (from step 2). Without it, built-in drafts are used. |
 | `CONTENT_LAB_MONTHLY_CAP_GBP` | Starting monthly cap (default £100; change it later on the control panel). |
+| `CONTENT_LAB_PER_REEL_CAP_GBP` | Starting per-reel limit (default £0.10 = 10p; change it on the control panel). A reel that would go over reuses bank pictures or stops. A page's first 3 places and 3 scenes are a one-time setup cost, shown separately. |
 | `CONTENT_LAB_DATA_DIR` | Where the database and files live (default `.content-lab/`). |
 | `CONTENT_LAB_IMAGE_MODEL`, `CONTENT_LAB_LLM_MODEL` | Model overrides (defaults `gemini-nano-banana-2.1`, `claude-opus-5-5`). |
 

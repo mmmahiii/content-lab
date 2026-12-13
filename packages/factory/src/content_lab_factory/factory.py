@@ -61,6 +61,7 @@ class Factory:
             db,
             usd_to_gbp=config.usd_to_gbp,
             default_cap_gbp=config.default_monthly_cap_gbp,
+            default_reel_cap_gbp=config.default_reel_cap_gbp,
             tz=config.timezone,
         )
         bank = AssetBank(
