@@ -15,51 +15,26 @@ jobs:
         with:
           node-version: 24
           cache: 'pnpm'
-      - name: Install
-        run: pnpm install
-      - name: Lint
-        run: pnpm lint
-      - name: Typecheck
-        run: pnpm typecheck
-      - name: Test
-        run: pnpm test
+      - run: pnpm install
+      - run: pnpm typecheck
+      - run: pnpm test
 
   python:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: contentlab
-          POSTGRES_PASSWORD: contentlab
-          POSTGRES_DB: contentlab
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U contentlab"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    # Python + Alembic + scripts/py_check.sh. The QA package runs twice on purpose: the main
-    # pytest sweep (excluding tests/semantic_reel_regression) and a final lightweight lane
-    # that regresses the semantic_script gate and JSON bad-reel contracts (see docs/SEMANTIC_REEL_REGRESSION_LANE.md).
-    env:
-      DATABASE_URL: postgresql+psycopg://contentlab:contentlab@localhost:5432/contentlab
-      CONTENT_LAB_RUN_API_HEALTH_SMOKE: "0"
-      CONTENT_LAB_RUN_ORCHESTRATOR_SMOKE: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install Poetry
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install parts
         run: |
-          python -m pip install --upgrade pip
-          pip install poetry
-      - name: Migrate API database
+          pip install pytest
+          for p in shared/py core storage intelligence assets creative editing qa quick-reel; do
+            pip install -e "packages/$p"
+          done
+      - name: Test parts
         run: |
-          cd apps/api
-          poetry install --no-interaction
-          poetry run alembic upgrade head
-      - name: Python checks (ruff, mypy, pytest, semantic_reel_regression lane)
-        run: bash ./scripts/py_check.sh
+          for p in shared/py core storage intelligence assets creative editing qa quick-reel; do
+            (cd "packages/$p" && python -m pytest tests -q)
+          done

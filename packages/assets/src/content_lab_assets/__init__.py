@@ -95,7 +95,6 @@ from content_lab_assets.role_assignment import (
     cinematic_roles_for_asset,
     normalize_asset_for_cinematic_planning,
 )
-from content_lab_assets.store import RunwayAssetStore, SQLRunwayAssetStore, StoredRunwayGeneration
 from content_lab_assets.types import (
     AssetPlacementOverlapMetadata,
     AssetSourceMetadata,
@@ -144,10 +143,7 @@ __all__ = [
     "assert_safe_http_url_for_fetch",
     "evaluate_acquisition_before_generation",
     "evaluate_motion_suitability",
-    "RunwayAssetStore",
     "ReuseExactDecision",
-    "SQLRunwayAssetStore",
-    "StoredRunwayGeneration",
     "aspect_ratio_from_dimensions",
     "build_audio_asset_key",
     "build_derived_asset_key",
