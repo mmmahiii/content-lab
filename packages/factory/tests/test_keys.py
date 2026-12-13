@@ -79,3 +79,26 @@ def test_check_reports_in_plain_words(fresh):
     assert out["anthropic"]["ok"] is False and "refused" in out["anthropic"]["message"]
     fresh.writer.check = lambda: "Claude Opus 5.5"
     assert client.post("/settings/keys/check").json()["anthropic"]["ok"] is True
+
+
+def test_concurrent_saves_keep_both_keys(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = KeyStore(tmp_path)
+    for _ in range(20):
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(store.save, [{"anthropic": KEY_A}, {"gemini": KEY_G}]))
+        assert store.saved() == {"anthropic": KEY_A, "gemini": KEY_G}
+        store.save({"anthropic": "", "gemini": ""})
+
+
+def test_saved_claude_key_reaches_quick_reel_after_restart(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    data = tmp_path / "data"
+    KeyStore(data).save({"anthropic": KEY_A})
+    f = Factory.build(FactoryConfig.from_env({"CONTENT_LAB_DATA_DIR": str(data)}))
+    try:
+        assert os.environ.get("ANTHROPIC_API_KEY") == KEY_A
+    finally:
+        f.db.close()
+        os.environ.pop("ANTHROPIC_API_KEY", None)

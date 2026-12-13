@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,9 @@ KEYS = {
     "gemini": ("GEMINI_API_KEY", "Gemini"),
 }
 ENV_ALIASES = {"gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "anthropic": ("ANTHROPIC_API_KEY",)}
+
+
+_LOCK = threading.Lock()  # one save at a time, so two cards saved together keep both keys
 
 
 class KeyError_(ValueError):
@@ -45,21 +49,24 @@ class KeyStore:
         return {k: str(v) for k, v in data.items() if k in KEYS and v}
 
     def save(self, updates: dict[str, str | None]) -> dict[str, str]:
-        data = self.saved()
-        for name, value in updates.items():
-            if name not in KEYS or value is None:
-                continue
-            cleaned = _clean(value)
-            if cleaned:
-                data[name] = cleaned
-            else:
-                data.pop(name, None)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh)
-        os.replace(tmp, self.path)
+        cleaned_updates = {
+            name: _clean(value)
+            for name, value in updates.items()
+            if name in KEYS and value is not None
+        }
+        with _LOCK:
+            data = self.saved()
+            for name, cleaned in cleaned_updates.items():
+                if cleaned:
+                    data[name] = cleaned
+                else:
+                    data.pop(name, None)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_name(f"keys.{os.getpid()}.{threading.get_ident()}.tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(data, fh)
+            os.replace(tmp, self.path)
         return data
 
     def merged_env(self, env: dict[str, str]) -> dict[str, str]:

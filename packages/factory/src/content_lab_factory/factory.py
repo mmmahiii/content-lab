@@ -52,6 +52,9 @@ class Factory:
         keys = KeyStore(config.data_dir)
         base_env = dict(config.env)
         config = replace(config, env=keys.merged_env(config.env))
+        if "anthropic" in keys.saved():
+            # A key saved in Settings also reaches Quick Reel after a restart.
+            _share_claude_key_with_quick_reel(config.env.get("ANTHROPIC_API_KEY"))
         config.files_dir.mkdir(parents=True, exist_ok=True)
         db = Database(config.db_path)
         spend = SpendGuard(
@@ -113,15 +116,7 @@ class Factory:
         self.writer.use_key(env.get("ANTHROPIC_API_KEY") or None, enabled=self.config.has_anthropic)
         if not self.image_provider_fixed:
             self.maker.provider = build_image_provider(self.config)
-        # Quick Reel reads its Claude key from the process environment.
-        if env.get("ANTHROPIC_API_KEY"):
-            os.environ["ANTHROPIC_API_KEY"] = env["ANTHROPIC_API_KEY"]
-        else:
-            os.environ.pop("ANTHROPIC_API_KEY", None)
-        with suppress(Exception):  # Quick Reel is optional
-            from content_lab_quick_reel import server as quick_reel
-
-            quick_reel._llm.cache_clear()
+        _share_claude_key_with_quick_reel(env.get("ANTHROPIC_API_KEY"))
 
     def capabilities(self) -> dict[str, Any]:
         """What works right now, in plain words for the control panel."""
@@ -148,3 +143,16 @@ class Factory:
                 ),
             },
         }
+
+
+def _share_claude_key_with_quick_reel(key: str | None) -> None:
+    """Quick Reel reads its Claude key from the process environment."""
+
+    if key:
+        os.environ["ANTHROPIC_API_KEY"] = key
+    else:
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+    with suppress(Exception):  # Quick Reel is optional
+        from content_lab_quick_reel import server as quick_reel
+
+        quick_reel._llm.cache_clear()
