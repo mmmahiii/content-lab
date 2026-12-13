@@ -11,6 +11,9 @@ from content_lab_factory.assets.resolve import AssetResolver
 from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database
 from content_lab_factory.providers.images import ImageProvider, build_image_provider
+from content_lab_factory.providers.llm import ClaudeWriter
+from content_lab_factory.reels.line import ReelLine
+from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.spend import SpendGuard
 
 
@@ -22,10 +25,17 @@ class Factory:
     bank: AssetBank
     resolver: AssetResolver
     maker: AssetMaker
+    writer: ClaudeWriter
+    templates: TemplateStore
+    line: ReelLine
 
     @classmethod
     def build(
-        cls, config: FactoryConfig | None = None, *, image_provider: ImageProvider | None = None
+        cls,
+        config: FactoryConfig | None = None,
+        *,
+        image_provider: ImageProvider | None = None,
+        llm_client: Any | None = None,
     ) -> Factory:
         config = config or FactoryConfig.from_env()
         config.files_dir.mkdir(parents=True, exist_ok=True)
@@ -40,13 +50,32 @@ class Factory:
             db, config.files_dir, ffmpeg_bin=config.ffmpeg_bin, ffprobe_bin=config.ffprobe_bin
         )
         provider = image_provider or build_image_provider(config)
+        resolver = AssetResolver(bank)
+        maker = AssetMaker(db=db, bank=bank, provider=provider, spend=spend)
+        writer = ClaudeWriter(
+            spend=spend, model=config.llm_model, enabled=config.has_anthropic, client=llm_client
+        )
+        templates = TemplateStore(db)
+        templates.ensure_starters()
+        line = ReelLine(
+            config=config,
+            db=db,
+            bank=bank,
+            resolver=resolver,
+            maker=maker,
+            writer=writer,
+            templates=templates,
+        )
         return cls(
             config=config,
             db=db,
             spend=spend,
             bank=bank,
-            resolver=AssetResolver(bank),
-            maker=AssetMaker(db=db, bank=bank, provider=provider, spend=spend),
+            resolver=resolver,
+            maker=maker,
+            writer=writer,
+            templates=templates,
+            line=line,
         )
 
     def capabilities(self) -> dict[str, Any]:
@@ -66,10 +95,10 @@ class Factory:
             },
             "writer": {
                 "model": self.config.llm_model,
-                "real": self.config.has_anthropic,
+                "real": self.writer.enabled,
                 "note": (
                     f"Claude ({self.config.llm_model}) writes plans and reads your page."
-                    if self.config.has_anthropic
+                    if self.writer.enabled
                     else "No Claude key yet: built-in drafts are used for plans and hooks."
                 ),
             },

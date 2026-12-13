@@ -1,0 +1,374 @@
+'use client';
+
+import { ArrowLeft, Check, Copy, Download, Loader2, RotateCcw, X } from 'lucide-react';
+import Link from 'next/link';
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { Card, CardTitle, Notice, PageHeader, Pill, Skeleton } from '@/components/lab/ui';
+import { useToast } from '@/components/ui/toast';
+import {
+  FACTORY_BASE,
+  REEL_STATUS_LABELS,
+  REEL_STATUS_TONES,
+  gbp,
+  inProgress,
+  sendJson,
+  timeAgo,
+  type ActivityEvent,
+  type ReelDetail,
+  useFactory,
+} from '@/lib/factory';
+
+const DECISION_LABELS: Record<string, { label: string; tone: string }> = {
+  reuse: { label: 'Reused', tone: 'approved' },
+  reuse_with_transform: { label: 'Reused + changed', tone: 'approved' },
+  create: { label: 'Made new', tone: 'draft' },
+  none: { label: 'Nothing used', tone: 'neutral' },
+};
+
+const ROUTE_LABELS: Record<string, string> = {
+  scene_still: 'Full scene picture',
+  composite: 'Background + cut-outs',
+  background_only: 'Background only',
+};
+
+function describeTransform(t: Record<string, unknown> | undefined): string {
+  if (!t || !Object.keys(t).length) return '';
+  return Object.entries(t)
+    .filter(([, v]) => v !== false && v !== null && v !== undefined)
+    .map(([k, v]) =>
+      v === true ? k.replaceAll('_', ' ') : `${k.replaceAll('_', ' ')} ${String(v)}`,
+    )
+    .join(', ');
+}
+
+function describeReelEvent(event: ActivityEvent): string {
+  const d = event.detail as Record<string, unknown>;
+  switch (event.kind) {
+    case 'queued':
+      return 'Queued';
+    case 'made':
+      return d.status === 'failed'
+        ? 'Made, but failed a check'
+        : `Made for ${gbp(Number(d.cost_gbp ?? 0))}`;
+    case 'plan_rejected':
+      return 'Plan broke a template rule, so nothing was rendered';
+    case 'failed':
+      return `Failed: ${String(d.error ?? 'unknown error')}`;
+    case 'approved':
+      return 'Approved';
+    case 'killed':
+      return 'Killed';
+    case 'ready':
+      return 'Put back for review';
+    default:
+      return event.kind.replaceAll('_', ' ');
+  }
+}
+
+function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        await navigator.clipboard.writeText(text);
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-fg-muted hover:border-line-strong hover:text-fg"
+    >
+      {done ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+      {done ? 'Copied' : label}
+    </button>
+  );
+}
+
+export function ReelDetailView({ id }: { id: string }) {
+  const notify = useToast();
+  const [polling, setPolling] = useState(true);
+  const { data, error, reload } = useFactory<ReelDetail>(
+    `/reels/${id}`,
+    polling ? 3000 : undefined,
+  );
+  if (data && polling && !inProgress(data.status)) setPolling(false);
+
+  if (error && !data) return <Notice tone="danger">{error}</Notice>;
+  if (!data) return <Skeleton className="h-[70vh]" />;
+
+  const setStatus = async (status: string) => {
+    try {
+      await sendJson(`/reels/${id}`, 'PATCH', { status });
+      notify(
+        status === 'approved' ? 'Approved' : status === 'killed' ? 'Killed' : 'Back for review',
+        'success',
+      );
+      reload();
+    } catch (err) {
+      notify((err as Error).message, 'danger');
+    }
+  };
+
+  const busy = inProgress(data.status);
+  const plan = data.plan;
+  const findings = data.qa?.findings ?? [];
+  const hashtags = plan?.hashtags?.join(' ') ?? '';
+
+  return (
+    <>
+      <Link
+        href="/reels"
+        className="mb-4 inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg"
+      >
+        <ArrowLeft className="h-4 w-4" /> Reels
+      </Link>
+      <PageHeader
+        title={plan?.hook || data.id}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-2">
+            <Pill tone={REEL_STATUS_TONES[data.status]}>{REEL_STATUS_LABELS[data.status]}</Pill>
+            <span className="font-mono">{data.id}</span>
+            {data.template_name ? (
+              <>
+                ·
+                <Link
+                  href={`/templates/${data.template_id}`}
+                  className="hover:text-fg hover:underline"
+                >
+                  {data.template_name}
+                </Link>
+              </>
+            ) : null}
+            · {gbp(data.cost_gbp)} · {timeAgo(data.created_at)}
+          </span>
+        }
+        actions={
+          busy ? null : (
+            <>
+              {data.status === 'ready' ? (
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => setStatus('killed')}>
+                    <X className="h-4 w-4" /> Kill
+                  </Button>
+                  <Button size="sm" variant="accent" onClick={() => setStatus('approved')}>
+                    <Check className="h-4 w-4" /> Approve
+                  </Button>
+                </>
+              ) : null}
+              {data.status === 'failed' ? (
+                <Button size="sm" variant="ghost" onClick={() => setStatus('killed')}>
+                  <X className="h-4 w-4" /> Kill
+                </Button>
+              ) : null}
+              {data.status === 'approved' || data.status === 'killed' ? (
+                <Button size="sm" variant="ghost" onClick={() => setStatus('ready')}>
+                  <RotateCcw className="h-4 w-4" /> Undo
+                </Button>
+              ) : null}
+              {data.has_video ? (
+                <Button
+                  asChild
+                  size="sm"
+                  variant={data.status === 'approved' ? 'primary' : 'glass'}
+                >
+                  <a href={`${FACTORY_BASE}/reels/${id}/package`}>
+                    <Download className="h-4 w-4" /> Package
+                  </a>
+                </Button>
+              ) : null}
+            </>
+          )
+        }
+      />
+
+      {busy ? (
+        <Notice tone="accent">
+          <span className="inline-flex items-center gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" /> {REEL_STATUS_LABELS[data.status]}… this
+            page updates by itself.
+          </span>
+        </Notice>
+      ) : null}
+      {data.error && !busy ? (
+        <div className="mb-4">
+          <Notice tone="danger">{data.error}</Notice>
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,360px)_1fr]">
+        <div className="space-y-4">
+          {data.has_video ? (
+            <video
+              key={data.updated_at}
+              src={`${FACTORY_BASE}/reels/${id}/video?t=${encodeURIComponent(data.updated_at)}`}
+              poster={`${FACTORY_BASE}/reels/${id}/cover?t=${encodeURIComponent(data.updated_at)}`}
+              controls
+              playsInline
+              loop
+              className="aspect-[9/16] w-full rounded-card border border-line bg-black object-contain"
+            />
+          ) : (
+            <Skeleton className="aspect-[9/16] w-full" />
+          )}
+          <Card>
+            <CardTitle hint={data.qa?.postable ? 'ready to post' : undefined}>Checks</CardTitle>
+            {findings.length ? (
+              <ul className="space-y-2 text-sm">
+                {findings.map((f, i) => (
+                  <li key={`${f.check}-${i}`} className="flex items-start gap-2">
+                    <span className="shrink-0 pt-0.5">
+                      <Pill tone={f.severity === 'blocker' ? 'rejected' : 'draft'}>
+                        {f.severity === 'blocker' ? 'Blocker' : 'Warning'}
+                      </Pill>
+                    </span>
+                    <span className="text-fg-muted">{f.message}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-fg-muted">
+                {busy ? 'Checks run when the reel is made.' : 'Passed every check.'}
+              </p>
+            )}
+          </Card>
+        </div>
+
+        <div className="space-y-4">
+          {plan ? (
+            <Card>
+              <CardTitle>Ready to post</CardTitle>
+              <div className="space-y-3">
+                {plan.captions?.map((caption, i) => (
+                  <div
+                    key={i}
+                    className="flex items-start justify-between gap-3 rounded-xl bg-white/5 p-3"
+                  >
+                    <p className="whitespace-pre-line text-sm">
+                      <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
+                        Caption {i + 1}
+                      </span>
+                      {caption}
+                      {hashtags ? (
+                        <span className="mt-1 block text-fg-muted">{hashtags}</span>
+                      ) : null}
+                    </p>
+                    <CopyButton text={hashtags ? `${caption}\n\n${hashtags}` : caption} />
+                  </div>
+                ))}
+                {plan.pinned_comment ? (
+                  <div className="flex items-start justify-between gap-3 rounded-xl bg-white/5 p-3">
+                    <p className="text-sm">
+                      <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
+                        Pinned comment
+                      </span>
+                      {plan.pinned_comment}
+                    </p>
+                    <CopyButton text={plan.pinned_comment} />
+                  </div>
+                ) : null}
+                {plan.alt_text ? (
+                  <div className="flex items-start justify-between gap-3 rounded-xl bg-white/5 p-3">
+                    <p className="text-sm text-fg-muted">
+                      <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
+                        Alt text
+                      </span>
+                      {plan.alt_text}
+                    </p>
+                    <CopyButton text={plan.alt_text} />
+                  </div>
+                ) : null}
+                {plan.posting_note ? (
+                  <p className="text-xs text-fg-subtle">Note: {plan.posting_note}</p>
+                ) : null}
+              </div>
+            </Card>
+          ) : null}
+
+          {data.recipe?.beats?.length ? (
+            <Card>
+              <CardTitle
+                hint={
+                  data.recipe.models
+                    ? `writer: ${data.recipe.models.writer} · images: ${data.recipe.models.images}`
+                    : undefined
+                }
+              >
+                How it was made
+              </CardTitle>
+              {plan?.concept ? <p className="mb-4 text-sm text-fg-muted">{plan.concept}</p> : null}
+              <ol className="space-y-3">
+                {data.recipe.beats.map((beat, i) => (
+                  <li key={i} className="rounded-xl border border-line p-3">
+                    <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
+                      <span className="font-semibold uppercase tracking-wider text-fg">
+                        {beat.role}
+                      </span>
+                      <span>{beat.seconds}s</span>·
+                      <span>{ROUTE_LABELS[beat.route] ?? beat.route}</span>·
+                      <span>camera {beat.camera.replaceAll('_', ' ')}</span>
+                    </div>
+                    {beat.text ? <p className="mb-2 text-sm font-semibold">“{beat.text}”</p> : null}
+                    <ul className="space-y-1.5">
+                      {beat.parts.map((part, j) => {
+                        const d = DECISION_LABELS[part.decision] ?? DECISION_LABELS.none;
+                        const why = beat.decisions.find(
+                          (dec) =>
+                            dec.asset_id === part.asset_id ||
+                            (dec.decision === 'create' && dec.role === part.role),
+                        );
+                        const change = describeTransform(part.transform);
+                        return (
+                          <li key={j} className="flex flex-wrap items-baseline gap-2 text-sm">
+                            <Pill tone={d.tone}>{d.label}</Pill>
+                            <Link
+                              href={`/assets/${part.asset_id}`}
+                              className="font-mono text-xs hover:underline"
+                            >
+                              {part.asset_id}
+                            </Link>
+                            <span className="text-fg-muted">as {part.role}</span>
+                            {change ? (
+                              <span className="text-xs text-fg-subtle">({change})</span>
+                            ) : null}
+                            {why?.reason ? (
+                              <span className="w-full text-xs text-fg-subtle">{why.reason}</span>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </li>
+                ))}
+              </ol>
+              {data.recipe.hook_asset ? (
+                <p className="mt-3 text-xs text-fg-subtle">
+                  Hook saved as{' '}
+                  <Link
+                    href={`/assets/${data.recipe.hook_asset.asset_id}`}
+                    className="font-mono hover:underline"
+                  >
+                    {data.recipe.hook_asset.asset_id}
+                  </Link>{' '}
+                  so the factory can spot repeats.
+                </p>
+              ) : null}
+            </Card>
+          ) : null}
+
+          <Card>
+            <CardTitle>History</CardTitle>
+            <ul className="space-y-1.5 text-sm">
+              {data.events.map((event, i) => (
+                <li key={`${event.at}-${i}`} className="flex justify-between gap-3">
+                  <span className="text-fg-muted">{describeReelEvent(event)}</span>
+                  <span className="shrink-0 text-xs text-fg-subtle">{timeAgo(event.at)}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}

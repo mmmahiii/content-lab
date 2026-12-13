@@ -185,6 +185,7 @@ export interface Overview {
     waiting_for_review: number;
     by_kind: Record<string, Record<string, number>>;
   };
+  reels: Partial<Record<string, number>>;
   recent_activity: ActivityEvent[];
 }
 
@@ -219,3 +220,171 @@ export function timeAgo(iso: string): string {
   const days = Math.floor(hours / 24);
   return days === 1 ? 'yesterday' : `${days} days ago`;
 }
+
+// ---- templates & reels ----------------------------------------------------------------
+
+export interface ShotSpec {
+  route: 'scene_still' | 'composite' | 'background_only';
+  setting_hint: string;
+  cast_roles: string[];
+  action_hint: string;
+  cameras: string[];
+}
+
+export interface BeatSpec {
+  role: string;
+  seconds: number;
+  text: 'hook' | 'line' | 'reveal' | 'cta' | 'none';
+  text_hint: string;
+  shot: ShotSpec;
+}
+
+export interface TemplateSpec {
+  reel_type: string;
+  summary: string;
+  hook_style: string;
+  visual_style: string;
+  grade: string;
+  grain: number;
+  cast: { role: string; description: string }[];
+  beats: BeatSpec[];
+  text: {
+    look: 'serif' | 'sans' | 'boxed';
+    position: 'upper' | 'center' | 'lower';
+    size: 's' | 'm' | 'l';
+    case: 'as_written' | 'lower' | 'upper';
+    max_words_hook: number;
+    max_words_line: number;
+  };
+  sound: { mode: 'music' | 'none'; mood: string; note: string };
+  caption: {
+    variants: number;
+    length: 'one_line' | 'short' | 'medium';
+    hashtags_min: number;
+    hashtags_max: number;
+    cta: string;
+    pinned_comment: boolean;
+  };
+  min_seconds: number;
+  max_seconds: number;
+  avoid: string[];
+}
+
+export interface Template {
+  id: string;
+  name: string;
+  page_id: string | null;
+  status: 'active' | 'draft' | 'archived';
+  description: string;
+  spec: TemplateSpec;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  reels?: number;
+}
+
+export type ReelStatus =
+  'queued' | 'planning' | 'rendering' | 'ready' | 'failed' | 'approved' | 'killed' | 'posted';
+
+export interface ReelSummary {
+  id: string;
+  page_id: string | null;
+  template_id: string;
+  status: ReelStatus;
+  hook: string | null;
+  plan_source: string | null;
+  postable: boolean | null;
+  warnings: number;
+  blockers: number;
+  cost_gbp: number;
+  error: string | null;
+  for_date: string | null;
+  posted_at: string | null;
+  created_at: string;
+  updated_at: string;
+  has_video: boolean;
+}
+
+export interface QaFinding {
+  check: string;
+  severity: 'blocker' | 'warning';
+  message: string;
+}
+
+export interface Decision {
+  role: string;
+  kind: string;
+  decision: 'reuse' | 'reuse_with_transform' | 'create' | 'none';
+  asset_id: string | null;
+  transform: Record<string, unknown>;
+  reason: string;
+  flags: string[];
+  considered: Resolution['considered'];
+}
+
+export interface ReelDetail extends ReelSummary {
+  template_name: string | null;
+  post_url: string | null;
+  plan: {
+    concept: string;
+    hook: string;
+    source: string;
+    beats: { role: string; seconds: number; text: string; shot: Record<string, unknown> }[];
+    captions: string[];
+    hashtags: string[];
+    pinned_comment: string;
+    alt_text: string;
+    cover_text: string;
+    music_mood: string;
+    posting_note: string;
+  };
+  recipe: {
+    template?: { id: string; name: string; version: number };
+    models?: { writer: string; images: string };
+    beats?: {
+      role: string;
+      seconds: number;
+      text: string;
+      camera: string;
+      route: string;
+      parts: {
+        asset_id: string;
+        role: string;
+        decision: string;
+        transform: Record<string, unknown>;
+      }[];
+      decisions: Decision[];
+      transform: Record<string, unknown>;
+    }[];
+    hook_asset?: { asset_id: string; decision: string } | null;
+    sound?: Record<string, unknown>;
+  };
+  qa: { findings?: QaFinding[]; media?: Record<string, unknown>; postable?: boolean };
+  events: ActivityEvent[];
+  results: Record<string, unknown>[];
+}
+
+export const REEL_STATUS_LABELS: Record<ReelStatus, string> = {
+  queued: 'Waiting',
+  planning: 'Planning',
+  rendering: 'Making',
+  ready: 'Ready for review',
+  failed: 'Failed checks',
+  approved: 'Approved',
+  killed: 'Killed',
+  posted: 'Posted',
+};
+
+export const REEL_STATUS_TONES: Record<ReelStatus, string> = {
+  queued: 'neutral',
+  planning: 'neutral',
+  rendering: 'neutral',
+  ready: 'draft',
+  failed: 'rejected',
+  approved: 'approved',
+  killed: 'retired',
+  posted: 'approved',
+};
+
+export const inProgress = (status: ReelStatus) =>
+  status === 'queued' || status === 'planning' || status === 'rendering';

@@ -65,13 +65,20 @@ export function ReuseCheck({
           Check
         </Button>
       </div>
-      {error ? <div className="mt-4"><Notice tone="danger">{error}</Notice></div> : null}
+      {error ? (
+        <div className="mt-4">
+          <Notice tone="danger">{error}</Notice>
+        </div>
+      ) : null}
       {result ? (
         <div className="mt-5 space-y-3 border-t border-line pt-5">
           <div className="flex flex-wrap items-center gap-2">
             <Pill tone={DECISIONS[result.decision].tone}>{DECISIONS[result.decision].label}</Pill>
             {result.asset_id ? (
-              <Link href={`/assets/${result.asset_id}`} className="font-mono text-sm text-accent hover:underline">
+              <Link
+                href={`/assets/${result.asset_id}`}
+                className="font-mono text-sm text-accent hover:underline"
+              >
                 {result.asset_id}
               </Link>
             ) : null}
@@ -101,7 +108,9 @@ export function ReuseCheck({
                       <span className="font-mono text-xs">{c.asset_id}</span>{' '}
                       <span className="text-fg-muted">{c.title}</span>
                     </td>
-                    <td className="py-1.5 tabular-nums">{c.rejected ? '–' : `${Math.round(c.match * 100)}%`}</td>
+                    <td className="py-1.5 tabular-nums">
+                      {c.rejected ? '–' : `${Math.round(c.match * 100)}%`}
+                    </td>
                     <td className="py-1.5 text-fg-muted">
                       {c.rejected ?? (c.cooling ? 'used recently' : '')}
                     </td>

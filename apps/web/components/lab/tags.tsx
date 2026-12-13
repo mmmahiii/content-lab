@@ -76,7 +76,9 @@ export function TagEditor({ value, onChange }: { value: Tags; onChange: (tags: T
           )),
         )}
         {!Object.keys(value).length ? (
-          <span className="text-xs text-fg-subtle">No tags yet. Tags are how parts get found and reused.</span>
+          <span className="text-xs text-fg-subtle">
+            No tags yet. Tags are how parts get found and reused.
+          </span>
         ) : null}
       </div>
       <div className="flex gap-2">

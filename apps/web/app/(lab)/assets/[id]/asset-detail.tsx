@@ -6,7 +6,16 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardTitle, Field, Notice, Pill, Skeleton, STATUS_LABELS, inputClass } from '@/components/lab/ui';
+import {
+  Card,
+  CardTitle,
+  Field,
+  Notice,
+  Pill,
+  Skeleton,
+  STATUS_LABELS,
+  inputClass,
+} from '@/components/lab/ui';
 import { TagEditor } from '@/components/lab/tags';
 import { useToast } from '@/components/ui/toast';
 import {
@@ -115,7 +124,10 @@ export function AssetDetail({ id }: { id: string }) {
 
   return (
     <>
-      <Link href="/assets" className="mb-4 inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg">
+      <Link
+        href="/assets"
+        className="mb-4 inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg"
+      >
         <ArrowLeft className="h-4 w-4" /> Asset bank
       </Link>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
@@ -123,7 +135,9 @@ export function AssetDetail({ id }: { id: string }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm text-fg-subtle">{asset.id}</span>
             <Pill tone={asset.status}>{STATUS_LABELS[asset.status]}</Pill>
-            {asset.flags.includes('placeholder') ? <Pill tone="placeholder">Stand-in image</Pill> : null}
+            {asset.flags.includes('placeholder') ? (
+              <Pill tone="placeholder">Stand-in image</Pill>
+            ) : null}
             {looksFake ? <Pill tone="rejected">Looks fake</Pill> : null}
             {asset.flags.includes('no_transparency') ? (
               <Pill tone="rejected">No transparent background</Pill>
@@ -131,12 +145,17 @@ export function AssetDetail({ id }: { id: string }) {
           </div>
           <h1 className="mt-1 text-2xl font-bold tracking-tight">{asset.title}</h1>
           <p className="text-sm text-fg-muted">
-            {kind?.label ?? asset.kind} · version {asset.current_version} · added {timeAgo(asset.created_at)}
+            {kind?.label ?? asset.kind} · version {asset.current_version} · added{' '}
+            {timeAgo(asset.created_at)}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {asset.status !== 'approved' ? (
-            <Button size="sm" variant="accent" onClick={() => patch({ status: 'approved' }, 'Approved')}>
+            <Button
+              size="sm"
+              variant="accent"
+              onClick={() => patch({ status: 'approved' }, 'Approved')}
+            >
               <Check className="h-4 w-4" /> Approve
             </Button>
           ) : null}
@@ -146,7 +165,11 @@ export function AssetDetail({ id }: { id: string }) {
             </Button>
           ) : null}
           {asset.status === 'approved' ? (
-            <Button size="sm" variant="ghost" onClick={() => patch({ status: 'retired' }, 'Retired')}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => patch({ status: 'retired' }, 'Retired')}
+            >
               Retire
             </Button>
           ) : null}
@@ -194,11 +217,19 @@ export function AssetDetail({ id }: { id: string }) {
             <CardTitle>Details</CardTitle>
             <div className="space-y-4">
               <Field label="Name">
-                <input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} />
+                <input
+                  className={inputClass}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
               </Field>
               {kind?.media === 'text' ? (
                 <Field label="Text">
-                  <textarea className={cn(inputClass, 'min-h-20')} value={text} onChange={(e) => setText(e.target.value)} />
+                  <textarea
+                    className={cn(inputClass, 'min-h-20')}
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                  />
                 </Field>
               ) : null}
               <Field label="Tags">
@@ -252,7 +283,10 @@ export function AssetDetail({ id }: { id: string }) {
             <CardTitle>How it was made</CardTitle>
             <dl className="grid grid-cols-[8rem_1fr] gap-y-1.5 text-sm">
               <dt className="text-fg-subtle">Made by</dt>
-              <dd>{asset.provenance.provider ?? 'unknown'}{asset.provenance.model ? ` · ${asset.provenance.model}` : ''}</dd>
+              <dd>
+                {asset.provenance.provider ?? 'unknown'}
+                {asset.provenance.model ? ` · ${asset.provenance.model}` : ''}
+              </dd>
               {asset.provenance.cost_gbp !== undefined ? (
                 <>
                   <dt className="text-fg-subtle">Cost</dt>
@@ -264,7 +298,11 @@ export function AssetDetail({ id }: { id: string }) {
                   <dt className="text-fg-subtle">Built from</dt>
                   <dd className="flex flex-wrap gap-2">
                     {asset.provenance.source_asset_ids.map((sid) => (
-                      <Link key={sid} href={`/assets/${sid}`} className="font-mono text-accent hover:underline">
+                      <Link
+                        key={sid}
+                        href={`/assets/${sid}`}
+                        className="font-mono text-accent hover:underline"
+                      >
                         {sid}
                       </Link>
                     ))}
@@ -298,7 +336,9 @@ export function AssetDetail({ id }: { id: string }) {
                       <span className="font-mono">{u.reel_id}</span>{' '}
                       <span className="text-fg-muted">
                         as {u.role}, {DECISION_WORDS[u.decision] ?? u.decision}
-                        {Object.keys(u.transform).length ? ` (${Object.keys(u.transform).join(', ')})` : ''}
+                        {Object.keys(u.transform).length
+                          ? ` (${Object.keys(u.transform).join(', ')})`
+                          : ''}
                       </span>
                     </span>
                     <span className="shrink-0 text-xs text-fg-subtle">{timeAgo(u.used_at)}</span>
@@ -351,7 +391,9 @@ export function AssetDetail({ id }: { id: string }) {
             <ul className="space-y-1.5 text-sm">
               {asset.history.events.map((event, i) => (
                 <li key={`${event.at}-${i}`} className="flex justify-between gap-3">
-                  <span className="text-fg-muted">{describeEvent({ ...event, subject: asset.id })}</span>
+                  <span className="text-fg-muted">
+                    {describeEvent({ ...event, subject: asset.id })}
+                  </span>
                   <span className="shrink-0 text-xs text-fg-subtle">{timeAgo(event.at)}</span>
                 </li>
               ))}

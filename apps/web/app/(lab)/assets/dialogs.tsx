@@ -129,7 +129,11 @@ export function UploadDialog({
         </Field>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Where it's from">
-            <select className={inputClass} value={source} onChange={(e) => setSource(e.target.value)}>
+            <select
+              className={inputClass}
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+            >
               <option value="uploaded">My own</option>
               <option value="licensed">Licensed</option>
               <option value="royalty_free">Royalty-free</option>
@@ -137,7 +141,11 @@ export function UploadDialog({
             </select>
           </Field>
           <Field label="Licence (optional)">
-            <input className={inputClass} value={licence} onChange={(e) => setLicence(e.target.value)} />
+            <input
+              className={inputClass}
+              value={licence}
+              onChange={(e) => setLicence(e.target.value)}
+            />
           </Field>
           <Field label="Rights end (optional)">
             <input
@@ -247,7 +255,10 @@ export function GenerateDialog({
             onChange={(e) => setDescription(e.target.value)}
           />
         </Field>
-        <Field label="Look (optional)" hint="Shared style words, e.g. soft luxury, muted warm tones, 35mm film">
+        <Field
+          label="Look (optional)"
+          hint="Shared style words, e.g. soft luxury, muted warm tones, 35mm film"
+        >
           <input className={inputClass} value={style} onChange={(e) => setStyle(e.target.value)} />
         </Field>
         <Field label="Tags" hint="So it can be found and reused later.">
@@ -262,7 +273,11 @@ export function GenerateDialog({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={submit} disabled={busy || description.trim().length < 3}>
+          <Button
+            variant="primary"
+            onClick={submit}
+            disabled={busy || description.trim().length < 3}
+          >
             {busy ? 'Making…' : 'Make it'}
           </Button>
         </div>

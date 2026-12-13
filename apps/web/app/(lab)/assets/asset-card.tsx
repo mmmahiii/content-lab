@@ -55,7 +55,8 @@ export function AssetPreview({
     >
       <Icon className="h-5 w-5 text-fg-subtle" />
       <p className={`${large ? 'text-xl' : 'line-clamp-6 text-sm'} font-semibold leading-snug`}>
-        {asset.attrs.text ?? (asset.attrs.spec ? JSON.stringify(asset.attrs.spec, null, 2) : asset.title)}
+        {asset.attrs.text ??
+          (asset.attrs.spec ? JSON.stringify(asset.attrs.spec, null, 2) : asset.title)}
       </p>
     </div>
   );

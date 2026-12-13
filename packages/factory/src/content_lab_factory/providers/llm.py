@@ -1,0 +1,145 @@
+"""Claude for planning and reading pages, metered against the spend cap.
+
+"AI plans, code polices": every call returns a Pydantic model validated by the SDK, and the
+callers then check it with deterministic rules before anything is trusted.
+"""
+
+from __future__ import annotations
+
+import base64
+import mimetypes
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
+
+from content_lab_factory.spend import SpendGuard, llm_cost_usd
+
+T = TypeVar("T", bound=BaseModel)
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
+class WriterUnavailable(RuntimeError):
+    """No Claude credentials, or the provider failed; callers fall back to drafts."""
+
+
+class ClaudeWriter:
+    def __init__(
+        self,
+        *,
+        spend: SpendGuard,
+        model: str,
+        enabled: bool,
+        client: Any | None = None,
+    ) -> None:
+        self.spend = spend
+        self.model = model
+        self.enabled = enabled or client is not None
+        self._client = client
+
+    @property
+    def client(self) -> Any:
+        if self._client is None:
+            import anthropic
+
+            self._client = anthropic.Anthropic(timeout=180.0, max_retries=2)
+        return self._client
+
+    def estimate_gbp(self, *, input_tokens: int, output_tokens: int) -> float:
+        return self.spend.to_gbp(
+            llm_cost_usd(self.model, input_tokens=input_tokens, output_tokens=output_tokens)
+        )
+
+    def structured(
+        self,
+        *,
+        purpose: str,
+        system: str,
+        prompt: str,
+        output: type[T],
+        images: Sequence[Path] = (),
+        subject: str | None = None,
+        max_tokens: int = 8000,
+        effort: str = "medium",
+        estimate_input_tokens: int = 6000,
+    ) -> T:
+        if not self.enabled:
+            raise WriterUnavailable("no Claude key configured")
+        self.spend.authorize(
+            provider="anthropic",
+            model=self.model,
+            purpose=purpose,
+            estimate_gbp=self.estimate_gbp(
+                input_tokens=estimate_input_tokens + 1600 * len(images),
+                output_tokens=max_tokens // 2,
+            ),
+            subject=subject,
+        )
+        content: list[dict[str, Any]] = [_image_block(p) for p in images[:20]]
+        content.append({"type": "text", "text": prompt})
+        import anthropic
+
+        try:
+            response = self.client.beta.messages.parse(
+                model=self.model,
+                max_tokens=max_tokens,
+                system=system,
+                messages=[{"role": "user", "content": content}],
+                output_format=output,
+                output_config={"effort": effort},
+                betas=[FALLBACK_BETA],
+                fallbacks="default",
+            )
+        except anthropic.AnthropicError as exc:
+            self.spend.record(
+                provider="anthropic",
+                model=self.model,
+                purpose=purpose,
+                cost_usd=0.0,
+                subject=subject,
+                status="failed",
+            )
+            raise WriterUnavailable(f"Claude call failed: {exc}") from exc
+        usage = getattr(response, "usage", None)
+        tokens = {
+            "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
+            "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
+            "cache_read_tokens": int(getattr(usage, "cache_read_input_tokens", 0) or 0),
+            "cache_write_tokens": int(getattr(usage, "cache_creation_input_tokens", 0) or 0),
+        }
+        model_used = str(getattr(response, "model", None) or self.model)
+        self.spend.record(
+            provider="anthropic",
+            model=model_used,
+            purpose=purpose,
+            cost_usd=llm_cost_usd(model_used, **tokens),
+            units=tokens,
+            subject=subject,
+        )
+        if getattr(response, "stop_reason", None) == "refusal":
+            raise WriterUnavailable("Claude declined this request")
+        parsed = getattr(response, "parsed_output", None)
+        if parsed is None:
+            raise WriterUnavailable("Claude returned no usable answer")
+        return parsed  # type: ignore[no-any-return]
+
+
+def _image_block(path: Path) -> dict[str, Any]:
+    from PIL import Image
+
+    mime = mimetypes.guess_type(path.name)[0] or "image/png"
+    data = path.read_bytes()
+    if mime not in ("image/png", "image/jpeg", "image/webp", "image/gif") or len(data) > 4_500_000:
+        import io
+
+        with Image.open(path) as img:
+            img = img.convert("RGB")
+            img.thumbnail((1568, 1568))
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=85)
+        data, mime = buf.getvalue(), "image/jpeg"
+    return {
+        "type": "image",
+        "source": {"type": "base64", "media_type": mime, "data": base64.b64encode(data).decode()},
+    }

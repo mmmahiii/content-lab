@@ -5,7 +5,15 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardTitle, Notice, PageHeader, Pill, Skeleton, inputClass } from '@/components/lab/ui';
+import {
+  Card,
+  CardTitle,
+  Notice,
+  PageHeader,
+  Pill,
+  Skeleton,
+  inputClass,
+} from '@/components/lab/ui';
 import { useToast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
 import {
@@ -31,7 +39,8 @@ export function describeEvent(event: ActivityEvent): string {
     case 'created':
       return `${event.subject} added${d.made_by && d.made_by !== 'upload' ? ` (made by ${d.made_by})` : ''}`;
     case 'updated':
-      if (d.status) return `${event.subject} marked ${String(d.status) === 'draft' ? 'for review' : d.status}`;
+      if (d.status)
+        return `${event.subject} marked ${String(d.status) === 'draft' ? 'for review' : d.status}`;
       return `${event.subject} edited`;
     case 'new_version':
       return `${event.subject} got version ${d.version}`;
@@ -41,6 +50,18 @@ export function describeEvent(event: ActivityEvent): string {
       return 'Everything paused';
     case 'resumed':
       return 'Everything resumed';
+    case 'queued':
+      return `${event.subject} queued`;
+    case 'made':
+      return `${event.subject} ${d.status === 'failed' ? 'made but failed a check' : 'ready for review'}`;
+    case 'plan_rejected':
+      return `${event.subject} plan broke a template rule`;
+    case 'failed':
+      return `${event.subject} failed`;
+    case 'approved':
+      return `${event.subject} approved`;
+    case 'killed':
+      return `${event.subject} killed`;
     case 'cap_changed':
       return `Monthly cap set to ${gbp(Number(d.cap_gbp))}`;
     default:
@@ -74,7 +95,9 @@ function SpendCard({ spend, onChange }: { spend: SpendStatus; onChange: () => vo
       <CardTitle hint={month}>Spend this month</CardTitle>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="text-4xl font-bold tabular-nums tracking-tight">{gbp(spend.spent_gbp)}</div>
+          <div className="text-4xl font-bold tabular-nums tracking-tight">
+            {gbp(spend.spent_gbp)}
+          </div>
           <div className="mt-1 text-sm text-fg-muted">
             of your {gbp(spend.cap_gbp, 0)} cap · {gbp(spend.remaining_gbp)} left
           </div>
@@ -109,13 +132,18 @@ function SpendCard({ spend, onChange }: { spend: SpendStatus; onChange: () => vo
         aria-valuemax={100}
       >
         <div
-          className={cn('h-full rounded-full', pct >= 90 ? 'bg-danger' : pct >= 70 ? 'bg-accent' : 'bg-signal')}
+          className={cn(
+            'h-full rounded-full',
+            pct >= 90 ? 'bg-danger' : pct >= 70 ? 'bg-accent' : 'bg-signal',
+          )}
           style={{ width: `${Math.max(pct, 1)}%` }}
         />
       </div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-fg-subtle">
         <span>{spend.calls} paid calls</span>
-        {spend.blocked_calls ? <span className="text-accent">{spend.blocked_calls} stopped by the cap or pause</span> : null}
+        {spend.blocked_calls ? (
+          <span className="text-accent">{spend.blocked_calls} stopped by the cap or pause</span>
+        ) : null}
         <span>Paid calls stop automatically at the cap.</span>
       </div>
     </Card>
@@ -194,7 +222,10 @@ export function ControlPanel() {
                     />
                     <div>
                       <div className="text-sm font-semibold">
-                        {label} <Pill tone={cap.real ? 'approved' : 'draft'}>{cap.real ? 'On' : 'Stand-in'}</Pill>
+                        {label}{' '}
+                        <Pill tone={cap.real ? 'approved' : 'draft'}>
+                          {cap.real ? 'On' : 'Stand-in'}
+                        </Pill>
                       </div>
                       <p className="text-xs text-fg-muted">{cap.note}</p>
                     </div>
@@ -203,7 +234,22 @@ export function ControlPanel() {
               </ul>
             </Card>
           </div>
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <Card>
+              <CardTitle>Reels</CardTitle>
+              <div className="text-3xl font-bold tabular-nums">{data.reels.ready ?? 0}</div>
+              <div className="text-sm text-fg-muted">waiting for you to approve or kill</div>
+              <div className="mt-2 text-xs text-fg-subtle">
+                {data.reels.approved ?? 0} approved · {data.reels.posted ?? 0} posted ·{' '}
+                {data.reels.killed ?? 0} killed
+              </div>
+              <Link
+                href="/reels"
+                className="mt-4 inline-flex text-sm font-semibold text-accent hover:underline"
+              >
+                Open reels →
+              </Link>
+            </Card>
             <Card>
               <CardTitle>Asset bank</CardTitle>
               <div className="text-3xl font-bold tabular-nums">{data.assets.approved}</div>
@@ -216,7 +262,10 @@ export function ControlPanel() {
                   {data.assets.waiting_for_review} waiting for your review →
                 </Link>
               ) : (
-                <Link href="/assets" className="mt-4 inline-flex text-sm font-semibold text-fg-muted hover:text-fg">
+                <Link
+                  href="/assets"
+                  className="mt-4 inline-flex text-sm font-semibold text-fg-muted hover:text-fg"
+                >
                   Open the asset bank →
                 </Link>
               )}
@@ -251,7 +300,9 @@ export function ControlPanel() {
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-fg-muted">Nothing yet. Add your first parts in the asset bank.</p>
+                <p className="text-sm text-fg-muted">
+                  Nothing yet. Add your first parts in the asset bank.
+                </p>
               )}
             </Card>
           </div>

@@ -1,0 +1,185 @@
+"""What a reel template says: the shape of a reel type, defined once and made in bulk.
+
+Templates are open-ended data, not code: any reel type is a list of beats, each with its
+on-screen text role and the kind of shot under it, plus text, sound and caption rules. A
+new reel type is added by writing a new template, never by changing the factory.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from content_lab_factory.render.camera import MOVES
+
+ShotRoute = Literal["scene_still", "composite", "background_only"]
+TextRole = Literal["hook", "line", "reveal", "cta", "none"]
+
+
+class ShotSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    route: ShotRoute = Field(
+        default="scene_still",
+        description=(
+            "scene_still: one finished still of the cast in a place; composite: a background "
+            "with character cut-outs placed by code; background_only: a place with no people."
+        ),
+    )
+    setting_hint: str = Field(default="", max_length=160, description="Kind of place for this shot")
+    cast_roles: list[str] = Field(
+        default_factory=list, max_length=4, description="Which cast roles appear"
+    )
+    action_hint: str = Field(default="", max_length=200, description="What happens / the pose")
+    cameras: list[str] = Field(default_factory=lambda: ["push_in", "handheld"], max_length=7)
+
+    @model_validator(mode="after")
+    def _cameras(self) -> ShotSpec:
+        self.cameras = [c for c in self.cameras if c in MOVES] or ["push_in"]
+        return self
+
+
+class BeatSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: str = Field(min_length=1, max_length=40, description="hook, build, reveal, payoff, cta…")
+    seconds: float = Field(ge=0.8, le=15)
+    text: TextRole = "line"
+    text_hint: str = Field(
+        default="", max_length=200, description="What the on-screen text does here"
+    )
+    shot: ShotSpec = Field(default_factory=ShotSpec)
+
+
+class TextSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    look: Literal["serif", "sans", "boxed"] = "serif"
+    position: Literal["upper", "center", "lower"] = "center"
+    size: Literal["s", "m", "l"] = "m"
+    case: Literal["as_written", "lower", "upper"] = "as_written"
+    max_words_hook: int = Field(default=12, ge=3, le=25)
+    max_words_line: int = Field(default=16, ge=3, le=30)
+
+
+class SoundSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["music", "none"] = "music"
+    mood: str = Field(default="soft romantic", max_length=80)
+    note: str = Field(
+        default="", max_length=200, description="e.g. 'swap in a trending sound when posting'"
+    )
+
+
+class CaptionSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    variants: int = Field(default=3, ge=1, le=5)
+    length: Literal["one_line", "short", "medium"] = "short"
+    hashtags_min: int = Field(default=3, ge=0, le=5)
+    hashtags_max: int = Field(default=5, ge=0, le=5)
+    cta: str = Field(default="", max_length=120, description="Closing ask: save, share, tag…")
+    pinned_comment: bool = True
+
+
+class CastRole(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: str = Field(min_length=1, max_length=40)
+    description: str = Field(default="", max_length=240)
+
+
+class TemplateSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reel_type: str = Field(min_length=2, max_length=120)
+    summary: str = Field(default="", max_length=500)
+    hook_style: str = Field(default="", max_length=200)
+    visual_style: str = Field(default="", max_length=240)
+    grade: Literal["", "warm", "golden", "cool", "muted", "film", "night"] = ""
+    grain: float = Field(default=0.0, ge=0, le=0.12)
+    cast: list[CastRole] = Field(default_factory=list, max_length=6)
+    beats: list[BeatSpec] = Field(min_length=1, max_length=10)
+    text: TextSpec = Field(default_factory=TextSpec)
+    sound: SoundSpec = Field(default_factory=SoundSpec)
+    caption: CaptionSpec = Field(default_factory=CaptionSpec)
+    min_seconds: float = Field(default=6, ge=3, le=90)
+    max_seconds: float = Field(default=14, ge=3, le=90)
+    avoid: list[str] = Field(
+        default_factory=list, max_length=20, description="Words/ideas never to use"
+    )
+
+    @model_validator(mode="after")
+    def _bounds(self) -> TemplateSpec:
+        if self.max_seconds < self.min_seconds:
+            self.min_seconds, self.max_seconds = self.max_seconds, self.min_seconds
+        self.caption.hashtags_max = max(self.caption.hashtags_max, self.caption.hashtags_min)
+        return self
+
+    @property
+    def target_seconds(self) -> float:
+        return sum(b.seconds for b in self.beats)
+
+
+SOFT_LUXURY_POV = TemplateSpec(
+    reel_type="Soft-luxury couple POV, secret hook",
+    summary=(
+        "A quiet, aspirational couple moment told as POV text over still scenes. The first line "
+        "is framed as a secret the viewer is let in on; the next lines build it; the last beat "
+        "pays it off softly. Recurring couple, static luxurious places, slow camera."
+    ),
+    hook_style="framed as a secret or something only she knows (e.g. 'he doesn't know I…')",
+    visual_style="soft luxury, muted warm tones, natural window light, quiet expensive interiors",
+    grade="warm",
+    grain=0.04,
+    cast=[
+        CastRole(role="girlfriend", description="the POV narrator; quiet, fashionable"),
+        CastRole(role="boyfriend", description="soft-luxury boyfriend; calm, attentive"),
+    ],
+    beats=[
+        BeatSpec(
+            role="hook",
+            seconds=3.0,
+            text="hook",
+            text_hint="The secret, in her voice, under 12 words",
+            shot=ShotSpec(
+                route="scene_still",
+                setting_hint="luxury apartment or hotel",
+                cast_roles=["girlfriend", "boyfriend"],
+                action_hint="candid moment, one of them looking away",
+                cameras=["push_in", "handheld"],
+            ),
+        ),
+        BeatSpec(
+            role="build",
+            seconds=3.0,
+            text="line",
+            text_hint="What it means / what happened next",
+            shot=ShotSpec(
+                route="scene_still",
+                setting_hint="same world: restaurant, car, balcony",
+                cast_roles=["boyfriend"],
+                action_hint="a small gesture of care",
+                cameras=["pan_left", "pan_right", "handheld"],
+            ),
+        ),
+        BeatSpec(
+            role="payoff",
+            seconds=3.5,
+            text="reveal",
+            text_hint="Soft payoff that makes people tag their partner",
+            shot=ShotSpec(
+                route="scene_still",
+                setting_hint="intimate, warm light",
+                cast_roles=["girlfriend", "boyfriend"],
+                action_hint="together, close, not looking at camera",
+                cameras=["pull_out", "drift_up"],
+            ),
+        ),
+    ],
+    text=TextSpec(look="serif", position="center", size="m"),
+    sound=SoundSpec(
+        mode="music",
+        mood="soft romantic",
+        note="Swap in a trending soft sound when posting if one fits.",
+    ),
+    caption=CaptionSpec(variants=3, length="short", hashtags_min=3, hashtags_max=5, cta="tag him"),
+    min_seconds=7,
+    max_seconds=13,
+    avoid=["cheating", "toxic", "jealous", "red flag"],
+)

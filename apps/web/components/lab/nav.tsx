@@ -1,6 +1,6 @@
 'use client';
 
-import { Boxes, Clapperboard, Gauge, Sparkles } from 'lucide-react';
+import { Boxes, Clapperboard, Film, Gauge, LayoutTemplate, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
@@ -8,6 +8,8 @@ import { cn } from '@/lib/cn';
 
 const ITEMS = [
   { href: '/', label: 'Control panel', icon: Gauge },
+  { href: '/reels', label: 'Reels', icon: Film },
+  { href: '/templates', label: 'Templates', icon: LayoutTemplate },
   { href: '/assets', label: 'Asset bank', icon: Boxes },
 ] as const;
 
