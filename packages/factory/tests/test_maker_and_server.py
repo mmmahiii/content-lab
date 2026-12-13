@@ -142,3 +142,17 @@ def test_server_flow(client, image_file):
     assert free.status_code == 201
     assert client.get("/spend").json()["status"]["calls"] == 0
     assert client.get("/assets/NOPE_1").status_code == 404
+
+
+def test_reuse_check_knows_when_nothing_can_be_made(config, monkeypatch):
+    f = Factory.build(config, image_provider=_PricedFake())
+    monkeypatch.setattr(server, "factory", lambda: f)
+    client = TestClient(server.app)
+    # Music can't be generated, so an empty bank means "nothing", not "make one".
+    assert client.post("/assets/resolve", json={"kind": "music"}).json()["decision"] == "none"
+    assert (
+        client.post("/assets/resolve", json={"kind": "background"}).json()["decision"] == "create"
+    )
+    client.put("/settings", json={"paused": True})
+    assert client.post("/assets/resolve", json={"kind": "background"}).json()["decision"] == "none"
+    assert f.spend.status().calls == 0

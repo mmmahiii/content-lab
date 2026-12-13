@@ -9,6 +9,9 @@ are the source of truth.
 
 from __future__ import annotations
 
+import threading
+import time
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -97,6 +100,33 @@ class SpendGuard:
         self.usd_to_gbp = usd_to_gbp
         self.default_cap_gbp = default_cap_gbp
         self.tz = ZoneInfo(tz)
+        # Estimates of paid calls that are running right now, so overlapping calls can't
+        # all pass against the same remaining budget. Released by record() or release().
+        self._lock = threading.Lock()
+        self._reserved: dict[str, tuple[float, float]] = {}  # token -> (gbp, expires)
+
+    RESERVATION_TTL_S = 15 * 60
+
+    def reserved_gbp(self) -> float:
+        now = time.monotonic()
+        for token in [t for t, (_gbp, exp) in self._reserved.items() if exp < now]:
+            self._reserved.pop(token, None)
+        return sum(gbp for gbp, _exp in self._reserved.values())
+
+    def would_allow(self, estimate_gbp: float) -> bool:
+        """Whether a call of this estimate would pass right now (checks only, spends nothing)."""
+
+        with self._lock:
+            status = self.status()
+            return (
+                not status.paused
+                and status.spent_gbp + self.reserved_gbp() + estimate_gbp <= status.cap_gbp
+            )
+
+    def release(self, reservation: str | None) -> None:
+        if reservation:
+            with self._lock:
+                self._reserved.pop(reservation, None)
 
     def month(self, at: datetime | None = None) -> str:
         return (at or datetime.now(UTC)).astimezone(self.tz).strftime("%Y-%m")
@@ -149,23 +179,30 @@ class SpendGuard:
         purpose: str,
         estimate_gbp: float,
         subject: str | None = None,
-    ) -> None:
-        """Raise :class:`SpendBlocked` (and log it) if this call must not run."""
+    ) -> str:
+        """Reserve the estimate and return a reservation token, or raise
+        :class:`SpendBlocked` (and log it) if this call must not run. Pass the token to
+        :meth:`record` (or :meth:`release`) when the call ends."""
 
-        status = self.status()
-        reason: str | None = None
-        if status.paused:
-            reason = "paused"
-            message = "Everything is paused from the control panel, so no paid calls run."
-        elif status.spent_gbp + estimate_gbp > status.cap_gbp:
-            reason = "cap"
-            message = (
-                f"This month's £{status.cap_gbp:.2f} cap is reached "
-                f"(£{status.spent_gbp:.2f} spent), so paid calls are stopped until next month "
-                "or until the cap is raised."
-            )
-        if reason is None:
-            return
+        with self._lock:
+            status = self.status()
+            reserved = self.reserved_gbp()
+            reason: str | None = None
+            if status.paused:
+                reason = "paused"
+                message = "Everything is paused from the control panel, so no paid calls run."
+            elif status.spent_gbp + reserved + estimate_gbp > status.cap_gbp:
+                reason = "cap"
+                message = (
+                    f"This month's £{status.cap_gbp:.2f} cap is reached "
+                    f"(£{status.spent_gbp:.2f} spent"
+                    + (f", £{reserved:.2f} in calls still running" if reserved else "")
+                    + "), so paid calls are stopped until next month or until the cap is raised."
+                )
+            if reason is None:
+                token = uuid.uuid4().hex
+                self._reserved[token] = (estimate_gbp, time.monotonic() + self.RESERVATION_TTL_S)
+                return token
         self._insert(
             provider=provider,
             model=model,
@@ -187,17 +224,20 @@ class SpendGuard:
         units: dict[str, Any] | None = None,
         subject: str | None = None,
         status: str = "ok",
+        reservation: str | None = None,
     ) -> float:
         cost_gbp = self.to_gbp(cost_usd)
-        self._insert(
-            provider=provider,
-            model=model,
-            purpose=purpose,
-            cost_gbp=cost_gbp,
-            units={**(units or {}), "cost_usd": round(cost_usd, 6)},
-            subject=subject,
-            status=status,
-        )
+        with self._lock:
+            self._reserved.pop(reservation or "", None)
+            self._insert(
+                provider=provider,
+                model=model,
+                purpose=purpose,
+                cost_gbp=cost_gbp,
+                units={**(units or {}), "cost_usd": round(cost_usd, 6)},
+                subject=subject,
+                status=status,
+            )
         return cost_gbp
 
     def _insert(

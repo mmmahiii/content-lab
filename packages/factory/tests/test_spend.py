@@ -38,3 +38,18 @@ def test_spend_by_subject(factory):
     factory.spend.record(provider="x", model="m", purpose="a", cost_usd=1, subject="REEL_0001")
     factory.spend.record(provider="x", model="m", purpose="b", cost_usd=1, subject="REEL_0001")
     assert factory.spend.spent_on("REEL_0001") == pytest.approx(1.58)
+
+
+def test_overlapping_calls_reserve_their_estimate(factory):
+    from content_lab_factory.spend import SpendBlocked
+
+    spend = factory.spend
+    spend.set_cap(1.0)
+    first = spend.authorize(provider="x", model="m", purpose="p", estimate_gbp=0.75)
+    with pytest.raises(SpendBlocked):  # the first call is still running
+        spend.authorize(provider="x", model="m", purpose="p", estimate_gbp=0.75)
+    assert not spend.would_allow(0.75)
+    spend.record(provider="x", model="m", purpose="p", cost_usd=0.0, reservation=first)
+    second = spend.authorize(provider="x", model="m", purpose="p", estimate_gbp=0.75)
+    spend.release(second)
+    assert spend.would_allow(0.75) and spend.reserved_gbp() == 0

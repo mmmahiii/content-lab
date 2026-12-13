@@ -195,6 +195,15 @@ class AssetBank:
         provenance: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         asset = self.require(asset_id)
+        spec_kind = get_kind(asset["kind"])
+        if spec_kind.media not in ("image", "video", "audio"):
+            raise AssetError(f"a {spec_kind.label.lower()} has no file to replace")
+        actual = media_type_for(file)
+        if actual != spec_kind.media:
+            raise AssetError(
+                f"a {spec_kind.label.lower()} must be {spec_kind.media}, got {actual} "
+                f"({file.suffix or 'no extension'})"
+            )
         version = int(asset["current_version"]) + 1
         dest = self.asset_dir(asset_id) / f"v{version}{file.suffix.lower()}"
         dest.parent.mkdir(parents=True, exist_ok=True)

@@ -76,3 +76,14 @@ def test_compatibility(factory, image_file):
     assert bank.compatibility_for(o["id"]) == {a["id"]: 0.8}
     with pytest.raises(AssetError):
         bank.set_compatibility(a["id"], a["id"], 1)
+
+
+def test_new_version_must_match_the_kind(factory, image_file, tmp_path):
+    from content_lab_factory.assets.bank import AssetError
+
+    bg = factory.bank.create(kind="background", title="Room", file=image_file())
+    text = tmp_path / "replacement.txt"
+    text.write_text("not a picture")
+    with pytest.raises(AssetError):
+        factory.bank.add_version(bg["id"], text)
+    assert factory.bank.require(bg["id"])["current_version"] == 1

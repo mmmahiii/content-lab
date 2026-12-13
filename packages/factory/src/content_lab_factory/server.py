@@ -279,7 +279,11 @@ async def new_version(
         path = Path(tmp) / f"upload{Path(file.filename or '').suffix.lower()[:8]}"
         with path.open("wb") as out:
             shutil.copyfileobj(file.file, out)
-        return _public(await run_in_threadpool(f.bank.add_version, asset_id, path, note=note))
+        try:
+            asset = await run_in_threadpool(f.bank.add_version, asset_id, path, note=note)
+        except AssetError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _public(asset)
 
 
 @app.get("/assets/{asset_id}/file")
@@ -381,7 +385,9 @@ def resolve_preview(body: ResolveIn) -> dict[str, Any]:
             cast_ids=body.cast_ids,
             page_id=body.page_id,
         ),
-        can_create=body.can_create,
+        can_create=body.can_create
+        and body.kind in MAKEABLE
+        and (f.maker.is_placeholder or f.spend.would_allow(f.maker.estimate_gbp(1))),
     )
     return resolution.as_dict()
 

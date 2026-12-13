@@ -134,8 +134,9 @@ class AssetMaker:
             has_references=bool(refs),
         )
         free = self.is_placeholder
+        reservation = None
         if not free:
-            self.spend.authorize(
+            reservation = self.spend.authorize(
                 provider=self.provider.name,
                 model=self.provider.model,
                 purpose=purpose,
@@ -159,7 +160,11 @@ class AssetMaker:
                 cost_usd=0.0,
                 subject=subject,
                 status="failed",
+                reservation=reservation,
             )
+            raise
+        except BaseException:
+            self.spend.release(reservation)
             raise
         png = image.png
         flags = set(extra_flags)
@@ -177,6 +182,7 @@ class AssetMaker:
                 cost_usd=image.cost_usd,
                 units={"images": 1},
                 subject=subject,
+                reservation=reservation,
             )
         return self._save(
             kind=kind,

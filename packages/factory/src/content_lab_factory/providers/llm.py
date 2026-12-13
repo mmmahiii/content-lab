@@ -66,7 +66,7 @@ class ClaudeWriter:
     ) -> T:
         if not self.enabled:
             raise WriterUnavailable("no Claude key configured")
-        self.spend.authorize(
+        reservation = self.spend.authorize(
             provider="anthropic",
             model=self.model,
             purpose=purpose,
@@ -91,7 +91,10 @@ class ClaudeWriter:
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
             )
-        except anthropic.AnthropicError as exc:
+        except BaseException as exc:
+            if not isinstance(exc, anthropic.AnthropicError):
+                self.spend.release(reservation)
+                raise
             self.spend.record(
                 provider="anthropic",
                 model=self.model,
@@ -99,6 +102,7 @@ class ClaudeWriter:
                 cost_usd=0.0,
                 subject=subject,
                 status="failed",
+                reservation=reservation,
             )
             raise WriterUnavailable(f"Claude call failed: {exc}") from exc
         usage = getattr(response, "usage", None)
@@ -116,6 +120,7 @@ class ClaudeWriter:
             cost_usd=llm_cost_usd(model_used, **tokens),
             units=tokens,
             subject=subject,
+            reservation=reservation,
         )
         if getattr(response, "stop_reason", None) == "refusal":
             raise WriterUnavailable("Claude declined this request")
