@@ -59,6 +59,8 @@ export interface RemotionApi {
     colorSpace?: 'bt709';
     timeoutInMilliseconds?: number;
     onProgress?: (progress: { progress: number }) => void;
+    /** Remotion company licence key (remotion.pro); null = free licence (teams of up to 3). */
+    licenseKey?: string | null;
   }): Promise<unknown>;
 }
 
@@ -82,6 +84,8 @@ export interface RenderQuickReelOptions {
   entryPoint?: string;
   browserExecutable?: string | null;
   concurrency?: number | null;
+  /** Remotion licence key; defaults to `remotionLicenseKey()` (env `REMOTION_LICENSE_KEY`). */
+  licenseKey?: string | null;
   onProgress?: (progress: number) => void;
   remotion?: RemotionApi;
 }
@@ -95,6 +99,25 @@ export interface RenderQuickReelResult {
   width: number;
   height: number;
   renderMs: number;
+}
+
+/**
+ * Remotion licence key for server renders, from `REMOTION_LICENSE_KEY`.
+ *
+ * Remotion is free for individuals and companies of up to 3 people; larger companies need a
+ * company licence (https://remotion.pro), whose key is passed to `renderMedia` so renders are
+ * counted against it. Unset or blank = the free licence. A value that does not look like a key
+ * is rejected here rather than silently sent.
+ */
+export function remotionLicenseKey(
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const raw = env.REMOTION_LICENSE_KEY?.trim();
+  if (!raw) return null;
+  if (!/^[A-Za-z0-9_-]{8,256}$/.test(raw)) {
+    throw new Error('REMOTION_LICENSE_KEY must be the key from remotion.pro (letters, digits, _ or -)');
+  }
+  return raw;
 }
 
 /** Stable id for a timeline: identical props render to the identical file. */
@@ -268,6 +291,7 @@ export async function renderQuickReel(
     pixelFormat: 'yuv420p',
     colorSpace: 'bt709',
     timeoutInMilliseconds: 60_000,
+    licenseKey: options.licenseKey !== undefined ? options.licenseKey : remotionLicenseKey(),
     onProgress: ({ progress }) => options.onProgress?.(progress),
   });
   console.info(
