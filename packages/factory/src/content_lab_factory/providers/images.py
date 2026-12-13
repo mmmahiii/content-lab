@@ -72,6 +72,12 @@ class GeminiImageProvider:
     def estimate_usd(self, count: int = 1) -> float:
         return image_cost_usd(self.model, count)
 
+    def check(self) -> str:
+        """A free call that proves the key works and the image model exists."""
+
+        info = self.client.models.get(model=self.model)
+        return str(getattr(info, "display_name", None) or getattr(info, "name", self.model))
+
     def generate(
         self,
         prompt: str,

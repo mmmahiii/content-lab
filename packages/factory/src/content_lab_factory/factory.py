@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+from contextlib import suppress
+from dataclasses import dataclass, replace
 from typing import Any
 
 from content_lab_factory.assets.bank import AssetBank
@@ -10,6 +12,7 @@ from content_lab_factory.assets.maker import AssetMaker
 from content_lab_factory.assets.resolve import AssetResolver
 from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database
+from content_lab_factory.keys import KeyStore
 from content_lab_factory.pilot.pages import PageStore
 from content_lab_factory.pilot.schedule import Pilot
 from content_lab_factory.providers.images import ImageProvider, build_image_provider
@@ -32,6 +35,9 @@ class Factory:
     line: ReelLine
     pages: PageStore
     pilot: Pilot
+    keys: KeyStore
+    base_env: dict[str, str]
+    image_provider_fixed: bool = False
 
     @classmethod
     def build(
@@ -40,8 +46,12 @@ class Factory:
         *,
         image_provider: ImageProvider | None = None,
         llm_client: Any | None = None,
+        resume: bool = True,
     ) -> Factory:
         config = config or FactoryConfig.from_env()
+        keys = KeyStore(config.data_dir)
+        base_env = dict(config.env)
+        config = replace(config, env=keys.merged_env(config.env))
         config.files_dir.mkdir(parents=True, exist_ok=True)
         db = Database(config.db_path)
         spend = SpendGuard(
@@ -57,7 +67,11 @@ class Factory:
         resolver = AssetResolver(bank)
         maker = AssetMaker(db=db, bank=bank, provider=provider, spend=spend)
         writer = ClaudeWriter(
-            spend=spend, model=config.llm_model, enabled=config.has_anthropic, client=llm_client
+            spend=spend,
+            model=config.llm_model,
+            enabled=config.has_anthropic,
+            client=llm_client,
+            api_key=config.env.get("ANTHROPIC_API_KEY") or None,
         )
         templates = TemplateStore(db)
         templates.ensure_starters()
@@ -70,6 +84,7 @@ class Factory:
             writer=writer,
             templates=templates,
         )
+        line.resume_interrupted(run=resume)
         pages = PageStore(db=db, files_dir=config.files_dir, writer=writer, bank=bank, maker=maker)
         pilot = Pilot(db=db, pages=pages, line=line, tz=config.timezone)
         return cls(
@@ -84,7 +99,29 @@ class Factory:
             line=line,
             pages=pages,
             pilot=pilot,
+            keys=keys,
+            base_env=base_env,
+            image_provider_fixed=image_provider is not None,
         )
+
+    def apply_keys(self) -> None:
+        """Pick up keys saved in Settings straight away (no restart)."""
+
+        env = self.keys.merged_env(self.base_env)
+        self.config = replace(self.config, env=env)
+        self.line.config = self.config
+        self.writer.use_key(env.get("ANTHROPIC_API_KEY") or None, enabled=self.config.has_anthropic)
+        if not self.image_provider_fixed:
+            self.maker.provider = build_image_provider(self.config)
+        # Quick Reel reads its Claude key from the process environment.
+        if env.get("ANTHROPIC_API_KEY"):
+            os.environ["ANTHROPIC_API_KEY"] = env["ANTHROPIC_API_KEY"]
+        else:
+            os.environ.pop("ANTHROPIC_API_KEY", None)
+        with suppress(Exception):  # Quick Reel is optional
+            from content_lab_quick_reel import server as quick_reel
+
+            quick_reel._llm.cache_clear()
 
     def capabilities(self) -> dict[str, Any]:
         """What works right now, in plain words for the control panel."""
@@ -95,7 +132,7 @@ class Factory:
                 "model": self.maker.provider.model,
                 "real": not self.maker.is_placeholder,
                 "note": (
-                    "Free stand-in images (marked as placeholders). Add a Gemini key to make"
+                    "Free stand-in images (marked as placeholders). Add a Gemini key in Settings to make"
                     " real backgrounds and cast."
                     if self.maker.is_placeholder
                     else f"Real images with {self.maker.provider.model}."
@@ -107,7 +144,7 @@ class Factory:
                 "note": (
                     f"Claude ({self.config.llm_model}) writes plans and reads your page."
                     if self.writer.enabled
-                    else "No Claude key yet: built-in drafts are used for plans and hooks."
+                    else "No Claude key yet (add one in Settings): built-in drafts are used for plans and hooks."
                 ),
             },
         }

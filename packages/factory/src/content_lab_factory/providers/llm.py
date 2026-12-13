@@ -32,18 +32,36 @@ class ClaudeWriter:
         model: str,
         enabled: bool,
         client: Any | None = None,
+        api_key: str | None = None,
     ) -> None:
         self.spend = spend
         self.model = model
         self.enabled = enabled or client is not None
         self._client = client
+        self._api_key = api_key
+
+    def use_key(self, api_key: str | None, *, enabled: bool) -> None:
+        """Switch to a newly saved key (or back to the environment's) without a restart."""
+
+        self._api_key = api_key
+        self._client = None
+        self.enabled = enabled
+
+    def check(self) -> str:
+        """A free call that proves the key works and can use the model. Returns the model."""
+
+        info = self.client.models.retrieve(self.model)
+        return str(getattr(info, "display_name", None) or getattr(info, "id", self.model))
 
     @property
     def client(self) -> Any:
         if self._client is None:
             import anthropic
 
-            self._client = anthropic.Anthropic(timeout=180.0, max_retries=2)
+            kwargs: dict[str, Any] = {"timeout": 180.0, "max_retries": 2}
+            if self._api_key:
+                kwargs["api_key"] = self._api_key
+            self._client = anthropic.Anthropic(**kwargs)
         return self._client
 
     def estimate_gbp(self, *, input_tokens: int, output_tokens: int) -> float:

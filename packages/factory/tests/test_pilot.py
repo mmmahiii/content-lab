@@ -141,6 +141,7 @@ def test_pilot_endpoints(factory, image_file, monkeypatch):
     assert client.post(f"/pages/{pid}/dna/approve").status_code == 409
     dna = client.post(f"/pages/{pid}/dna/extract").json()["dna"]
     dna["personas"] = [{"role": "girlfriend", "name": "Mila", "archetype": "x"}]
+    dna["niche"] = "Soft-luxury couples"
     assert client.put(f"/pages/{pid}/dna", json=dna).status_code == 200
     assert (
         client.post("/reels/batch", json={"template_id": "TPL_001", "page_id": pid}).status_code

@@ -72,6 +72,8 @@ export function describeEvent(event: ActivityEvent): string {
       return `${event.subject} Page DNA approved`;
     case 'reference_added':
       return `${event.subject} got a look reference`;
+    case 'keys_changed':
+      return 'API keys updated';
     case 'cap_changed':
       return `Monthly cap set to ${gbp(Number(d.cap_gbp))}`;
     default:
@@ -261,6 +263,14 @@ export function ControlPanel() {
                         </Pill>
                       </div>
                       <p className="text-xs text-fg-muted">{cap.note}</p>
+                      {!cap.real ? (
+                        <Link
+                          href="/settings"
+                          className="text-xs font-semibold text-accent hover:underline"
+                        >
+                          Add the key →
+                        </Link>
+                      ) : null}
                     </div>
                   </li>
                 ))}

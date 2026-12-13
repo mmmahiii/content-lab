@@ -19,7 +19,9 @@ The pilot loop: **Pages → @lovedripworld → Pilot → Make today's reels → 
 kill → post on Instagram → Mark posted → after 48h, Add numbers.**
 
 **Quick Reel** (the hook-first reel maker at `/make`) stays as its own tool. It is the seed
-of the plan's end-state product, interactive reel creation.
+of the plan's end-state product, interactive reel creation. On its last screen,
+**Save to @page's queue** puts the finished reel into today's pilot queue, with the same
+checks and posting package as a factory-made reel.
 
 The pre-reset repo is on the `archive/pre-reset` branch.
 
@@ -41,7 +43,9 @@ scripts/start.sh            # factory service on :8000 and the web app on :3000
 
 Then open http://127.0.0.1:3000.
 
-Keys (all optional; set them in the shell before `scripts/start.sh`):
+Keys (all optional). The easy way is the **Settings** screen: paste each key, and it is
+checked straight away and kept in `.content-lab/keys.json` (private to you). A saved key
+wins over the shell. You can also set them in the shell before `scripts/start.sh`:
 
 | Variable | What it turns on |
 |----------|------------------|

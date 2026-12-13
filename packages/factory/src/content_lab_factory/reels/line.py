@@ -15,9 +15,10 @@ import traceback
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from PIL import Image
 
@@ -105,7 +106,7 @@ class ReelLine:
             self.db.execute(
                 "INSERT INTO reels(id, page_id, template_id, status, for_date, created_at, updated_at)"
                 " VALUES (?, ?, ?, 'queued', ?, ?, ?)",
-                (reel_id, page_id, template_id, for_date or date.today().isoformat(), stamp, stamp),
+                (reel_id, page_id, template_id, for_date or self.today(), stamp, stamp),
             )
             self.db.log_event(reel_id, "queued", {"template_id": template_id, "page_id": page_id})
             ids.append(reel_id)
@@ -113,9 +114,33 @@ class ReelLine:
                 self._pool.submit(self._run_safely, reel_id)
         return ids
 
+    def today(self) -> str:
+        return datetime.now(UTC).astimezone(ZoneInfo(self.config.timezone)).date().isoformat()
+
+    def resume_interrupted(self, *, run: bool = True) -> list[str]:
+        """Reels left half-made when the app stopped go back in the queue (on start-up)."""
+
+        rows = self.db.all(
+            "SELECT id FROM reels WHERE status IN ('queued', 'planning', 'rendering')"
+            " ORDER BY created_at, id"
+        )
+        ids = [r["id"] for r in rows]
+        for reel_id in ids:
+            self._set(reel_id, status="queued")
+            self.db.log_event(reel_id, "resumed")
+            if run:
+                self._pool.submit(self._run_safely, reel_id)
+        return ids
+
     def _run_safely(self, reel_id: str) -> None:
         try:
             self.make(reel_id)
+        except SpendBlocked as exc:
+            self._set(reel_id, status="failed", error=str(exc))
+            self.db.log_event(reel_id, "failed", {"error": str(exc), "reason": exc.reason})
+        except ReelError as exc:
+            self._set(reel_id, status="failed", error=str(exc))
+            self.db.log_event(reel_id, "failed", {"error": str(exc)})
         except Exception as exc:  # noqa: BLE001 - recorded on the reel, never lost
             self._set(reel_id, status="failed", error=f"{type(exc).__name__}: {exc}")
             self.db.log_event(
@@ -325,8 +350,15 @@ class ReelLine:
             return False
         if self.maker.is_placeholder:
             return True
-        status = self.maker.spend.status()
-        return not status.paused and status.remaining_gbp >= self.maker.estimate_gbp(1)
+        return self.maker.spend.would_allow(self.maker.estimate_gbp(1))
+
+    def _why_no_new_pictures(self) -> str:
+        spend = self.maker.spend
+        if spend.paused:
+            return "everything is paused, so no new pictures can be made"
+        if not self.maker.is_placeholder and not spend.would_allow(self.maker.estimate_gbp(1)):
+            return "the monthly cap is reached, so no new pictures can be made"
+        return ""
 
     def _resolve_or_make(
         self,
@@ -483,7 +515,8 @@ class ReelLine:
         )
         decisions.append(bg.as_dict())
         if not bg.asset_id:
-            raise ReelError(f"no place available for the {planned.role} beat: {bg.reason}")
+            why = self._why_no_new_pictures() or bg.reason
+            raise ReelError(f"no place available for the {planned.role} beat: {why}")
         used.append(
             {
                 "asset_id": bg.asset_id,
@@ -745,8 +778,13 @@ class ReelLine:
             raise ReelError("this reel is still being made")
         if reel["status"] == "posted":
             raise ReelError("this reel is already posted")
-        if status == "approved" and reel["status"] == "failed":
+        blocked = any(
+            f.get("severity") == "blocker" for f in (reel.get("qa") or {}).get("findings", [])
+        ) or not reel.get("package_dir")
+        if status == "approved" and (reel["status"] == "failed" or blocked):
             raise ReelError("a reel that failed its checks can't be approved")
+        if status == "ready" and blocked:
+            status = "failed"  # undoing a kill puts a failed reel back as failed
         self._set(reel_id, status=status)
         self.db.log_event(reel_id, status, {"note": note} if note else {})
         return self.require(reel_id)

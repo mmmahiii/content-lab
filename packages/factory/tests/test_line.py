@@ -104,3 +104,62 @@ def test_reel_endpoints(factory, monkeypatch):
     )
     client.put("/settings", json={"paused": True})
     assert client.post("/reels/batch", json={"template_id": t["id"]}).status_code == 409
+
+
+def test_half_made_reels_resume_after_a_restart(factory, config):
+    from content_lab_factory.factory import Factory
+    from content_lab_factory.providers.images import PlaceholderImageProvider
+
+    t = _template(factory)
+    [reel_id] = factory.line.queue(template_id=t["id"], run=False)
+    factory.db.execute("UPDATE reels SET status = 'rendering' WHERE id = ?", (reel_id,))
+    again = Factory.build(config, image_provider=PlaceholderImageProvider(), resume=False)
+    assert again.line.require(reel_id)["status"] == "queued"
+    assert again.line.make(reel_id)["status"] == "ready"
+    again.db.close()
+
+
+def test_failed_reel_cannot_sneak_back_to_approval(factory):
+    import pytest
+
+    from content_lab_factory.reels.line import ReelError
+
+    t = _template(factory)
+    [reel_id] = factory.line.queue(template_id=t["id"], run=False)
+    factory.line.make(reel_id)
+    factory.db.execute(
+        "UPDATE reels SET status = 'failed', qa = ? WHERE id = ?",
+        ('{"findings": [{"check": "format", "severity": "blocker", "message": "x"}]}', reel_id),
+    )
+    factory.line.set_status(reel_id, "killed")
+    assert factory.line.set_status(reel_id, "ready")["status"] == "failed"
+    with pytest.raises(ReelError):
+        factory.line.set_status(reel_id, "approved")
+
+
+def test_reel_stops_cleanly_at_the_cap(config):
+    from content_lab_factory.factory import Factory
+    from content_lab_factory.providers.images import GeneratedImage, PlaceholderImageProvider
+
+    class Paid(PlaceholderImageProvider):
+        name = "fake-paid"
+        model = "gemini-3-pro-image"
+
+        def estimate_usd(self, count=1):
+            return 0.134 * count
+
+        def generate(self, prompt, **kw):
+            img = super().generate(prompt, **kw)
+            return GeneratedImage(png=img.png, provider=self.name, model=self.model, cost_usd=0.134)
+
+    f = Factory.build(config, image_provider=Paid())
+    f.spend.set_cap(0.15)  # room for one picture, not a whole reel
+    t = f.templates.create(name="Fast POV", spec=FAST)
+    [reel_id] = f.line.queue(template_id=t["id"])
+    f.line.wait_idle()
+    reel = f.line.require(reel_id)
+    assert reel["status"] == "failed" and "cap" in reel["error"]
+    status = f.spend.status()
+    assert status.spent_gbp <= status.cap_gbp  # it stopped before going over
+    assert f.spend.reserved_gbp() == 0
+    f.db.close()

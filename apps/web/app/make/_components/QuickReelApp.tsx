@@ -371,6 +371,7 @@ export default function QuickReelApp() {
       <ShipScreen
         timeline={finalTimeline}
         caption={caption}
+        hookText={branches?.hook.overlay_text}
         render={render.job}
         renderError={render.error}
         choiceLabels={choiceLabels}
