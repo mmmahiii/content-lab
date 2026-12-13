@@ -129,6 +129,24 @@ describe('ShipScreen', () => {
     expect(onRetryRender).toHaveBeenCalledOnce();
   });
 
+  it('says why the animated-captions render failed, so the operator can fix it', () => {
+    const onStartAnimated = vi.fn();
+    const reason = 'Could not download Chrome Headless Shell for Remotion (getaddrinfo ENOTFOUND remotion.media).';
+    const done = job({ status: 'done', progress: 1, videoUrl: '/v' });
+    const { rerender } = render(
+      <ShipScreen {...props({ render: done, animated: job({ status: 'failed', error: reason }), onStartAnimated })} />,
+    );
+    expect(screen.getByText(reason)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Animated render failed, try again/ }));
+    expect(onStartAnimated).toHaveBeenCalledOnce();
+    // A request error (no job) is shown too; nothing extra while idle.
+    rerender(<ShipScreen {...props({ render: done, animated: null, animatedError: 'HTTP 500', onStartAnimated })} />);
+    expect(screen.getByText('HTTP 500')).toBeTruthy();
+    rerender(<ShipScreen {...props({ render: done, animated: null, animatedError: null, onStartAnimated })} />);
+    expect(screen.getByRole('button', { name: /Also export with animated captions/ })).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('wires caption, review, remix and change-one-thing', () => {
     const p = props();
     const { rerender } = render(<ShipScreen {...p} />);

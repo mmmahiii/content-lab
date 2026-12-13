@@ -317,8 +317,30 @@ Still open:
 - **Quick Reel render speed is not image-bound**: 2.6-5.9 MB vs 1080 px images render in the same time. It is CPU-bound painting (~10 fps on 4 cores); 4 tabs is ~20% faster than 2.
 - **Seed scripts vs Wikimedia not verified**: this sandbox's IP gets `429 Retry-After: 600`. Run them twice on your machine to confirm the cache.
 - `open-console.ps1`'s local-web step is Windows-only (`powershell.exe`, `Get-NetTCPConnection`).
-- The Remotion licence (`acknowledgeRemotionLicense`) is still unset: an open decision in UI_PLAN, yours to make.
+- ~~The Remotion licence is unset~~ - configurable since 2026-12-12: `REMOTION_LICENSE_KEY` (see [Status check](#status-check-2026-12-12)). Which licence you need is still UI_PLAN open decision 4.
 - ElevenLabs and real Runway multi-clip are untested (no keys).
+
+## Status check (2026-12-12)
+
+Every Quick Reel "still open" item above was re-checked against the code on `main` @ 673f41c
+and in a live run (`./start.sh`, Docker Postgres/Redis/`chainguard/minio`, headless Chromium
+driving `/make` on both seeded pages).
+
+| Item | State |
+|---|---|
+| Voiceover / silent MP4 | Fixed. The MP4 comes from the API's FFmpeg export (`POST …/quick-reel/exports`) with voice + music muxed: AAC, mean -26 dB, tag `content_lab_voiceover=mock` without an ElevenLabs key. The animated-captions export carries the same soundtrack (-26 dB). |
+| MinIO upload + QA | Fixed. The export stores `final_video.mp4` + trace under `quick-reel/{org}/renders/{id}/` and runs pipeline QA; Send to Review attaches it (`qa.status = warn`, mock voice only). |
+| Render speed / serial queue | Fixed for the main MP4: 4-12 s for a 16-17 s reel (was 40-70 s through Remotion). The Remotion export is optional and serial by default (`QUICK_REEL_RENDER_CONCURRENCY`, 1; measured faster than 2 on 4 cores): 52 s for 16 s incl. the first bundle. |
+| `minio/minio` unpullable | Fixed. Still "pull access denied" on Docker Hub; compose uses `chainguard/minio` everywhere, bucket init verified on a fresh volume. |
+| One bad page breaks the page list | Fixed. Listed with `metadata_valid=false`; hooks, branches, compose, soundtrack, export and Send to Review also work on such a page (new regression test). |
+| Remotion licence | Now configurable: `REMOTION_LICENSE_KEY` is passed to `renderMedia` (blank = free licence, teams up to 3). See `apps/web/.env.example`. The Player keeps `acknowledgeRemotionLicense`. |
+
+Also fixed: when the animated export failed (for example Remotion could not download Chrome
+Headless Shell because `remotion.media` is unreachable), the Ship screen only said "failed, try
+again". It now shows the reason, which names `REMOTION_BROWSER_EXECUTABLE`.
+
+Still open: ElevenLabs and real Runway untested (no keys); the seed scripts against Wikimedia;
+`open-console.ps1`'s Windows-only web step; which Remotion licence the business needs.
 
 ## Quick Reel (`/make`, 2026-11-25)
 
