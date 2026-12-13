@@ -5,13 +5,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ExportResult, QuickReelApi } from '../_lib/api';
 import type { RenderJobView } from '../_lib/types';
 
-type ExportBody = Parameters<QuickReelApi['exportReel']>[2];
+type ExportBody = Parameters<QuickReelApi['exportReel']>[0];
 
 /** Typical export time; only drives the progress bar (the real result arrives when done). */
 const EXPECTED_MS = 20_000;
 
 /**
- * Fast MP4 export (FFmpeg on the API) started as soon as the reel is final. Reports in the
+ * Fast MP4 export (FFmpeg in the Quick Reel service) started as soon as the reel is final. Reports in the
  * same `RenderJobView` shape as the Remotion render so the Ship screen is unchanged; progress
  * is time-based because the export is a single request.
  */
@@ -27,8 +27,8 @@ export function useExport(api: QuickReelApi) {
   };
 
   const start = useCallback(
-    async (orgId: string, pageId: string, body: ExportBody) => {
-      const key = JSON.stringify([orgId, pageId, body]);
+    async (body: ExportBody) => {
+      const key = JSON.stringify(body);
       if (current.current === key) return;
       current.current = key;
       setError(null);
@@ -42,7 +42,7 @@ export function useExport(api: QuickReelApi) {
         setJob((prev) => (prev && prev.status === 'rendering' ? { ...prev, progress } : prev));
       }, 250);
       try {
-        const result = await api.exportReel(orgId, pageId, body);
+        const result = await api.exportReel(body);
         if (current.current !== key) return;
         setJob(doneView(result));
       } catch (e) {

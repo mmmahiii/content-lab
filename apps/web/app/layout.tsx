@@ -7,7 +7,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Content Lab',
-  description: 'Content Lab: Quick Reel and the operator studio.',
+  description: 'Content Lab: Quick Reel.',
 };
 
 export const viewport: Viewport = {

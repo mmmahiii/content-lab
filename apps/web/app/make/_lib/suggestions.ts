@@ -1,5 +1,3 @@
-import type { Page } from './types';
-
 const BY_NICHE: Record<string, string[]> = {
   cooking: ['crispy potatoes', '5-minute pasta', 'knife skills', 'one-pan dinner'],
   food: ['crispy potatoes', '5-minute pasta', 'knife skills', 'one-pan dinner'],
@@ -13,10 +11,9 @@ const BY_NICHE: Record<string, string[]> = {
 
 const GENERIC = ['a beginner mistake', 'one quick win', 'myth vs truth', 'before and after'];
 
-/** Up to four one-tap topic ideas: the page's own content pillars first, then its niche. */
-export function topicSuggestions(page: Pick<Page, 'metadata'> | null): string[] {
-  const pillars = page?.metadata?.persona?.content_pillars ?? [];
-  const niche = (page?.metadata?.niche ?? '').toString().trim().toLowerCase();
+/** Up to four one-tap topic ideas: the given pillars first, then ideas for the niche. */
+export function topicSuggestions(niche: string | null = null, pillars: string[] = []): string[] {
+  niche = (niche ?? '').trim().toLowerCase();
   const byNiche = Object.entries(BY_NICHE).find(([key]) => niche.includes(key))?.[1] ?? GENERIC;
   const seen = new Set<string>();
   return [...pillars, ...byNiche]

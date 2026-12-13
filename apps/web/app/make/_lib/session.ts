@@ -11,8 +11,6 @@ import type {
 import { MOMENTS } from './types';
 
 export interface SessionContext {
-  orgId: string;
-  pageId: string;
   topic: string;
   assetLabels: string[];
 }
@@ -56,7 +54,7 @@ export class QuickReelSession {
 
   hooks(): Promise<HookGenerationResult> {
     this.hookResult ??= this.api
-      .hooks(this.context.orgId, this.context.pageId, {
+      .hooks({
         topic: this.context.topic,
         asset_labels: this.context.assetLabels,
       })
@@ -79,7 +77,7 @@ export class QuickReelSession {
     let promise = this.branchPromises.get(index);
     if (!promise) {
       promise = this.api
-        .branches(this.context.orgId, this.context.pageId, {
+        .branches({
           hook: this.hook(index),
           topic: this.context.topic,
           asset_labels: this.context.assetLabels,
@@ -128,7 +126,7 @@ export class QuickReelSession {
     if (!promise) {
       promise = this.branches(index).then((result) =>
         this.schedule(() =>
-          this.api.compose(this.context.orgId, this.context.pageId, {
+          this.api.compose({
             hook: result.hook,
             branches: result.branches,
             selection,

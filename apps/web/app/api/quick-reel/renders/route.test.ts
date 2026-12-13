@@ -20,8 +20,6 @@ const { GET: getJob } = await import('./[renderId]/route');
 const { GET: getVideo } = await import('./[renderId]/video/route');
 const { GET: getTrace } = await import('./[renderId]/trace/route');
 
-const ORG = '11111111-1111-4111-8111-111111111111';
-const ASSET = '22222222-2222-4222-8222-222222222222';
 const ID = 'b'.repeat(20);
 
 let outDir: string;
@@ -49,15 +47,10 @@ describe('render routes', () => {
   it('validates, queues, renders, then serves the MP4 and the trace', async () => {
     const timeline = {
       ...quickReelFixtures.punchy,
-      visuals: [{ src: `/api/orgs/${ORG}/assets/${ASSET}/file`, startFrame: 0, endFrame: 60, fit: 'cutout' }],
     };
     const started = await post({ timeline });
     expect(started.status).toBe(202);
     expect(await started.json()).toMatchObject({ renderId: ID, status: expect.stringMatching(/queued|rendering/) });
-    // Visual paths are made absolute for the headless render tab.
-    expect(render.mock.calls[0][0].timeline.visuals[0].src).toBe(
-      `http://127.0.0.1:3000/api/orgs/${ORG}/assets/${ASSET}/file`,
-    );
     await flush();
 
     const status = await (await getJob(new Request('http://x'), params(ID))).json();

@@ -1,16 +1,11 @@
 import type { ReelTimeline } from '@content-lab/reel-templates';
 
 import type {
-  AssetLibraryItem,
-  AssetPack,
   BranchGenerationResult,
   BranchSet,
   ComposedReel,
   HookCandidate,
   HookGenerationResult,
-  Org,
-  Page,
-  ReelOut,
   RenderJobView,
   Selection,
 } from './types';
@@ -71,7 +66,7 @@ async function request<T>(fetcher: Fetch, url: string, init?: RequestInit): Prom
       headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...init?.headers },
     });
   } catch {
-    throw new ApiError(0, 'Could not reach the Content Lab server.');
+    throw new ApiError(0, 'Could not reach the Quick Reel app.');
   }
   const text = await response.text();
   let body: unknown = null;
@@ -87,70 +82,48 @@ async function request<T>(fetcher: Fetch, url: string, init?: RequestInit): Prom
 const post = <T>(fetcher: Fetch, url: string, body: unknown) =>
   request<T>(fetcher, url, { method: 'POST', body: JSON.stringify(body) });
 
-/** Browser client for the Next.js proxy routes (`/api/...`). */
+/** Where the Next.js app forwards Quick Reel calls (to the local Quick Reel service). */
+export const ENGINE = '/api/quick-reel/engine';
+
+/** Browser client for the Next.js proxy routes (`/api/quick-reel/...`). */
 export function createApi(fetcher: Fetch = (...args) => fetch(...args)) {
-  const page = (orgId: string, pageId: string) => `/api/orgs/${orgId}/pages/${pageId}`;
   return {
-    listOrgs: () => request<Org[]>(fetcher, '/api/orgs'),
-    listPages: (orgId: string) => request<Page[]>(fetcher, `/api/orgs/${orgId}/pages`),
-    listAssetPacks: (orgId: string) =>
-      request<AssetPack[]>(fetcher, `/api/orgs/${orgId}/asset-packs`),
-    listPackAssets: (orgId: string, packId: string) =>
-      request<AssetLibraryItem[]>(
+    hooks: (body: { topic: string; asset_labels: string[]; count?: number }) =>
+      post<HookGenerationResult>(fetcher, `${ENGINE}/hooks`, { count: 3, ...body }),
+    branches: (body: { hook: HookCandidate; topic: string; asset_labels: string[] }) =>
+      post<BranchGenerationResult>(fetcher, `${ENGINE}/branches`, {
+        duration_seconds: REEL_SECONDS,
+        ...body,
+      }),
+    compose: (body: { hook: HookCandidate; branches: BranchSet; selection: Selection }) =>
+      post<ComposedReel>(fetcher, `${ENGINE}/compose`, {
+        duration_seconds: REEL_SECONDS,
+        ...body,
+      }),
+    soundtrack: async (body: {
+      hook: HookCandidate;
+      branches: BranchSet;
+      selection: Selection;
+    }): Promise<SoundtrackResult> => {
+      const result = await post<Omit<SoundtrackResult, 'src'> & { has_audio: boolean }>(
         fetcher,
-        `/api/orgs/${orgId}/assets?asset_pack_id=${encodeURIComponent(packId)}&limit=24`,
-      ),
-    hooks: (
-      orgId: string,
-      pageId: string,
-      body: { topic: string; asset_labels: string[]; count?: number },
-    ) => post<HookGenerationResult>(fetcher, `${page(orgId, pageId)}/hooks`, { count: 3, ...body }),
-    branches: (
-      orgId: string,
-      pageId: string,
-      body: { hook: HookCandidate; topic: string; asset_labels: string[] },
-    ) =>
-      post<BranchGenerationResult>(fetcher, `${page(orgId, pageId)}/quick-reel/branches`, {
+        `${ENGINE}/soundtrack`,
+        { duration_seconds: REEL_SECONDS, ...body },
+      );
+      const src = result.has_audio ? `${ENGINE}/soundtracks/${result.soundtrack_id}/file` : null;
+      return { ...result, src };
+    },
+    exportReel: async (body: {
+      hook: HookCandidate;
+      branches: BranchSet;
+      selection: Selection;
+    }): Promise<ExportResult> => {
+      const result = await post<Omit<ExportResult, 'video_url'>>(fetcher, `${ENGINE}/exports`, {
         duration_seconds: REEL_SECONDS,
         ...body,
-      }),
-    compose: (
-      orgId: string,
-      pageId: string,
-      body: { hook: HookCandidate; branches: BranchSet; selection: Selection },
-    ) =>
-      post<ComposedReel>(fetcher, `${page(orgId, pageId)}/quick-reel/compose`, {
-        duration_seconds: REEL_SECONDS,
-        ...body,
-      }),
-    soundtrack: (
-      orgId: string,
-      pageId: string,
-      body: { hook: HookCandidate; branches: BranchSet; selection: Selection },
-    ) =>
-      post<SoundtrackResult>(fetcher, `${page(orgId, pageId)}/quick-reel/soundtrack`, {
-        duration_seconds: REEL_SECONDS,
-        ...body,
-      }),
-    exportReel: (
-      orgId: string,
-      pageId: string,
-      body: {
-        hook: HookCandidate;
-        branches: BranchSet;
-        selection: Selection;
-        visuals: Array<{ asset_id: string; fit: 'cutout' | 'cover' }>;
-      },
-    ) =>
-      post<ExportResult>(fetcher, `${page(orgId, pageId)}/quick-reel/exports`, {
-        duration_seconds: REEL_SECONDS,
-        ...body,
-      }),
-    sendToReview: (orgId: string, pageId: string, body: Record<string, unknown>) =>
-      post<ReelOut>(fetcher, `${page(orgId, pageId)}/quick-reel/reels`, {
-        duration_seconds: REEL_SECONDS,
-        ...body,
-      }),
+      });
+      return { ...result, video_url: `${ENGINE}/exports/${result.export_id}/file` };
+    },
     startRender: (timeline: ReelTimeline, replaces?: string | null) =>
       post<RenderJobView>(fetcher, '/api/quick-reel/renders', { timeline, replaces: replaces ?? null }),
     getRender: (renderId: string) =>

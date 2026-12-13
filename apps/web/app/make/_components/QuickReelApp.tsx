@@ -1,7 +1,7 @@
 'use client';
 
-import { ArrowLeft, X } from 'lucide-react';
-import Link from 'next/link';
+import type { QuickReelVisual } from '@content-lab/reel-templates';
+import { X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -23,111 +23,37 @@ import { initialState, reducer, type Segment } from '../_lib/machine';
 import { cardSelections, fillSelection, optionLabel, randomSelection } from '../_lib/selection';
 import { QuickReelSession } from '../_lib/session';
 import { cardTimeline, reelTimeline } from '../_lib/timelines';
-import { MOMENTS, type Moment, type Org, type Page, type Selection } from '../_lib/types';
-import { NO_VISUALS, packsForPage, pageVisuals, type PageVisuals } from '../_lib/visuals';
+import { MOMENTS, type Moment, type Selection } from '../_lib/types';
 import { BuildStage } from './BuildStage';
 import type { ChoiceCard } from './ChoiceSheet';
 import { DropScreen } from './DropScreen';
 import { HookReel } from './HookReel';
 import { KeyboardHelp } from './KeyboardHelp';
 import { SeedScreen } from './SeedScreen';
-import { ShipScreen, type ReviewState } from './ShipScreen';
+import { ShipScreen } from './ShipScreen';
 import { useExport } from './useExport';
 import { useRender } from './useRender';
 
 const noopSubscribe = () => () => {};
 const zero = () => 0;
 
-function useWorkspace(api: QuickReelApi) {
-  const [orgs, setOrgs] = useState<Org[]>([]);
-  const [orgId, setOrgId] = useState<string | null>(null);
-  const [pages, setPages] = useState<Page[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let live = true;
-    setError(null);
-    api
-      .listOrgs()
-      .then((list) => {
-        if (!live) return;
-        setOrgs(list);
-        setOrgId((current) => current ?? list[0]?.id ?? null);
-        if (list.length === 0) setError('No orgs found. Seed an org in the database first.');
-      })
-      .catch((e: Error) => live && setError(e.message));
-    return () => {
-      live = false;
-    };
-  }, [api, attempt]);
-
-  useEffect(() => {
-    if (!orgId) return;
-    let live = true;
-    setPages(null);
-    api
-      .listPages(orgId)
-      .then((list) => live && setPages(list))
-      .catch((e: Error) => live && setError(e.message));
-    return () => {
-      live = false;
-    };
-  }, [api, orgId, attempt]);
-
-  return { orgs, orgId, setOrgId, pages, error, retry: () => setAttempt((n) => n + 1) };
-}
-
-/** The page's asset-pack images (niche match), or none: the gradient backdrop. */
-function usePageVisuals(api: QuickReelApi, orgId: string | null, page: Page | null): PageVisuals {
-  const [visuals, setVisuals] = useState<PageVisuals>(NO_VISUALS);
-  useEffect(() => {
-    setVisuals(NO_VISUALS);
-    if (!orgId || !page) return;
-    let live = true;
-    (async () => {
-      const packs = packsForPage(page, await api.listAssetPacks(orgId));
-      for (const pack of packs) {
-        const found = pageVisuals(orgId, pack, await api.listPackAssets(orgId, pack.id));
-        if (found.visuals.length > 0) return found;
-      }
-      return NO_VISUALS;
-    })()
-      .then((found) => live && setVisuals(found))
-      .catch(() => live && setVisuals(NO_VISUALS));
-    return () => {
-      live = false;
-    };
-  }, [api, orgId, page]);
-  return visuals;
-}
+/** No asset library yet: reels use the energy's gradient backdrop. */
+const NO_VISUALS: QuickReelVisual[] = [];
+const NO_LABELS: string[] = [];
 
 export default function QuickReelApp() {
   const api = useMemo(() => createApi(), []);
   const notify = useToast();
-  const workspace = useWorkspace(api);
-  const [pageId, setPageId] = useState<string | null>(null);
-  const page = workspace.pages?.find((p) => p.id === pageId) ?? null;
-  const pageVisualsState = usePageVisuals(api, workspace.orgId, page);
   const [state, dispatch] = useReducer(reducer, initialState);
   const [session, setSession] = useState<QuickReelSession | null>(null);
   const [focusedCard, setFocusedCard] = useState(0);
-  const [review, setReview] = useState<ReviewState>({ status: 'idle' });
-  // The MP4 comes from the API's FFmpeg export (seconds) rather than a Remotion render.
+  // The MP4 comes from the Quick Reel service's FFmpeg export (seconds) rather than a Remotion render.
   const render = useExport(api);
   // Optional: the same timeline through Remotion, for the kinetic captions the preview shows.
   const animated = useRender(api);
-  const reviewRequestId = useRef<string | null>(null);
   useSyncExternalStore(session?.subscribe ?? noopSubscribe, session?.getVersion ?? zero, zero);
 
-  // Pick the first page once pages load (one tap fewer); keep the user's choice after.
-  useEffect(() => {
-    if (workspace.pages && !workspace.pages.some((p) => p.id === pageId)) {
-      setPageId(workspace.pages[0]?.id ?? null);
-    }
-  }, [workspace.pages, pageId]);
-
-  const visuals = pageVisualsState.visuals;
+  const visuals = NO_VISUALS;
   const hookIndex = state.hookIndex;
   const branches = hookIndex !== null ? session?.peekBranches(hookIndex) : undefined;
   const defaults = branches?.default_selection;
@@ -162,20 +88,13 @@ export default function QuickReelApp() {
 
   const start = useCallback(
     (topic: string, isSurprise: boolean) => {
-      if (!workspace.orgId || !page) return;
-      const s = new QuickReelSession(api, {
-        orgId: workspace.orgId,
-        pageId: page.id,
-        topic,
-        assetLabels: pageVisualsState.labels,
-      });
+      const s = new QuickReelSession(api, { topic, assetLabels: NO_LABELS });
       setSession(s);
-      setReview({ status: 'idle' });
       render.reset();
       animated.reset();
       dispatch({
         type: 'SEED',
-        seed: { orgId: workspace.orgId, pageId: page.id, topic, surprise: isSurprise },
+        seed: { topic, surprise: isSurprise },
       });
       s.hooks()
         .then(async (result) => {
@@ -186,7 +105,7 @@ export default function QuickReelApp() {
         })
         .catch(fail);
     },
-    [api, workspace.orgId, page, pageVisualsState.labels, render, animated, surprise, fail],
+    [api, render, animated, surprise, fail],
   );
 
   // Once a hook is chosen, compose every combination in the background (no LLM, cheap).
@@ -209,7 +128,7 @@ export default function QuickReelApp() {
     if (!seed || !currentBranches || !selection) return;
     soundtrackRequested.current.add(soundtrackKey);
     api
-      .soundtrack(seed.orgId, seed.pageId, {
+      .soundtrack({
         hook: currentBranches.hook,
         branches: currentBranches.branches,
         selection,
@@ -224,26 +143,15 @@ export default function QuickReelApp() {
   // Start the MP4 the moment the reel is final (the drop): the export builds its own
   // soundtrack, so it does not wait for the player's, and is usually done by Ship.
   const { start: startExport } = render;
-  const exportInputs = useRef({
-    seed: state.seed,
-    branches,
-    fullSelection,
-    assets: pageVisualsState.assets,
-  });
-  exportInputs.current = {
-    seed: state.seed,
-    branches,
-    fullSelection,
-    assets: pageVisualsState.assets,
-  };
+  const exportInputs = useRef({ seed: state.seed, branches, fullSelection });
+  exportInputs.current = { seed: state.seed, branches, fullSelection };
   const startCurrentExport = useCallback(() => {
-    const { seed, branches: current, fullSelection: selection, assets } = exportInputs.current;
+    const { seed, branches: current, fullSelection: selection } = exportInputs.current;
     if (!seed || !current || !selection) return;
-    void startExport(seed.orgId, seed.pageId, {
+    void startExport({
       hook: current.hook,
       branches: current.branches,
       selection,
-      visuals: assets,
     });
   }, [startExport]);
   useEffect(() => {
@@ -253,12 +161,6 @@ export default function QuickReelApp() {
   useEffect(() => {
     setFocusedCard(0);
   }, [state.phase]);
-
-  // A new reel (remix / change) needs its own review send.
-  useEffect(() => {
-    setReview({ status: 'idle' });
-    reviewRequestId.current = null;
-  }, [state.dropCount]);
 
   const choose = useCallback(
     (moment: Moment, optionId: string) => {
@@ -305,10 +207,9 @@ export default function QuickReelApp() {
     return buildCaption({
       hook: state.hooks[hookIndex],
       composed,
-      page,
       topic: state.seed?.topic ?? '',
     });
-  }, [composed, hookIndex, state.hooks, page, state.seed?.topic]);
+  }, [composed, hookIndex, state.hooks, state.seed?.topic]);
 
   const copyCaption = useCallback(async () => {
     try {
@@ -318,51 +219,6 @@ export default function QuickReelApp() {
       notify('Could not copy: select the caption text instead', 'danger');
     }
   }, [caption, notify]);
-
-  const sendToReview = useCallback(async () => {
-    if (!session || hookIndex === null || !branches || !fullSelection || !state.seed) return;
-    reviewRequestId.current ??= crypto.randomUUID();
-    setReview({ status: 'sending' });
-    const job = render.job;
-    try {
-      const reel = await api.sendToReview(state.seed.orgId, state.seed.pageId, {
-        hook: branches.hook,
-        branches: branches.branches,
-        selection: fullSelection,
-        topic: state.seed.topic,
-        caption,
-        visuals: pageVisualsState.assets,
-        generation_source: branches.source,
-        client_request_id: reviewRequestId.current,
-        render:
-          job?.status === 'done' && job.overlayTraceStatus
-            ? {
-                render_id: job.renderId,
-                duration_seconds: job.durationSeconds,
-                width: job.width,
-                height: job.height,
-                fps: job.fps,
-                overlay_trace_status: job.overlayTraceStatus,
-              }
-            : null,
-      });
-      setReview({ status: 'sent', reelId: reel.id });
-      notify('Sent to review', 'success');
-    } catch (e) {
-      setReview({ status: 'failed', message: e instanceof Error ? e.message : String(e) });
-    }
-  }, [
-    api,
-    session,
-    hookIndex,
-    branches,
-    fullSelection,
-    state.seed,
-    caption,
-    pageVisualsState.assets,
-    render.job,
-    notify,
-  ]);
 
   const remix = useCallback(async () => {
     if (!session || hookIndex === null || !branches || !fullSelection) return;
@@ -461,19 +317,7 @@ export default function QuickReelApp() {
   let screen: React.ReactNode = null;
   if (phase.name === 'seed') {
     screen = (
-      <SeedScreen
-        orgs={workspace.orgs}
-        orgId={workspace.orgId}
-        onOrg={workspace.setOrgId}
-        pages={workspace.pages}
-        pageId={pageId}
-        onPage={setPageId}
-        visuals={visuals}
-        packName={pageVisualsState.packName}
-        loadError={workspace.error}
-        onRetry={workspace.retry}
-        onStart={start}
-      />
+      <SeedScreen visuals={visuals} onStart={start} />
     );
   } else if (phase.name === 'hooks') {
     screen = (
@@ -527,10 +371,8 @@ export default function QuickReelApp() {
       <ShipScreen
         timeline={finalTimeline}
         caption={caption}
-        pageName={page?.display_name ?? 'the page'}
         render={render.job}
         renderError={render.error}
-        review={review}
         choiceLabels={choiceLabels}
         onDownload={() => notify('Downloading MP4', 'neutral')}
         animated={animated.job}
@@ -541,7 +383,6 @@ export default function QuickReelApp() {
           startCurrentExport();
         }}
         onCopyCaption={() => void copyCaption()}
-        onSendToReview={() => void sendToReview()}
         onRemix={() => void remix()}
         onChangeOne={(moment) => {
           animated.reset();
@@ -553,19 +394,7 @@ export default function QuickReelApp() {
   }
 
   return (
-    <PhoneFrame
-      aside={
-        <div className="space-y-6">
-          <Link
-            href="/studio"
-            className="inline-flex items-center gap-2 text-sm font-semibold text-fg-muted hover:text-fg"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden /> Studio
-          </Link>
-          <KeyboardHelp phase={phase} />
-        </div>
-      }
-    >
+    <PhoneFrame aside={<KeyboardHelp phase={phase} />}>
       {screen}
       {phase.name !== 'seed' && phase.name !== 'drop' ? (
         <Button

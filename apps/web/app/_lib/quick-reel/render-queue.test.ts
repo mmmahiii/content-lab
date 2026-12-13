@@ -12,7 +12,6 @@ import {
   renderConcurrency,
   renderTabConcurrency,
   RenderQueue,
-  soundtrackIdOf,
   type RenderFn,
 } from './render-queue';
 
@@ -123,14 +122,6 @@ describe('RenderQueue', () => {
 });
 
 describe('absolutizeVisuals', () => {
-  const org = '11111111-1111-4111-8111-111111111111';
-  const asset = '22222222-2222-4222-8222-222222222222';
-  it('prefixes same-origin asset proxy paths with the server origin', () => {
-    const t = { ...timeline(1), visuals: [{ src: `/api/orgs/${org}/assets/${asset}/file`, startFrame: 0, endFrame: 90 }] };
-    expect(absolutizeVisuals(t, 'http://127.0.0.1:3000').visuals[0].src).toBe(
-      `http://127.0.0.1:3000/api/orgs/${org}/assets/${asset}/file`,
-    );
-  });
   it.each(['http://169.254.169.254/latest', 'file:///etc/passwd', '/api/orgs/x/assets/y/file'])(
     'refuses %s',
     (src) => {
@@ -168,33 +159,21 @@ describe('parallel renders', () => {
   });
 });
 
-describe('soundtrack and downscaled visuals', () => {
-  const org = '11111111-1111-4111-8111-111111111111';
-  const asset = '22222222-2222-4222-8222-222222222222';
+describe('soundtrack', () => {
   const sid = 'abcdef0123456789abcdef01';
 
-  it('absolutizes the soundtrack proxy path and exposes its id', () => {
-    const t = { ...timeline(1), audio: { src: `/api/orgs/${org}/quick-reel/soundtracks/${sid}/file` } };
+  it('absolutizes the soundtrack proxy path', () => {
+    const t = { ...timeline(1), audio: { src: `/api/quick-reel/engine/soundtracks/${sid}/file` } };
     const out = absolutizeVisuals(t, 'http://127.0.0.1:3000');
-    expect(out.audio?.src).toBe(`http://127.0.0.1:3000/api/orgs/${org}/quick-reel/soundtracks/${sid}/file`);
-    expect(soundtrackIdOf(t)).toBe(sid);
-    expect(soundtrackIdOf(timeline(1))).toBeNull();
+    expect(out.audio?.src).toBe(`http://127.0.0.1:3000/api/quick-reel/engine/soundtracks/${sid}/file`);
   });
 
-  it.each(['https://evil.example/a.wav', `/api/orgs/${org}/quick-reel/soundtracks/NOT-HEX/file`])(
+  it.each(['https://evil.example/a.wav', '/api/quick-reel/engine/soundtracks/NOT-HEX/file'])(
     'refuses audio %s',
     (src) => {
       expect(() => absolutizeVisuals({ ...timeline(1), audio: { src } }, 'http://x')).toThrow(/not allowed/);
     },
   );
-
-  it('allows the max_px asset copy but no other query', () => {
-    const ok = `/api/orgs/${org}/assets/${asset}/file?max_px=1080`;
-    const t = { ...timeline(1), visuals: [{ src: ok, startFrame: 0, endFrame: 90 }] };
-    expect(absolutizeVisuals(t, 'http://x').visuals[0].src).toBe(`http://x${ok}`);
-    const bad = { ...t, visuals: [{ src: `${ok}&redirect=1`, startFrame: 0, endFrame: 90 }] };
-    expect(() => absolutizeVisuals(bad, 'http://x')).toThrow(/not allowed/);
-  });
 });
 
 describe('renderTabConcurrency', () => {

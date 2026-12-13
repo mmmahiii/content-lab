@@ -98,15 +98,12 @@ describe('ShipScreen', () => {
   const props = (over: Partial<ShipScreenProps> = {}): ShipScreenProps => ({
     timeline,
     caption: 'Hook line\n\n#crispypotatoes',
-    pageName: 'Crispy Kitchen',
     render: job({}),
     renderError: null,
-    review: { status: 'idle' },
     choiceLabels: { structure: 'Quick breakdown', energy: 'Dramatic', ending: 'Big reveal' },
     onDownload: vi.fn(),
     onRetryRender: vi.fn(),
     onCopyCaption: vi.fn(),
-    onSendToReview: vi.fn(),
     onRemix: vi.fn(),
     onChangeOne: vi.fn(),
     onRestart: vi.fn(),
@@ -147,22 +144,16 @@ describe('ShipScreen', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('wires caption, review, remix and change-one-thing', () => {
+  it('wires caption, remix and change-one-thing', () => {
     const p = props();
-    const { rerender } = render(<ShipScreen {...p} />);
+    render(<ShipScreen {...p} />);
     fireEvent.click(screen.getByRole('button', { name: /Copy caption/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Send to Review/ }));
     fireEvent.click(screen.getByRole('button', { name: /Remix/ }));
     fireEvent.click(screen.getByRole('button', { name: /Change one thing/ }));
     fireEvent.click(screen.getByRole('button', { name: /Energy Dramatic/ }));
     expect(p.onCopyCaption).toHaveBeenCalledOnce();
-    expect(p.onSendToReview).toHaveBeenCalledOnce();
     expect(p.onRemix).toHaveBeenCalledOnce();
     expect(p.onChangeOne).toHaveBeenCalledWith('energy');
-    rerender(<ShipScreen {...p} review={{ status: 'sent', reelId: 'r1' }} />);
-    const sent = screen.getByRole('button', { name: /In review/ }) as HTMLButtonElement;
-    expect(sent.disabled).toBe(true);
-    expect(screen.getByText(/Saved to Crispy Kitchen/)).toBeTruthy();
   });
 });
 

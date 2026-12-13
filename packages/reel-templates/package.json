@@ -9,9 +9,8 @@
     "./render": "./render/index.ts"
   },
   "scripts": {
-    "studio": "remotion studio src/entry.ts --public-dir=../../artifacts/asset_packs/faceless_cooking_real_png/20260511-164911",
+    "studio": "remotion studio src/entry.ts",
     "render:operations": "remotion render src/entry.ts OperationsBaseline out/operations-remotion.mp4",
-    "render:ratatouille": "remotion render src/entry.ts RatatouilleAssets out/ratatouille-remotion.mp4 --public-dir=../../artifacts/asset_packs/faceless_cooking_real_png/20260511-164911",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:render": "RENDER_INTEGRATION=1 vitest run render/renderQuickReel.integration.test.ts",

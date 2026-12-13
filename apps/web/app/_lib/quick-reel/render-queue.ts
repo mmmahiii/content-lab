@@ -209,20 +209,8 @@ export function jobView(job: RenderJob): RenderJobView {
   };
 }
 
-/**
- * Visuals must be same-origin asset proxy paths (optionally the downscaled `?max_px=` copy);
- * the render tab loads them from here.
- */
-const ALLOWED_VISUAL =
-  /^\/api\/orgs\/[0-9a-fA-F-]{36}\/assets\/[0-9a-fA-F-]{36}\/file(\?max_px=\d{2,4})?$/;
 /** The soundtrack must be the same-origin soundtrack proxy path. */
-const ALLOWED_AUDIO = /^\/api\/orgs\/[0-9a-fA-F-]{36}\/quick-reel\/soundtracks\/[0-9a-f]{8,64}\/file$/;
-
-/** The soundtrack id a timeline plays, if any (Send to Review passes it to QA). */
-export function soundtrackIdOf(timeline: ReelTimeline): string | null {
-  const match = timeline.audio?.src.match(/\/quick-reel\/soundtracks\/([0-9a-f]{8,64})\/file$/);
-  return match ? match[1] : null;
-}
+const ALLOWED_AUDIO = /^\/api\/quick-reel\/engine\/soundtracks\/[0-9a-f]{8,64}\/file$/;
 
 export function absolutizeVisuals(timeline: ReelTimeline, origin: string): ReelTimeline {
   let audio = timeline.audio;
@@ -237,10 +225,8 @@ export function absolutizeVisuals(timeline: ReelTimeline, origin: string): ReelT
     ...(audio ? { audio } : {}),
     visuals: timeline.visuals.map((visual) => {
       if (!visual.src) return visual;
-      if (!ALLOWED_VISUAL.test(visual.src)) {
-        throw new Error(`Visual source not allowed: ${visual.src.slice(0, 120)}`);
-      }
-      return { ...visual, src: `${origin}${visual.src}` };
+      // There is no image library yet, so no image source is allowed in a render.
+      throw new Error(`Visual source not allowed: ${visual.src.slice(0, 120)}`);
     }),
   };
 }

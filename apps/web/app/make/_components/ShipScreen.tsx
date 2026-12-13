@@ -1,8 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Check, Copy, Download, RotateCcw, Send, Shuffle, SlidersHorizontal } from 'lucide-react';
-import Link from 'next/link';
+import { Copy, Download, RotateCcw, Shuffle, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 
 import type { ReelTimeline } from '@content-lab/reel-templates';
@@ -14,12 +13,6 @@ import { cn } from '@/lib/cn';
 import type { Moment, RenderJobView } from '../_lib/types';
 import { ReelPlayer } from './ReelPlayer';
 
-export type ReviewState =
-  | { status: 'idle' }
-  | { status: 'sending' }
-  | { status: 'sent'; reelId: string }
-  | { status: 'failed'; message: string };
-
 const MOMENT_NAME: Record<Moment, string> = {
   structure: 'Story',
   energy: 'Energy',
@@ -29,10 +22,8 @@ const MOMENT_NAME: Record<Moment, string> = {
 export interface ShipScreenProps {
   timeline: ReelTimeline;
   caption: string;
-  pageName: string;
   render: RenderJobView | null;
   renderError: string | null;
-  review: ReviewState;
   choiceLabels: Record<Moment, string>;
   onDownload: () => void;
   /** Optional slower Remotion render with the animated (kinetic) captions of the preview. */
@@ -41,7 +32,6 @@ export interface ShipScreenProps {
   onStartAnimated?: () => void;
   onRetryRender: () => void;
   onCopyCaption: () => void;
-  onSendToReview: () => void;
   onRemix: () => void;
   onChangeOne: (moment: Moment) => void;
   onRestart: () => void;
@@ -148,7 +138,7 @@ function DownloadButton({
   );
 }
 
-/** ⑥ Ship: download, caption, review queue, remix, or change one choice. */
+/** ⑥ Ship: download, caption, remix, or change one choice. */
 export function ShipScreen(props: ShipScreenProps) {
   const [changing, setChanging] = useState(false);
   return (
@@ -186,26 +176,14 @@ export function ShipScreen(props: ShipScreenProps) {
           <Button onClick={props.onCopyCaption}>
             <Copy className="h-4 w-4" /> Copy caption
           </Button>
-          <Button
-            onClick={props.onSendToReview}
-            disabled={props.review.status === 'sending' || props.review.status === 'sent'}
-            className={cn(props.review.status === 'sent' && 'text-signal')}
-          >
-            {props.review.status === 'sent' ? (
-              <Check className="h-4 w-4" />
-            ) : (
-              <Send className="h-4 w-4" />
-            )}
-            {props.review.status === 'sent'
-              ? 'In review'
-              : props.review.status === 'sending'
-                ? 'Sending…'
-                : 'Send to Review'}
-          </Button>
           <Button onClick={props.onRemix}>
             <Shuffle className="h-4 w-4" /> Remix
           </Button>
-          <Button onClick={() => setChanging((v) => !v)} aria-expanded={changing}>
+          <Button
+            className="col-span-2"
+            onClick={() => setChanging((v) => !v)}
+            aria-expanded={changing}
+          >
             <SlidersHorizontal className="h-4 w-4" /> Change one thing
           </Button>
         </div>
@@ -218,20 +196,6 @@ export function ShipScreen(props: ShipScreenProps) {
               </Chip>
             ))}
           </div>
-        ) : null}
-        {props.review.status === 'failed' ? (
-          <p className="text-center text-xs text-danger">{props.review.message}</p>
-        ) : null}
-        {props.review.status === 'sent' ? (
-          <p className="text-center text-xs text-fg-muted">
-            Saved to {props.pageName}&apos;s review queue.{' '}
-            <Link
-              href="/studio/review"
-              className="font-semibold text-fg underline underline-offset-2"
-            >
-              Open Review
-            </Link>
-          </p>
         ) : null}
         <details className="group rounded-2xl border border-line bg-white/4 px-3 py-2 text-sm">
           <summary className="cursor-pointer list-none text-xs font-semibold text-fg-muted">

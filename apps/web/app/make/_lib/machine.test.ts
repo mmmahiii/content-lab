@@ -5,7 +5,7 @@ import { completedSegments, initialState, reducer, type QuickReelEvent, type Qui
 
 const seed: QuickReelEvent = {
   type: 'SEED',
-  seed: { orgId: 'o', pageId: 'p', topic: 'crispy potatoes', surprise: false },
+  seed: { topic: 'crispy potatoes', surprise: false },
 };
 const run = (events: QuickReelEvent[], from: QuickReelState = initialState) => events.reduce(reducer, from);
 const loaded = run([seed, { type: 'HOOKS_LOADED', hooks, source: 'fallback' }]);

@@ -10,8 +10,8 @@ function fakeApi() {
   let maxInFlight = 0;
   const api = {
     hooks: vi.fn(async () => ({ hooks, source: 'fallback' as const, niche: 'cooking' })),
-    branches: vi.fn(async (_o: string, _p: string, { hook }: { hook: (typeof hooks)[number] }) => ({ ...branchResult, hook })),
-    compose: vi.fn(async (_o: string, _p: string, { selection }: { selection: Selection; hook?: unknown }) => {
+    branches: vi.fn(async ({ hook }: { hook: (typeof hooks)[number] }) => ({ ...branchResult, hook })),
+    compose: vi.fn(async ({ selection }: { selection: Selection; hook?: unknown }) => {
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
       await new Promise((r) => setTimeout(r, 1));
@@ -22,7 +22,7 @@ function fakeApi() {
   return { api: api as unknown as QuickReelApi, calls: api, maxInFlight: () => maxInFlight };
 }
 
-const context = { orgId: 'o', pageId: 'p', topic: 'crispy potatoes', assetLabels: ['basil'] };
+const context = { topic: 'crispy potatoes', assetLabels: ['basil'] };
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
 describe('QuickReelSession', () => {
@@ -31,7 +31,7 @@ describe('QuickReelSession', () => {
     const session = new QuickReelSession(api, context);
     await session.hooks();
     await settle();
-    expect(calls.hooks).toHaveBeenCalledWith('o', 'p', { topic: 'crispy potatoes', asset_labels: ['basil'] });
+    expect(calls.hooks).toHaveBeenCalledWith({ topic: 'crispy potatoes', asset_labels: ['basil'] });
     expect(calls.branches).toHaveBeenCalledTimes(3);
     expect(session.peekBranches(2)?.hook.overlay_text).toBe(hooks[2].overlay_text);
   });
@@ -58,7 +58,7 @@ describe('QuickReelSession', () => {
     await session.hooks();
     await session.prefetchAll(1, {});
     await session.prefetchAll(1, {});
-    const keys = calls.compose.mock.calls.filter(([, , body]) => body.hook === hooks[1]).map(([, , body]) => JSON.stringify(body.selection));
+    const keys = calls.compose.mock.calls.filter(([body]) => body.hook === hooks[1]).map(([body]) => JSON.stringify(body.selection));
     expect(new Set(keys).size).toBe(keys.length);
     // 27 combinations minus the API's preview, which never needs a call.
     expect(keys).toHaveLength(26);

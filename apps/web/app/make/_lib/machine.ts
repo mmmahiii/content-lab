@@ -38,8 +38,6 @@ export type Phase =
   | { name: 'ship' };
 
 export interface SeedInput {
-  orgId: string;
-  pageId: string;
   topic: string;
   surprise: boolean;
 }

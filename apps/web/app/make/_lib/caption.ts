@@ -1,4 +1,4 @@
-import type { ComposedReel, HookCandidate, Page } from './types';
+import type { ComposedReel, HookCandidate } from './types';
 
 const MAX_CAPTION = 2_200;
 
@@ -21,7 +21,7 @@ function hashtag(text: string): string | null {
 export function buildCaption(opts: {
   hook: HookCandidate;
   composed: ComposedReel;
-  page: Pick<Page, 'metadata'> | null;
+  niche?: string | null;
   topic: string;
 }): string {
   const { hook, composed } = opts;
@@ -33,7 +33,7 @@ export function buildCaption(opts: {
   if (closing) {
     lines.push('', closing.overlay_role === 'disclosure' ? closing.overlay_text : closing.narration);
   }
-  const tags = [opts.topic, opts.page?.metadata?.niche ?? '']
+  const tags = [opts.topic, opts.niche ?? '']
     .map((t) => (t ? hashtag(t) : null))
     .filter((t): t is string => t !== null);
   const unique = [...new Set(tags)];

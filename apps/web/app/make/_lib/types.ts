@@ -1,39 +1,11 @@
 /**
- * Shapes of the API responses Quick Reel uses (snake_case, as FastAPI returns them).
- * Source of truth: packages/creative/src/content_lab_creative/generation/{hooks,branches}.py
- * and apps/api/src/content_lab_api/schemas/{pages,assets,asset_packs,reels}.py.
+ * Shapes of the Quick Reel service responses (snake_case, as FastAPI returns them).
+ * Source of truth: packages/creative/src/content_lab_creative/generation/{hooks,branches}.py.
  */
 import type { Energy, PipelineOverlayCue } from '@content-lab/reel-templates';
 
 export type Moment = 'structure' | 'energy' | 'ending';
 export const MOMENTS: readonly Moment[] = ['structure', 'energy', 'ending'];
-
-export interface Org {
-  id: string;
-  name: string;
-  slug: string;
-}
-
-export interface PagePersona {
-  label?: string | null;
-  audience?: string | null;
-  content_pillars?: string[];
-  primary_call_to_action?: string | null;
-}
-
-export interface Page {
-  id: string;
-  org_id: string;
-  platform: string;
-  display_name: string;
-  handle: string | null;
-  metadata: {
-    niche?: string | null;
-    persona?: PagePersona | null;
-    constraints?: { allow_direct_cta?: boolean } | null;
-    [key: string]: unknown;
-  };
-}
 
 export interface HookCandidate {
   mechanism: string;
@@ -127,33 +99,6 @@ export interface BranchGenerationResult {
   preview: ComposedReel;
   source: 'llm' | 'fallback';
   niche: string;
-}
-
-export interface AssetPack {
-  id: string;
-  name: string;
-  niche: string;
-  status: string;
-  actual_asset_count: number;
-}
-
-export interface AssetLibraryItem {
-  id: string;
-  asset_class: string;
-  asset_kind: string | null;
-  media_type: string | null;
-  tags: string[];
-  has_transparency: boolean | null;
-  ready_status: string;
-  metadata: Record<string, unknown>;
-}
-
-export interface ReelOut {
-  id: string;
-  page_id: string;
-  reel_family_id: string;
-  status: string;
-  variant_label: string | null;
 }
 
 export type RenderStatus = 'queued' | 'rendering' | 'done' | 'failed' | 'cancelled';
