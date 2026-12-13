@@ -10,6 +10,8 @@ from content_lab_factory.assets.maker import AssetMaker
 from content_lab_factory.assets.resolve import AssetResolver
 from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database
+from content_lab_factory.pilot.pages import PageStore
+from content_lab_factory.pilot.schedule import Pilot
 from content_lab_factory.providers.images import ImageProvider, build_image_provider
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels.line import ReelLine
@@ -28,6 +30,8 @@ class Factory:
     writer: ClaudeWriter
     templates: TemplateStore
     line: ReelLine
+    pages: PageStore
+    pilot: Pilot
 
     @classmethod
     def build(
@@ -66,6 +70,8 @@ class Factory:
             writer=writer,
             templates=templates,
         )
+        pages = PageStore(db=db, files_dir=config.files_dir, writer=writer, bank=bank, maker=maker)
+        pilot = Pilot(db=db, pages=pages, line=line, tz=config.timezone)
         return cls(
             config=config,
             db=db,
@@ -76,6 +82,8 @@ class Factory:
             writer=writer,
             templates=templates,
             line=line,
+            pages=pages,
+            pilot=pilot,
         )
 
     def capabilities(self) -> dict[str, Any]:

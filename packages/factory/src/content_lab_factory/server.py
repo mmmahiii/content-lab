@@ -25,6 +25,7 @@ from content_lab_factory.assets.kinds import KINDS, TAG_GROUPS
 from content_lab_factory.assets.maker import MAKEABLE
 from content_lab_factory.assets.resolve import Slot
 from content_lab_factory.factory import Factory
+from content_lab_factory.pilot.pages import PageError
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.reels.templates import TemplateError, draft_from_english
@@ -72,6 +73,15 @@ def overview() -> dict[str, Any]:
             r["status"]: int(r["n"])
             for r in f.db.all("SELECT status, COUNT(*) AS n FROM reels GROUP BY 1")
         },
+        "pages": [
+            {
+                "id": p["id"],
+                "handle": p["handle"],
+                "status": p["status"],
+                "dna_status": p["dna_status"],
+            }
+            for p in f.pages.list()
+        ],
         "recent_activity": f.db.all(
             "SELECT at, subject, kind, detail FROM events ORDER BY id DESC LIMIT 15"
         ),
@@ -485,6 +495,16 @@ def make_reels(body: BatchIn) -> dict[str, Any]:
         raise HTTPException(
             status_code=409, detail="Everything is paused. Resume on the control panel first."
         )
+    if body.page_id:
+        page = f.pages.get(body.page_id)
+        if page is None:
+            raise _not_found("page")
+        if page["dna_status"] != "approved":
+            raise HTTPException(
+                status_code=409, detail="Approve the page's Page DNA before making reels for it."
+            )
+        if page["status"] == "paused":
+            raise HTTPException(status_code=409, detail=f"{page['handle']} is paused.")
     ids = f.line.queue(template_id=body.template_id, page_id=body.page_id, count=body.count)
     return {"reel_ids": ids}
 
@@ -506,6 +526,7 @@ def _reel_summary(row: dict[str, Any]) -> dict[str, Any]:
         "error": row["error"],
         "for_date": row["for_date"],
         "posted_at": row["posted_at"],
+        "post_url": row.get("post_url"),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "has_video": bool(row.get("package_dir")),
@@ -585,6 +606,314 @@ def reel_file(reel_id: str, what: str, download: bool = False) -> FileResponse:
         filename=(f"{reel_id}-{name}" if what != "package" else name) if download else None,
         headers={"Cache-Control": "private, max-age=60"},
     )
+
+
+# ---- pages, Page DNA, cast, pilot ------------------------------------------------------
+
+
+def _page_or_404(page_id: str) -> dict[str, Any]:
+    page = factory().pages.get(page_id)
+    if page is None:
+        raise _not_found("page")
+    return page
+
+
+def _character_or_404(character_id: str) -> dict[str, Any]:
+    row = factory().pages.character(character_id)
+    if row is None:
+        raise _not_found("character")
+    return row
+
+
+def _page_error(exc: Exception) -> HTTPException:
+    return HTTPException(status_code=409, detail=str(exc))
+
+
+class PageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    handle: str = Field(min_length=1, max_length=60)
+    platform: str = "instagram"
+    daily_target: int = Field(default=3, ge=1, le=12)
+
+
+class PagePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str | None = None
+    daily_target: int | None = Field(default=None, ge=1, le=12)
+    template_id: str | None = None
+    pilot_start: str | None = Field(default=None, pattern=r"^(\d{4}-\d{2}-\d{2})?$")
+
+
+@app.get("/pages")
+def list_pages() -> dict[str, Any]:
+    f = factory()
+    return {"pages": [p | {"characters": len(f.pages.characters(p["id"]))} for p in f.pages.list()]}
+
+
+@app.post("/pages", status_code=201)
+def create_page(body: PageIn) -> dict[str, Any]:
+    try:
+        return factory().pages.create(body.handle, body.platform, body.daily_target)
+    except PageError as exc:
+        raise _page_error(exc) from exc
+
+
+@app.get("/pages/{page_id}")
+def get_page(page_id: str) -> dict[str, Any]:
+    f = factory()
+    page = _page_or_404(page_id)
+    template = f.templates.get(page["template_id"])
+    return page | {
+        "template_name": template["name"] if template else None,
+        "sources": f.pages.sources(page_id),
+        "characters": f.pages.characters(page_id),
+        "events": f.db.events_for(page_id, limit=30),
+    }
+
+
+@app.patch("/pages/{page_id}")
+def patch_page(page_id: str, body: PagePatch) -> dict[str, Any]:
+    f = factory()
+    _page_or_404(page_id)
+    if body.template_id is not None and f.templates.get(body.template_id) is None:
+        raise _not_found("template")
+    try:
+        return f.pages.update(page_id, **body.model_dump(exclude_none=True))
+    except PageError as exc:
+        raise _page_error(exc) from exc
+
+
+@app.post("/pages/{page_id}/sources", status_code=201)
+async def add_page_source(
+    page_id: str,
+    kind: str = Form(...),
+    text: str | None = Form(None),
+    file: Annotated[UploadFile | None, File()] = None,
+) -> dict[str, Any]:
+    f = factory()
+    _page_or_404(page_id)
+    try:
+        if kind == "captions":
+            n = f.pages.add_captions(page_id, text or "")
+            return {"added": n}
+        with tempfile.TemporaryDirectory() as tmp:
+            path: Path | None = None
+            if file is not None and file.filename:
+                path = Path(tmp) / f"source{Path(file.filename).suffix.lower()[:8]}"
+                with path.open("wb") as out:
+                    shutil.copyfileobj(file.file, out)
+            row = f.pages.add_source(page_id, kind=kind, text=text, file=path)
+        return {"added": 1, "source": row}
+    except PageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.delete("/pages/{page_id}/sources/{source_id}")
+def remove_page_source(page_id: str, source_id: int) -> dict[str, Any]:
+    try:
+        factory().pages.remove_source(page_id, source_id)
+    except KeyError as exc:
+        raise _not_found("source") from exc
+    return {"ok": True}
+
+
+@app.get("/pages/{page_id}/sources/{source_id}/file")
+def page_source_file(page_id: str, source_id: int) -> FileResponse:
+    path = factory().pages.source_path(page_id, source_id)
+    if path is None or not path.exists():
+        raise _not_found("file")
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.post("/pages/{page_id}/dna/extract")
+async def extract_dna(page_id: str) -> dict[str, Any]:
+    f = factory()
+    _page_or_404(page_id)
+    try:
+        dna, source = await run_in_threadpool(f.pages.extract_dna, page_id)
+    except SpendBlocked as exc:
+        raise _blocked(exc) from exc
+    return {"dna": dna, "source": source}
+
+
+@app.put("/pages/{page_id}/dna")
+def put_dna(page_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    _page_or_404(page_id)
+    try:
+        return factory().pages.set_dna(page_id, body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/pages/{page_id}/dna/approve")
+def approve_dna(page_id: str) -> dict[str, Any]:
+    _page_or_404(page_id)
+    try:
+        return factory().pages.approve_dna(page_id)
+    except (PageError, ValueError) as exc:
+        raise _page_error(exc) from exc
+
+
+@app.post("/pages/{page_id}/cast/from-dna")
+def cast_from_dna(page_id: str) -> dict[str, Any]:
+    _page_or_404(page_id)
+    return {"characters": factory().pages.cast_from_dna(page_id)}
+
+
+class CharacterIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=60)
+    profile: dict[str, Any] = Field(default_factory=dict)
+
+
+class CharacterPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, max_length=60)
+    profile: dict[str, Any] | None = None
+    status: str | None = None
+
+
+@app.post("/pages/{page_id}/characters", status_code=201)
+def create_character(page_id: str, body: CharacterIn) -> dict[str, Any]:
+    _page_or_404(page_id)
+    try:
+        return factory().pages.create_character(page_id, name=body.name, profile=body.profile)
+    except PageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/characters/{character_id}")
+def get_character(character_id: str) -> dict[str, Any]:
+    f = factory()
+    row = _character_or_404(character_id)
+    refs = [f.bank.get(a) for a in row["reference_asset_ids"]]
+    return row | {
+        "references": [_public(a) for a in refs if a],
+        "events": f.db.events_for(character_id, limit=30),
+    }
+
+
+@app.patch("/characters/{character_id}")
+def patch_character(character_id: str, body: CharacterPatch) -> dict[str, Any]:
+    _character_or_404(character_id)
+    try:
+        return factory().pages.update_character(
+            character_id, name=body.name, profile=body.profile, status=body.status
+        )
+    except PageError as exc:
+        raise _page_error(exc) from exc
+
+
+@app.post("/characters/{character_id}/references", status_code=201)
+async def upload_reference(
+    character_id: str, file: Annotated[UploadFile, File()]
+) -> dict[str, Any]:
+    f = factory()
+    _character_or_404(character_id)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"ref{Path(file.filename or 'x.png').suffix.lower()[:8]}"
+        with path.open("wb") as out:
+            shutil.copyfileobj(file.file, out)
+        try:
+            asset = await run_in_threadpool(f.pages.add_reference, character_id, path)
+        except AssetError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _public(asset)
+
+
+@app.post("/characters/{character_id}/references/make", status_code=201)
+async def make_reference(character_id: str) -> dict[str, Any]:
+    f = factory()
+    _character_or_404(character_id)
+    try:
+        asset = await run_in_threadpool(f.pages.make_reference, character_id)
+    except SpendBlocked as exc:
+        raise _blocked(exc) from exc
+    except ImageProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return _public(asset)
+
+
+@app.delete("/characters/{character_id}/references/{asset_id}")
+def remove_reference(character_id: str, asset_id: str) -> dict[str, Any]:
+    _character_or_404(character_id)
+    return factory().pages.remove_reference(character_id, asset_id)
+
+
+@app.get("/pages/{page_id}/pilot")
+def pilot_status(page_id: str) -> dict[str, Any]:
+    _page_or_404(page_id)
+    return factory().pilot.status(page_id)
+
+
+class FillIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+@app.post("/pages/{page_id}/pilot/fill", status_code=202)
+def pilot_fill(page_id: str, body: FillIn) -> dict[str, Any]:
+    f = factory()
+    _page_or_404(page_id)
+    if f.spend.paused:
+        raise HTTPException(
+            status_code=409, detail="Everything is paused. Resume on the control panel first."
+        )
+    try:
+        return {"reel_ids": f.pilot.fill(page_id, body.day)}
+    except PageError as exc:
+        raise _page_error(exc) from exc
+
+
+@app.get("/pages/{page_id}/results")
+def page_results(page_id: str) -> dict[str, Any]:
+    _page_or_404(page_id)
+    return factory().pilot.results_table(page_id)
+
+
+class PostedIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    post_url: str = Field(default="", max_length=300)
+    posted_at: str | None = None
+
+
+@app.post("/reels/{reel_id}/posted")
+def reel_posted(reel_id: str, body: PostedIn) -> dict[str, Any]:
+    f = factory()
+    if f.line.get(reel_id) is None:
+        raise _not_found("reel")
+    try:
+        return _reel_summary(
+            f.pilot.mark_posted(reel_id, post_url=body.post_url, posted_at=body.posted_at)
+        )
+    except PageError as exc:
+        raise _page_error(exc) from exc
+
+
+class ResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    views: float | None = Field(default=None, ge=0)
+    reach: float | None = Field(default=None, ge=0)
+    likes: float | None = Field(default=None, ge=0)
+    comments: float | None = Field(default=None, ge=0)
+    shares: float | None = Field(default=None, ge=0)
+    saves: float | None = Field(default=None, ge=0)
+    follows: float | None = Field(default=None, ge=0)
+    avg_watch_seconds: float | None = Field(default=None, ge=0)
+    retention_pct: float | None = Field(default=None, ge=0, le=100)
+    note: str = Field(default="", max_length=500)
+
+
+@app.post("/reels/{reel_id}/results", status_code=201)
+def reel_results(reel_id: str, body: ResultIn) -> dict[str, Any]:
+    f = factory()
+    if f.line.get(reel_id) is None:
+        raise _not_found("reel")
+    values = body.model_dump(exclude={"note"})
+    try:
+        return f.pilot.add_result(reel_id, values, body.note)
+    except PageError as exc:
+        raise _page_error(exc) from exc
 
 
 # ---- Quick Reel (kept as its own tool) -------------------------------------------------

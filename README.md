@@ -4,13 +4,19 @@ A content factory that turns reusable parts into finished, ready-to-post reels, 
 from what performs, and gets cheaper with every post. It is being built in stages from the
 "Content Lab — full plan". The first build covers plan stages 1 to 3:
 
-1. **Asset bank and reuse** (this step): reusable parts with permanent ids, tags,
+1. **Asset bank and reuse**: reusable parts with permanent ids, tags,
    compatibility, versions, rights, a full history, and a reuse-or-create decision. A
    control panel shows spend against the monthly cap and can pause everything.
-2. **Reel templates and assembly** (next): define a reel type once and get ready-to-post
-   packages out, with rule-based quality checks.
-3. **One pilot page** (after that): @lovedripworld, with its Page DNA, recurring
-   characters, 3 reels a day for approval, and results entered by hand.
+2. **Reel templates and assembly**: define a reel type once and get ready-to-post
+   packages out (video, cover, captions, hashtags, pinned comment, alt text, recipe), with
+   rule-based quality checks.
+3. **One pilot page**: @lovedripworld, with its Page DNA (drafted from screenshots and
+   captions you share, approved by you), a recurring fictional couple with look references,
+   3 reels a day to approve or kill, manual posting, numbers typed in 48 hours after each
+   post, and progress towards 21 posted and measured reels over 7 days.
+
+The pilot loop: **Pages → @lovedripworld → Pilot → Make today's reels → watch, approve or
+kill → post on Instagram → Mark posted → after 48h, Add numbers.**
 
 **Quick Reel** (the hook-first reel maker at `/make`) stays as its own tool. It is the seed
 of the plan's end-state product, interactive reel creation.
@@ -49,8 +55,8 @@ Keys (all optional; set them in the shell before `scripts/start.sh`):
 
 | Path | What it is |
 |------|------------|
-| `packages/factory` | The factory service (FastAPI + SQLite): asset bank, reuse decisions, image maker, spend cap, paper trail. Serves Quick Reel under `/quick-reel`. |
-| `apps/web` | The web app (Next.js): control panel, asset bank, Quick Reel. Talks to the service through `/api/factory/*`. |
+| `packages/factory` | The factory service (FastAPI + SQLite): asset bank, reuse decisions, image maker, spend cap, templates, planner, renderer, checks, pages, Page DNA, cast and the pilot loop. Serves Quick Reel under `/quick-reel`. |
+| `apps/web` | The web app (Next.js): control panel, pages and pilot, reels, templates, asset bank, Quick Reel. Talks to the service through `/api/factory/*`. |
 | `packages/quick-reel` | Quick Reel's engine: hooks, choices, FFmpeg export. |
 | `packages/editing`, `creative`, `qa`, `assets`, `intelligence`, `storage`, `core`, `shared/py` | Parts from the earlier project. Quick Reel uses them; the factory reuses a part only where it already does what the new design needs. |
 | `packages/reel-templates` | Remotion animated-caption templates (Quick Reel's optional animated export). |

@@ -1,9 +1,21 @@
 'use client';
 
-import { ArrowLeft, Check, Copy, Download, Loader2, RotateCcw, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  BarChart3,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Loader2,
+  RotateCcw,
+  Send,
+  X,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { PostedDialog, ResultsDialog } from '@/components/lab/pilot-dialogs';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle, Notice, PageHeader, Pill, Skeleton } from '@/components/lab/ui';
 import { useToast } from '@/components/ui/toast';
@@ -15,7 +27,10 @@ import {
   inProgress,
   sendJson,
   timeAgo,
+  formatNumber,
+  formatWhen,
   type ActivityEvent,
+  type ReelResult,
   type ReelDetail,
   useFactory,
 } from '@/lib/factory';
@@ -62,6 +77,10 @@ function describeReelEvent(event: ActivityEvent): string {
       return 'Killed';
     case 'ready':
       return 'Put back for review';
+    case 'posted':
+      return 'Marked as posted';
+    case 'results':
+      return `Numbers added (${formatNumber(Number(d.views))} views at ${d.hours}h)`;
     default:
       return event.kind.replaceAll('_', ' ');
   }
@@ -88,6 +107,8 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
 export function ReelDetailView({ id }: { id: string }) {
   const notify = useToast();
   const [polling, setPolling] = useState(true);
+  const [posting, setPosting] = useState<string | null>(null);
+  const [numbers, setNumbers] = useState<string | null>(null);
   const { data, error, reload } = useFactory<ReelDetail>(
     `/reels/${id}`,
     polling ? 3000 : undefined,
@@ -159,6 +180,16 @@ export function ReelDetailView({ id }: { id: string }) {
               {data.status === 'failed' ? (
                 <Button size="sm" variant="ghost" onClick={() => setStatus('killed')}>
                   <X className="h-4 w-4" /> Kill
+                </Button>
+              ) : null}
+              {data.status === 'approved' ? (
+                <Button size="sm" variant="accent" onClick={() => setPosting(id)}>
+                  <Send className="h-4 w-4" /> Mark posted
+                </Button>
+              ) : null}
+              {data.status === 'posted' ? (
+                <Button size="sm" variant="accent" onClick={() => setNumbers(id)}>
+                  <BarChart3 className="h-4 w-4" /> Add numbers
                 </Button>
               ) : null}
               {data.status === 'approved' || data.status === 'killed' ? (
@@ -235,6 +266,7 @@ export function ReelDetailView({ id }: { id: string }) {
         </div>
 
         <div className="space-y-4">
+          {data.status === 'posted' ? <PostedCard reel={data} /> : null}
           {plan ? (
             <Card>
               <CardTitle>Ready to post</CardTitle>
@@ -369,6 +401,58 @@ export function ReelDetailView({ id }: { id: string }) {
           </Card>
         </div>
       </div>
+      <PostedDialog reelId={posting} onClose={() => setPosting(null)} onDone={reload} />
+      <ResultsDialog reelId={numbers} onClose={() => setNumbers(null)} onDone={reload} />
     </>
+  );
+}
+
+function PostedCard({ reel }: { reel: ReelDetail }) {
+  const latest = reel.results[0] as unknown as ReelResult | undefined;
+  return (
+    <Card>
+      <CardTitle hint={reel.posted_at ? `posted ${formatWhen(reel.posted_at)}` : undefined}>
+        Results
+      </CardTitle>
+      {reel.post_url ? (
+        <a
+          href={reel.post_url}
+          target="_blank"
+          rel="noreferrer"
+          className="mb-3 inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg"
+        >
+          Open the post <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+      ) : null}
+      {latest ? (
+        <>
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+            {(
+              [
+                ['Views', formatNumber(latest.views)],
+                [
+                  'Watched',
+                  latest.retention_pct === null ? '–' : `${formatNumber(latest.retention_pct)}%`,
+                ],
+                ['Shares', formatNumber(latest.shares)],
+                ['Saves', formatNumber(latest.saves)],
+                ['Follows', formatNumber(latest.follows)],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label}>
+                <div className="text-xl font-bold tabular-nums">{value}</div>
+                <div className="text-xs text-fg-muted">{label}</div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-fg-subtle">
+            Entered {latest.hours_after_post ?? '?'} hours after posting
+            {latest.note ? ` · ${latest.note}` : ''}
+          </p>
+        </>
+      ) : (
+        <p className="text-sm text-fg-muted">No numbers yet. Add them 48 hours after posting.</p>
+      )}
+    </Card>
   );
 }

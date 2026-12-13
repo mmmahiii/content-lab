@@ -47,9 +47,9 @@ export function describeEvent(event: ActivityEvent): string {
     case 'compatibility':
       return `${event.subject} paired with ${d.with}`;
     case 'paused':
-      return 'Everything paused';
+      return event.subject.startsWith('PAGE_') ? `${event.subject} paused` : 'Everything paused';
     case 'resumed':
-      return 'Everything resumed';
+      return event.subject.startsWith('PAGE_') ? `${event.subject} resumed` : 'Everything resumed';
     case 'queued':
       return `${event.subject} queued`;
     case 'made':
@@ -62,6 +62,16 @@ export function describeEvent(event: ActivityEvent): string {
       return `${event.subject} approved`;
     case 'killed':
       return `${event.subject} killed`;
+    case 'posted':
+      return `${event.subject} posted`;
+    case 'results':
+      return `${event.subject} numbers added`;
+    case 'dna_drafted':
+      return `${event.subject} Page DNA drafted`;
+    case 'dna_approved':
+      return `${event.subject} Page DNA approved`;
+    case 'reference_added':
+      return `${event.subject} got a look reference`;
     case 'cap_changed':
       return `Monthly cap set to ${gbp(Number(d.cap_gbp))}`;
     default:
@@ -200,6 +210,29 @@ export function ControlPanel() {
             <Notice tone="accent">
               Everything is paused. Nothing that costs money will run until you resume.
             </Notice>
+          ) : null}
+          {data.pages.length ? (
+            <div className="flex flex-wrap gap-2">
+              {data.pages.map((p) => (
+                <Link
+                  key={p.id}
+                  href={`/pages/${p.id}`}
+                  className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1.5 text-sm hover:border-line-strong"
+                >
+                  <span
+                    className={cn(
+                      'h-2 w-2 rounded-full',
+                      p.status === 'paused' ? 'bg-danger' : 'bg-signal',
+                    )}
+                    aria-hidden
+                  />
+                  {p.handle}
+                  <span className="text-xs text-fg-subtle">
+                    {p.status === 'paused' ? 'paused' : 'running'}
+                  </span>
+                </Link>
+              ))}
+            </div>
           ) : null}
           <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
             <SpendCard spend={data.spend} onChange={reload} />

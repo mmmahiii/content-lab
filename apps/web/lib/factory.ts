@@ -186,6 +186,7 @@ export interface Overview {
     by_kind: Record<string, Record<string, number>>;
   };
   reels: Partial<Record<string, number>>;
+  pages: { id: string; handle: string; status: 'active' | 'paused'; dna_status: string }[];
   recent_activity: ActivityEvent[];
 }
 
@@ -300,6 +301,7 @@ export interface ReelSummary {
   error: string | null;
   for_date: string | null;
   posted_at: string | null;
+  post_url: string | null;
   created_at: string;
   updated_at: string;
   has_video: boolean;
@@ -388,3 +390,178 @@ export const REEL_STATUS_TONES: Record<ReelStatus, string> = {
 
 export const inProgress = (status: ReelStatus) =>
   status === 'queued' || status === 'planning' || status === 'rendering';
+
+// ---- pages & pilot --------------------------------------------------------------------
+
+export interface Persona {
+  role: string;
+  name: string;
+  archetype: string;
+  age_band: string;
+  look: string;
+  fashion_signature: string;
+  tone: string;
+  phrases: string[];
+  role_on_page: string;
+}
+
+export interface PageDNA {
+  niche: string;
+  niche_tags: string[];
+  audience: string;
+  language: string;
+  voice: string;
+  personas: Persona[];
+  visual_style: string;
+  sound_style: string;
+  posting_rhythm: string;
+  caption_style: string;
+  hashtags: string[];
+  off_limits: string[];
+  past_winners: string;
+  suggested_reel_type: string;
+  open_questions: string[];
+  _source?: string;
+  _from?: number;
+}
+
+export interface PageSource {
+  id: number;
+  page_id: string;
+  kind: 'screenshot' | 'caption' | 'note';
+  file: string | null;
+  text: string | null;
+  created_at: string;
+}
+
+export interface CharacterProfile {
+  archetype: string;
+  age_band: string;
+  look: string;
+  fashion_signature: string;
+  tone: string;
+  phrases: string[];
+  role_on_page: string;
+  role_in_template: string;
+}
+
+export interface Character {
+  id: string;
+  page_id: string;
+  name: string;
+  status: 'draft' | 'approved' | 'retired';
+  profile: CharacterProfile;
+  reference_asset_ids: string[];
+  created_at: string;
+  updated_at: string;
+  references?: Asset[];
+}
+
+export interface Page {
+  id: string;
+  handle: string;
+  platform: string;
+  status: 'active' | 'paused';
+  dna: Partial<PageDNA>;
+  dna_status: 'none' | 'draft' | 'approved';
+  daily_target: number;
+  template_id: string;
+  pilot_start: string | null;
+  created_at: string;
+  updated_at: string;
+  characters?: number;
+}
+
+export interface PageDetail extends Omit<Page, 'characters'> {
+  template_name: string | null;
+  sources: PageSource[];
+  characters: Character[];
+  events: ActivityEvent[];
+}
+
+export interface PilotReel {
+  id: string;
+  status: ReelStatus;
+  hook: string | null;
+  for_date: string | null;
+  posted_at: string | null;
+  post_url: string | null;
+  cost_gbp: number;
+  has_video: boolean;
+  updated_at: string;
+}
+
+export interface ReelResult {
+  id: number;
+  reel_id: string;
+  views: number | null;
+  reach: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  follows: number | null;
+  avg_watch_seconds: number | null;
+  retention_pct: number | null;
+  hours_after_post: number | null;
+  note: string | null;
+  entered_at: string;
+}
+
+export interface PilotStatus {
+  page_id: string;
+  today: string;
+  pilot_start: string | null;
+  goal: number;
+  posted: number;
+  recorded: number;
+  done: boolean;
+  days: {
+    date: string;
+    posted: number;
+    with_results: number;
+    target: number;
+    is_today: boolean;
+    future: boolean;
+  }[];
+  results_due: {
+    id: string;
+    hook: string | null;
+    posted_at: string;
+    post_url: string | null;
+    results_from: string;
+  }[];
+  results_waiting: {
+    id: string;
+    hook: string | null;
+    posted_at: string;
+    post_url: string | null;
+    results_from: string;
+  }[];
+  today_reels: PilotReel[];
+}
+
+export interface ResultsTable {
+  reels: (PilotReel & { result: ReelResult | null })[];
+  averages: {
+    views: number | null;
+    retention_pct: number | null;
+    shares: number | null;
+    follows: number | null;
+  };
+  measured: number;
+}
+
+export const formatNumber = (n: number | null | undefined) =>
+  n === null || n === undefined
+    ? '–'
+    : new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 }).format(n);
+
+export const formatWhen = (iso: string) =>
+  new Date(iso).toLocaleString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });

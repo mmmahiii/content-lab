@@ -743,6 +743,8 @@ class ReelLine:
         reel = self.require(reel_id)
         if reel["status"] in ("queued", "planning", "rendering"):
             raise ReelError("this reel is still being made")
+        if reel["status"] == "posted":
+            raise ReelError("this reel is already posted")
         if status == "approved" and reel["status"] == "failed":
             raise ReelError("a reel that failed its checks can't be approved")
         self._set(reel_id, status=status)

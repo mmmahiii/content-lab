@@ -220,6 +220,8 @@ def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
         "#lovestory",
     ]
     rng.shuffle(tag_pool)
+    page_tags = list(((ctx.page or {}).get("dna") or {}).get("hashtags") or [])
+    tag_pool = list(dict.fromkeys([*page_tags, *tag_pool]))
     cta = template.caption.cta or "save this"
     return ReelPlan(
         concept=f"{template.reel_type}: {hook}",
