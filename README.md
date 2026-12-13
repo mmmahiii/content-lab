@@ -1,46 +1,77 @@
 # Content Lab
 
-This repo was reset on 2026-12-13 for a fresh start. The only app kept is **Quick Reel**, as a
-baseline to build on. Everything else is a set of standalone building blocks ("parts") from
-the earlier project. The new system will be designed from scratch, and a part is reused only
-where it already does what the new design needs. There are no accounts, orgs, pages or
-database. The full pre-reset repo is on the `archive/pre-reset` branch.
+A content factory that turns reusable parts into finished, ready-to-post reels, learns
+from what performs, and gets cheaper with every post. It is being built in stages from the
+"Content Lab — full plan". The first build covers plan stages 1 to 3:
 
-## Quick Reel
+1. **Asset bank and reuse** (this step): reusable parts with permanent ids, tags,
+   compatibility, versions, rights, a full history, and a reuse-or-create decision. A
+   control panel shows spend against the monthly cap and can pause everything.
+2. **Reel templates and assembly** (next): define a reel type once and get ready-to-post
+   packages out, with rule-based quality checks.
+3. **One pilot page** (after that): @lovedripworld, with its Page DNA, recurring
+   characters, 3 reels a day for approval, and results entered by hand.
 
-Type a topic, pick a hook, make three choices (story, energy, ending), and get a finished
-vertical reel: an MP4 to download plus a ready-to-post caption.
+**Quick Reel** (the hook-first reel maker at `/make`) stays as its own tool. It is the seed
+of the plan's end-state product, interactive reel creation.
 
-Run it locally (two terminals):
+The pre-reset repo is on the `archive/pre-reset` branch.
 
-1. The Quick Reel service (Python 3.11+, FFmpeg installed), from the repo root after
-   installing `packages/quick-reel` and its sibling packages in editable mode:
-   `uvicorn content_lab_quick_reel.server:app --port 8000`
-   It stores soundtracks and MP4s in `.quick-reel-data/`. Set `ANTHROPIC_API_KEY` for AI hooks
-   (without it, built-in fallback hooks are used) and a TTS provider for voiceover.
-2. The web app (Node 24, pnpm 9): `pnpm install`, then `pnpm dev`, then open
-   http://127.0.0.1:3000.
+## Run it
 
-## Parts
+You need Python 3.11+, FFmpeg, Node 22+ and pnpm 9.
 
-| Path | What it does |
-|------|--------------|
-| `apps/web` | The Quick Reel web app (Next.js) |
-| `packages/editing` | FFmpeg video editing: timelines, compositing, captions, soundtrack, covers |
-| `packages/quick-reel` | Quick Reel service: hooks, choices, MP4 export with FFmpeg, voice + music, QA |
-| `packages/creative` | AI reel planning: hooks, scripts, caption variants, scene plans |
-| `packages/qa` | Quality checks for plans and rendered videos |
-| `packages/assets` | Asset helpers: keys, metadata, compatibility, Runway image/video provider client |
-| `packages/intelligence` | LLM client (Anthropic) with a fake for tests |
-| `packages/storage` | S3-compatible object storage helpers |
-| `packages/core` | Small shared domain types |
-| `packages/shared/py` | Settings, logging, errors |
-| `packages/reel-templates` | Remotion animated-caption reel templates and renderer (TypeScript) |
-| `scripts/` | Two engine smoke scripts for the reel planner |
+```bash
+# once
+python -m venv .venv && . .venv/bin/activate
+pip install -e packages/factory
+# optional, to serve Quick Reel from the same service:
+for p in shared/py core storage intelligence assets creative editing qa quick-reel; do pip install -e packages/$p; done
+pnpm install
 
-## Running tests
+# every time
+scripts/start.sh            # factory service on :8000 and the web app on :3000
+```
 
-Python (3.11+): install a package and its sibling dependencies in editable mode, then run
-`pytest tests` inside that package's folder. Each package's `pyproject.toml` lists its deps.
+Then open http://127.0.0.1:3000.
 
-TypeScript (Node 24, pnpm 9): `pnpm install`, then `pnpm lint`, `pnpm typecheck` and `pnpm test`.
+Keys (all optional; set them in the shell before `scripts/start.sh`):
+
+| Variable | What it turns on |
+|----------|------------------|
+| `GEMINI_API_KEY` | Real images for backgrounds, scene stills and characters. Without it, free stand-in images are made and marked as placeholders. |
+| `ANTHROPIC_API_KEY` | Claude writes reel plans and reads your page (from step 2). Without it, built-in drafts are used. |
+| `CONTENT_LAB_MONTHLY_CAP_GBP` | Starting monthly cap (default £100; change it later on the control panel). |
+| `CONTENT_LAB_DATA_DIR` | Where the database and files live (default `.content-lab/`). |
+| `CONTENT_LAB_IMAGE_MODEL`, `CONTENT_LAB_LLM_MODEL` | Model overrides (defaults `gemini-nano-banana-2.1`, `claude-opus-5-5`). |
+
+## Layout
+
+| Path | What it is |
+|------|------------|
+| `packages/factory` | The factory service (FastAPI + SQLite): asset bank, reuse decisions, image maker, spend cap, paper trail. Serves Quick Reel under `/quick-reel`. |
+| `apps/web` | The web app (Next.js): control panel, asset bank, Quick Reel. Talks to the service through `/api/factory/*`. |
+| `packages/quick-reel` | Quick Reel's engine: hooks, choices, FFmpeg export. |
+| `packages/editing`, `creative`, `qa`, `assets`, `intelligence`, `storage`, `core`, `shared/py` | Parts from the earlier project. Quick Reel uses them; the factory reuses a part only where it already does what the new design needs. |
+| `packages/reel-templates` | Remotion animated-caption templates (Quick Reel's optional animated export). |
+
+## How the asset bank decides
+
+For every part a reel needs, the factory scores what is in the bank and picks one of:
+
+- **reuse** the best approved match that this page hasn't used recently;
+- **reuse with a change** (mirror, crop, reframe, colour grade, grain, camera move…) when the
+  best match was used within its cooldown, so the reel still looks fresh;
+- **make a new one** when nothing matches well and the budget allows; the new part is tagged
+  and saved, so it is reused next time;
+- **nothing usable** otherwise.
+
+Rejected, retired, "looks fake", wrong-cast and expired-rights parts are never used, and
+every decision lists what else was considered and why it was passed over.
+
+## Tests
+
+- Factory: `cd packages/factory && pytest`
+- Other Python parts: install the part and its sibling deps in editable mode, then
+  `pytest tests` inside its folder.
+- Web: `pnpm lint`, `pnpm typecheck`, `pnpm test`.

@@ -31,11 +31,12 @@ jobs:
       - name: Install parts
         run: |
           pip install pytest
-          for p in shared/py core storage intelligence assets creative editing qa quick-reel; do
+          for p in shared/py core storage intelligence assets creative editing qa quick-reel factory; do
             pip install -e "packages/$p"
           done
+          pip install httpx
       - name: Test parts
         run: |
-          for p in shared/py core storage intelligence assets creative editing qa quick-reel; do
+          for p in shared/py core storage intelligence assets creative editing qa quick-reel factory; do
             (cd "packages/$p" && python -m pytest tests -q)
           done

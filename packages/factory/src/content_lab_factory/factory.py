@@ -1,0 +1,76 @@
+"""Wires the factory's parts together once per process."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from content_lab_factory.assets.bank import AssetBank
+from content_lab_factory.assets.maker import AssetMaker
+from content_lab_factory.assets.resolve import AssetResolver
+from content_lab_factory.config import FactoryConfig
+from content_lab_factory.db import Database
+from content_lab_factory.providers.images import ImageProvider, build_image_provider
+from content_lab_factory.spend import SpendGuard
+
+
+@dataclass
+class Factory:
+    config: FactoryConfig
+    db: Database
+    spend: SpendGuard
+    bank: AssetBank
+    resolver: AssetResolver
+    maker: AssetMaker
+
+    @classmethod
+    def build(
+        cls, config: FactoryConfig | None = None, *, image_provider: ImageProvider | None = None
+    ) -> Factory:
+        config = config or FactoryConfig.from_env()
+        config.files_dir.mkdir(parents=True, exist_ok=True)
+        db = Database(config.db_path)
+        spend = SpendGuard(
+            db,
+            usd_to_gbp=config.usd_to_gbp,
+            default_cap_gbp=config.default_monthly_cap_gbp,
+            tz=config.timezone,
+        )
+        bank = AssetBank(
+            db, config.files_dir, ffmpeg_bin=config.ffmpeg_bin, ffprobe_bin=config.ffprobe_bin
+        )
+        provider = image_provider or build_image_provider(config)
+        return cls(
+            config=config,
+            db=db,
+            spend=spend,
+            bank=bank,
+            resolver=AssetResolver(bank),
+            maker=AssetMaker(db=db, bank=bank, provider=provider, spend=spend),
+        )
+
+    def capabilities(self) -> dict[str, Any]:
+        """What works right now, in plain words for the control panel."""
+
+        return {
+            "image_maker": {
+                "provider": self.maker.provider.name,
+                "model": self.maker.provider.model,
+                "real": not self.maker.is_placeholder,
+                "note": (
+                    "Free stand-in images (marked as placeholders). Add a Gemini key to make"
+                    " real backgrounds and cast."
+                    if self.maker.is_placeholder
+                    else f"Real images with {self.maker.provider.model}."
+                ),
+            },
+            "writer": {
+                "model": self.config.llm_model,
+                "real": self.config.has_anthropic,
+                "note": (
+                    f"Claude ({self.config.llm_model}) writes plans and reads your page."
+                    if self.config.has_anthropic
+                    else "No Claude key yet: built-in drafts are used for plans and hooks."
+                ),
+            },
+        }

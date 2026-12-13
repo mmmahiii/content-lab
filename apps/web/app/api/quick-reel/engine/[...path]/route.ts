@@ -7,7 +7,8 @@ export const dynamic = 'force-dynamic';
  * Forwards Quick Reel calls to the local Quick Reel service (packages/quick-reel, FastAPI).
  * Only the paths the app uses are allowed through.
  */
-const DEFAULT_ENGINE_URL = 'http://127.0.0.1:8000';
+// The factory service serves Quick Reel under /quick-reel (one service for everything).
+const DEFAULT_ENGINE_URL = 'http://127.0.0.1:8000/quick-reel';
 const POST_PATHS = new Set(['hooks', 'branches', 'compose', 'soundtrack', 'exports']);
 const FILE_PATH = /^(soundtracks|exports)\/[0-9a-f]{8,64}\/file$/;
 
@@ -17,7 +18,7 @@ function engineUrl(): string {
 
 const unreachable = () =>
   NextResponse.json(
-    { detail: 'The Quick Reel service is not running. Start it on port 8000, then try again.' },
+    { detail: 'The Content Lab service is not running. Start it on port 8000, then try again.' },
     { status: 503 },
   );
 
