@@ -1,13 +1,15 @@
 [tool.poetry]
 name = "content-lab-quick-reel"
 version = "0.1.0"
-description = "Quick Reel FFmpeg export, soundtrack and media QA (no server or database ties)"
+description = "Quick Reel: FFmpeg export, soundtrack, media QA and the small local service the web app calls"
 authors = ["Ryan <you@example.com>"]
 packages = [{ include = "content_lab_quick_reel", from = "src" }]
 
 [tool.poetry.dependencies]
 python = "^3.11"
 botocore = "^1.34.0"
+fastapi = "^0.115.0"
+uvicorn = {extras = ["standard"], version = "^0.30.0"}
 Pillow = "^10.4.0"
 content-lab-shared = {path = "../shared/py", develop = true}
 content-lab-core = {path = "../core", develop = true}
