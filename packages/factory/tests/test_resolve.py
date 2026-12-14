@@ -100,3 +100,15 @@ def test_transforms_change_between_reels(factory, image_file):
     }
     assert len(picks) > 3
     assert str({"grade": "warm", "mirror": True}) not in picks
+
+
+def test_a_different_dish_is_never_reused(factory, image_file):
+    stew = _bg(factory, image_file, "stew", {"setting": ["home kitchen"], "dish": ["lentil dal"]})
+    wanted = {"setting": ["home kitchen"], "dish": ["jollof rice"]}
+    res = factory.resolver.resolve(Slot(role="bg", kind="background", tags=wanted))
+    assert res.decision != "reuse" and res.asset_id != stew["id"]
+    same = {"setting": ["home kitchen"], "dish": ["lentil dal"]}
+    assert (
+        factory.resolver.resolve(Slot(role="bg", kind="background", tags=same)).asset_id
+        == stew["id"]
+    )

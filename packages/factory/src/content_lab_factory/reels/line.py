@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import shutil
 import tempfile
 import threading
@@ -554,6 +555,8 @@ class ReelLine:
         tags = {"setting": shot.setting_tags, "mood": shot.mood_tags}
         if template.faceless:
             tags["shot"] = ["faceless"]
+            if getattr(shot, "dish", ""):
+                tags["dish"] = [shot.dish.strip().lower()]
         style = ", ".join(
             filter(
                 None,
@@ -660,12 +663,9 @@ class ReelLine:
             Slot(
                 role="place",
                 kind="background",
-                tags={
-                    "setting": shot.setting_tags,
-                    "mood": shot.mood_tags,
-                    **({"shot": ["faceless"]} if template.faceless else {}),
-                },
-                description=shot.setting,
+                tags=tags,
+                # A food picture is about what's happening to the food, not just the room.
+                description=description if template.faceless else shot.setting,
                 page_id=page_id,
                 avoid_ids=avoid,
             ),
@@ -991,7 +991,10 @@ class ReelLine:
             last = j + 1 == len(texted)
             captions.append(
                 Caption(
-                    text=rec["text"],
+                    # In a text thread the bubble's side already says who: drop "mum: ".
+                    text=re.sub(r"^\s*[a-z]{1,10}\s?:\s+", "", rec["text"], flags=re.IGNORECASE)
+                    if look == "chat"
+                    else rec["text"],
                     start=start,
                     end=end,
                     look=look,

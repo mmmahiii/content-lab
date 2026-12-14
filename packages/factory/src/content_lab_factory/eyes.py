@@ -343,7 +343,7 @@ class EyesStore:
                 output=ReelReading,
                 images=[path],
                 subject=sighting_id,
-                max_tokens=1200,
+                max_tokens=3000,
                 effort="low",
                 estimate_input_tokens=900,
                 model=READER_MODEL,

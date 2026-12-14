@@ -25,6 +25,12 @@ class PlannedShot(BaseModel):
     model_config = ConfigDict(extra="forbid")
     setting: str = Field(description="The place, concretely (e.g. 'hotel suite, morning light')")
     setting_tags: list[str] = Field(description="2-4 short tags for the place, e.g. 'hotel suite'")
+    dish: str = Field(
+        default="",
+        max_length=40,
+        description="Food pages only: the dish or ingredient in the picture, 1-3 lowercase"
+        " words, the same every time it's the same food (e.g. 'jollof rice'). Else empty",
+    )
     cast_roles: list[str] = Field(description="Which template cast roles are in the shot")
     action: str = Field(description="What is happening, one sentence, filmable as a still")
     mood_tags: list[str] = Field(description="1-3 mood words")
@@ -236,8 +242,9 @@ def plan_reel(
                 prompt=plan_prompt(template, ctx),
                 output=ReelPlan,
                 subject=subject,
-                # A reel plan is short: low effort keeps it to about 2-3p.
-                max_tokens=3500,
+                # A reel plan is short, but the model may think first: leave room so the
+                # answer is never cut off (only the tokens used are paid for).
+                max_tokens=8000,
                 effort="low",
                 estimate_input_tokens=3500,
             )
