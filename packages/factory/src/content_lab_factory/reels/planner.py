@@ -109,8 +109,18 @@ the one before. A stranger must understand it on one watch, with the sound off.
 writing lines, decide the payoff, then write the hook that sets it up.
 3. Concrete, visual detail: objects, places, times, exact words people said. Never vague \
 feelings-words ('the little things', 'quiet love', 'care', 'noticing') in place of a detail.
-4. Sounds like a real person typing a caption: plain, specific, a bit funny or warm. No \
-riddles, no contrived 'secrets' that make no sense, no poetry.
+4. It must read like a real reel from the feed, typed on a phone by a 24-year-old, NOT \
+like a book. Write the way people actually caption reels:
+   - lowercase, short, punchy. fragments are fine. no full stops at the end of lines.
+   - everyday words and real speech patterns: "pov:", "the way he...", "not him...", \
+"me: / him:", "he really said", "i'm obsessed", "be so for real", "11/10", "ok but".
+   - funny or warm, a little self-aware. specific nouns (tesco, oat milk, the 79 bus).
+   - NEVER literary or poetic: no "quietly", "softly", "tender", "whisper", "somehow", \
+"in that moment", "I realised", "my heart", "the little things", no metaphors, no \
+semicolons or em dashes, no 'secrets' that don't make sense.
+   - good: "pov: he still asks if i've eaten every day at 1pm" / "him: what's wrong \
+me: nothing him: *already ordering wingstop*"
+   - bad: "he leaves the light on for me, and somehow that says everything"
 5. Text and pictures agree: each line is about what is on screen, or what just happened there. \
 Keep the number of different places small (the template says which beats share a picture).
 
@@ -118,7 +128,7 @@ Rules you always follow:
 - Everyone shown is a fictional adult character; never a real or famous person.
 - No fake engagement bait, impersonation, deception or hate. Promotion only if the page says so, \
 and then disclosed.
-- On-screen text is short and natural; no hashtags or emojis in it.
+- On-screen text is short and natural; no hashtags or emojis in it (they cannot render).
 - Never use filler like "in today's video", "let's dive in", "smash that like".
 - Never reuse or lightly reword a recent hook.
 - Prefer places that already exist in the asset bank, so nothing is paid for twice."""
@@ -382,6 +392,7 @@ def police(
 
     findings: list[Finding] = []
     data = plan.model_dump()
+    data["hook"] = _clean(data["hook"])
     beats = data["beats"]
     # Beats: exactly the template's, in order.
     if len(beats) != len(template.beats):
@@ -409,7 +420,7 @@ def police(
             shot["cast_roles"] = [r for r in shot["cast_roles"] if r in cast_roles]
         if spec.shot.route == "background_only":
             shot["cast_roles"] = []
-        beat["text"] = _EMOJI.sub("", beat["text"]).replace("#", "").strip()
+        beat["text"] = _clean(beat["text"])
         beat["seconds"] = min(max(float(beat["seconds"]), 0.8), 15.0)
         _police_cuts(beat, spec)
     # Length: scale into the template's bounds.
@@ -457,6 +468,11 @@ def police(
             findings.append(
                 Finding("off_limits", "blocker", f"uses an off-limits word or topic: “{word}”")
             )
+    bookish = sorted({w for w in LITERARY if re.search(rf"\b{re.escape(w)}\b", all_text)})
+    if bookish:
+        findings.append(
+            Finding("voice", "warning", "reads like a book, not a reel: " + ", ".join(bookish))
+        )
     for phrase in FILLER:
         if phrase in all_text:
             findings.append(Finding("filler", "blocker", f"filler phrase: “{phrase}”"))
@@ -487,8 +503,32 @@ def police(
     return ReelPlan.model_validate(data), findings
 
 
+LITERARY = (
+    "quietly",
+    "softly",
+    "tender",
+    "whisper",
+    "somehow",
+    "in that moment",
+    "i realised",
+    "i realized",
+    "my heart",
+    "the little things",
+    "every single",
+    "ethereal",
+    "gentle",
+    "cherish",
+    "unspoken",
+)
+
+
 def _clean(text: str) -> str:
-    return " ".join(_EMOJI.sub("", text).replace("#", "").split())
+    text = " ".join(_EMOJI.sub("", text).replace("#", "").split())
+    # How people type captions: no em dashes or semicolons, no full stop at the end.
+    text = re.sub(r"\s*[—–]\s*", ", ", text).replace(";", ",")
+    if text.endswith(".") and not text.endswith(".."):
+        text = text[:-1]
+    return text
 
 
 def _police_cuts(beat: dict[str, Any], spec: Any) -> None:

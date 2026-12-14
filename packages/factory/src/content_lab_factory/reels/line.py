@@ -932,7 +932,11 @@ class ReelLine:
                     start=start,
                     end=end,
                     look=look,
-                    motion=template.edit.caption_motion,
+                    # The hook is fully on screen from the very first frame (it is the
+                    # thumbnail and the scroll-stopper); later lines animate in.
+                    motion="none"
+                    if j == 0 and look not in ("chat", "note")
+                    else template.edit.caption_motion,
                     position=template.text.position,
                     size=template.text.size,
                     case=template.text.case,
@@ -954,7 +958,9 @@ class ReelLine:
             layer, _ = render_text_layer(
                 text,
                 TextStyle(
-                    look="boxed" if look in ("note", "chat") else look,
+                    look="boxed"
+                    if look in ("note", "chat")
+                    else ("sans" if look == "tiktok" else look),
                     position="center",
                     size="l",
                     case=template.text.case,

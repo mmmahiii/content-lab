@@ -88,7 +88,7 @@ class EditSpec(BaseModel):
 
 class TextSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    look: Literal["serif", "sans", "boxed", "note", "chat"] = "serif"
+    look: Literal["serif", "sans", "boxed", "note", "chat", "tiktok"] = "tiktok"
     position: Literal["upper", "center", "lower"] = "center"
     size: Literal["s", "m", "l"] = "m"
     case: Literal["as_written", "lower", "upper"] = "as_written"

@@ -25,7 +25,7 @@ from content_lab_factory.render.text import (
     wrap,
 )
 
-Look = Literal["serif", "sans", "boxed", "note", "chat"]
+Look = Literal["serif", "sans", "boxed", "note", "chat", "tiktok"]
 Motion = Literal["words", "pop", "type", "fade", "none"]
 SIZES = {"s": 54, "m": 66, "l": 82}
 
@@ -81,6 +81,34 @@ class Caption:
     fade_out: bool = True
 
 
+def _outlined(text: str, f: ImageFont.FreeTypeFont) -> Image.Image:
+    """The classic app caption: bold white with a crisp black outline."""
+
+    w = int(f.getlength(text)) + 2
+    ascent, descent = f.getmetrics()
+    pad = 22
+    img = Image.new("RGBA", (w + 2 * pad, ascent + descent + 2 * pad), (0, 0, 0, 0))
+    sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh).text(
+        (pad, pad + 4),
+        text,
+        font=f,
+        fill=(0, 0, 0, 110),
+        stroke_width=7,
+        stroke_fill=(0, 0, 0, 110),
+    )
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(4)))
+    ImageDraw.Draw(img).text(
+        (pad, pad),
+        text,
+        font=f,
+        fill=(255, 255, 255, 255),
+        stroke_width=6,
+        stroke_fill=(0, 0, 0, 255),
+    )
+    return img
+
+
 def _shadowed(text: str, f: ImageFont.FreeTypeFont, fill: tuple[int, ...]) -> Image.Image:
     """A word with a soft wide glow and a tight shadow, so it reads on any picture."""
 
@@ -116,7 +144,7 @@ def _word_sprites(cap: Caption, duration: float) -> list[Sprite]:
     text = apply_case(" ".join(cap.text.split()), cap.case)
     kind = "serif" if cap.look == "serif" else "bold"
     max_w = WIDTH - SAFE_LEFT - SAFE_RIGHT - 40
-    size = SIZES[cap.size] + (6 if cap.look == "sans" else 0)
+    size = SIZES[cap.size] + (6 if cap.look in ("sans", "tiktok") else 0)
     while True:
         f = font(kind, size)
         lines = wrap(text, f, max_w)
@@ -128,7 +156,7 @@ def _word_sprites(cap: Caption, duration: float) -> list[Sprite]:
     top = _block_top(cap.position, line_h * len(lines))
     centre = SAFE_LEFT + (WIDTH - SAFE_LEFT - SAFE_RIGHT) // 2
     words_total = sum(len(line.split()) for line in lines)
-    stagger = min(0.14, max(0.05, 0.45 * duration / max(words_total, 1)))
+    stagger = min(0.09, max(0.04, 0.3 * duration / max(words_total, 1)))
     sprites: list[Sprite] = []
     space = f.getlength(" ")
     i = 0
@@ -138,7 +166,11 @@ def _word_sprites(cap: Caption, duration: float) -> list[Sprite]:
         x = centre - line_w / 2
         y = top + li * line_h
         for word in words:
-            img = _shadowed(word, f, (255, 255, 255, 255))
+            img = (
+                _outlined(word, f)
+                if cap.look == "tiktok"
+                else _shadowed(word, f, (255, 255, 255, 255))
+            )
             appear = 0.0 if cap.motion in ("fade", "none") else i * stagger
             sprites.append(
                 Sprite(

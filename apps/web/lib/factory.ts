@@ -261,7 +261,7 @@ export interface TemplateSpec {
   cast: { role: string; description: string }[];
   beats: BeatSpec[];
   text: {
-    look: 'serif' | 'sans' | 'boxed' | 'note' | 'chat';
+    look: 'serif' | 'sans' | 'boxed' | 'note' | 'chat' | 'tiktok';
     position: 'upper' | 'center' | 'lower';
     size: 's' | 'm' | 'l';
     case: 'as_written' | 'lower' | 'upper';

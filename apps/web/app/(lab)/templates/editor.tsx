@@ -374,6 +374,7 @@ export function TemplateEditor({
                   value={spec.text.look}
                   onChange={(v) => set('text', { ...spec.text, look: v })}
                   options={[
+                    ['tiktok', 'App caption (bold, outlined)'],
                     ['serif', 'Elegant serif'],
                     ['sans', 'Clean sans'],
                     ['boxed', 'White boxes'],
