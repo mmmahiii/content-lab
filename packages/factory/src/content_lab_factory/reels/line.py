@@ -155,12 +155,28 @@ class ReelLine:
                 self._pool.submit(self._run_safely, reel_id)
         return ids
 
+    def page_niche(self, page_id: str | None) -> str | None:
+        """The page's kind: as set, else read from its Page DNA (food words mean cooking;
+        every other page so far is a couples page)."""
+
+        if not page_id:
+            return None
+        niche = self.db.get_setting(f"page_niche:{page_id}")
+        if niche:
+            return niche
+        row = self.db.one("SELECT dna FROM pages WHERE id = ?", (page_id,))
+        if not row:
+            return None
+        words = json.dumps(row["dna"] or {}).lower()
+        food = ("cook", "recipe", "food", "kitchen", "dinner", "meal", "baking")
+        return "cooking" if any(w in words for w in food) else "couples"
+
     def mix_templates(self, page_id: str | None) -> list[str]:
         """Active templates that fit the page's kind (cooking, couples...): its own kind first,
         else templates made for any kind of page."""
 
         rows = self.templates.list(status="active")
-        niche = self.db.get_setting(f"page_niche:{page_id}") if page_id else None
+        niche = self.page_niche(page_id)
         if niche:
             own = [t for t in rows if (t["spec"] or {}).get("niche") == niche]
             rows = own or [t for t in rows if not (t["spec"] or {}).get("niche")]

@@ -164,3 +164,25 @@ def test_mirrored_picture_mirrors_its_framing():
     mirrored = render_cut_frame(flipped, Cut(img, 1, left, "locked", transform={"mirror": True}), 0)
     assert plain.convert("L").getextrema()[1] == 255
     assert mirrored.convert("L").getpixel((540, 960)) == plain.convert("L").getpixel((540, 960))
+
+
+def test_new_pages_get_a_niche_from_their_dna(factory):
+    couples = factory.pages.create("@newcouple")
+    factory.pages._write_dna(couples["id"], {"niche": "soft luxury couples"}, "approved")
+    food = factory.pages.create("@cheapdinners")
+    factory.pages._write_dna(food["id"], {"niche": "budget recipes"}, "approved")
+    assert factory.line.page_niche(couples["id"]) == "couples"
+    assert factory.line.page_niche(food["id"]) == "cooking"
+    for tid in factory.line.mix_templates(couples["id"]):
+        assert factory.templates.spec(tid).niche == "couples"
+
+
+def test_the_built_in_drafter_writes_cooking_for_cooking_templates(factory):
+    from content_lab_factory.reels.cooking import COOKING_LIBRARY
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+
+    spec = dict(COOKING_LIBRARY)["3-ingredient dinner"]
+    plan = draft_plan(spec, PlanContext(seed="x"))
+    dishes = {b.shot.dish for b in plan.beats}
+    assert len(dishes) == 1 and "" not in dishes
+    assert " he " not in f" {plan.hook.lower()}" and not any(b.shot.cast_roles for b in plan.beats)

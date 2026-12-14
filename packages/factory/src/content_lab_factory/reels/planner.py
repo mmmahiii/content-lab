@@ -287,12 +287,48 @@ _SETTINGS = [
     ("stone balcony at golden hour", ["balcony"]),
 ]
 
+# Food pages: one dish per reel, told in the page's casual voice.
+_DISHES = [
+    (
+        "chorizo gnocchi",
+        "3 ingredients. 12 mins. tastes like a £14 date night",
+        [
+            "chorizo into a cold pan till the oil goes orange",
+            "gnocchi in, don't touch it for 4 mins",
+        ],
+        "spinach on top and done. you're welcome",
+    ),
+    (
+        "egg fried rice",
+        "turning the sad stuff left in my fridge into dinner",
+        ["cold rice, 2 eggs, half an onion", "hot pan, rice in first, eggs pushed to the side"],
+        "6 mins later: egg fried rice that slaps",
+    ),
+    (
+        "tomato pasta",
+        "the £2 pasta i make when i can't be bothered",
+        ["tin of tomatoes, garlic, a lot of butter", "cook it down while the pasta boils"],
+        "pasta water in at the end. that's the secret",
+    ),
+    (
+        "chicken traybake",
+        "tuesday traybake (do not tell the flatmates)",
+        [
+            "4 chicken thighs, paprika, whatever veg is dying",
+            "200 for 35 mins, don't open the door",
+        ],
+        "honey on top at the end. they always ask",
+    ),
+]
+
 
 def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
     rng = random.Random(
         int(hashlib.sha256(f"{ctx.seed}|{template.reel_type}".encode()).hexdigest(), 16)
     )
     recent = {_norm(h) for h in ctx.recent_hooks}
+    if template.niche == "cooking":
+        return _draft_cooking(template, ctx, rng, recent)
     hook_pool = [
         h for h in [*ctx.bank_hooks, *_SECRET_HOOKS] if _norm(h) not in recent
     ] or _SECRET_HOOKS
@@ -366,6 +402,64 @@ def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
         cover_text=_cover_words(hook),
         music_mood=template.sound.mood,
         posting_note="Post in the evening when your audience is most active.",
+    )
+
+
+def _draft_cooking(
+    template: TemplateSpec, ctx: PlanContext, rng: random.Random, recent: set[str]
+) -> ReelPlan:
+    fresh = [d for d in _DISHES if _norm(d[1]) not in recent] or _DISHES
+    dish, hook, lines, payoff = rng.choice(fresh)
+    beats: list[PlannedBeat] = []
+    n_line = 0
+    for beat in template.beats:
+        if beat.text == "hook":
+            text = hook
+        elif beat.text == "line":
+            text = lines[n_line % len(lines)]
+            n_line += 1
+        elif beat.text in ("reveal", "cta"):
+            text = payoff
+        else:
+            text = ""
+        where = beat.shot.setting_hint or "home kitchen counter"
+        focus = beat.shot.action_hint or f"hands with the {dish}"
+        beats.append(
+            PlannedBeat(
+                role=beat.role,
+                seconds=beat.seconds,
+                text=text,
+                cuts=default_cuts(beat.cuts, text, focus),
+                shot=PlannedShot(
+                    setting=f"{where}, home kitchen, warm window light",
+                    setting_tags=["home kitchen"],
+                    dish=dish,
+                    cast_roles=[],
+                    action=f"{focus}: {dish}",
+                    mood_tags=["warm", "cosy"],
+                    camera=rng.choice(beat.shot.cameras),
+                ),
+            )
+        )
+    page_tags = list(((ctx.page or {}).get("dna") or {}).get("hashtags") or [])
+    tags = ["#easyrecipes", "#dinnerideas", "#homecooking", "#cheapmeals", "#foodtok"]
+    rng.shuffle(tags)
+    cta = template.caption.cta or "save this for later"
+    return ReelPlan(
+        concept=f"{template.reel_type}: {dish}",
+        hook=hook,
+        beats=beats,
+        captions=[
+            f"{hook} 🍳 {cta}",
+            f"saving this for tonight. {cta}",
+            f"easier than it looks. {cta}",
+        ][: template.caption.variants],
+        hashtags=list(dict.fromkeys([*page_tags, *tags]))[: template.caption.hashtags_max],
+        pinned_comment="what would you add? 👀",
+        alt_text=f"Hands making {dish} in a home kitchen, with on-screen text.",
+        cover_text=_cover_words(hook),
+        music_mood=template.sound.mood,
+        posting_note="Post around dinner time, 5-7pm.",
     )
 
 
