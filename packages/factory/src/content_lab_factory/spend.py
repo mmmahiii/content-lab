@@ -35,6 +35,16 @@ IMAGE_PRICES_USD: dict[str, float] = {
     "gemini-3-pro-image": 0.134,
     "gemini-2.5-flash-image": 0.039,
 }
+# USD per million tokens for what image models read and think: (input, thinking/text out).
+IMAGE_TOKEN_PRICES_USD: dict[str, tuple[float, float]] = {
+    "gemini-nano-banana-2.1": (1.50, 7.50),
+    "gemini-3.1-flash-lite-image": (0.25, 1.50),
+    "gemini-3.1-flash-image": (0.50, 3.00),
+}
+_FALLBACK_IMAGE_TOKENS = (2.00, 12.00)
+PROMPT_TOKENS = 600
+REFERENCE_IMAGE_TOKENS = 1300  # a 1K reference picture read in
+THINKING_ALLOWANCE_TOKENS = 1000
 _FALLBACK_LLM = LLM_PRICES_USD["claude-opus-5-5"]
 _FALLBACK_IMAGE_USD = 0.134
 
@@ -104,8 +114,25 @@ def llm_cost_usd(
     ) / 1_000_000
 
 
-def image_cost_usd(model: str, count: int = 1) -> float:
-    return IMAGE_PRICES_USD.get(model, _FALLBACK_IMAGE_USD) * count
+def image_cost_usd(
+    model: str,
+    count: int = 1,
+    *,
+    references: int = 0,
+    input_tokens: int | None = None,
+    thought_tokens: int | None = None,
+) -> float:
+    """Cost of ``count`` pictures. With token counts from a finished call it is exact;
+    without them it is the most a call can cost (prompt, ``references`` pictures read
+    in, and an allowance for thinking)."""
+
+    per_image = IMAGE_PRICES_USD.get(model, _FALLBACK_IMAGE_USD)
+    price_in, price_think = IMAGE_TOKEN_PRICES_USD.get(model, _FALLBACK_IMAGE_TOKENS)
+    if input_tokens is None:
+        input_tokens = PROMPT_TOKENS + references * REFERENCE_IMAGE_TOKENS
+    if thought_tokens is None:
+        thought_tokens = THINKING_ALLOWANCE_TOKENS
+    return count * per_image + (input_tokens * price_in + thought_tokens * price_think) / 1e6
 
 
 class SpendGuard:

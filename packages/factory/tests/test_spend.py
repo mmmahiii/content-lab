@@ -8,7 +8,9 @@ from content_lab_factory.spend import SpendBlocked, image_cost_usd, llm_cost_usd
 def test_llm_and_image_prices():
     assert llm_cost_usd("claude-opus-5-5", input_tokens=1_000_000) == pytest.approx(4.0)
     assert llm_cost_usd("claude-opus-5-5", output_tokens=1_000_000) == pytest.approx(20.0)
-    assert image_cost_usd("gemini-nano-banana-2.1", 2) == pytest.approx(0.0672)
+    assert image_cost_usd(
+        "gemini-nano-banana-2.1", 2, input_tokens=0, thought_tokens=0
+    ) == pytest.approx(0.0672)
 
 
 def test_cap_blocks_and_logs(factory):
