@@ -55,6 +55,9 @@ a merged pull request is live the next time the app is opened. If the update can
 (offline, or an install fails), it starts the version already on the computer. Saved keys and
 data in `.content-lab/` are never touched.
 
+The servers run with no window. Add `-Stop` to the command to shut them down (the Stop
+Content Lab shortcut does this); their output is in `.content-lab/logs/`.
+
 Keys (all optional). The easy way is the **Settings** screen: paste each key, and it is
 checked straight away and kept in `.content-lab/keys.json` (private to you). A saved key
 wins over the shell. You can also set them in the shell before `scripts/start.sh`:
