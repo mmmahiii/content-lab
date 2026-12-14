@@ -194,3 +194,13 @@ def test_eyes_api(config, image_file, monkeypatch):
     assert client.delete(f"/eyes/sightings/{sid}").json() == {"ok": True}
     assert client.get("/eyes").json()["sightings"] == []
     f.db.close()
+
+
+def test_reading_cut_off_by_a_restart_can_be_retried(config, image_file):
+    f, _ = build(config, [])
+    row = f.eyes.add_screenshot(image_file(), run=False)
+    f.db.execute("UPDATE sightings SET status = 'reading' WHERE id = ?", (row["id"],))
+    f.db.close()
+    again = Factory.build(config, image_provider=PlaceholderImageProvider())
+    assert again.eyes.require(row["id"])["status"] == "waiting"
+    again.db.close()

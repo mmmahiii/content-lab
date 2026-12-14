@@ -184,6 +184,12 @@ class EyesStore:
         self.writer = writer
         self.templates = templates
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="eyes")
+        # A reading cut off by a restart would say "Reading…" forever: offer Read again.
+        self.db.execute(
+            "UPDATE sightings SET status = 'waiting', error = ?, updated_at = ?"
+            " WHERE status = 'reading'",
+            ("The app closed while this was being read. Press Read again.", now_iso()),
+        )
 
     # ---- sightings ------------------------------------------------------------------------
     def add_screenshot(
