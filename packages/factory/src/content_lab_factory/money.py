@@ -185,6 +185,21 @@ class Money:
             for d in range(1, days + 1)
         ]
 
+    def _first_running_day(self, month: str) -> int | None:
+        """Local day of the month's first spend that isn't one-time setup."""
+
+        row = self.db.one(
+            "SELECT at FROM spend WHERE month = ? AND status != 'blocked' AND cost_gbp > 0"
+            " AND (subject IS NULL OR subject NOT LIKE 'SETUP:%') ORDER BY at, id LIMIT 1",
+            (month,),
+        )
+        if row is None:
+            return None
+        at = datetime.fromisoformat(row["at"])
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=UTC)
+        return at.astimezone(self.spend.tz).day
+
     def summary(self, month: str | None = None, *, now: datetime | None = None) -> dict[str, Any]:
         tz = self.spend.tz
         now_local = (now or datetime.now(UTC)).astimezone(tz)
@@ -199,9 +214,7 @@ class Money:
         # isn't diluted by empty days before it). The one-time setup is left out of the
         # pace: it doesn't repeat.
         setup = status.setup_gbp
-        first_day = next(
-            (r["day"] for r in daily if sum(r[p] for p in (*PROVIDERS, "other")) > 0), None
-        )
+        first_day = self._first_running_day(month)
         pace = 0.0
         if first_day is not None and today >= first_day:
             running = max(status.spent_gbp - setup, 0.0)

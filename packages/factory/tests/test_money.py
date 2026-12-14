@@ -105,3 +105,19 @@ def test_account_amounts_in_own_currency(factory):
     acct = money.account("anthropic")
     assert acct["loaded"] == pytest.approx(5.0)
     assert acct["spent"] == pytest.approx(0.25, abs=1e-3)
+
+
+def test_pace_starts_at_first_non_setup_spend(factory):
+    money = Money(factory.db, factory.spend)
+
+    def ins(day: int, gbp: float, subject: str | None) -> None:
+        factory.db.execute(
+            "INSERT INTO spend(at, month, provider, model, purpose, units, cost_gbp, subject,"
+            " status) VALUES (?, '2026-12', 'gemini', NULL, 'make_asset', '{}', ?, ?, 'ok')",
+            (f"2026-12-{day:02d}T12:00:00+00:00", gbp, subject),
+        )
+
+    ins(1, 5.0, "SETUP:PAGE_0001")
+    ins(14, 1.0, None)
+    summary = money.summary(now=datetime(2026, 12, 14, 18, tzinfo=UTC))
+    assert summary["pace_gbp_per_day"] == pytest.approx(1.0)
