@@ -1111,6 +1111,93 @@ def reel_results(reel_id: str, body: ResultIn) -> dict[str, Any]:
 # ---- Quick Reel (kept as its own tool) -------------------------------------------------
 
 
+# ---- the eyes: reels spotted in the feed ---------------------------------------------------
+
+
+@app.get("/eyes")
+def eyes_overview() -> dict[str, Any]:
+    f = factory()
+    board = f.eyes.board()
+    return {
+        "board": board,
+        "preview": f.eyes.preview(board),
+        "sightings": f.eyes.list(),
+        "reader_ready": f.writer.enabled,
+    }
+
+
+@app.post("/eyes/screenshots", status_code=201)
+async def add_sightings(
+    files: Annotated[list[UploadFile], File()],
+    note: str = Form(""),
+    link: str = Form(""),
+) -> dict[str, Any]:
+    f = factory()
+    added = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, upload in enumerate(files[:20]):
+            suffix = Path(upload.filename or "shot.png").suffix.lower()[:8] or ".png"
+            if suffix not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic"):
+                raise HTTPException(status_code=422, detail="add screenshots (PNG or JPEG)")
+            path = Path(tmp) / f"shot{i}{suffix}"
+            with path.open("wb") as out:
+                shutil.copyfileobj(upload.file, out)
+            if suffix == ".heic":
+                raise HTTPException(
+                    status_code=422,
+                    detail="iPhone HEIC photos can't be read yet: take a screenshot instead",
+                )
+            added.append(f.eyes.add_screenshot(path, note=note, link=link))
+    return {"added": added}
+
+
+class SightingFix(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hook_text: str | None = Field(default=None, max_length=300)
+    hook_style: str | None = None
+    format: str | None = None
+    likes: str | None = Field(default=None, max_length=20)
+    comments: str | None = Field(default=None, max_length=20)
+    shares: str | None = Field(default=None, max_length=20)
+    views: str | None = Field(default=None, max_length=20)
+    closest_template: str | None = Field(default=None, max_length=20)
+
+
+@app.patch("/eyes/sightings/{sighting_id}")
+def fix_sighting(sighting_id: str, body: SightingFix) -> dict[str, Any]:
+    try:
+        return factory().eyes.fix(sighting_id, body.model_dump(exclude_none=True))
+    except KeyError as exc:
+        raise _not_found("sighting") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="that isn't one of the choices") from exc
+
+
+@app.post("/eyes/sightings/{sighting_id}/read")
+def reread_sighting(sighting_id: str) -> dict[str, Any]:
+    try:
+        return factory().eyes.reread(sighting_id)
+    except KeyError as exc:
+        raise _not_found("sighting") from exc
+
+
+@app.delete("/eyes/sightings/{sighting_id}")
+def remove_sighting(sighting_id: str) -> dict[str, Any]:
+    try:
+        factory().eyes.remove(sighting_id)
+    except KeyError as exc:
+        raise _not_found("sighting") from exc
+    return {"ok": True}
+
+
+@app.get("/eyes/sightings/{sighting_id}/file")
+def sighting_file(sighting_id: str) -> FileResponse:
+    path = factory().eyes.path(sighting_id)
+    if path is None or not path.exists():
+        raise _not_found("file")
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
+
+
 def _mount_quick_reel() -> None:
     try:
         from content_lab_quick_reel.server import app as quick_reel_app

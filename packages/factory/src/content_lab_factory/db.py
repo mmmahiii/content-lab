@@ -165,6 +165,20 @@ CREATE TABLE IF NOT EXISTS spend (
 );
 CREATE INDEX IF NOT EXISTS spend_month ON spend(month);
 
+CREATE TABLE IF NOT EXISTS sightings (
+  id TEXT PRIMARY KEY,                  -- SEEN_0001
+  source TEXT NOT NULL,                 -- screenshot (later: watchlist, hashtag)
+  file TEXT,                            -- path relative to the files dir
+  link TEXT,
+  note TEXT,
+  status TEXT NOT NULL,                 -- reading | read | waiting | failed | not_a_reel
+  reading TEXT NOT NULL DEFAULT '{}',
+  error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sightings_created ON sightings(created_at);
+
 -- The paper trail: what happened, to what, and why.
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -194,6 +208,7 @@ JSON_COLUMNS = frozenset(
         "qa",
         "units",
         "detail",
+        "reading",
     }
 )
 

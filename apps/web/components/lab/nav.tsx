@@ -2,6 +2,7 @@
 
 import {
   Boxes,
+  Eye,
   Clapperboard,
   Film,
   Gauge,
@@ -19,6 +20,7 @@ const ITEMS = [
   { href: '/', label: 'Control panel', icon: Gauge },
   { href: '/pages', label: 'Pages', icon: Heart },
   { href: '/reels', label: 'Reels', icon: Film },
+  { href: '/eyes', label: 'Eyes', icon: Eye },
   { href: '/templates', label: 'Templates', icon: LayoutTemplate },
   { href: '/assets', label: 'Asset bank', icon: Boxes },
 ] as const;

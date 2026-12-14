@@ -87,12 +87,13 @@ class ClaudeWriter:
         max_tokens: int = 8000,
         effort: str = "medium",
         estimate_input_tokens: int = 6000,
+        model: str | None = None,
     ) -> T:
         if not self.enabled:
             raise WriterUnavailable("no Claude key configured")
         # One model for the whole call: a switch in Settings mid-call can't send a
-        # dearer request against a cheaper reservation.
-        model = self.model
+        # dearer request against a cheaper reservation. A caller may name a cheaper one.
+        model = model or self.model
         reservation = self.spend.authorize(
             provider="anthropic",
             model=model,

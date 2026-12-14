@@ -579,6 +579,71 @@ export const formatWhen = (iso: string) =>
     minute: '2-digit',
   });
 
+// ---- the eyes ---------------------------------------------------------------------------
+
+export interface ReelReading {
+  is_reel?: boolean;
+  page_handle?: string;
+  hook_text?: string;
+  hook_style?: string;
+  format?: string;
+  first_frame?: string;
+  feel?: string;
+  sound?: string;
+  caption_excerpt?: string;
+  likes?: string;
+  comments?: string;
+  shares?: string;
+  views?: string;
+  why_it_works?: string;
+  closest_template?: string;
+}
+
+export interface Sighting {
+  id: string;
+  source: string;
+  link: string | null;
+  note: string | null;
+  status: 'reading' | 'read' | 'waiting' | 'failed' | 'not_a_reel';
+  reading: ReelReading;
+  error: string | null;
+  created_at: string;
+  weight: number;
+}
+
+export interface BoardRow {
+  id: string;
+  label: string;
+  score: number;
+  count: number;
+  examples: { hook: string; sighting: string }[];
+}
+
+export interface TrendBoard {
+  sightings: number;
+  formats: BoardRow[];
+  hook_styles: BoardRow[];
+  templates: { id: string; name: string; score: number; count: number }[];
+  gaps: { id: string; label: string; score: number; count: number; examples: string[] }[];
+  matched: number;
+  needed: number;
+  steering: boolean;
+  exploit_share: number;
+}
+
+export interface EyesPreview {
+  chances: { id: string; name: string; pct: number }[];
+  template: string | null;
+  hooks: string[];
+}
+
+export interface EyesOverview {
+  board: TrendBoard;
+  preview: EyesPreview;
+  sightings: Sighting[];
+  reader_ready: boolean;
+}
+
 // ---- money left on each AI account ------------------------------------------------------
 
 export type Currency = 'GBP' | 'USD';
