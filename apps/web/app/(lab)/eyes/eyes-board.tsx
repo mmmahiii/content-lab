@@ -1,8 +1,8 @@
 'use client';
 
-import { ClipboardPaste, ImagePlus, RotateCw, Trash2, Pencil } from 'lucide-react';
+import { Check, ClipboardPaste, ImagePlus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -89,11 +89,152 @@ export function EyesBoard() {
           </Notice>
         </div>
       ) : null}
+      {data ? <FirstTest data={data} /> : null}
       <AddShots onAdded={reload} />
       {!data && !error ? <Skeleton className="mt-6 h-64" /> : null}
+      {data && data.board.sightings ? <NextReels data={data} /> : null}
       {data ? <Board data={data} /> : null}
       {data ? <Sightings sightings={data.sightings} onChange={reload} /> : null}
     </>
+  );
+}
+
+// ---- the first test: what to collect, and how far along it is ------------------------
+
+const GOAL = 10;
+
+function Step({ done, title, children }: { done: boolean; title: string; children?: ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span
+        className={cn(
+          'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px]',
+          done ? 'border-signal bg-signal/15 text-signal' : 'border-line-strong text-fg-subtle',
+        )}
+        aria-hidden
+      >
+        {done ? <Check className="h-3 w-3" /> : null}
+      </span>
+      <div className="min-w-0">
+        <p className={cn('text-sm font-semibold', done && 'text-fg-muted')}>
+          {title}
+          {done ? <span className="sr-only"> (done)</span> : null}
+        </p>
+        {children ? <div className="mt-0.5 text-sm text-fg-muted">{children}</div> : null}
+      </div>
+    </li>
+  );
+}
+
+function FirstTest({ data }: { data: EyesOverview }) {
+  const total = data.sightings.length;
+  const read = data.sightings.filter((s) => s.status === 'read').length;
+  const { matched, needed, steering } = data.board;
+  const [open, setOpen] = useState(!steering);
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="mb-4 text-sm text-fg-subtle underline-offset-2 hover:text-fg hover:underline"
+      >
+        Show the first-test guide
+      </button>
+    );
+  }
+  return (
+    <Card className="mb-4">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 className="font-bold">First test: 10 screenshots</h2>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="text-xs text-fg-subtle hover:text-fg"
+        >
+          Hide
+        </button>
+      </div>
+      <ol className="space-y-3">
+        <Step
+          done={total >= GOAL}
+          title={`Collect ${GOAL} screenshots (${Math.min(total, GOAL)} of ${GOAL})`}
+        >
+          Couples and relationship reels that are clearly doing well, with the hook text, likes and
+          comments in the shot. Aim for 3 or 4 in looks we already make (a notes-app list, text
+          messages, POV text over a scene, green flags rated), and the rest whatever stops you.
+        </Step>
+        <Step
+          done={total > 0 && read === total}
+          title={`Claude reads them (${read} of ${total} read)`}
+        >
+          Takes a few seconds each. Anything it got wrong, press Fix.
+        </Step>
+        <Step
+          done={steering}
+          title={`3 that look like our templates (${Math.min(matched, needed)} of ${needed})`}
+        >
+          {steering
+            ? 'Done: the reel maker now leans towards what is winning.'
+            : 'Once 3 match a template, the reel maker starts leaning towards them.'}
+        </Step>
+        <Step done={false} title="Make a reel and check it">
+          Below, “Next reels will use” shows the likeliest template and the real hooks it learns
+          from. Then make one in{' '}
+          <Link href="/reels" className="underline">
+            Reels
+          </Link>{' '}
+          and check its hook has the same feel but new words.
+        </Step>
+      </ol>
+    </Card>
+  );
+}
+
+function NextReels({ data }: { data: EyesOverview }) {
+  const { preview, board } = data;
+  if (!preview.chances.length) return null;
+  const top = preview.chances[0];
+  return (
+    <Card className="mb-6">
+      <CardTitle
+        hint={
+          board.steering ? 'Following the evidence' : 'Not steering yet: templates taken in turn'
+        }
+      >
+        Next reels will use
+      </CardTitle>
+      <div className="grid gap-5 md:grid-cols-2">
+        <div>
+          <p className="mb-2 text-sm text-fg-muted">Chance each template is picked</p>
+          <ul className="space-y-1.5 text-sm">
+            {preview.chances.slice(0, 5).map((c) => (
+              <li key={c.id} className="flex items-baseline justify-between gap-3">
+                <Link href={`/templates/${c.id}`} className="truncate hover:underline">
+                  {c.name}
+                </Link>
+                <span className="shrink-0 font-semibold">{c.pct}%</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <p className="mb-2 text-sm text-fg-muted">
+            Hooks the writer studies for {top.name} (shape only, never copied)
+          </p>
+          {preview.hooks.length ? (
+            <ul className="space-y-1.5 text-sm">
+              {preview.hooks.map((h) => (
+                <li key={h} className="truncate">
+                  “{h}”
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-fg-subtle">None yet.</p>
+          )}
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -391,7 +532,7 @@ function Sightings({ sightings, onChange }: { sightings: Sighting[]; onChange: (
                 <div className="mt-2 flex gap-1">
                   {s.status === 'read' ? (
                     <Button size="sm" variant="ghost" onClick={() => setFixing(s)} aria-label="Fix">
-                      <Pencil className="h-4 w-4" /> Fix
+                      Fix
                     </Button>
                   ) : null}
                   {s.status !== 'reading' ? (
@@ -402,7 +543,7 @@ function Sightings({ sightings, onChange }: { sightings: Sighting[]; onChange: (
                         act(() => factoryFetch(`/eyes/sightings/${s.id}/read`, { method: 'POST' }))
                       }
                     >
-                      <RotateCw className="h-4 w-4" /> Read again
+                      Read again
                     </Button>
                   ) : null}
                   <Button

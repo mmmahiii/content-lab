@@ -625,12 +625,21 @@ export interface TrendBoard {
   hook_styles: BoardRow[];
   templates: { id: string; name: string; score: number; count: number }[];
   gaps: { id: string; label: string; score: number; count: number; examples: string[] }[];
+  matched: number;
+  needed: number;
   steering: boolean;
   exploit_share: number;
 }
 
+export interface EyesPreview {
+  chances: { id: string; name: string; pct: number }[];
+  template: string | null;
+  hooks: string[];
+}
+
 export interface EyesOverview {
   board: TrendBoard;
+  preview: EyesPreview;
   sightings: Sighting[];
   reader_ready: boolean;
 }

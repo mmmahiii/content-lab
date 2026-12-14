@@ -140,7 +140,11 @@ def test_mix_leans_on_evidence(config, image_file):
     reader.readings = [reading(favourite, hook_text=f"hook {i}") for i in range(4)]
     for i in range(4):
         f.eyes.add_screenshot(image_file(f"e{i}.png", size=(300 + i, 600)), run=False)
-    assert f.eyes.board()["steering"] is True
+    board = f.eyes.board()
+    assert board["steering"] is True and board["matched"] == 4 and board["needed"] == 3
+    preview = f.eyes.preview()
+    assert preview["template"] == favourite and preview["chances"][0]["pct"] > 70
+    assert preview["hooks"][0].startswith("hook")
     picks = [f.line._next_in_mix("p", seed=f"REEL_{i:04d}") for i in range(200)]
     share = picks.count(favourite) / len(picks)
     # ~70% follow the evidence, plus its turn in the round-robin for the rest.

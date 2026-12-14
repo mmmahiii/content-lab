@@ -438,9 +438,35 @@ class EyesStore:
             "gaps": [
                 g for g in sorted(gaps.values(), key=lambda g: -g["score"]) if g["count"] >= 2
             ][:5],
+            "matched": sum(t["count"] for t in templates.values()),
+            "needed": MIN_EVIDENCE,
             "steering": sum(t["count"] for t in templates.values()) >= MIN_EVIDENCE,
             "exploit_share": EXPLOIT_SHARE,
         }
+
+    def preview(self, board: dict[str, Any] | None = None) -> dict[str, Any]:
+        """What the next reels will use: each template's rough chance of being picked, and
+        the feed hooks the writer will be shown for the likeliest one."""
+
+        board = board or self.board()
+        active = {t["id"]: t["name"] for t in self.templates.list(status="active")}
+        if not active:
+            return {"chances": [], "hooks": [], "template": None}
+        evidence = {t["id"]: t["score"] for t in board["templates"] if t["id"] in active}
+        total = sum(evidence.values())
+        steering = board["steering"] and total > 0
+        chances = []
+        for tid, name in active.items():
+            even = 1 / len(active)
+            share = (
+                EXPLOIT_SHARE * evidence.get(tid, 0) / total + (1 - EXPLOIT_SHARE) * even
+                if steering
+                else even
+            )
+            chances.append({"id": tid, "name": name, "pct": round(share * 100)})
+        chances.sort(key=lambda c: -c["pct"])
+        top = chances[0]["id"]
+        return {"chances": chances, "template": top, "hooks": self.hooks_for(top)}
 
     # ---- what the reel line asks --------------------------------------------------------
     def pick_template(self, active: list[str], seed: str) -> str | None:

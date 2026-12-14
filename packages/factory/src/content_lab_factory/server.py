@@ -1075,8 +1075,10 @@ def reel_results(reel_id: str, body: ResultIn) -> dict[str, Any]:
 @app.get("/eyes")
 def eyes_overview() -> dict[str, Any]:
     f = factory()
+    board = f.eyes.board()
     return {
-        "board": f.eyes.board(),
+        "board": board,
+        "preview": f.eyes.preview(board),
         "sightings": f.eyes.list(),
         "reader_ready": f.writer.enabled,
     }
