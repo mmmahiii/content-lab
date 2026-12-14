@@ -66,7 +66,7 @@ wins over the shell. You can also set them in the shell before `scripts/start.sh
 | `CONTENT_LAB_MONTHLY_CAP_GBP` | Starting monthly cap (default £100; change it later on the control panel). |
 | `CONTENT_LAB_PER_REEL_CAP_GBP` | Starting per-reel limit (default £0.10 = 10p; change it on the control panel). A reel that would go over reuses bank pictures or stops. A page's first 3 places and 3 scenes are a one-time setup cost, shown separately. |
 | `CONTENT_LAB_DATA_DIR` | Where the database and files live (default `.content-lab/`). |
-| `CONTENT_LAB_IMAGE_MODEL`, `CONTENT_LAB_LLM_MODEL` | Model overrides (defaults `gemini-nano-banana-2.1`, `claude-opus-5-5`). |
+| `CONTENT_LAB_IMAGE_MODEL`, `CONTENT_LAB_LLM_MODEL` | Model overrides (defaults `gemini-3.1-flash-lite-image`, `claude-haiku-5-5`; change them on the Settings page). |
 
 ## Layout
 

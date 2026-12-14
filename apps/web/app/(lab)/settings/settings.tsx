@@ -17,9 +17,17 @@ interface KeyInfo {
   hint: string | null;
 }
 
+interface ModelOption {
+  id: string;
+  label: string;
+  pence: number;
+  per: string;
+}
+
 interface KeysView {
   keys: Record<KeyName, KeyInfo>;
   capabilities: { image_maker: Capability; writer: Capability };
+  models?: Record<KeyName, { current: string; options: ModelOption[] }>;
 }
 
 type CheckResult = Record<KeyName, { ok: boolean; message: string; detail?: string }>;
@@ -40,15 +48,64 @@ const HELP: Record<KeyName, { what: string; where: string; url: string; steps: s
   },
 };
 
+function ModelPicker({
+  name,
+  models,
+  onSaved,
+}: {
+  name: KeyName;
+  models: { current: string; options: ModelOption[] };
+  onSaved: (view: KeysView) => void;
+}) {
+  const notify = useToast();
+  const [busy, setBusy] = useState(false);
+  const current = models.options.find((o) => o.id === models.current);
+  const choose = async (model: string) => {
+    setBusy(true);
+    try {
+      onSaved(await sendJson<KeysView>('/settings/models', 'PUT', { [name]: model }));
+      notify('Model changed', 'success');
+    } catch (err) {
+      notify((err as Error).message, 'danger');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Field label="Model">
+      <select
+        aria-label={`${name === 'anthropic' ? 'Claude' : 'Gemini'} model`}
+        className={inputClass}
+        value={models.current}
+        disabled={busy}
+        onChange={(e) => choose(e.target.value)}
+      >
+        {models.options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label} · about {o.pence < 0.1 ? '<0.1' : o.pence.toFixed(1)}p
+          </option>
+        ))}
+      </select>
+      {current ? (
+        <p className="mt-1 text-xs text-fg-subtle">
+          About {current.pence < 0.1 ? 'less than 0.1' : current.pence.toFixed(1)}p {current.per}.
+        </p>
+      ) : null}
+    </Field>
+  );
+}
+
 function KeyCard({
   name,
   info,
   check,
+  models,
   onSaved,
 }: {
   name: KeyName;
   info: KeyInfo;
   check?: { ok: boolean; message: string; detail?: string };
+  models?: { current: string; options: ModelOption[] };
   onSaved: (view: KeysView) => void;
 }) {
   const notify = useToast();
@@ -98,6 +155,11 @@ function KeyCard({
         </a>
         . {help.steps}
       </p>
+      {models ? (
+        <div className="mb-4">
+          <ModelPicker name={name} models={models} onSaved={onSaved} />
+        </div>
+      ) : null}
       <Field label={info.set ? 'Replace the key' : 'Paste the key'}>
         <input
           type="password"
@@ -195,6 +257,7 @@ export function SettingsView() {
               name={name}
               info={current.keys[name]}
               check={checks?.[name]}
+              models={current.models?.[name]}
               onSaved={onSaved}
             />
           ))}

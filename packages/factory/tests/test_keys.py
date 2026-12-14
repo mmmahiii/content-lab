@@ -102,3 +102,16 @@ def test_saved_claude_key_reaches_quick_reel_after_restart(tmp_path, monkeypatch
     finally:
         f.db.close()
         os.environ.pop("ANTHROPIC_API_KEY", None)
+
+
+def test_cheapest_models_by_default_and_switchable(fresh):
+    client = TestClient(server.app)
+    view = client.get("/settings/keys").json()["models"]
+    assert view["anthropic"]["current"] == "claude-haiku-5-5"
+    assert view["gemini"]["current"] == "gemini-3.1-flash-lite-image"
+    assert all(o["pence"] > 0 for o in view["anthropic"]["options"])
+    r = client.put("/settings/models", json={"anthropic": "claude-opus-5-5"})
+    assert r.status_code == 200
+    assert fresh.writer.model == "claude-opus-5-5"
+    assert r.json()["models"]["anthropic"]["current"] == "claude-opus-5-5"
+    assert client.put("/settings/models", json={"gemini": "nope"}).status_code == 422

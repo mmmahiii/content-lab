@@ -73,6 +73,8 @@ export function describeEvent(event: ActivityEvent): string {
       return `${event.subject} Page DNA approved`;
     case 'reference_added':
       return `${event.subject} got a look reference`;
+    case 'model_changed':
+      return `Model switched to ${String(d.model)}`;
     case 'keys_changed':
       return 'API keys updated';
     case 'reel_cap_changed':

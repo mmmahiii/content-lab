@@ -18,6 +18,8 @@ from content_lab_factory.spend import SpendGuard, llm_cost_usd
 
 T = TypeVar("T", bound=BaseModel)
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Models that accept server-side refusal fallbacks (Haiku 5.5 does not).
+FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"}
 
 
 class WriterUnavailable(RuntimeError):
@@ -108,8 +110,11 @@ class ClaudeWriter:
                 messages=[{"role": "user", "content": content}],
                 output_format=output,
                 output_config={"effort": effort},
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
+                **(
+                    {"betas": [FALLBACK_BETA], "fallbacks": "default"}
+                    if self.model in FALLBACK_MODELS
+                    else {}
+                ),
             )
         except BaseException as exc:
             if not isinstance(exc, anthropic.AnthropicError):

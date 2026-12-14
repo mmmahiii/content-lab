@@ -13,6 +13,9 @@ from content_lab_factory.assets.resolve import AssetResolver
 from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database
 from content_lab_factory.keys import KeyStore
+from content_lab_factory.models import MODEL_OPTIONS
+from content_lab_factory.models import SETTING as MODEL_SETTING
+from content_lab_factory.models import describe as describe_models
 from content_lab_factory.pilot.pages import PageStore
 from content_lab_factory.pilot.schedule import Pilot
 from content_lab_factory.providers.images import ImageProvider, build_image_provider
@@ -57,6 +60,12 @@ class Factory:
             _share_claude_key_with_quick_reel(config.env.get("ANTHROPIC_API_KEY"))
         config.files_dir.mkdir(parents=True, exist_ok=True)
         db = Database(config.db_path)
+        # Models chosen on the Settings page win over the defaults.
+        config = replace(
+            config,
+            llm_model=str(db.get_setting("llm_model", config.llm_model)),
+            image_model=str(db.get_setting("image_model", config.image_model)),
+        )
         spend = SpendGuard(
             db,
             usd_to_gbp=config.usd_to_gbp,
@@ -118,6 +127,32 @@ class Factory:
         if not self.image_provider_fixed:
             self.maker.provider = build_image_provider(self.config)
         _share_claude_key_with_quick_reel(env.get("ANTHROPIC_API_KEY"))
+
+    def set_models(self, choices: dict[str, str | None]) -> None:
+        """Switch the Claude and/or Gemini model (from Settings), without a restart."""
+
+        for name, model in choices.items():
+            if model is None:
+                continue
+            if model not in {m for m, _ in MODEL_OPTIONS.get(name, [])}:
+                raise ValueError(f"unknown model: {model}")
+            self.db.set_setting(MODEL_SETTING[name], model)
+            self.db.log_event("network", "model_changed", {"which": name, "model": model})
+        self.config = replace(
+            self.config,
+            llm_model=str(self.db.get_setting("llm_model", self.config.llm_model)),
+            image_model=str(self.db.get_setting("image_model", self.config.image_model)),
+        )
+        self.line.config = self.config
+        self.writer.model = self.config.llm_model
+        if not self.image_provider_fixed:
+            self.maker.provider = build_image_provider(self.config)
+
+    def models(self) -> dict[str, Any]:
+        return describe_models(
+            {"anthropic": self.config.llm_model, "gemini": self.config.image_model},
+            self.config.usd_to_gbp,
+        )
 
     def capabilities(self) -> dict[str, Any]:
         """What works right now, in plain words for the control panel."""

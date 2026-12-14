@@ -23,9 +23,9 @@ def _float(source: dict[str, str], name: str, default: float) -> float:
 class FactoryConfig:
     data_dir: Path
     # Text and vision model (planning, Page DNA, templates).
-    llm_model: str = "claude-opus-5-5"
+    llm_model: str = "claude-haiku-5-5"
     # Image model for backgrounds, cast and scene stills.
-    image_model: str = "gemini-nano-banana-2.1"
+    image_model: str = "gemini-3.1-flash-lite-image"
     usd_to_gbp: float = 0.79
     # Starting monthly cap; changed later from the control panel (stored in the database).
     default_monthly_cap_gbp: float = 100.0
@@ -61,8 +61,8 @@ class FactoryConfig:
         data_dir = Path(source.get("CONTENT_LAB_DATA_DIR") or ".content-lab").resolve()
         return cls(
             data_dir=data_dir,
-            llm_model=source.get("CONTENT_LAB_LLM_MODEL") or "claude-opus-5-5",
-            image_model=source.get("CONTENT_LAB_IMAGE_MODEL") or "gemini-nano-banana-2.1",
+            llm_model=source.get("CONTENT_LAB_LLM_MODEL") or "claude-haiku-5-5",
+            image_model=source.get("CONTENT_LAB_IMAGE_MODEL") or "gemini-3.1-flash-lite-image",
             usd_to_gbp=_float(source, "CONTENT_LAB_USD_TO_GBP", 0.79),
             default_monthly_cap_gbp=_float(source, "CONTENT_LAB_MONTHLY_CAP_GBP", 100.0),
             default_reel_cap_gbp=_float(source, "CONTENT_LAB_PER_REEL_CAP_GBP", 0.10),
