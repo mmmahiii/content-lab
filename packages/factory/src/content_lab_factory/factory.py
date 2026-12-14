@@ -12,6 +12,7 @@ from content_lab_factory.assets.maker import AssetMaker
 from content_lab_factory.assets.resolve import AssetResolver
 from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database
+from content_lab_factory.eyes import EyesStore
 from content_lab_factory.keys import KeyStore
 from content_lab_factory.models import MODEL_OPTIONS
 from content_lab_factory.models import SETTING as MODEL_SETTING
@@ -39,6 +40,7 @@ class Factory:
     pages: PageStore
     pilot: Pilot
     keys: KeyStore
+    eyes: EyesStore
     base_env: dict[str, str]
     image_provider_fixed: bool = False
 
@@ -88,6 +90,7 @@ class Factory:
         )
         templates = TemplateStore(db)
         templates.ensure_starters()
+        eyes = EyesStore(db=db, files_dir=config.files_dir, writer=writer, templates=templates)
         line = ReelLine(
             config=config,
             db=db,
@@ -96,6 +99,7 @@ class Factory:
             maker=maker,
             writer=writer,
             templates=templates,
+            eyes=eyes,
         )
         line.resume_interrupted(run=resume)
         pages = PageStore(db=db, files_dir=config.files_dir, writer=writer, bank=bank, maker=maker)
@@ -114,6 +118,7 @@ class Factory:
             pages=pages,
             pilot=pilot,
             keys=keys,
+            eyes=eyes,
             base_env=base_env,
             image_provider_fixed=image_provider is not None,
         )

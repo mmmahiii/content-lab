@@ -28,6 +28,7 @@ from content_lab_factory.assets.maker import AssetMaker
 from content_lab_factory.assets.resolve import AssetResolver, Resolution, Slot
 from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database, dumps, now_iso
+from content_lab_factory.eyes import EyesStore
 from content_lab_factory.pilot.pages import MIX
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
@@ -112,8 +113,10 @@ class ReelLine:
         maker: AssetMaker,
         writer: ClaudeWriter,
         templates: TemplateStore,
+        eyes: EyesStore | None = None,
     ) -> None:
         self.config = config
+        self.eyes = eyes
         self.db = db
         self.bank = bank
         self.resolver = resolver
@@ -137,8 +140,8 @@ class ReelLine:
             self.templates.require(template_id)
         ids = []
         for _ in range(max(1, min(count, 12))):
-            chosen = self._next_in_mix(page_id) if template_id == MIX else template_id
             reel_id = self.db.next_id("REEL")
+            chosen = self._next_in_mix(page_id, seed=reel_id) if template_id == MIX else template_id
             stamp = now_iso()
             self.db.execute(
                 "INSERT INTO reels(id, page_id, template_id, status, for_date, created_at, updated_at)"
@@ -151,12 +154,18 @@ class ReelLine:
                 self._pool.submit(self._run_safely, reel_id)
         return ids
 
-    def _next_in_mix(self, page_id: str | None) -> str:
-        """Round-robin through every active template, so a batch shows the whole range."""
+    def _next_in_mix(self, page_id: str | None, seed: str = "") -> str:
+        """Lean towards templates the eyes have evidence for (about 70% of picks); otherwise
+        round-robin through every active template, so a batch still shows the whole range."""
 
         active = sorted(t["id"] for t in self.templates.list(status="active"))
         if not active:
             raise ReelError("there are no active templates to make reels from")
+        if self.eyes is not None:
+            picked = self.eyes.pick_template(active, seed=seed)
+            if picked is not None:
+                self.db.log_event("network", "mix_pick", {"template_id": picked, "why": "evidence"})
+                return picked
         key = f"mix_last:{page_id or 'none'}"
         last = self.db.get_setting(key)
         later = [t for t in active if last is None or t > last]
@@ -404,8 +413,18 @@ class ReelLine:
                 if isinstance(r["plan"], dict) and r["plan"].get("hook")
             ],
             bank_hooks=[h for h in bank_hooks if h],
+            feed_hooks=self._feed_hooks(template, reel_id),
             seed=reel_id,
         )
+
+    def _feed_hooks(self, template: TemplateSpec, reel_id: str) -> list[str]:
+        if self.eyes is None:
+            return []
+        template_id = (self.get(reel_id) or {}).get("template_id") or ""
+        try:
+            return self.eyes.hooks_for(template_id)
+        except Exception:  # noqa: BLE001 - the eyes only advise; never stop a reel
+            return []
 
     def _can_create(self, new_images: list[int], reel_id: str, slot: Slot | None = None) -> bool:
         if new_images[0] >= MAX_NEW_IMAGES_PER_REEL:

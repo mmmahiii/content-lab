@@ -95,6 +95,8 @@ class PlanContext:
     known_settings: list[str] = field(default_factory=list)
     recent_hooks: list[str] = field(default_factory=list)
     bank_hooks: list[str] = field(default_factory=list)
+    # Real hooks that are working in the feed right now (from the eyes): shapes, not words.
+    feed_hooks: list[str] = field(default_factory=list)
     seed: str = ""
 
 
@@ -156,6 +158,16 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         + (", ".join(ctx.known_settings[:40]) or "none yet"),
         "Recent hooks on this page (do not repeat or paraphrase): "
         + (" | ".join(ctx.recent_hooks[:30]) or "none"),
+        *(
+            [
+                "Hooks doing well in the feed right now (study their shape: the length, the"
+                " opening words, the kind of question they open. NEVER copy or lightly reword"
+                " them; write new words about this page's couple): "
+                + " | ".join(ctx.feed_hooks[:5])
+            ]
+            if ctx.feed_hooks
+            else []
+        ),
         _beat_guide(template),
         (
             f"Write one reel with exactly {len(template.beats)} beats, in the template's order,"
@@ -480,6 +492,12 @@ def police(
     for old in ctx.recent_hooks:
         if similarity(old, data["hook"]) >= 0.6:
             findings.append(Finding("repetition", "blocker", f"hook repeats a recent one: “{old}”"))
+    # Feed hooks are examples of a shape; copying one is never allowed.
+    for seen in ctx.feed_hooks:
+        if similarity(seen, data["hook"]) >= 0.6:
+            findings.append(
+                Finding("copying", "blocker", f"hook copies one from the feed: “{seen}”")
+            )
             break
     # Captions & hashtags.
     caps = [c.strip()[:2200] for c in data["captions"] if c.strip()]

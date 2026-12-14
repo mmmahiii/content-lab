@@ -32,6 +32,7 @@ const PURPOSES: Record<string, string> = {
   plan_reel: 'Planning reels',
   page_dna: 'Reading your page',
   template: 'Writing templates',
+  eyes_read: 'Reading spotted reels',
 };
 
 export function describeEvent(event: ActivityEvent): string {
