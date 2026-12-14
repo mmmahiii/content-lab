@@ -45,7 +45,8 @@ function AmountForm({
   const [currency, setCurrency] = useState<Currency>(account.currency);
   const [busy, setBusy] = useState(false);
   const save = async () => {
-    const value = Number(amount.replace(/[£$,\s]/g, ''));
+    const cleaned = amount.replace(/[£$,\s]/g, '');
+    const value = cleaned ? Number(cleaned) : NaN;
     if (!Number.isFinite(value) || value < 0 || (kind === 'topup' && value === 0))
       return notify('Enter an amount, like 5 or 4.50', 'danger');
     setBusy(true);
