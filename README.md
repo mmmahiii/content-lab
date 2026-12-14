@@ -43,6 +43,18 @@ scripts/start.sh            # factory service on :8000 and the web app on :3000
 
 Then open http://127.0.0.1:3000.
 
+**On Windows**, one command does all of it, and is what the Content Lab Desktop shortcut
+runs:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-windows.ps1
+```
+
+Each launch gets the latest `main`, installs anything new, restarts the app and opens it, so
+a merged pull request is live the next time the app is opened. If the update can't be done
+(offline, or an install fails), it starts the version already on the computer. Saved keys and
+data in `.content-lab/` are never touched.
+
 Keys (all optional). The easy way is the **Settings** screen: paste each key, and it is
 checked straight away and kept in `.content-lab/keys.json` (private to you). A saved key
 wins over the shell. You can also set them in the shell before `scripts/start.sh`:
