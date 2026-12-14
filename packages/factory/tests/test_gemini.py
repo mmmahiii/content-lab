@@ -67,7 +67,7 @@ def test_generate_uses_interactions_api(tmp_path):
     image = _provider(fake).generate("a soft-luxury cafe", references=[ref] * 6)
     call = fake.calls[0]
     assert call["model"] == "gemini-nano-banana-2.1"
-    assert call["response_modalities"] == ["image"]
+    assert "response_modalities" not in call  # v1beta-only field; the API refuses it
     assert call["response_format"] == {"type": "image", "aspect_ratio": "9:16", "image_size": "1K"}
     assert call["store"] is False
     parts = call["input"]
@@ -104,3 +104,16 @@ def test_check_is_one_tiny_interactions_call():
 def test_a_picture_fits_well_inside_the_reel_limit():
     worst = image_cost_usd("gemini-nano-banana-2.1", references=4) * 0.79
     assert worst < 0.04  # under 4p even with four reference pictures
+
+
+def test_a_stuck_call_gives_up(monkeypatch):
+    import time
+
+    class Slow:
+        def create(self, **kw):
+            time.sleep(5)
+
+    p = _provider(Slow())
+    monkeypatch.setattr(p, "DEADLINE_S", 0.2)
+    with pytest.raises(ImageProviderError, match="billing"):
+        p.generate("x")
