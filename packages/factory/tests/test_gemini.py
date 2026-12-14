@@ -1,0 +1,106 @@
+"""The Gemini image maker, against a stand-in for the SDK's Interactions API."""
+
+from __future__ import annotations
+
+import base64
+import io
+from types import SimpleNamespace
+
+import pytest
+from google.genai import interactions
+from PIL import Image
+
+from content_lab_factory.providers.images import GeminiImageProvider, ImageProviderError
+from content_lab_factory.spend import image_cost_usd
+
+
+def _png(color=(200, 100, 50)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 112), color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+class FakeInteractions:
+    def __init__(self, reply=None, fail=None):
+        self.calls: list[dict] = []
+        self.reply = reply
+        self.fail = fail
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.fail and (len(self.calls) == 1):
+            raise RuntimeError(self.fail)
+        if self.reply is not None:
+            return self.reply
+        # Shape the reply exactly as the SDK parses it.
+        return interactions.Interaction.model_validate(
+            {
+                "id": "int_1",
+                "status": "completed",
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [
+                            {
+                                "type": "image",
+                                "mime_type": "image/png",
+                                "data": base64.b64encode(_png()).decode(),
+                            }
+                        ],
+                    }
+                ],
+                "usage": {"total_input_tokens": 1900, "total_thought_tokens": 120},
+            }
+        )
+
+
+def _provider(fake):
+    return GeminiImageProvider(
+        "test-key", "gemini-nano-banana-2.1", client=SimpleNamespace(interactions=fake)
+    )
+
+
+def test_generate_uses_interactions_api(tmp_path):
+    ref = tmp_path / "ref.png"
+    ref.write_bytes(_png((10, 20, 30)))
+    fake = FakeInteractions()
+    image = _provider(fake).generate("a soft-luxury cafe", references=[ref] * 6)
+    call = fake.calls[0]
+    assert call["model"] == "gemini-nano-banana-2.1"
+    assert call["response_modalities"] == ["image"]
+    assert call["response_format"] == {"type": "image", "aspect_ratio": "9:16", "image_size": "1K"}
+    assert call["store"] is False
+    parts = call["input"]
+    assert [p["type"] for p in parts] == ["image"] * 4 + ["text"]  # references capped at 4
+    assert parts[-1]["text"] == "a soft-luxury cafe"
+    with Image.open(io.BytesIO(image.png)) as img:
+        assert img.format == "PNG" and img.size == (64, 112)
+    # Cost from the real token counts, never more than the estimate reserved for it.
+    assert image.cost_usd == pytest.approx(0.0336 + (1900 * 1.5 + 120 * 7.5) / 1e6)
+    assert image.cost_usd <= _provider(fake).estimate_usd(1)
+
+
+def test_transparent_falls_back_to_key_colour():
+    fake = FakeInteractions(fail="background transparency is not supported")
+    _provider(fake).generate("a hat", transparent=True)
+    assert fake.calls[0]["response_format"]["background"] == "transparent"
+    assert "background" not in fake.calls[1]["response_format"]
+    assert "#00FF00" in fake.calls[1]["input"][-1]["text"]
+
+
+def test_no_image_is_an_error():
+    fake = FakeInteractions(reply=SimpleNamespace(output_image=None, steps=[], usage=None))
+    with pytest.raises(ImageProviderError):
+        _provider(fake).generate("x")
+
+
+def test_check_is_one_tiny_interactions_call():
+    fake = FakeInteractions(reply=SimpleNamespace(output_text="ok"))
+    message = _provider(fake).check()
+    assert "ok" in message and fake.calls[0]["model"] == GeminiImageProvider.CHECK_MODEL
+    assert fake.calls[0]["store"] is False
+
+
+def test_a_picture_fits_well_inside_the_reel_limit():
+    worst = image_cost_usd("gemini-nano-banana-2.1", references=4) * 0.79
+    assert worst < 0.04  # under 4p even with four reference pictures

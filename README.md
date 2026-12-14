@@ -19,7 +19,9 @@ The pilot loop: **Pages → @lovedripworld → Pilot → Make today's reels → 
 kill → post on Instagram → Mark posted → after 48h, Add numbers.**
 
 **Quick Reel** (the hook-first reel maker at `/make`) stays as its own tool. It is the seed
-of the plan's end-state product, interactive reel creation.
+of the plan's end-state product, interactive reel creation. On its last screen,
+**Save to @page's queue** puts the finished reel into today's pilot queue, with the same
+checks and posting package as a factory-made reel.
 
 The pre-reset repo is on the `archive/pre-reset` branch.
 
@@ -41,13 +43,16 @@ scripts/start.sh            # factory service on :8000 and the web app on :3000
 
 Then open http://127.0.0.1:3000.
 
-Keys (all optional; set them in the shell before `scripts/start.sh`):
+Keys (all optional). The easy way is the **Settings** screen: paste each key, and it is
+checked straight away and kept in `.content-lab/keys.json` (private to you). A saved key
+wins over the shell. You can also set them in the shell before `scripts/start.sh`:
 
 | Variable | What it turns on |
 |----------|------------------|
-| `GEMINI_API_KEY` | Real images for backgrounds, scene stills and characters. Without it, free stand-in images are made and marked as placeholders. |
+| `GEMINI_API_KEY` | Real images for backgrounds, scene stills and characters (Nano Banana 2.1 through the `google-genai` SDK's Interactions API, `client.interactions.create`, 1K 9:16, about 2.7–3.9p a picture). Settings checks the key with one tiny `interactions.create` call to `gemini-3.8-flash`. Without it, free stand-in images are made and marked as placeholders. |
 | `ANTHROPIC_API_KEY` | Claude writes reel plans and reads your page (from step 2). Without it, built-in drafts are used. |
 | `CONTENT_LAB_MONTHLY_CAP_GBP` | Starting monthly cap (default £100; change it later on the control panel). |
+| `CONTENT_LAB_PER_REEL_CAP_GBP` | Starting per-reel limit (default £0.10 = 10p; change it on the control panel). A reel that would go over reuses bank pictures or stops. A page's first 3 places and 3 scenes are a one-time setup cost, shown separately. |
 | `CONTENT_LAB_DATA_DIR` | Where the database and files live (default `.content-lab/`). |
 | `CONTENT_LAB_IMAGE_MODEL`, `CONTENT_LAB_LLM_MODEL` | Model overrides (defaults `gemini-nano-banana-2.1`, `claude-opus-5-5`). |
 

@@ -15,9 +15,10 @@ import traceback
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from PIL import Image
 
@@ -49,6 +50,10 @@ REEL_STATUSES = (
     "posted",
 )
 MAX_NEW_IMAGES_PER_REEL = 6
+# A page's first few places and scenes are a one-time setup cost (the "starter set"),
+# not charged to the reel that happens to need them first. After that, every new
+# picture must fit inside the reel's own per-reel limit, or the reel reuses or stops.
+STARTER_SET = 3
 
 
 class ReelError(RuntimeError):
@@ -105,7 +110,7 @@ class ReelLine:
             self.db.execute(
                 "INSERT INTO reels(id, page_id, template_id, status, for_date, created_at, updated_at)"
                 " VALUES (?, ?, ?, 'queued', ?, ?, ?)",
-                (reel_id, page_id, template_id, for_date or date.today().isoformat(), stamp, stamp),
+                (reel_id, page_id, template_id, for_date or self.today(), stamp, stamp),
             )
             self.db.log_event(reel_id, "queued", {"template_id": template_id, "page_id": page_id})
             ids.append(reel_id)
@@ -113,9 +118,33 @@ class ReelLine:
                 self._pool.submit(self._run_safely, reel_id)
         return ids
 
+    def today(self) -> str:
+        return datetime.now(UTC).astimezone(ZoneInfo(self.config.timezone)).date().isoformat()
+
+    def resume_interrupted(self, *, run: bool = True) -> list[str]:
+        """Reels left half-made when the app stopped go back in the queue (on start-up)."""
+
+        rows = self.db.all(
+            "SELECT id FROM reels WHERE status IN ('queued', 'planning', 'rendering')"
+            " ORDER BY created_at, id"
+        )
+        ids = [r["id"] for r in rows]
+        for reel_id in ids:
+            self._set(reel_id, status="queued")
+            self.db.log_event(reel_id, "resumed")
+            if run:
+                self._pool.submit(self._run_safely, reel_id)
+        return ids
+
     def _run_safely(self, reel_id: str) -> None:
         try:
             self.make(reel_id)
+        except SpendBlocked as exc:
+            self._set(reel_id, status="failed", error=str(exc))
+            self.db.log_event(reel_id, "failed", {"error": str(exc), "reason": exc.reason})
+        except ReelError as exc:
+            self._set(reel_id, status="failed", error=str(exc))
+            self.db.log_event(reel_id, "failed", {"error": str(exc)})
         except Exception as exc:  # noqa: BLE001 - recorded on the reel, never lost
             self._set(reel_id, status="failed", error=f"{type(exc).__name__}: {exc}")
             self.db.log_event(
@@ -320,13 +349,47 @@ class ReelLine:
             seed=reel_id,
         )
 
-    def _can_create(self, new_images: list[int]) -> bool:
+    def _can_create(self, new_images: list[int], reel_id: str, slot: Slot | None = None) -> bool:
         if new_images[0] >= MAX_NEW_IMAGES_PER_REEL:
             return False
         if self.maker.is_placeholder:
             return True
-        status = self.maker.spend.status()
-        return not status.paused and status.remaining_gbp >= self.maker.estimate_gbp(1)
+        return self._paid_by(reel_id, slot) is not None
+
+    def _starter(self, slot: Slot | None) -> bool:
+        if slot is None or slot.kind not in ("background", "scene"):
+            return False
+        have = self.bank.list(kind=slot.kind, page_id=slot.page_id, limit=STARTER_SET)
+        return len(have) < STARTER_SET
+
+    def _paid_by(self, reel_id: str, slot: Slot | None) -> str | None:
+        """Who pays for a new picture: the reel, the page's one-time starter set, or
+        nobody (it can't be made)."""
+
+        spend = self.maker.spend
+        estimate = self.maker.estimate_gbp(1)
+        if spend.would_allow(estimate, subject=reel_id):
+            return reel_id
+        if self._starter(slot) and spend.would_allow(estimate):
+            return f"SETUP:{(slot.page_id if slot else None) or 'shared'}"
+        return None
+
+    def _why_no_new_pictures(self, reel_id: str) -> str:
+        spend = self.maker.spend
+        if spend.paused:
+            return "everything is paused, so no new pictures can be made"
+        if self.maker.is_placeholder:
+            return ""
+        estimate = self.maker.estimate_gbp(1)
+        if not spend.would_allow(estimate):
+            return "the monthly cap is reached, so no new pictures can be made"
+        if not spend.would_allow(estimate, subject=reel_id):
+            limit = spend.reel_cap_gbp * 100
+            return (
+                f"a new picture would take this reel over its {limit:.0f}p limit and nothing in"
+                " the bank fits, so it stopped rather than overspend"
+            )
+        return ""
 
     def _resolve_or_make(
         self,
@@ -339,10 +402,14 @@ class ReelLine:
         references: list[str] | None = None,
     ) -> Resolution:
         res = self.resolver.resolve(
-            slot, chosen=chosen, can_create=self._can_create(new_images), seed=reel_id
+            slot,
+            chosen=chosen,
+            can_create=self._can_create(new_images, reel_id, slot),
+            seed=reel_id,
         )
         if res.decision != "create":
             return res
+        payer = reel_id if self.maker.is_placeholder else self._paid_by(reel_id, slot)
         try:
             asset = self.maker.make(
                 kind=slot.kind,
@@ -355,7 +422,7 @@ class ReelLine:
                 status="approved",
                 extra_flags=["unreviewed"],
                 purpose="make_asset",
-                subject=reel_id,
+                subject=payer or reel_id,
             )
         except (SpendBlocked, ImageProviderError) as exc:
             fallback = self.resolver.resolve(slot, chosen=chosen, can_create=False, seed=reel_id)
@@ -363,7 +430,11 @@ class ReelLine:
             return fallback
         new_images[0] += 1
         res.asset_id = asset["id"]
-        res.reason = f"made {asset['id']} and saved it to the bank for reuse"
+        res.reason = f"made {asset['id']} and saved it to the bank for reuse" + (
+            " (part of the page's one-time starter set, not charged to this reel)"
+            if payer and payer.startswith("SETUP:")
+            else ""
+        )
         return res
 
     def _visual(
@@ -409,7 +480,10 @@ class ReelLine:
                 avoid_ids=avoid,
             )
             res = self.resolver.resolve(
-                scene_slot, chosen=chosen, can_create=self._can_create(new_images), seed=reel_id
+                scene_slot,
+                chosen=chosen,
+                can_create=self._can_create(new_images, reel_id, scene_slot),
+                seed=reel_id,
             )
             if res.decision == "create":
                 bg = self._resolve_or_make(
@@ -483,7 +557,8 @@ class ReelLine:
         )
         decisions.append(bg.as_dict())
         if not bg.asset_id:
-            raise ReelError(f"no place available for the {planned.role} beat: {bg.reason}")
+            why = self._why_no_new_pictures(reel_id) or bg.reason
+            raise ReelError(f"no place available for the {planned.role} beat: {why}")
         used.append(
             {
                 "asset_id": bg.asset_id,
@@ -745,8 +820,13 @@ class ReelLine:
             raise ReelError("this reel is still being made")
         if reel["status"] == "posted":
             raise ReelError("this reel is already posted")
-        if status == "approved" and reel["status"] == "failed":
+        blocked = any(
+            f.get("severity") == "blocker" for f in (reel.get("qa") or {}).get("findings", [])
+        ) or not reel.get("package_dir")
+        if status == "approved" and (reel["status"] == "failed" or blocked):
             raise ReelError("a reel that failed its checks can't be approved")
+        if status == "ready" and blocked:
+            status = "failed"  # undoing a kill puts a failed reel back as failed
         self._set(reel_id, status=status)
         self.db.log_event(reel_id, status, {"note": note} if note else {})
         return self.require(reel_id)

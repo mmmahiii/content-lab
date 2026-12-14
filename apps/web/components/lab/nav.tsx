@@ -1,6 +1,15 @@
 'use client';
 
-import { Boxes, Clapperboard, Film, Gauge, Heart, LayoutTemplate, Sparkles } from 'lucide-react';
+import {
+  Boxes,
+  Clapperboard,
+  Film,
+  Gauge,
+  Heart,
+  LayoutTemplate,
+  Settings,
+  Sparkles,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
@@ -14,7 +23,10 @@ const ITEMS = [
   { href: '/assets', label: 'Asset bank', icon: Boxes },
 ] as const;
 
-const TOOLS = [{ href: '/make', label: 'Quick Reel', icon: Clapperboard }] as const;
+const TOOLS = [
+  { href: '/make', label: 'Quick Reel', icon: Clapperboard },
+  { href: '/settings', label: 'Settings', icon: Settings },
+] as const;
 
 function isActive(pathname: string, href: string) {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);

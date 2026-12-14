@@ -12,6 +12,7 @@ import {
   REEL_STATUS_LABELS,
   REEL_STATUS_TONES,
   gbp,
+  pence,
   inProgress,
   timeAgo,
   useFactory,
@@ -64,7 +65,7 @@ export function ReelCard({ reel }: { reel: ReelSummary }) {
           </div>
           <p className="line-clamp-2 text-sm font-semibold leading-snug">{reel.hook ?? '…'}</p>
           <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-fg-muted">
-            <span className="tabular-nums">{gbp(reel.cost_gbp)}</span>
+            <span className="tabular-nums">{pence(reel.cost_gbp)}</span>
             {reel.warnings ? (
               <Pill tone="draft">
                 {reel.warnings} warning{reel.warnings > 1 ? 's' : ''}

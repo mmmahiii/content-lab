@@ -208,9 +208,11 @@ class PageStore:
         page = self.require(page_id)
         if not page["dna"] or page["dna_status"] == "none":
             raise PageError("draft the Page DNA first")
-        dna_mod.PageDNA.model_validate(
+        dna = dna_mod.PageDNA.model_validate(
             {k: v for k, v in page["dna"].items() if not k.startswith("_")}
         )
+        if not dna.niche.strip():
+            raise PageError("say what the page is about before approving")
         self.db.execute(
             "UPDATE pages SET dna_status = 'approved', updated_at = ? WHERE id = ?",
             (now_iso(), page_id),

@@ -12,6 +12,7 @@ import { cn } from '@/lib/cn';
 
 import type { Moment, RenderJobView } from '../_lib/types';
 import { ReelPlayer } from './ReelPlayer';
+import { SaveToPilot } from './SaveToPilot';
 
 const MOMENT_NAME: Record<Moment, string> = {
   structure: 'Story',
@@ -22,6 +23,8 @@ const MOMENT_NAME: Record<Moment, string> = {
 export interface ShipScreenProps {
   timeline: ReelTimeline;
   caption: string;
+  /** The hook's on-screen line, used when the reel is saved into a pilot page's queue. */
+  hookText?: string;
   render: RenderJobView | null;
   renderError: string | null;
   choiceLabels: Record<Moment, string>;
@@ -171,6 +174,9 @@ export function ShipScreen(props: ShipScreenProps) {
             error={props.animatedError ?? null}
             onStart={props.onStartAnimated}
           />
+        ) : null}
+        {props.hookText ? (
+          <SaveToPilot render={props.render} hook={props.hookText} caption={props.caption} />
         ) : null}
         <div className="grid grid-cols-2 gap-2">
           <Button onClick={props.onCopyCaption}>

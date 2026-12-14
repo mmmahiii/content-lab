@@ -159,6 +159,11 @@ export interface SpendStatus {
   calls: number;
   blocked_calls: number;
   used_pct: number;
+  reel_cap_gbp: number;
+  reels_made: number;
+  avg_reel_gbp: number;
+  top_reel_gbp: number;
+  setup_gbp: number;
 }
 
 export interface Capability {
@@ -210,6 +215,12 @@ export interface Resolution {
 
 export const gbp = (value: number, digits = 2) =>
   `£${value.toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+
+/** Small amounts in pence (8.0p), larger ones in pounds. */
+export const pence = (value: number) =>
+  value < 1
+    ? `${(value * 100).toLocaleString('en-GB', { maximumFractionDigits: 1 })}p`
+    : gbp(value);
 
 export function timeAgo(iso: string): string {
   const seconds = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);

@@ -27,6 +27,7 @@ from content_lab_factory.assets.resolve import Slot
 from content_lab_factory.factory import Factory
 from content_lab_factory.pilot.pages import PageError
 from content_lab_factory.providers.images import ImageProviderError
+from content_lab_factory.reels.imports import ImportError_, import_video
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.reels.templates import TemplateError, draft_from_english
 from content_lab_factory.spend import SpendBlocked
@@ -91,6 +92,7 @@ def overview() -> dict[str, Any]:
 class SettingsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     monthly_cap_gbp: float | None = Field(default=None, ge=0, le=100_000)
+    reel_cap_gbp: float | None = Field(default=None, ge=0, le=100)
     paused: bool | None = None
 
 
@@ -99,6 +101,8 @@ def update_settings(body: SettingsIn) -> dict[str, Any]:
     f = factory()
     if body.monthly_cap_gbp is not None:
         f.spend.set_cap(body.monthly_cap_gbp)
+    if body.reel_cap_gbp is not None:
+        f.spend.set_reel_cap(body.reel_cap_gbp)
     if body.paused is not None:
         f.spend.set_paused(body.paused)
     return f.spend.status().as_dict()
@@ -559,7 +563,7 @@ def get_reel(reel_id: str) -> dict[str, Any]:
     return {
         **row,
         **_reel_summary(row),
-        "template_name": template["name"] if template else None,
+        "template_name": template["name"] if template else (row.get("recipe") or {}).get("made_in"),
         "events": f.db.events_for(reel_id),
         "results": f.db.all("SELECT * FROM results WHERE reel_id = ? ORDER BY id DESC", (reel_id,)),
     }
@@ -612,6 +616,114 @@ def reel_file(reel_id: str, what: str, download: bool = False) -> FileResponse:
         filename=(f"{reel_id}-{name}" if what != "package" else name) if download else None,
         headers={"Cache-Control": "private, max-age=60"},
     )
+
+
+# ---- reels from Quick Reel -------------------------------------------------------------
+
+
+@app.post("/reels/import", status_code=201)
+async def import_reel(
+    file: Annotated[UploadFile, File()],
+    hook: str = Form(...),
+    caption: str = Form(""),
+    page_id: str | None = Form(None),
+    export_id: str | None = Form(None),
+) -> dict[str, Any]:
+    f = factory()
+    page = None
+    if page_id:
+        page = f.pages.get(page_id)
+        if page is None:
+            raise _not_found("page")
+        if page["dna_status"] != "approved":
+            raise HTTPException(
+                status_code=409, detail="Approve the page's Page DNA before adding reels to it."
+            )
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "upload.mp4"
+        with path.open("wb") as out:
+            shutil.copyfileobj(file.file, out)
+        try:
+            reel_id = await run_in_threadpool(
+                import_video,
+                db=f.db,
+                config=f.config,
+                file=path,
+                page=page,
+                hook=hook,
+                caption=caption,
+                detail={"export_id": export_id} if export_id else None,
+            )
+        except ImportError_ as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _reel_summary(f.line.require(reel_id))
+
+
+# ---- API keys ----------------------------------------------------------------------------
+
+
+class KeysIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    anthropic: str | None = Field(default=None, max_length=500)
+    gemini: str | None = Field(default=None, max_length=500)
+
+
+def _keys_view(f: Factory) -> dict[str, Any]:
+    return {"keys": f.keys.describe(f.base_env), "capabilities": f.capabilities()}
+
+
+@app.get("/settings/keys")
+def get_keys() -> dict[str, Any]:
+    return _keys_view(factory())
+
+
+@app.put("/settings/keys")
+def put_keys(body: KeysIn) -> dict[str, Any]:
+    f = factory()
+    try:
+        f.keys.save(body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    f.apply_keys()
+    f.db.log_event(
+        "network", "keys_changed", {k: v is not None for k, v in body.model_dump().items()}
+    )
+    return _keys_view(f)
+
+
+def _check(fn: Any) -> dict[str, Any]:
+    try:
+        return {"ok": True, "message": f"Works: {fn()}"}
+    except Exception as exc:  # noqa: BLE001 - every failure is reported in plain words
+        text = str(exc)
+        lower = text.lower()
+        if any(
+            w in lower for w in ("401", "403", "invalid", "authentication", "permission", "api key")
+        ):
+            message = (
+                "The key was refused. Check it was copied in full, and that billing is set up."
+            )
+        elif "404" in lower or "not found" in lower:
+            message = "The key works but can't use the model this app needs."
+        else:
+            message = "Couldn't reach the service. Check the internet connection and try again."
+        return {"ok": False, "message": message, "detail": text[:300]}
+
+
+@app.post("/settings/keys/check")
+async def check_keys() -> dict[str, Any]:
+    f = factory()
+    out: dict[str, Any] = {}
+    if f.writer.enabled:
+        out["anthropic"] = await run_in_threadpool(_check, f.writer.check)
+    else:
+        out["anthropic"] = {"ok": False, "message": "No Claude key yet."}
+    checker = getattr(f.maker.provider, "check", None)
+    if checker and not f.maker.is_placeholder:
+        out["gemini"] = await run_in_threadpool(_check, checker)
+    else:
+        out["gemini"] = {"ok": False, "message": "No Gemini key yet."}
+    return out
 
 
 # ---- pages, Page DNA, cast, pilot ------------------------------------------------------

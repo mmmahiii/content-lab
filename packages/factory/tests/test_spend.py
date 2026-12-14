@@ -8,7 +8,9 @@ from content_lab_factory.spend import SpendBlocked, image_cost_usd, llm_cost_usd
 def test_llm_and_image_prices():
     assert llm_cost_usd("claude-opus-5-5", input_tokens=1_000_000) == pytest.approx(4.0)
     assert llm_cost_usd("claude-opus-5-5", output_tokens=1_000_000) == pytest.approx(20.0)
-    assert image_cost_usd("gemini-nano-banana-2.1", 2) == pytest.approx(0.0672)
+    assert image_cost_usd(
+        "gemini-nano-banana-2.1", 2, input_tokens=0, thought_tokens=0
+    ) == pytest.approx(0.0672)
 
 
 def test_cap_blocks_and_logs(factory):
@@ -53,3 +55,38 @@ def test_overlapping_calls_reserve_their_estimate(factory):
     second = spend.authorize(provider="x", model="m", purpose="p", estimate_gbp=0.75)
     spend.release(second)
     assert spend.would_allow(0.75) and spend.reserved_gbp() == 0
+
+
+def test_per_reel_limit(factory):
+    guard = factory.spend
+    assert guard.reel_cap_gbp == pytest.approx(0.10)
+    guard.record(provider="x", model="m", purpose="a", cost_usd=0.1, subject="REEL_0009")  # 7.9p
+    with pytest.raises(SpendBlocked) as exc:
+        guard.authorize(
+            provider="x", model="m", purpose="b", estimate_gbp=0.03, subject="REEL_0009"
+        )
+    assert exc.value.reason == "reel_cap" and "10.0p" in str(exc.value)
+    assert not guard.would_allow(0.03, subject="REEL_0009")
+    # Other reels, and work that isn't a reel (like reading a page), aren't affected.
+    guard.release(
+        guard.authorize(
+            provider="x", model="m", purpose="b", estimate_gbp=0.03, subject="REEL_0010"
+        )
+    )
+    guard.release(
+        guard.authorize(provider="x", model="m", purpose="b", estimate_gbp=0.5, subject="PAGE_0001")
+    )
+    guard.set_reel_cap(0.2)
+    guard.release(
+        guard.authorize(
+            provider="x", model="m", purpose="b", estimate_gbp=0.03, subject="REEL_0009"
+        )
+    )
+
+
+def test_worst_case_reel_with_real_prices_fits_10p():
+    # Plan call reserved at its worst case (3,500 tokens in, 3,000 out on Opus 5.5) plus
+    # one new picture; the line only makes a second when the plan came in cheaper.
+    plan = llm_cost_usd("claude-opus-5-5", input_tokens=3500, output_tokens=3000) * 0.79
+    picture = image_cost_usd("gemini-nano-banana-2.1") * 0.79
+    assert plan + picture <= 0.10

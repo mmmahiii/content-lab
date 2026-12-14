@@ -7,6 +7,7 @@ factory run (and be tested) without keys or money; anything it makes is flagged
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import math
@@ -52,9 +53,13 @@ class ImageProvider(Protocol):
 
 
 class GeminiImageProvider:
-    """Google's Gemini image models through the official ``google-genai`` SDK."""
+    """Google's Gemini image models (Nano Banana) through the official ``google-genai``
+    SDK's Interactions API (``client.interactions.create``)."""
 
     name = "gemini"
+    # Free key check: a one-word answer from the current Flash text model (well under 0.01p).
+    CHECK_MODEL = "gemini-3.8-flash"
+    MAX_REFERENCES = 4  # keeps a picture's input cost small and predictable
 
     def __init__(self, api_key: str, model: str, client: Any | None = None) -> None:
         self.model = model
@@ -70,7 +75,24 @@ class GeminiImageProvider:
         return self._client
 
     def estimate_usd(self, count: int = 1) -> float:
-        return image_cost_usd(self.model, count)
+        """The most one picture can cost: the picture itself, plus the prompt and up to
+        :attr:`MAX_REFERENCES` reference pictures read in, plus the model's thinking."""
+
+        return image_cost_usd(self.model, count, references=self.MAX_REFERENCES)
+
+    def check(self) -> str:
+        """One tiny ``interactions.create`` call that proves the key works end to end."""
+
+        interaction = self.client.interactions.create(
+            model=self.CHECK_MODEL,
+            input="Reply with the single word: ok",
+            generation_config={"thinking_level": "minimal"},
+            store=False,
+        )
+        answer = (getattr(interaction, "output_text", None) or "").strip()
+        if not answer:
+            raise ImageProviderError("the test call came back empty")
+        return f"Gemini answered “{answer[:20]}” ({self.CHECK_MODEL}); pictures use {self.model}"
 
     def generate(
         self,
@@ -80,24 +102,24 @@ class GeminiImageProvider:
         aspect_ratio: str = "9:16",
         transparent: bool = False,
     ) -> GeneratedImage:
-        from google.genai import types
-
-        contents: list[Any] = []
-        for ref in references[:8]:
-            with Image.open(ref) as img:
-                contents.append(img.convert("RGBA" if img.mode in ("RGBA", "LA") else "RGB"))
-        contents.append(prompt)
-        image_config: dict[str, Any] = {"aspect_ratio": aspect_ratio}
+        refs = list(references)[: self.MAX_REFERENCES]
+        content: list[dict[str, Any]] = [_image_part(ref) for ref in refs]
+        content.append({"type": "text", "text": prompt})
+        response_format: dict[str, Any] = {
+            "type": "image",
+            "aspect_ratio": aspect_ratio,
+            "image_size": "1K",
+        }
         if transparent:
-            image_config["background"] = types.Background.TRANSPARENT
+            response_format["background"] = "transparent"
         try:
-            response = self.client.models.generate_content(
+            interaction = self.client.interactions.create(
                 model=self.model,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    response_modalities=["IMAGE"],
-                    image_config=types.ImageConfig(**image_config),
-                ),
+                input=content,
+                response_modalities=["image"],
+                response_format=response_format,
+                generation_config={"thinking_level": "minimal"},
+                store=False,
             )
         except Exception as exc:  # the SDK raises several unrelated error types
             if transparent and "background" in str(exc).lower():
@@ -109,33 +131,73 @@ class GeminiImageProvider:
                     transparent=False,
                 )
             raise ImageProviderError(f"image model failed: {exc}") from exc
-        data = _first_image_bytes(response)
+        data = _interaction_image_bytes(interaction)
         if data is None:
             raise ImageProviderError("image model returned no image (it may have declined)")
         png = _to_png(data)
+        usage = _usage(interaction)
         return GeneratedImage(
             png=png,
             provider=self.name,
             model=self.model,
-            cost_usd=self.estimate_usd(1),
-            meta={"aspect_ratio": aspect_ratio, "transparent_requested": transparent},
+            cost_usd=image_cost_usd(
+                self.model,
+                1,
+                input_tokens=usage["input_tokens"],
+                thought_tokens=usage["thought_tokens"],
+            ),
+            meta={
+                "aspect_ratio": aspect_ratio,
+                "transparent_requested": transparent,
+                "references": len(refs),
+                **usage,
+            },
         )
+
+
+def _image_part(path: Path) -> dict[str, Any]:
+    with Image.open(path) as img:
+        img = img.convert("RGBA" if img.mode in ("RGBA", "LA") else "RGB")
+        img.thumbnail((1024, 1024))
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+    return {
+        "type": "image",
+        "mime_type": "image/png",
+        "data": base64.b64encode(buf.getvalue()).decode(),
+    }
+
+
+def _interaction_image_bytes(interaction: Any) -> bytes | None:
+    image = getattr(interaction, "output_image", None)
+    if image is None:
+        for step in getattr(interaction, "steps", None) or []:
+            for item in getattr(step, "content", None) or []:
+                if getattr(item, "type", None) == "image" and getattr(item, "data", None):
+                    image = item
+                    break
+            if image is not None:
+                break
+    data = getattr(image, "data", None) if image is not None else None
+    if not data:
+        return None
+    if isinstance(data, bytes):
+        return data
+    return base64.b64decode(data)
+
+
+def _usage(interaction: Any) -> dict[str, int]:
+    usage = getattr(interaction, "usage", None)
+    return {
+        "input_tokens": int(getattr(usage, "total_input_tokens", 0) or 0),
+        "thought_tokens": int(getattr(usage, "total_thought_tokens", 0) or 0),
+    }
 
 
 _KEY_COLOUR_PROMPT = (
     " Put the subject on a perfectly flat, evenly lit pure green (#00FF00) background with no"
     " shadows on it and no green on the subject."
 )
-
-
-def _first_image_bytes(response: Any) -> bytes | None:
-    for candidate in getattr(response, "candidates", None) or []:
-        content = getattr(candidate, "content", None)
-        for part in getattr(content, "parts", None) or []:
-            inline = getattr(part, "inline_data", None)
-            if inline is not None and getattr(inline, "data", None):
-                return bytes(inline.data)
-    return None
 
 
 def _to_png(data: bytes) -> bytes:
