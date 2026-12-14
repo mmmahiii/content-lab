@@ -22,7 +22,7 @@ interface KeysView {
   capabilities: { image_maker: Capability; writer: Capability };
 }
 
-type CheckResult = Record<KeyName, { ok: boolean; message: string }>;
+type CheckResult = Record<KeyName, { ok: boolean; message: string; detail?: string }>;
 
 const HELP: Record<KeyName, { what: string; where: string; url: string; steps: string }> = {
   anthropic: {
@@ -48,7 +48,7 @@ function KeyCard({
 }: {
   name: KeyName;
   info: KeyInfo;
-  check?: { ok: boolean; message: string };
+  check?: { ok: boolean; message: string; detail?: string };
   onSaved: (view: KeysView) => void;
 }) {
   const notify = useToast();
@@ -115,7 +115,14 @@ function KeyCard({
             className={`inline-flex items-center gap-1.5 text-sm ${check.ok ? 'text-signal' : 'text-danger'}`}
           >
             {check.ok ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
-            {check.message}
+            <span>
+              {check.message}
+              {check.detail ? (
+                <span className="mt-1 block break-all text-xs text-fg-subtle">
+                  What the service said: {check.detail}
+                </span>
+              ) : null}
+            </span>
           </span>
         ) : (
           <span />
