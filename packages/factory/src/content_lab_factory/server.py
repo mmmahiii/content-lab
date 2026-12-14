@@ -25,6 +25,8 @@ from content_lab_factory.assets.kinds import KINDS, TAG_GROUPS
 from content_lab_factory.assets.maker import MAKEABLE
 from content_lab_factory.assets.resolve import Slot
 from content_lab_factory.factory import Factory
+from content_lab_factory.money import CURRENCIES, PROVIDERS, Money
+from content_lab_factory.money import KINDS as CREDIT_KINDS
 from content_lab_factory.pilot.pages import MIX, PageError
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.reels.imports import ImportError_, import_video
@@ -116,6 +118,46 @@ def spend(month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$")) -> 
         "by_purpose": f.spend.by_purpose(month),
         "ledger": f.spend.ledger(month),
     }
+
+
+# ---- money left on each AI account -----------------------------------------------------
+
+
+def _money() -> Money:
+    f = factory()
+    return Money(f.db, f.spend)
+
+
+@app.get("/money")
+def money(month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$")) -> dict[str, Any]:
+    return _money().summary(month)
+
+
+class CreditIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: str = Field(pattern="^(" + "|".join(PROVIDERS) + ")$")
+    kind: str = Field(pattern="^(" + "|".join(CREDIT_KINDS) + ")$")
+    amount: float = Field(ge=0, le=100_000)
+    currency: str = Field(pattern="^(" + "|".join(CURRENCIES) + ")$")
+
+
+@app.post("/credits")
+def add_credit(body: CreditIn) -> dict[str, Any]:
+    try:
+        return _money().add(
+            provider=body.provider, kind=body.kind, amount=body.amount, currency=body.currency
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/credits/{entry_id}")
+def remove_credit(entry_id: int) -> dict[str, str]:
+    try:
+        _money().remove(entry_id)
+    except KeyError as exc:
+        raise _not_found("That entry") from exc
+    return {"status": "removed"}
 
 
 # ---- asset bank ------------------------------------------------------------------------

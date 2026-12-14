@@ -15,14 +15,18 @@ import {
   inputClass,
 } from '@/components/lab/ui';
 import { useToast } from '@/components/ui/toast';
+
+import { MoneyCard } from './money-card';
 import { cn } from '@/lib/cn';
 import {
   gbp,
+  money,
   pence,
   sendJson,
   timeAgo,
   useFactory,
   type ActivityEvent,
+  type MoneySummary,
   type Overview,
   type SpendStatus,
 } from '@/lib/factory';
@@ -80,6 +84,10 @@ export function describeEvent(event: ActivityEvent): string {
       return 'API keys updated';
     case 'reel_cap_changed':
       return `Per-reel limit set to ${pence(Number(d.reel_cap_gbp))}`;
+    case 'balance_set':
+      return `${d.provider === 'anthropic' ? 'Claude' : 'Gemini'} balance set to ${money(Number(d.amount), d.currency === 'USD' ? 'USD' : 'GBP')}`;
+    case 'topped_up':
+      return `${d.provider === 'anthropic' ? 'Claude' : 'Gemini'} topped up ${money(Number(d.amount), d.currency === 'USD' ? 'USD' : 'GBP')}`;
     case 'cap_changed':
       return `Monthly cap set to ${gbp(Number(d.cap_gbp))}`;
     default:
@@ -231,7 +239,17 @@ function ReelLimit({ spend, onChange }: { spend: SpendStatus; onChange: () => vo
 
 export function ControlPanel() {
   const notify = useToast();
-  const { data, error, loading, reload } = useFactory<Overview>('/overview', 20_000);
+  const {
+    data,
+    error,
+    loading,
+    reload: reloadOverview,
+  } = useFactory<Overview>('/overview', 20_000);
+  const { data: moneyData, reload: reloadMoney } = useFactory<MoneySummary>('/money', 20_000);
+  const reload = () => {
+    reloadOverview();
+    reloadMoney();
+  };
   const [busy, setBusy] = useState(false);
 
   const togglePause = async () => {
@@ -303,6 +321,7 @@ export function ControlPanel() {
               ))}
             </div>
           ) : null}
+          {moneyData ? <MoneyCard data={moneyData} onChange={reload} /> : null}
           <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
             <SpendCard spend={data.spend} onChange={reload} />
             <Card>
