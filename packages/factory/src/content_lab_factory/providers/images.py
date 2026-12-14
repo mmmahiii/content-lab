@@ -13,6 +13,8 @@ import io
 import math
 import random
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -23,7 +25,13 @@ from content_lab_factory.spend import image_cost_usd
 
 
 class ImageProviderError(RuntimeError):
-    pass
+    maybe_charged = False
+
+
+class ImageTimedOut(ImageProviderError):
+    """Gave up waiting; the request may still complete (and be billed) upstream."""
+
+    maybe_charged = True
 
 
 @dataclass
@@ -60,6 +68,8 @@ class GeminiImageProvider:
     # Free key check: a one-word answer from the current Flash text model (well under 0.01p).
     CHECK_MODEL = "gemini-3.8-flash"
     MAX_REFERENCES = 4  # keeps a picture's input cost small and predictable
+    # The SDK retries quota errors for up to an hour; a reel shouldn't wait that long.
+    DEADLINE_S = 240
 
     def __init__(self, api_key: str, model: str, client: Any | None = None) -> None:
         self.model = model
@@ -71,7 +81,11 @@ class GeminiImageProvider:
         if self._client is None:
             from google import genai
 
-            self._client = genai.Client(api_key=self._api_key)
+            # Fail within a few minutes instead of retrying quota errors for ever.
+            self._client = genai.Client(
+                api_key=self._api_key,
+                http_options={"timeout": 180_000, "retry_options": {"attempts": 2}},
+            )
         return self._client
 
     def estimate_usd(self, count: int = 1) -> float:
@@ -86,7 +100,7 @@ class GeminiImageProvider:
         interaction = self.client.interactions.create(
             model=self.CHECK_MODEL,
             input="Reply with the single word: ok",
-            generation_config={"thinking_level": "minimal"},
+            generation_config={"thinking_level": "low"},
             store=False,
         )
         answer = (getattr(interaction, "output_text", None) or "").strip()
@@ -113,14 +127,18 @@ class GeminiImageProvider:
         if transparent:
             response_format["background"] = "transparent"
         try:
-            interaction = self.client.interactions.create(
-                model=self.model,
-                input=content,
-                response_modalities=["image"],
-                response_format=response_format,
-                generation_config={"thinking_level": "minimal"},
-                store=False,
+            interaction = _with_deadline(
+                lambda: self.client.interactions.create(
+                    model=self.model,
+                    input=content,
+                    response_format=response_format,
+                    store=False,
+                    timeout=120,
+                ),
+                self.DEADLINE_S,
             )
+        except ImageTimedOut:
+            raise
         except Exception as exc:  # the SDK raises several unrelated error types
             if transparent and "background" in str(exc).lower():
                 # Model without transparency support: ask for a flat key colour instead.
@@ -153,6 +171,19 @@ class GeminiImageProvider:
                 **usage,
             },
         )
+
+
+def _with_deadline(call: Any, seconds: float) -> Any:
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        return pool.submit(call).result(timeout=seconds)
+    except FutureTimeout as exc:
+        raise ImageTimedOut(
+            f"no picture after {int(seconds)}s: usually the key has no picture quota"
+            " (turn on billing in AI Studio)"
+        ) from exc
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def _image_part(path: Path) -> dict[str, Any]:

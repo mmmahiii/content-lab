@@ -697,8 +697,14 @@ def _check(fn: Any) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - every failure is reported in plain words
         text = str(exc)
         lower = text.lower()
-        if any(
-            w in lower for w in ("401", "403", "invalid", "authentication", "permission", "api key")
+        if "429" in lower or "resource_exhausted" in lower or "quota" in lower:
+            message = (
+                "The key works, but it has no quota left. Picture models need billing turned on"
+                " for the key's project in AI Studio."
+            )
+        elif any(
+            w in lower
+            for w in ("401", "403", "api_key_invalid", "authentication", "permission", "api key")
         ):
             message = (
                 "The key was refused. Check it was copied in full, and that billing is set up."

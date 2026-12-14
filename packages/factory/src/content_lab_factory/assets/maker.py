@@ -150,14 +150,17 @@ class AssetMaker:
                 aspect_ratio="9:16" if kind in ("background", "scene", "overlay") else "3:4",
                 transparent=spec.needs_alpha,
             )
-        except ImageProviderError:
+        except ImageProviderError as exc:
             if free:
                 raise
+            # A call abandoned at the deadline may still finish and be billed: count the
+            # most it can cost, so the caps stay honest.
+            maybe_charged = getattr(exc, "maybe_charged", False)
             self.spend.record(
                 provider=self.provider.name,
                 model=self.provider.model,
                 purpose=purpose,
-                cost_usd=0.0,
+                cost_usd=self.provider.estimate_usd(1) if maybe_charged else 0.0,
                 subject=subject,
                 status="failed",
                 reservation=reservation,
