@@ -25,7 +25,13 @@ from content_lab_factory.spend import image_cost_usd
 
 
 class ImageProviderError(RuntimeError):
-    pass
+    maybe_charged = False
+
+
+class ImageTimedOut(ImageProviderError):
+    """Gave up waiting; the request may still complete (and be billed) upstream."""
+
+    maybe_charged = True
 
 
 @dataclass
@@ -131,6 +137,8 @@ class GeminiImageProvider:
                 ),
                 self.DEADLINE_S,
             )
+        except ImageTimedOut:
+            raise
         except Exception as exc:  # the SDK raises several unrelated error types
             if transparent and "background" in str(exc).lower():
                 # Model without transparency support: ask for a flat key colour instead.
@@ -170,7 +178,7 @@ def _with_deadline(call: Any, seconds: float) -> Any:
     try:
         return pool.submit(call).result(timeout=seconds)
     except FutureTimeout as exc:
-        raise ImageProviderError(
+        raise ImageTimedOut(
             f"no picture after {int(seconds)}s: usually the key has no picture quota"
             " (turn on billing in AI Studio)"
         ) from exc

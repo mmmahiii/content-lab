@@ -117,3 +117,19 @@ def test_a_stuck_call_gives_up(monkeypatch):
     monkeypatch.setattr(p, "DEADLINE_S", 0.2)
     with pytest.raises(ImageProviderError, match="billing"):
         p.generate("x")
+
+
+def test_timed_out_picture_is_still_counted(factory, monkeypatch):
+    import time
+
+    class Slow:
+        def create(self, **kw):
+            time.sleep(3)
+
+    p = _provider(Slow())
+    monkeypatch.setattr(p, "DEADLINE_S", 0.2)
+    factory.maker.provider = p
+    with pytest.raises(ImageProviderError):
+        factory.maker.make(kind="background", description="a cafe", subject="REEL_0001")
+    assert factory.spend.spent_on("REEL_0001") == pytest.approx(factory.maker.estimate_gbp(1))
+    assert factory.spend.reserved_gbp() == 0
