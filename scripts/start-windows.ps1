@@ -4,10 +4,14 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-windows.ps1
 #
+# The two servers run with no window, so there is nothing to close. Add -Stop to shut them down;
+# opening the app again also replaces them. What they print goes to .content-lab/logs.
+#
 # The data folder (.content-lab: saved keys, database, reels) is git-ignored and never touched.
 param(
     [string]$Root = (Split-Path -Parent $PSScriptRoot),
-    [switch]$UpdateOnly
+    [switch]$UpdateOnly,
+    [switch]$Stop
 )
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $Root
@@ -105,12 +109,23 @@ function Stop-OldApp {
     return $false
 }
 
+function Start-Hidden([string]$Command, [string]$Log) {
+    Start-Process cmd.exe -WindowStyle Hidden -WorkingDirectory $Root -ArgumentList "/c $Command > .content-lab\logs\$Log 2>&1"
+}
+
 if ($UpdateOnly) { Update-App; exit 0 }
+if ($Stop) {
+    if (-not (Stop-OldApp)) { exit 1 }
+    Write-Host 'Content Lab is stopped.'
+    Start-Sleep -Seconds 2
+    exit 0
+}
 if (-not (Stop-OldApp)) { exit 1 }
 Update-App
-Write-Host 'Starting Content Lab...'
-Start-Process cmd.exe -WindowStyle Minimized -WorkingDirectory $Root -ArgumentList '/k title Content Lab service - keep open & .venv\Scripts\python.exe -m uvicorn content_lab_factory.server:app --host 127.0.0.1 --port 8000'
-Start-Process cmd.exe -WindowStyle Minimized -WorkingDirectory $Root -ArgumentList '/k title Content Lab web - keep open & pnpm dev'
+Write-Host 'Starting Content Lab. This window closes by itself...'
+New-Item -ItemType Directory -Force .content-lab\logs | Out-Null
+Start-Hidden '.venv\Scripts\python.exe -m uvicorn content_lab_factory.server:app --host 127.0.0.1 --port 8000' 'service.log'
+Start-Hidden 'pnpm dev' 'web.log'
 foreach ($i in 1..60) {
     # Goes through the web app to the service, so a 200 means both are up.
     $code = curl.exe -s -o NUL -w '%{http_code}' --max-time 60 http://127.0.0.1:3000/api/factory/settings/keys
@@ -120,5 +135,6 @@ foreach ($i in 1..60) {
     }
     Start-Sleep -Seconds 2
 }
-Write-Host 'Content Lab did not start. The two minimised Content Lab windows show why.'
+Write-Host 'Content Lab did not start. The last lines it printed:'
+Get-Content .content-lab\logs\service.log, .content-lab\logs\web.log -Tail 10 -ErrorAction SilentlyContinue
 exit 1
