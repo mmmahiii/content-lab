@@ -115,3 +115,10 @@ def test_cheapest_models_by_default_and_switchable(fresh):
     assert fresh.writer.model == "claude-opus-5-5"
     assert r.json()["models"]["anthropic"]["current"] == "claude-opus-5-5"
     assert client.put("/settings/models", json={"gemini": "nope"}).status_code == 422
+
+
+def test_rejected_model_change_saves_nothing(fresh):
+    client = TestClient(server.app)
+    r = client.put("/settings/models", json={"anthropic": "claude-opus-5-5", "gemini": "nope"})
+    assert r.status_code == 422
+    assert fresh.db.get_setting("llm_model", None) is None

@@ -131,11 +131,11 @@ class Factory:
     def set_models(self, choices: dict[str, str | None]) -> None:
         """Switch the Claude and/or Gemini model (from Settings), without a restart."""
 
-        for name, model in choices.items():
-            if model is None:
-                continue
+        chosen = {name: model for name, model in choices.items() if model is not None}
+        for name, model in chosen.items():  # check everything before saving anything
             if model not in {m for m, _ in MODEL_OPTIONS.get(name, [])}:
                 raise ValueError(f"unknown model: {model}")
+        for name, model in chosen.items():
             self.db.set_setting(MODEL_SETTING[name], model)
             self.db.log_event("network", "model_changed", {"which": name, "model": model})
         self.config = replace(
