@@ -114,6 +114,7 @@ def test_claude_writer_records_spend(factory, config):
 
     client = SimpleNamespace(beta=SimpleNamespace(messages=FakeMessages()))
     f = Factory.build(config, llm_client=client)
+    f.set_models({"anthropic": "claude-opus-5-5"})  # the one that takes refusal fallbacks
     spec, source = draft_from_english("A soft couple POV reel with a secret hook", writer=f.writer)
     assert source == "claude" and spec.reel_type == SOFT_LUXURY_POV.reel_type
     status = f.spend.status()

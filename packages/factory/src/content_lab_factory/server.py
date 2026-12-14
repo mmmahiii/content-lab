@@ -669,7 +669,27 @@ class KeysIn(BaseModel):
 
 
 def _keys_view(f: Factory) -> dict[str, Any]:
-    return {"keys": f.keys.describe(f.base_env), "capabilities": f.capabilities()}
+    return {
+        "keys": f.keys.describe(f.base_env),
+        "capabilities": f.capabilities(),
+        "models": f.models(),
+    }
+
+
+class ModelsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    anthropic: str | None = None
+    gemini: str | None = None
+
+
+@app.put("/settings/models")
+def put_models(body: ModelsIn) -> dict[str, Any]:
+    f = factory()
+    try:
+        f.set_models(body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _keys_view(f)
 
 
 @app.get("/settings/keys")

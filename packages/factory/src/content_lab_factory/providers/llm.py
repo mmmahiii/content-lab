@@ -18,6 +18,8 @@ from content_lab_factory.spend import SpendGuard, llm_cost_usd
 
 T = TypeVar("T", bound=BaseModel)
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Models that accept server-side refusal fallbacks (Haiku 5.5 does not).
+FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"}
 
 
 class WriterUnavailable(RuntimeError):
@@ -64,9 +66,13 @@ class ClaudeWriter:
             self._client = anthropic.Anthropic(**kwargs)
         return self._client
 
-    def estimate_gbp(self, *, input_tokens: int, output_tokens: int) -> float:
+    def estimate_gbp(
+        self, *, input_tokens: int, output_tokens: int, model: str | None = None
+    ) -> float:
         return self.spend.to_gbp(
-            llm_cost_usd(self.model, input_tokens=input_tokens, output_tokens=output_tokens)
+            llm_cost_usd(
+                model or self.model, input_tokens=input_tokens, output_tokens=output_tokens
+            )
         )
 
     def structured(
@@ -84,11 +90,15 @@ class ClaudeWriter:
     ) -> T:
         if not self.enabled:
             raise WriterUnavailable("no Claude key configured")
+        # One model for the whole call: a switch in Settings mid-call can't send a
+        # dearer request against a cheaper reservation.
+        model = self.model
         reservation = self.spend.authorize(
             provider="anthropic",
-            model=self.model,
+            model=model,
             purpose=purpose,
             estimate_gbp=self.estimate_gbp(
+                model=model,
                 input_tokens=estimate_input_tokens + 1600 * len(images),
                 # For a reel, reserve the most the call can cost, so the per-reel
                 # limit can never be passed.
@@ -102,14 +112,17 @@ class ClaudeWriter:
 
         try:
             response = self.client.beta.messages.parse(
-                model=self.model,
+                model=model,
                 max_tokens=max_tokens,
                 system=system,
                 messages=[{"role": "user", "content": content}],
                 output_format=output,
                 output_config={"effort": effort},
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
+                **(
+                    {"betas": [FALLBACK_BETA], "fallbacks": "default"}
+                    if model in FALLBACK_MODELS
+                    else {}
+                ),
             )
         except BaseException as exc:
             if not isinstance(exc, anthropic.AnthropicError):
@@ -117,7 +130,7 @@ class ClaudeWriter:
                 raise
             self.spend.record(
                 provider="anthropic",
-                model=self.model,
+                model=model,
                 purpose=purpose,
                 cost_usd=0.0,
                 subject=subject,
@@ -132,7 +145,7 @@ class ClaudeWriter:
             "cache_read_tokens": int(getattr(usage, "cache_read_input_tokens", 0) or 0),
             "cache_write_tokens": int(getattr(usage, "cache_creation_input_tokens", 0) or 0),
         }
-        model_used = str(getattr(response, "model", None) or self.model)
+        model_used = str(getattr(response, "model", None) or model)
         self.spend.record(
             provider="anthropic",
             model=model_used,
