@@ -12,6 +12,7 @@ import hashlib
 import io
 import math
 import random
+import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -70,6 +71,8 @@ class GeminiImageProvider:
     MAX_REFERENCES = 4  # keeps a picture's input cost small and predictable
     # The SDK retries quota errors for up to an hour; a reel shouldn't wait that long.
     DEADLINE_S = 240
+    # Google is often briefly overloaded: wait this long between tries on a busy error.
+    BUSY_WAITS_S = (5, 15, 40)
 
     def __init__(self, api_key: str, model: str, client: Any | None = None) -> None:
         self.model = model
@@ -127,16 +130,7 @@ class GeminiImageProvider:
         if transparent:
             response_format["background"] = "transparent"
         try:
-            interaction = _with_deadline(
-                lambda: self.client.interactions.create(
-                    model=self.model,
-                    input=content,
-                    response_format=response_format,
-                    store=False,
-                    timeout=120,
-                ),
-                self.DEADLINE_S,
-            )
+            interaction = self._create(content, response_format)
         except ImageTimedOut:
             raise
         except Exception as exc:  # the SDK raises several unrelated error types
@@ -171,6 +165,42 @@ class GeminiImageProvider:
                 **usage,
             },
         )
+
+    def _create(self, content: list[dict[str, Any]], response_format: dict[str, Any]) -> Any:
+        """The picture call, waiting out a busy service."""
+
+        for wait in (*self.BUSY_WAITS_S, None):
+            try:
+                return _with_deadline(
+                    lambda: self.client.interactions.create(
+                        model=self.model,
+                        input=content,
+                        response_format=response_format,
+                        store=False,
+                        timeout=120,
+                    ),
+                    self.DEADLINE_S,
+                )
+            except Exception as exc:
+                if wait is None or not _is_busy(exc):
+                    raise
+            time.sleep(wait)
+        raise AssertionError("unreachable")
+
+
+def _is_busy(exc: Exception) -> bool:
+    """A passing overload upstream: nothing was made or billed, and trying again can work.
+    A timeout is not one, since that picture may still be billed."""
+
+    if isinstance(exc, ImageTimedOut):
+        return False
+    text = str(exc).lower()
+    return (
+        getattr(exc, "status_code", None) in (500, 502, 503)
+        or "service_unavailable" in text
+        or "high demand" in text
+        or "client has been closed" in text
+    )
 
 
 def _with_deadline(call: Any, seconds: float) -> Any:

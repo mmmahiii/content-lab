@@ -133,3 +133,37 @@ def test_timed_out_picture_is_still_counted(factory, monkeypatch):
         factory.maker.make(kind="background", description="a cafe", subject="REEL_0001")
     assert factory.spend.spent_on("REEL_0001") == pytest.approx(factory.maker.estimate_gbp(1))
     assert factory.spend.reserved_gbp() == 0
+
+
+BUSY = "Error code: 503 - {'error': {'code': 'service_unavailable'}}"
+
+
+def test_a_busy_service_is_tried_again(monkeypatch):
+    fake = FakeInteractions(fail=BUSY)
+    p = _provider(fake)
+    monkeypatch.setattr(p, "BUSY_WAITS_S", (0, 0))
+    assert p.generate("a cafe").png
+    assert len(fake.calls) == 2
+
+
+def test_a_service_that_stays_busy_gives_up(monkeypatch):
+    class Down:
+        calls = 0
+
+        def create(self, **kw):
+            self.calls += 1
+            raise RuntimeError(BUSY)
+
+    down = Down()
+    p = _provider(down)
+    monkeypatch.setattr(p, "BUSY_WAITS_S", (0, 0))
+    with pytest.raises(ImageProviderError, match="503"):
+        p.generate("a cafe")
+    assert down.calls == 3
+
+
+def test_other_errors_are_not_repeated():
+    fake = FakeInteractions(fail="API key not valid")
+    with pytest.raises(ImageProviderError):
+        _provider(fake).generate("a cafe")
+    assert len(fake.calls) == 1

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -148,8 +149,8 @@ def tag_match(wanted: Mapping[str, list[str]], have: Mapping[str, list[str]]) ->
 
 def _word_overlap(a: str, b: str) -> bool:
     stop = {"the", "a", "of", "and", "in", "on", "at", "with"}
-    wa = {w for w in a.split() if w not in stop}
-    wb = {w for w in b.split() if w not in stop}
+    wa = {w for w in re.split(r"[\s_-]+", a) if w and w not in stop}
+    wb = {w for w in re.split(r"[\s_-]+", b) if w and w not in stop}
     return bool(wa & wb)
 
 
@@ -164,7 +165,11 @@ class AssetResolver:
         chosen: Sequence[str] = (),
         can_create: bool = False,
         seed: str = "",
+        any_match: bool = False,
     ) -> Resolution:
+        """``any_match`` is the last resort when a new part was wanted but the maker is
+        down: the closest usable part is taken however loosely it fits, and flagged."""
+
         kind = get_kind(slot.kind)
         wanted = normalize_tags(slot.tags)
         rows = self.bank.list(kind=slot.kind, status="approved", page_id=slot.page_id, limit=1000)
@@ -266,7 +271,7 @@ class AssetResolver:
                 },
                 candidates=ordered,
             )
-        fair = [c for c in usable if c.match >= FAIR_MATCH and c.rejected is None]
+        fair = [c for c in usable if (any_match or c.match >= FAIR_MATCH) and c.rejected is None]
         if fair:
             best = fair[0]
             transform = (

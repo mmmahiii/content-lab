@@ -54,6 +54,9 @@ MAX_NEW_IMAGES_PER_REEL = 6
 # not charged to the reel that happens to need them first. After that, every new
 # picture must fit inside the reel's own per-reel limit, or the reel reuses or stops.
 STARTER_SET = 3
+# When a new one can't be made (limit reached, service down), any approved one of these is
+# taken, flagged as a weak match, rather than losing the reel.
+ANY_MATCH_KINDS = ("background", "scene")
 
 
 class ReelError(RuntimeError):
@@ -406,6 +409,7 @@ class ReelLine:
             chosen=chosen,
             can_create=self._can_create(new_images, reel_id, slot),
             seed=reel_id,
+            any_match=slot.kind in ANY_MATCH_KINDS,
         )
         if res.decision != "create":
             return res
@@ -425,7 +429,13 @@ class ReelLine:
                 subject=payer or reel_id,
             )
         except (SpendBlocked, ImageProviderError) as exc:
-            fallback = self.resolver.resolve(slot, chosen=chosen, can_create=False, seed=reel_id)
+            fallback = self.resolver.resolve(
+                slot,
+                chosen=chosen,
+                can_create=False,
+                seed=reel_id,
+                any_match=slot.kind in ANY_MATCH_KINDS,
+            )
             fallback.reason = f"could not make a new one ({exc}); {fallback.reason}"
             return fallback
         new_images[0] += 1
@@ -484,22 +494,34 @@ class ReelLine:
                 chosen=chosen,
                 can_create=self._can_create(new_images, reel_id, scene_slot),
                 seed=reel_id,
+                any_match=True,
             )
             if res.decision == "create":
-                bg = self._resolve_or_make(
-                    Slot(
-                        role="place",
-                        kind="background",
-                        tags={"setting": shot.setting_tags},
-                        description=shot.setting,
-                        page_id=page_id,
-                        avoid_ids=avoid,
-                    ),
-                    chosen=chosen,
-                    reel_id=reel_id,
-                    new_images=new_images,
-                    style=style,
+                # The place only guides the scene picture. Past the page's starter set a new
+                # one isn't bought for that: it would eat half the reel's limit.
+                place = Slot(
+                    role="place",
+                    kind="background",
+                    tags={"setting": shot.setting_tags},
+                    description=shot.setting,
+                    page_id=page_id,
+                    avoid_ids=avoid,
                 )
+                buy_place = self.maker.is_placeholder or self._starter(place)
+                if buy_place:
+                    bg = self._resolve_or_make(
+                        place,
+                        chosen=chosen,
+                        reel_id=reel_id,
+                        new_images=new_images,
+                        style=style,
+                    )
+                else:
+                    bg = self.resolver.resolve(place, chosen=chosen, seed=reel_id)
+                if bg.asset_id and not self.maker.is_placeholder:
+                    flags = self.bank.require(bg.asset_id).get("flags") or []
+                    if "placeholder" in flags:  # its label would be drawn into the real picture
+                        bg.asset_id = None
                 refs = [bg.asset_id] if bg.asset_id else []
                 if bg.asset_id:
                     decisions.append(bg.as_dict())

@@ -225,3 +225,64 @@ def test_reel_stops_rather_than_overspend(config):
     assert f.spend.spent_on(second) == 0
     assert reel["status"] == "failed" and "limit" in reel["error"]
     f.db.close()
+
+
+def test_a_down_image_service_falls_back_to_the_bank(config):
+    from content_lab_factory.factory import Factory
+    from content_lab_factory.providers.images import ImageProviderError, PlaceholderImageProvider
+
+    class Down(PlaceholderImageProvider):
+        name = "fake-paid"
+
+        def generate(self, prompt, **kw):
+            raise ImageProviderError("503 high demand")
+
+    f = Factory.build(config, image_provider=PlaceholderImageProvider())
+    for i in range(3):
+        f.maker.make(kind="scene", description=f"s{i}", tags=["zzz"], status="approved")
+    f.maker.provider = Down()
+    t = f.templates.create(name="Fast POV", spec=FAST)
+    [reel_id] = f.line.queue(template_id=t["id"], run=False)
+    reel = f.line.make(reel_id)
+    assert reel["status"] == "ready", reel["error"]
+    used = {p["asset_id"] for b in reel["recipe"]["beats"] for p in b["parts"]}
+    assert len(used) == 3  # three different pictures from the bank
+    f.db.close()
+
+
+def test_places_past_the_starter_set_are_not_bought(config):
+    from content_lab_factory.factory import Factory
+
+    f = Factory.build(config, image_provider=_paid_provider(0.0366))
+    for i in range(3):
+        f.maker.make(kind="background", description=f"p{i}", tags=["zzz"], status="approved")
+    t = f.templates.create(name="Fast POV", spec=FAST)
+    [reel_id] = f.line.queue(template_id=t["id"], run=False)
+    reel = f.line.make(reel_id)
+    assert reel["status"] == "ready", reel["error"]
+    assert len(f.bank.list(kind="background")) == 3
+    assert len(f.bank.list(kind="scene")) == 3
+    assert reel["cost_gbp"] <= 0.10
+    f.db.close()
+
+
+def test_stand_ins_never_guide_a_real_picture(config):
+    from content_lab_factory.factory import Factory
+    from content_lab_factory.providers.images import PlaceholderImageProvider
+
+    f = Factory.build(config, image_provider=PlaceholderImageProvider())
+    t = f.templates.create(name="Fast POV", spec=FAST)
+    stand_ins = {
+        f.maker.make(kind="background", description=s, tags={"setting": [s]}, status="approved")[
+            "id"
+        ]
+        for s in ("hotel", "car", "cafe")
+    }
+    f.maker.provider = _paid_provider(0.0336)
+    [reel_id] = f.line.queue(template_id=t["id"], run=False)
+    reel = f.line.make(reel_id)
+    assert reel["status"] == "ready", reel["error"]
+    scenes = f.bank.list(kind="scene")
+    assert scenes
+    assert not any(stand_ins & set(s["provenance"].get("source_asset_ids") or []) for s in scenes)
+    f.db.close()
