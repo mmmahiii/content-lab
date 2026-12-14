@@ -31,9 +31,9 @@ export function MakeReelsDialog({
     (p) => p.status === 'active' && p.dna_status === 'approved',
   );
   useEffect(() => {
-    // Default to the test page when there is one, so test reels use the couple and pictures.
+    // Default to the test page when there is one.
     if (pageId === null && pages.data) {
-      const test = usable.find((p) => p.test_page_of);
+      const test = usable.find((p) => p.test_page);
       setPageId(test ? test.id : '');
     }
   }, [pages.data, pageId, usable]);
@@ -84,7 +84,7 @@ export function MakeReelsDialog({
             {usable.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.handle}
-                {p.test_page_of ? ' (test page)' : ''}
+                {p.test_page ? ' (test page)' : ''}
               </option>
             ))}
           </select>

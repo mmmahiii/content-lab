@@ -16,7 +16,9 @@ def test_starter_and_library_templates_are_seeded(factory):
     names = {r["name"] for r in rows}
     assert "Soft-luxury couple POV" in names and "Text thread" in names
     assert "Quiet secret POV" not in names  # the starter already is that template
-    assert len(rows) == len(LIBRARY)
+    from content_lab_factory.reels.cooking import COOKING_LIBRARY
+
+    assert len(rows) == len(LIBRARY) + len(COOKING_LIBRARY)
     starter = next(r for r in rows if r["name"] == "Soft-luxury couple POV")
     spec = factory.templates.spec(starter["id"])
     assert starter["id"] == "TPL_001" and spec.story and spec.beats[0].cuts == 2

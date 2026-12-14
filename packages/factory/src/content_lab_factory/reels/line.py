@@ -154,13 +154,24 @@ class ReelLine:
                 self._pool.submit(self._run_safely, reel_id)
         return ids
 
+    def mix_templates(self, page_id: str | None) -> list[str]:
+        """Active templates that fit the page's kind (cooking, couples...): its own kind first,
+        else templates made for any kind of page."""
+
+        rows = self.templates.list(status="active")
+        niche = self.db.get_setting(f"page_niche:{page_id}") if page_id else None
+        if niche:
+            own = [t for t in rows if (t["spec"] or {}).get("niche") == niche]
+            rows = own or [t for t in rows if not (t["spec"] or {}).get("niche")]
+        return sorted(t["id"] for t in rows)
+
     def _next_in_mix(self, page_id: str | None, seed: str = "") -> str:
         """Lean towards templates the eyes have evidence for (about 70% of picks); otherwise
         round-robin through every active template, so a batch still shows the whole range."""
 
-        active = sorted(t["id"] for t in self.templates.list(status="active"))
+        active = self.mix_templates(page_id)
         if not active:
-            raise ReelError("there are no active templates to make reels from")
+            raise ReelError("there are no active templates for this kind of page")
         if self.eyes is not None:
             picked = self.eyes.pick_template(active, seed=seed)
             if picked is not None:
@@ -221,7 +232,7 @@ class ReelLine:
         )
         if page and page["status"] == "paused":
             raise ReelError(f"{page['handle']} is paused")
-        # A test page makes its reels in its real page's world: same couple, pictures, DNA.
+        # The old couples test page made its reels in its real page's world (couple, pictures).
         world = self.db.get_setting(f"dev_world:{page['id']}") if page else None
         if world:
             page = self.db.one("SELECT * FROM pages WHERE id = ?", (world,)) or page
@@ -420,9 +431,14 @@ class ReelLine:
     def _feed_hooks(self, template: TemplateSpec, reel_id: str) -> list[str]:
         if self.eyes is None:
             return []
-        template_id = (self.get(reel_id) or {}).get("template_id") or ""
+        reel = self.get(reel_id) or {}
+        template_id = reel.get("template_id") or ""
         try:
-            return self.eyes.hooks_for(template_id)
+            return self.eyes.hooks_for(
+                template_id,
+                niche=template.niche,
+                kin=set(self.mix_templates(reel.get("page_id"))) if template.niche else None,
+            )
         except Exception:  # noqa: BLE001 - the eyes only advise; never stop a reel
             return []
 
@@ -536,6 +552,8 @@ class ReelLine:
         shot = planned.shot
         cast_ids = [ctx.cast[r]["id"] for r in shot.cast_roles if r in ctx.cast]
         tags = {"setting": shot.setting_tags, "mood": shot.mood_tags}
+        if template.faceless:
+            tags["shot"] = ["faceless"]
         style = ", ".join(
             filter(
                 None,
@@ -642,7 +660,11 @@ class ReelLine:
             Slot(
                 role="place",
                 kind="background",
-                tags={"setting": shot.setting_tags, "mood": shot.mood_tags},
+                tags={
+                    "setting": shot.setting_tags,
+                    "mood": shot.mood_tags,
+                    **({"shot": ["faceless"]} if template.faceless else {}),
+                },
                 description=shot.setting,
                 page_id=page_id,
                 avoid_ids=avoid,

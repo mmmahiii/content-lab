@@ -162,8 +162,7 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
             [
                 "Hooks doing well in the feed right now (study their shape: the length, the"
                 " opening words, the kind of question they open. NEVER copy or lightly reword"
-                " them; write new words about this page's couple): "
-                + " | ".join(ctx.feed_hooks[:5])
+                " them; write new words for this page): " + " | ".join(ctx.feed_hooks[:5])
             ]
             if ctx.feed_hooks
             else []
@@ -329,6 +328,8 @@ def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
         "#quietluxury",
         "#lovestory",
     ]
+    if template.niche == "cooking":
+        tag_pool = ["#easyrecipes", "#dinnerideas", "#homecooking", "#cheapmeals", "#foodtok"]
     rng.shuffle(tag_pool)
     page_tags = list(((ctx.page or {}).get("dna") or {}).get("hashtags") or [])
     tag_pool = list(dict.fromkeys([*page_tags, *tag_pool]))
@@ -339,12 +340,22 @@ def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
         beats=beats,
         captions=[
             f"{hook.rstrip('.…')}… {cta} 🤍",
-            f"The small things are the big things. {cta}.",
-            f"Quiet love hits different. {cta}.",
+            *(
+                [f"Saving this for tonight. {cta}.", f"Easier than it looks. {cta}."]
+                if template.niche == "cooking"
+                else [
+                    f"The small things are the big things. {cta}.",
+                    f"Quiet love hits different. {cta}.",
+                ]
+            ),
         ][: template.caption.variants],
         hashtags=tag_pool[: template.caption.hashtags_max],
         pinned_comment="Which part got you? 👀",
-        alt_text="A couple in a softly lit, elegant setting, with on-screen text telling a small story.",
+        alt_text=(
+            "Hands cooking a simple dish in a home kitchen, with on-screen text."
+            if template.niche == "cooking"
+            else "A couple in a softly lit, elegant setting, with on-screen text telling a small story."
+        ),
         cover_text=_cover_words(hook),
         music_mood=template.sound.mood,
         posting_note="Post in the evening when your audience is most active.",

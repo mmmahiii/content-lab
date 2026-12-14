@@ -162,4 +162,4 @@ def test_pilot_endpoints(factory, image_file, monkeypatch):
     status = client.get(f"/pages/{pid}/pilot").json()
     assert status["goal"] == 21 and status["posted"] == 0
     overview = client.get("/overview").json()
-    assert overview["pages"][0]["handle"] == "@lovedripworld"
+    assert "@lovedripworld" in [p["handle"] for p in overview["pages"]]

@@ -106,6 +106,11 @@ class ReelReading(BaseModel):
         max_length=300,
         description="the main on-screen text, word for word (the hook). Empty if none",
     )
+    niche: str = Field(
+        default="",
+        max_length=30,
+        description="what the reel is about in one or two lowercase words: cooking, couples...",
+    )
     hook_style: HookStyle = "other"
     format: Format = "other"
     first_frame: str = Field(
@@ -135,8 +140,8 @@ class ReelReading(BaseModel):
 
 
 SYSTEM = """You study screenshots of short vertical videos (Instagram Reels, TikToks) that \
-did well, for a small studio that makes couples and relationship reels. Read only what the \
-screenshot shows; never guess numbers. Copy on-screen text exactly. Numbers: copy them as \
+did well, for a small studio that runs pages in different niches (cooking, couples and \
+more). Read only what the screenshot shows; never guess numbers. Copy on-screen text exactly. Numbers: copy them as \
 shown (12.4K, 1.2M, 845). Choose the closest hook style and format. For closest_template, \
 pick a template only if a reel made from it would look and read like this one."""
 
@@ -321,6 +326,7 @@ class EyesStore:
             return
         templates = [
             f"{t['id']}: {t['spec'].get('reel_type') or t['name']}"
+            + (f" ({t['spec']['niche']} pages)" if t["spec"].get("niche") else "")
             for t in self.templates.list(status="active")
         ]
         prompt = (
@@ -491,10 +497,17 @@ class EyesStore:
         return scored[-1][0]
 
     def hooks_for(
-        self, template_id: str, template_hook_style: str = "", limit: int = 5
+        self,
+        template_id: str,
+        template_hook_style: str = "",
+        limit: int = 5,
+        *,
+        niche: str = "",
+        kin: set[str] | None = None,
     ) -> list[str]:
         """Real hooks that are working, closest first: this template's matches, then the
-        strongest overall."""
+        strongest overall. With a niche, only reels from that niche (or matched to one of
+        its templates, `kin`) count, so a cooking page never studies couples hooks."""
 
         rows = [
             r
@@ -504,6 +517,13 @@ class EyesStore:
         rows.sort(key=lambda r: -r["weight"])
         mine = [r for r in rows if r["reading"].get("closest_template") == template_id]
         rest = [r for r in rows if r not in mine]
+        if niche:
+            rest = [
+                r
+                for r in rest
+                if niche in (r["reading"].get("niche") or "").lower()
+                or r["reading"].get("closest_template") in (kin or set())
+            ]
         out: list[str] = []
         for r in [*mine, *rest]:
             hook = r["reading"]["hook_text"].strip()
