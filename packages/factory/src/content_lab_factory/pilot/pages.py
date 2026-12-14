@@ -28,6 +28,10 @@ PROFILE_FIELDS = (
 )
 
 
+TEST_HANDLE = "@couples.lab"
+MIX = "mix"  # a page "template" that rotates through every active template
+
+
 class PageError(ValueError):
     pass
 
@@ -77,7 +81,58 @@ class PageStore:
         if row:
             row["template_id"] = self.db.get_setting(f"page_template:{page_id}", "TPL_001")
             row["pilot_start"] = self.db.get_setting(f"pilot_start:{page_id}")
+            world = self.world_of(page_id)
+            source = (
+                self.db.one("SELECT handle FROM pages WHERE id = ?", (world,)) if world else None
+            )
+            row["test_page_of"] = source["handle"] if source else None
         return row
+
+    # ---- the test page ----------------------------------------------------------------------
+    def world_of(self, page_id: str | None) -> str | None:
+        """For a test page, the real page whose couple, pictures and Page DNA it borrows."""
+
+        return self.db.get_setting(f"dev_world:{page_id}") if page_id else None
+
+    def ensure_test_page(self) -> dict[str, Any] | None:
+        """Once: a test page for getting reel quality right before anything is posted.
+
+        It borrows the first set-up page's couple, pictures and Page DNA (so testing costs
+        almost nothing), makes a mix of every template, and that real page is paused so
+        nothing more is made for posting until quality is good.
+        """
+
+        if self.db.get_setting("test_page_setup"):
+            return None
+        source = next(
+            (
+                p
+                for p in self.list()
+                if p["dna_status"] == "approved"
+                and not p["test_page_of"]
+                and any(c["status"] == "approved" for c in self.characters(p["id"]))
+            ),
+            None,
+        )
+        if source is None:
+            return None
+        handle = TEST_HANDLE
+        if self.db.one("SELECT id FROM pages WHERE handle = ?", (handle,)):
+            handle = TEST_HANDLE + "2"
+        page = self.create(handle, source["platform"], daily_target=3)
+        self.db.set_setting(f"dev_world:{page['id']}", source["id"])
+        dna = dict(source["dna"] or {})
+        dna["notes"] = (
+            f"Test page: borrows {source['handle']}'s couple, pictures and Page DNA. "
+            "Reels made here are for judging quality and are never posted."
+        )
+        self._write_dna(page["id"], dna, "approved")
+        self.update(page["id"], template_id=MIX)
+        if source["status"] != "paused":
+            self.update(source["id"], status="paused")
+        self.db.set_setting("test_page_setup", page["id"])
+        self.db.log_event(page["id"], "test_page_created", {"borrows": source["id"]})
+        return self.require(page["id"])
 
     def require(self, page_id: str) -> dict[str, Any]:
         row = self.get(page_id)
@@ -228,6 +283,7 @@ class PageStore:
 
     # ---- recurring cast ---------------------------------------------------------------------
     def characters(self, page_id: str | None = None) -> list[dict[str, Any]]:
+        page_id = self.world_of(page_id) or page_id
         if page_id:
             return self.db.all("SELECT * FROM characters WHERE page_id = ? ORDER BY id", (page_id,))
         return self.db.all("SELECT * FROM characters ORDER BY id")

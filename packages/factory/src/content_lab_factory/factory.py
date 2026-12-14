@@ -99,6 +99,7 @@ class Factory:
         )
         line.resume_interrupted(run=resume)
         pages = PageStore(db=db, files_dir=config.files_dir, writer=writer, bank=bank, maker=maker)
+        pages.ensure_test_page()
         pilot = Pilot(db=db, pages=pages, line=line, tz=config.timezone)
         return cls(
             config=config,

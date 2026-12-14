@@ -13,6 +13,7 @@ uvicorn = {extras = ["standard"], version = ">=0.30"}
 pydantic = "^2.7"
 python-multipart = ">=0.0.9"
 Pillow = ">=10.4"
+numpy = ">=1.26"  # generated background music
 anthropic = ">=0.70"
 google-genai = ">=3.9,<4"  # Interactions API (client.interactions.create)
 tzdata = {version = ">=2024.1", markers = "sys_platform == 'win32'"}  # Windows has no time zone database

@@ -377,6 +377,8 @@ export function TemplateEditor({
                     ['serif', 'Elegant serif'],
                     ['sans', 'Clean sans'],
                     ['boxed', 'White boxes'],
+                    ['note', 'Notes-app card'],
+                    ['chat', 'Text-message bubbles'],
                   ]}
                 />
               </Field>

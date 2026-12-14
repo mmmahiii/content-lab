@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
+from content_lab_factory.reels.library import LIBRARY, SOFT_LUXURY_POV_V2
 from content_lab_factory.reels.spec import (
     SOFT_LUXURY_POV,
     BeatSpec,
@@ -25,6 +26,16 @@ with choices that suit Instagram Reels in 2026 (hook in the first 2-3 seconds, 7
 unless they say otherwise, text inside safe areas, 3-5 hashtags). All people are fictional adults."""
 
 
+STARTER_NAME = "Soft-luxury couple POV"
+
+
+def _same(stored: Any, spec: TemplateSpec) -> bool:
+    try:
+        return TemplateSpec.model_validate(stored).model_dump() == spec.model_dump()
+    except ValidationError:
+        return False
+
+
 class TemplateError(ValueError):
     pass
 
@@ -34,14 +45,44 @@ class TemplateStore:
         self.db = db
 
     def ensure_starters(self) -> None:
+        """Add any library template not yet in the store (matched by name), once each.
+
+        The first starter, the soft-luxury POV, is the library's "Quiet secret POV" under its
+        original name; an old copy nobody has edited is upgraded to the story-led version.
+        """
+
         if self.db.scalar("SELECT COUNT(*) FROM templates") == 0:
             self.create(
-                name="Soft-luxury couple POV",
-                spec=SOFT_LUXURY_POV,
-                description=SOFT_LUXURY_POV.summary,
+                name=STARTER_NAME,
+                spec=SOFT_LUXURY_POV_V2,
+                description=SOFT_LUXURY_POV_V2.summary,
                 status="active",
                 source="starter",
             )
+        first = self.db.one(
+            "SELECT * FROM templates WHERE name = ? AND version = 1", (STARTER_NAME,)
+        )
+        if first and _same(first["spec"], SOFT_LUXURY_POV):
+            self.update(
+                first["id"], spec=SOFT_LUXURY_POV_V2, description=SOFT_LUXURY_POV_V2.summary
+            )
+        added = set(self.db.get_setting("library_templates_added", []) or [])
+        names = {row["name"] for row in self.list()}
+        if STARTER_NAME in names:
+            added.add("Quiet secret POV")
+        for name, spec in LIBRARY:
+            if name in added:
+                continue
+            if name not in names:
+                self.create(
+                    name=name,
+                    spec=spec,
+                    description=spec.summary,
+                    status="active",
+                    source="library",
+                )
+            added.add(name)
+        self.db.set_setting("library_templates_added", sorted(added))
 
     def create(
         self,

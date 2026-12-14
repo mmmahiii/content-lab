@@ -25,7 +25,7 @@ from content_lab_factory.assets.kinds import KINDS, TAG_GROUPS
 from content_lab_factory.assets.maker import MAKEABLE
 from content_lab_factory.assets.resolve import Slot
 from content_lab_factory.factory import Factory
-from content_lab_factory.pilot.pages import PageError
+from content_lab_factory.pilot.pages import MIX, PageError
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.reels.imports import ImportError_, import_video
 from content_lab_factory.reels.line import ReelError
@@ -499,7 +499,7 @@ class BatchIn(BaseModel):
 @app.post("/reels/batch", status_code=202)
 def make_reels(body: BatchIn) -> dict[str, Any]:
     f = factory()
-    if f.templates.get(body.template_id) is None:
+    if body.template_id != MIX and f.templates.get(body.template_id) is None:
         raise _not_found("template")
     if f.spend.paused:
         raise HTTPException(
@@ -808,7 +808,9 @@ def get_page(page_id: str) -> dict[str, Any]:
     page = _page_or_404(page_id)
     template = f.templates.get(page["template_id"])
     return page | {
-        "template_name": template["name"] if template else None,
+        "template_name": template["name"]
+        if template
+        else ("A mix of every template" if page["template_id"] == MIX else None),
         "sources": f.pages.sources(page_id),
         "characters": f.pages.characters(page_id),
         "events": f.db.events_for(page_id, limit=30),
@@ -819,7 +821,11 @@ def get_page(page_id: str) -> dict[str, Any]:
 def patch_page(page_id: str, body: PagePatch) -> dict[str, Any]:
     f = factory()
     _page_or_404(page_id)
-    if body.template_id is not None and f.templates.get(body.template_id) is None:
+    if (
+        body.template_id is not None
+        and body.template_id != MIX
+        and f.templates.get(body.template_id) is None
+    ):
         raise _not_found("template")
     try:
         return f.pages.update(page_id, **body.model_dump(exclude_none=True))

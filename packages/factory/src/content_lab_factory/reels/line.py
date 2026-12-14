@@ -8,6 +8,7 @@ and quality checks.
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import tempfile
 import threading
@@ -27,16 +28,20 @@ from content_lab_factory.assets.maker import AssetMaker
 from content_lab_factory.assets.resolve import AssetResolver, Resolution, Slot
 from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database, dumps, now_iso
+from content_lab_factory.pilot.pages import MIX
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels import qa
+from content_lab_factory.reels.framing import frame_cuts
 from content_lab_factory.reels.planner import Finding, PlanContext, ReelPlan, plan_reel, police
 from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
 from content_lab_factory.reels.templates import TemplateStore
-from content_lab_factory.render.audio import fit_track, generated_pad
+from content_lab_factory.render.audio import fit_track
+from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.compose import Layer, compose, open_rgb
+from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
+from content_lab_factory.render.music import beat_seconds, generated_music, style_for
 from content_lab_factory.render.text import TextStyle, render_text_layer
-from content_lab_factory.render.video import ShotRender, TextCue, frame_at, prepare, render_video
 from content_lab_factory.spend import SpendBlocked
 
 REEL_STATUSES = (
@@ -68,6 +73,29 @@ class BeatVisual:
     decisions: list[dict[str, Any]] = field(default_factory=list)
     transform: dict[str, Any] = field(default_factory=dict)
     boxes: dict[str, Any] = field(default_factory=dict)
+    source_asset: str | None = None  # the single picture asset, when there is one
+    cuts: list[dict[str, Any]] = field(default_factory=list)
+
+    def shared(self, how: str) -> BeatVisual:
+        """The same picture again for a later beat: nothing new is resolved or paid for."""
+
+        return BeatVisual(
+            image=self.image,
+            route=self.route,
+            used=[],
+            decisions=[
+                {
+                    "decision": "reuse",
+                    "reason": "same picture as the previous beat"
+                    if how == "previous"
+                    else "back to the first picture",
+                    "asset_id": self.source_asset,
+                }
+            ],
+            transform=dict(self.transform),
+            boxes=self.boxes,
+            source_asset=self.source_asset,
+        )
 
 
 class ReelLine:
@@ -102,21 +130,36 @@ class ReelLine:
         for_date: str | None = None,
         run: bool = True,
     ) -> list[str]:
-        self.templates.require(template_id)
+        if template_id != MIX:
+            self.templates.require(template_id)
         ids = []
         for _ in range(max(1, min(count, 12))):
+            chosen = self._next_in_mix(page_id) if template_id == MIX else template_id
             reel_id = self.db.next_id("REEL")
             stamp = now_iso()
             self.db.execute(
                 "INSERT INTO reels(id, page_id, template_id, status, for_date, created_at, updated_at)"
                 " VALUES (?, ?, ?, 'queued', ?, ?, ?)",
-                (reel_id, page_id, template_id, for_date or self.today(), stamp, stamp),
+                (reel_id, page_id, chosen, for_date or self.today(), stamp, stamp),
             )
-            self.db.log_event(reel_id, "queued", {"template_id": template_id, "page_id": page_id})
+            self.db.log_event(reel_id, "queued", {"template_id": chosen, "page_id": page_id})
             ids.append(reel_id)
             if run:
                 self._pool.submit(self._run_safely, reel_id)
         return ids
+
+    def _next_in_mix(self, page_id: str | None) -> str:
+        """Round-robin through every active template, so a batch shows the whole range."""
+
+        active = sorted(t["id"] for t in self.templates.list(status="active"))
+        if not active:
+            raise ReelError("there are no active templates to make reels from")
+        key = f"mix_last:{page_id or 'none'}"
+        last = self.db.get_setting(key)
+        later = [t for t in active if last is None or t > last]
+        chosen = later[0] if later else active[0]
+        self.db.set_setting(key, chosen)
+        return chosen
 
     def today(self) -> str:
         return datetime.now(UTC).astimezone(ZoneInfo(self.config.timezone)).date().isoformat()
@@ -166,6 +209,10 @@ class ReelLine:
         )
         if page and page["status"] == "paused":
             raise ReelError(f"{page['handle']} is paused")
+        # A test page makes its reels in its real page's world: same couple, pictures, DNA.
+        world = self.db.get_setting(f"dev_world:{page['id']}") if page else None
+        if world:
+            page = self.db.one("SELECT * FROM pages WHERE id = ?", (world,)) or page
 
         self._set(reel_id, status="planning")
         ctx = self._context(template, page, reel_id)
@@ -193,6 +240,10 @@ class ReelLine:
         visuals: list[BeatVisual] = []
         chosen: list[str] = []
         for planned, spec in zip(plan.beats, template.beats, strict=True):
+            if spec.shot.picture != "new" and visuals:
+                same = visuals[-1] if spec.shot.picture == "previous" else visuals[0]
+                visuals.append(same.shared(spec.shot.picture))
+                continue
             visual = self._visual(planned, spec, template, ctx, page, reel_id, chosen, new_images)
             visuals.append(visual)
             chosen += [u["asset_id"] for u in visual.used]
@@ -200,25 +251,28 @@ class ReelLine:
         hook_asset = self._hook_asset(plan, page, reel_id)
         with tempfile.TemporaryDirectory(prefix="reel-") as tmp:
             work = Path(tmp)
-            sound, music_record = self._soundtrack(plan, template, page, reel_id, work, chosen)
-            shots, cues, t = [], [], 0.0
-            style = TextStyle(
-                look=template.text.look,
-                position=template.text.position,
-                size=template.text.size,
-                case=template.text.case,
+            music_style = template.sound.style or style_for(plan.music_mood or template.sound.mood)
+            beat = beat_seconds(music_style)
+            cuts, captions, cut_records = self._edit(
+                plan, template, visuals, beat=beat, reel_id=reel_id, work=work
             )
-            for planned, visual in zip(plan.beats, visuals, strict=True):
-                shots.append(
-                    ShotRender(visual.image, planned.seconds, visual.transform, planned.shot.camera)
-                )
-                if planned.text:
-                    layer, _box = render_text_layer(planned.text, style)
-                    cues.append(TextCue(layer, t, t + planned.seconds, fade=0.18 if t else 0.0))
-                t += planned.seconds
+            total = sum(c.duration for c in cuts)
+            sound, music_record = self._soundtrack(
+                plan, template, page, reel_id, work, chosen, total=total, style=music_style
+            )
             video = folder / "reel.mp4"
-            render_video(shots, cues, video, audio=sound, ffmpeg=self.config.ffmpeg_bin)
-            self._cover(shots[0], plan.cover_text, template, folder / "cover.jpg")
+            render_reel(
+                cuts,
+                CaptionTrack(captions),
+                video,
+                audio=sound,
+                overlays=template.edit.overlays,
+                grain=template.grain,
+                ffmpeg=self.config.ffmpeg_bin,
+            )
+            self._cover(cuts[0], plan.cover_text, template, folder / "cover.jpg")
+        for visual, records in zip(visuals, cut_records, strict=True):
+            visual.cuts = records
 
         media_findings, media_info = qa.check_media(
             video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
@@ -325,10 +379,11 @@ class ReelLine:
             ):
                 for value in asset["tags"].get("setting", []):
                     settings[value] = settings.get(value, 0) + 1
+        own = (self.get(reel_id) or {}).get("page_id")
         recent = self.db.all(
-            "SELECT plan FROM reels WHERE page_id IS ? AND id != ? AND status NOT IN ('queued','planning')"
-            " ORDER BY created_at DESC LIMIT 40",
-            (page["id"] if page else None, reel_id),
+            "SELECT plan FROM reels WHERE (page_id IS ? OR page_id IS ?) AND id != ?"
+            " AND status NOT IN ('queued','planning') ORDER BY created_at DESC LIMIT 40",
+            (page["id"] if page else None, own, reel_id),
         )
         bank_hooks = [
             a["attrs"].get("text", "")
@@ -538,6 +593,7 @@ class ReelLine:
                     [u for u in used if not u.get("reference_only")],
                     decisions,
                     self._transform(template, res.transform),
+                    source_asset=res.asset_id,
                 )
             route = "composite" if cast_ids else "background_only"
 
@@ -616,6 +672,7 @@ class ReelLine:
             decisions,
             self._transform(template, bg.transform),
             composite.record(),
+            source_asset=None if layers else bg.asset_id,
         )
 
     def _transform(self, template: TemplateSpec, chosen: dict[str, Any]) -> dict[str, Any]:
@@ -667,8 +724,10 @@ class ReelLine:
         reel_id: str,
         work: Path,
         chosen: list[str],
+        *,
+        total: float,
+        style: str,
     ) -> tuple[Path | None, dict[str, Any]]:
-        total = sum(b.seconds for b in plan.beats)
         if template.sound.mode == "none":
             return None, {"mode": "none"}
         mood = plan.music_mood or template.sound.mood
@@ -701,24 +760,204 @@ class ReelLine:
                 "decision": res.as_dict(),
                 "note": template.sound.note,
             }
-        out = generated_pad(mood, total, work / "pad.wav", ffmpeg=self.config.ffmpeg_bin)
+        out = generated_music(
+            style, total, work / "music.wav", seed=reel_id, ffmpeg=self.config.ffmpeg_bin
+        )
         return out, {
-            "generated": "pad",
+            "generated": "music",
+            "style": style,
+            "bpm": round(60 / beat_seconds(style)),
             "mood": mood,
             "decision": res.as_dict(),
             "note": template.sound.note,
         }
 
-    def _cover(self, first: ShotRender, text: str, template: TemplateSpec, out: Path) -> None:
+    # ---- the edit ------------------------------------------------------------------------
+    def _edit(
+        self,
+        plan: ReelPlan,
+        template: TemplateSpec,
+        visuals: list[BeatVisual],
+        *,
+        beat: float,
+        reel_id: str,
+        work: Path,
+    ) -> tuple[list[Cut], list[Caption], list[list[dict[str, Any]]]]:
+        """Beats -> cuts on the music's beat grid, each framed and moved; text -> captions."""
+
+        # 1. Durations: every cut is a whole number of beats, at least one.
+        counts = [max(len(p.cuts), 1) for p in plan.beats]
+        # Never shorter than the words on screen take to read (about 4 words a second).
+        floors = [
+            max(n, math.ceil((len(p.text.split()) / 4.0 + 0.3) / beat))
+            for p, n in zip(plan.beats, counts, strict=True)
+        ]
+        lo, hi = template.min_seconds / beat, template.max_seconds / beat
+        # The template's longest length wins over reading time.
+        while sum(floors) > hi and any(f > n for f, n in zip(floors, counts, strict=True)):
+            i = max(range(len(floors)), key=lambda k: floors[k] - counts[k])
+            floors[i] -= 1
+        beats_per = [
+            max(f, round(p.seconds / beat)) for p, f in zip(plan.beats, floors, strict=True)
+        ]
+        total_beats = sum(beats_per)
+        while total_beats < lo:
+            beats_per[-1] += 1
+            total_beats += 1
+        while total_beats > hi and max(b - f for b, f in zip(beats_per, floors, strict=True)) > 0:
+            i = max(range(len(beats_per)), key=lambda k: beats_per[k] - floors[k])
+            beats_per[i] -= 1
+            total_beats -= 1
+        # 2. Framings: one look per picture for all its cuts (remembered on the asset).
+        wanted: dict[int, list[tuple[str, str]]] = {}
+        for planned, visual in zip(plan.beats, visuals, strict=True):
+            for c in planned.cuts:
+                wanted.setdefault(id(visual.image), []).append((c.framing, c.focus))
+        boxes_for: dict[int, list[tuple[float, float, float, float]]] = {}
+        sources: dict[int, str] = {}
+        for visual in visuals:
+            key = id(visual.image)
+            if key in boxes_for:
+                continue
+            pairs = list(dict.fromkeys(wanted.get(key, [])))
+            cache: dict[str, Any] = {}
+            picture: Path | None = None
+            if visual.source_asset:
+                cache = dict(self.bank.require(visual.source_asset)["attrs"].get("framing") or {})
+                picture = self.bank.file_path(visual.source_asset)
+            else:
+                picture = work / f"frame-{len(boxes_for)}.jpg"
+                visual.image.convert("RGB").save(picture, "JPEG", quality=88)
+            boxes, fresh, source = frame_cuts(
+                pairs, picture=picture, cache=cache, writer=self.writer, subject=reel_id
+            )
+            if fresh and visual.source_asset:
+                self.bank.update(visual.source_asset, attrs={"framing": {**cache, **fresh}})
+            lookup = dict(zip(pairs, boxes, strict=True))
+            boxes_for[key] = [lookup[p] for p in wanted.get(key, [])]
+            sources[key] = source
+        used_boxes: dict[int, int] = {}
+        # 3. Cuts, cameras and transitions.
+        cuts: list[Cut] = []
+        records: list[list[dict[str, Any]]] = []
+        starts: list[float] = []
+        transitions = template.edit.transitions or ["cut"]
+        t = 0.0
+        last_camera = ""
+        for bi, (planned, visual, spec) in enumerate(
+            zip(plan.beats, visuals, template.beats, strict=True)
+        ):
+            n = counts[bi]
+            share = [beats_per[bi] // n + (1 if k < beats_per[bi] % n else 0) for k in range(n)]
+            beat_records = []
+            cams = [
+                planned.shot.camera,
+                *[c for c in spec.shot.cameras if c != planned.shot.camera],
+            ]
+            planned_cuts = planned.cuts or []
+            for ci in range(n):
+                pc = planned_cuts[ci] if ci < len(planned_cuts) else None
+                key = id(visual.image)
+                k = used_boxes.get(key, 0)
+                box = boxes_for[key][k] if k < len(boxes_for[key]) else (0.0, 0.0, 1.0, 1.0)
+                used_boxes[key] = k + 1
+                camera = cams[ci % len(cams)]
+                if camera == last_camera and len(cams) > 1:
+                    camera = cams[(ci + 1) % len(cams)]
+                if (
+                    pc is not None
+                    and pc.framing in ("close", "detail")
+                    and camera
+                    in (
+                        "pull_out",
+                        "locked",
+                    )
+                ):
+                    camera = "push_slow"
+                last_camera = camera
+                if bi == 0 and ci == 0:
+                    transition = template.edit.opening
+                elif ci == 0:
+                    transition = transitions[(bi - 1) % len(transitions)]
+                else:
+                    transition = "cut"
+                seconds = share[ci] * beat
+                cuts.append(
+                    Cut(visual.image, seconds, box, camera, transition, dict(visual.transform))
+                )
+                starts.append(t)
+                beat_records.append(
+                    {
+                        "seconds": round(seconds, 3),
+                        "framing": pc.framing if pc else "wide",
+                        "focus": pc.focus if pc else "",
+                        "box": [round(v, 3) for v in box],
+                        "framed_by": sources.get(key, "rule of thumb"),
+                        "camera": camera,
+                        "transition": transition,
+                        "text": pc.text if pc else "",
+                        "kicker": pc.kicker if pc else "",
+                    }
+                )
+                t += seconds
+            records.append(beat_records)
+        # 4. Captions: each line stays up until the next line (or the end of a silent beat).
+        total = t
+        flat = [
+            (bi, ci, rec)
+            for bi, beat_records in enumerate(records)
+            for ci, rec in enumerate(beat_records)
+        ]
+        texted = [i for i, (_b, _c, rec) in enumerate(flat) if rec["text"]]
+        look = template.text.look
+        history: list[tuple[str, str]] = []
+        captions: list[Caption] = []
+        for j, i in enumerate(texted):
+            bi, ci, rec = flat[i]
+            start = starts[i]
+            end = starts[texted[j + 1]] if j + 1 < len(texted) else total
+            # A beat whose template says "no text" clears the screen.
+            for later in range(i + 1, len(flat)):
+                if starts[later] >= end:
+                    break
+                if template.beats[flat[later][0]].text == "none":
+                    end = starts[later]
+                    break
+            planned_cut = plan.beats[bi].cuts[ci] if ci < len(plan.beats[bi].cuts) else None
+            who = (planned_cut.who if planned_cut else "") or ("her" if j % 2 == 0 else "him")
+            last = j + 1 == len(texted)
+            captions.append(
+                Caption(
+                    text=rec["text"],
+                    start=start,
+                    end=end,
+                    look=look,
+                    motion=template.edit.caption_motion,
+                    position=template.text.position,
+                    size=template.text.size,
+                    case=template.text.case,
+                    kicker=rec["kicker"] if template.text.kicker else "",
+                    history=list(history) if look in ("chat", "note") else [],
+                    who=who,
+                    fade_out=last or look not in ("chat", "note"),
+                )
+            )
+            history.append((who, rec["text"]))
+        return cuts, captions, records
+
+    def _cover(self, first: Cut, text: str, template: TemplateSpec, out: Path) -> None:
         base = prepare(first)
-        frame = frame_at(base, ShotRender(base, 1.0, first.transform, "locked"), 0.0).convert(
-            "RGBA"
-        )
+        still = Cut(first.image, 1.0, first.box, "locked", "cut", first.transform)
+        frame = render_cut_frame(base, still, 0.0).convert("RGBA")
         if text.strip():
+            look = template.text.look
             layer, _ = render_text_layer(
                 text,
                 TextStyle(
-                    look=template.text.look, position="center", size="l", case=template.text.case
+                    look="boxed" if look in ("note", "chat") else look,
+                    position="center",
+                    size="l",
+                    case=template.text.case,
                 ),
             )
             frame.alpha_composite(layer)
@@ -760,6 +999,7 @@ class ReelLine:
                     "decisions": visual.decisions,
                     "transform": visual.transform,
                     "layer_boxes": visual.boxes,
+                    "cuts": visual.cuts,
                 }
                 for planned, visual in zip(plan.beats, visuals, strict=True)
             ],

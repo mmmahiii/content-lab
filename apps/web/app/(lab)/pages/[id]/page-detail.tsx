@@ -105,6 +105,7 @@ export function PageDetailView({ id }: { id: string }) {
             ) : (
               <Pill tone="approved">Active</Pill>
             )}
+            {data.test_page_of ? <Pill tone="neutral">Test page</Pill> : null}
             <span>{data.dna?.niche || 'Instagram'}</span>
           </span>
         }
@@ -127,6 +128,15 @@ export function PageDetailView({ id }: { id: string }) {
         <div className="mb-4">
           <Notice tone="accent">
             This page is paused. No new reels are made for it until you resume.
+          </Notice>
+        </div>
+      ) : null}
+      {data.test_page_of ? (
+        <div className="mb-4">
+          <Notice tone="accent">
+            Test page. It borrows {data.test_page_of}&apos;s couple, pictures and Page DNA, and
+            makes a mix of every template, so you can judge reel quality cheaply. Nothing made here
+            is meant for posting.
           </Notice>
         </div>
       ) : null}
