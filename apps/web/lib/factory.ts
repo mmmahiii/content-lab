@@ -578,3 +578,74 @@ export const formatWhen = (iso: string) =>
     hour: '2-digit',
     minute: '2-digit',
   });
+
+// ---- money left on each AI account ------------------------------------------------------
+
+export type Currency = 'GBP' | 'USD';
+
+export interface CreditEntry {
+  id: number;
+  at: string;
+  provider: string;
+  kind: 'balance' | 'topup';
+  amount: number;
+  currency: Currency;
+}
+
+export interface MoneyAccount {
+  provider: 'anthropic' | 'gemini';
+  label: string;
+  role: string;
+  console: string;
+  known: boolean;
+  currency: Currency;
+  entries: CreditEntry[];
+  loaded_gbp: number;
+  spent_gbp: number;
+  left_gbp: number | null;
+  left: number | null;
+  /** loaded / spent in the account's own currency */
+  loaded: number;
+  spent: number;
+  as_of: string | null;
+}
+
+export interface MoneyDay {
+  day: number;
+  date: string;
+  anthropic: number;
+  gemini: number;
+  other: number;
+}
+
+export interface MoneySummary {
+  month: string;
+  today: number;
+  days_in_month: number;
+  is_current_month: boolean;
+  cap_gbp: number;
+  spent_gbp: number;
+  setup_gbp: number;
+  reels_gbp: number;
+  reels_made: number;
+  avg_reel_gbp: number;
+  reel_cap_gbp: number;
+  pace_gbp_per_day: number;
+  forecast_gbp: number;
+  accounts: MoneyAccount[];
+  total_left_gbp: number | null;
+  all_accounts_known: boolean;
+  runs_out_on: string | null;
+  usd_to_gbp: number;
+  daily: MoneyDay[];
+}
+
+/** An amount in its own currency: pence/cents under one unit, else £1.23 / $1.23. */
+export function money(value: number, currency: Currency = 'GBP'): string {
+  if (currency === 'GBP') return Math.abs(value) < 1 ? pence(value) : gbp(value);
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  return abs < 1
+    ? `${sign}${(abs * 100).toLocaleString('en-GB', { maximumFractionDigits: 1 })}¢`
+    : `${sign}$${abs.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
