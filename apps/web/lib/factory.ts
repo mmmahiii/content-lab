@@ -261,7 +261,7 @@ export interface TemplateSpec {
   cast: { role: string; description: string }[];
   beats: BeatSpec[];
   text: {
-    look: 'serif' | 'sans' | 'boxed';
+    look: 'serif' | 'sans' | 'boxed' | 'note' | 'chat' | 'tiktok';
     position: 'upper' | 'center' | 'lower';
     size: 's' | 'm' | 'l';
     case: 'as_written' | 'lower' | 'upper';
@@ -478,6 +478,8 @@ export interface Page {
   daily_target: number;
   template_id: string;
   pilot_start: string | null;
+  /** Set on a test page: the real page whose couple, pictures and DNA it borrows. */
+  test_page_of: string | null;
   created_at: string;
   updated_at: string;
   characters?: number;

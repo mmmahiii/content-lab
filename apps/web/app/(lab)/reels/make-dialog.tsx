@@ -5,7 +5,9 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Modal, Notice, inputClass } from '@/components/lab/ui';
 import { useToast } from '@/components/ui/toast';
-import { sendJson, useFactory, type Template } from '@/lib/factory';
+import { sendJson, useFactory, type Page, type Template } from '@/lib/factory';
+
+const MIX = 'mix';
 
 export function MakeReelsDialog({
   open,
@@ -18,20 +20,33 @@ export function MakeReelsDialog({
 }) {
   const notify = useToast();
   const { data } = useFactory<{ templates: Template[] }>(open ? '/templates?status=active' : null);
-  const [templateId, setTemplateId] = useState('');
+  const pages = useFactory<{ pages: Page[] }>(open ? '/pages' : null);
+  const [templateId, setTemplateId] = useState(MIX);
+  const [pageId, setPageId] = useState<string | null>(null);
   const [count, setCount] = useState(3);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const usable = (pages.data?.pages ?? []).filter(
+    (p) => p.status === 'active' && p.dna_status === 'approved',
+  );
   useEffect(() => {
-    if (!templateId && data?.templates[0]) setTemplateId(data.templates[0].id);
-  }, [data, templateId]);
+    // Default to the test page when there is one, so test reels use the couple and pictures.
+    if (pageId === null && pages.data) {
+      const test = usable.find((p) => p.test_page_of);
+      setPageId(test ? test.id : '');
+    }
+  }, [pages.data, pageId, usable]);
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      await sendJson('/reels/batch', 'POST', { template_id: templateId, count });
+      await sendJson('/reels/batch', 'POST', {
+        template_id: templateId,
+        count,
+        page_id: pageId || null,
+      });
       notify(`Making ${count} reel${count > 1 ? 's' : ''}`, 'success');
       onQueued();
       onClose();
@@ -51,9 +66,25 @@ export function MakeReelsDialog({
             value={templateId}
             onChange={(e) => setTemplateId(e.target.value)}
           >
+            <option value={MIX}>A mix of every template (one each, in turn)</option>
             {data?.templates.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name} ({t.id})
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="For" hint="A page's reels use its couple, places and voice.">
+          <select
+            className={inputClass}
+            value={pageId ?? ''}
+            onChange={(e) => setPageId(e.target.value)}
+          >
+            <option value="">No page (generic)</option>
+            {usable.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.handle}
+                {p.test_page_of ? ' (test page)' : ''}
               </option>
             ))}
           </select>

@@ -31,16 +31,41 @@ class PlannedShot(BaseModel):
     camera: str = Field(description="One camera move from the beat's allowed list")
 
 
+class PlannedCut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    framing: Literal["wide", "medium", "close", "detail"] = Field(
+        description="wide: whole scene; medium: people waist-up; close: a face; detail: hands/object"
+    )
+    focus: str = Field(description="What this framing centres on, e.g. 'his hands on the mug'")
+    text: str = Field(
+        default="",
+        description="On-screen text that appears on this cut ('' keeps the previous text up)",
+    )
+    kicker: str = Field(default="", description="Small label, only if the template uses them")
+    who: str = Field(default="", description="Chat look only: 'her' or 'him' (who sent it)")
+
+
 class PlannedBeat(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: str
     seconds: float
     text: str = Field(description="On-screen text for this beat ('' when the beat has none)")
     shot: PlannedShot
+    cuts: list[PlannedCut] = Field(
+        default_factory=list,
+        description="The beat's cuts in order (as many as the template's cuts for the beat)",
+    )
 
 
 class ReelPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    story: str = Field(
+        default="",
+        description=(
+            "Write this FIRST: the whole mini-story in 2-3 plain sentences: the situation, the "
+            "turn, and why the ending pays off the hook."
+        ),
+    )
     concept: str = Field(description="The reel's idea in one sentence")
     hook: str = Field(description="The hook line shown first")
     beats: list[PlannedBeat]
@@ -73,15 +98,39 @@ class PlanContext:
     seed: str = ""
 
 
-SYSTEM = """You plan short vertical reels for a content factory. You write the words and choose \
-the shots; code renders them from reusable stills with gentle camera moves and on-screen text. \
+SYSTEM = """You write and storyboard short vertical reels for a content factory. Code then \
+edits them from a few reusable stills: each picture is cut into several framings (wide, \
+medium, close, detail) with camera moves, so ONE picture can carry several cuts.
+
+What makes a reel good, in order:
+1. One coherent mini-story. A single situation, told in order, where every line follows from \
+the one before. A stranger must understand it on one watch, with the sound off.
+2. A hook that opens a specific question, and an ending that answers THAT question. Before \
+writing lines, decide the payoff, then write the hook that sets it up.
+3. Concrete, visual detail: objects, places, times, exact words people said. Never vague \
+feelings-words ('the little things', 'quiet love', 'care', 'noticing') in place of a detail.
+4. It must read like a real reel from the feed, typed on a phone by a 24-year-old, NOT \
+like a book. Write the way people actually caption reels:
+   - lowercase, short, punchy. fragments are fine. no full stops at the end of lines.
+   - everyday words and real speech patterns: "pov:", "the way he...", "not him...", \
+"me: / him:", "he really said", "i'm obsessed", "be so for real", "11/10", "ok but".
+   - funny or warm, a little self-aware. specific nouns (tesco, oat milk, the 79 bus).
+   - NEVER literary or poetic: no "quietly", "softly", "tender", "whisper", "somehow", \
+"in that moment", "I realised", "my heart", "the little things", no metaphors, no \
+semicolons or em dashes, no 'secrets' that don't make sense.
+   - good: "pov: he still asks if i've eaten every day at 1pm" / "him: what's wrong \
+me: nothing him: *already ordering wingstop*"
+   - bad: "he leaves the light on for me, and somehow that says everything"
+5. Text and pictures agree: each line is about what is on screen, or what just happened there. \
+Keep the number of different places small (the template says which beats share a picture).
+
 Rules you always follow:
 - Everyone shown is a fictional adult character; never a real or famous person.
 - No fake engagement bait, impersonation, deception or hate. Promotion only if the page says so, \
 and then disclosed.
-- On-screen text is short, natural and in the page's voice; no hashtags or emojis in it.
+- On-screen text is short and natural; no hashtags or emojis in it (they cannot render).
 - Never use filler like "in today's video", "let's dive in", "smash that like".
-- The hook must stop the scroll in the first 2-3 seconds; never reuse or lightly reword a recent hook.
+- Never reuse or lightly reword a recent hook.
 - Prefer places that already exist in the asset bank, so nothing is paid for twice."""
 
 
@@ -107,15 +156,58 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         + (", ".join(ctx.known_settings[:40]) or "none yet"),
         "Recent hooks on this page (do not repeat or paraphrase): "
         + (" | ".join(ctx.recent_hooks[:30]) or "none"),
+        _beat_guide(template),
         (
             f"Write one reel with exactly {len(template.beats)} beats, in the template's order,"
             f" with the template's text roles. Total length"
             f" {template.min_seconds:g}-{template.max_seconds:g}s."
             f" {template.caption.variants} caption variants,"
             f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
+            " Fill `story` first. For each beat, give exactly the number of cuts listed above;"
+            " put the beat's line on its first cut and leave later cuts' text empty unless the"
+            " beat really needs a second line. `text` on the beat = the beat's lines joined."
+            " Beats that share a picture keep the same setting and people, so write their"
+            " lines about that same moment."
         ),
     ]
     return "\n\n".join(parts)
+
+
+def _beat_guide(template: TemplateSpec) -> str:
+    lines = []
+    if template.story:
+        lines.append("Story shape:\n" + "\n".join(f"- {step}" for step in template.story))
+    if template.example:
+        lines.append(
+            "Example of the level of detail wanted (do NOT copy it, write a new story):\n"
+            + template.example
+        )
+    rows = []
+    for i, b in enumerate(template.beats, start=1):
+        picture = {
+            "new": "its own picture",
+            "previous": "same picture as the previous beat",
+            "first": "back to the first picture",
+        }[b.shot.picture]
+        rows.append(
+            f"{i}. {b.role}: {b.seconds:g}s, {b.cuts} cut(s), text={b.text}, {picture};"
+            f" {b.text_hint}"
+        )
+    lines.append("Beats:\n" + "\n".join(rows))
+    look = template.text.look
+    if look == "chat":
+        lines.append(
+            "Text look: chat bubbles. Every cut with text is one message; set `who` to 'her'"
+            " or 'him'. Lowercase, like real texts."
+        )
+    elif look == "note":
+        lines.append("Text look: a notes-app card she is typing; the hook is the note's title.")
+    if template.text.kicker:
+        lines.append(
+            "Kickers: give each beat's first cut a short label (a time like '9:12 am', a number"
+            " like '01', or 'then'/'now'), consistent across the reel."
+        )
+    return "\n\n".join(lines)
 
 
 def plan_reel(
@@ -134,7 +226,7 @@ def plan_reel(
                 output=ReelPlan,
                 subject=subject,
                 # A reel plan is short: low effort keeps it to about 2-3p.
-                max_tokens=3000,
+                max_tokens=3500,
                 effort="low",
                 estimate_input_tokens=3500,
             )
@@ -206,6 +298,7 @@ def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
                 role=beat.role,
                 seconds=beat.seconds,
                 text=text,
+                cuts=default_cuts(beat.cuts, text, beat.shot.action_hint),
                 shot=PlannedShot(
                     setting=setting,
                     setting_tags=tags,
@@ -246,6 +339,25 @@ def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
     )
 
 
+_FRAMINGS: list[Literal["wide", "medium", "close", "detail"]] = [
+    "wide",
+    "close",
+    "medium",
+    "detail",
+]
+
+
+def default_cuts(count: int, text: str, focus: str) -> list[PlannedCut]:
+    return [
+        PlannedCut(
+            framing=_FRAMINGS[i % len(_FRAMINGS)],
+            focus=focus or "the people",
+            text=text if i == 0 else "",
+        )
+        for i in range(max(count, 1))
+    ]
+
+
 # ---- code polices ----------------------------------------------------------------------
 
 FILLER = (
@@ -280,6 +392,7 @@ def police(
 
     findings: list[Finding] = []
     data = plan.model_dump()
+    data["hook"] = _clean(data["hook"])
     beats = data["beats"]
     # Beats: exactly the template's, in order.
     if len(beats) != len(template.beats):
@@ -307,8 +420,9 @@ def police(
             shot["cast_roles"] = [r for r in shot["cast_roles"] if r in cast_roles]
         if spec.shot.route == "background_only":
             shot["cast_roles"] = []
-        beat["text"] = _EMOJI.sub("", beat["text"]).replace("#", "").strip()
+        beat["text"] = _clean(beat["text"])
         beat["seconds"] = min(max(float(beat["seconds"]), 0.8), 15.0)
+        _police_cuts(beat, spec)
     # Length: scale into the template's bounds.
     total = sum(b["seconds"] for b in beats)
     target = min(max(total, template.min_seconds), template.max_seconds)
@@ -333,20 +447,32 @@ def police(
     elif hook_words > template.text.max_words_hook:
         findings.append(Finding("hook", "warning", f"hook is long ({hook_words} words)"))
     for b in beats:
-        n = len(b["text"].split())
-        if n > template.text.max_words_line + 6:
-            findings.append(Finding("text", "blocker", f"{b['role']} text has {n} words"))
+        for c in b["cuts"]:
+            n = len(c["text"].split())
+            if b["role"] != beats[0]["role"] and n > template.text.max_words_line + 6:
+                findings.append(Finding("text", "blocker", f"{b['role']} text has {n} words"))
     banned = [w.lower() for w in template.avoid]
     page_banned = ((ctx.page or {}).get("dna") or {}).get("off_limits") or []
     banned += [str(w).lower() for w in page_banned]
     all_text = " ".join(
-        [data["hook"], *(b["text"] for b in beats), *data["captions"], data["pinned_comment"]]
+        [
+            data["hook"],
+            *(b["text"] for b in beats),
+            *(c["text"] for b in beats for c in b["cuts"]),
+            *data["captions"],
+            data["pinned_comment"],
+        ]
     ).lower()
     for word in banned:
         if word and re.search(rf"\b{re.escape(word)}\b", all_text):
             findings.append(
                 Finding("off_limits", "blocker", f"uses an off-limits word or topic: “{word}”")
             )
+    bookish = sorted({w for w in LITERARY if re.search(rf"\b{re.escape(w)}\b", all_text)})
+    if bookish:
+        findings.append(
+            Finding("voice", "warning", "reads like a book, not a reel: " + ", ".join(bookish))
+        )
     for phrase in FILLER:
         if phrase in all_text:
             findings.append(Finding("filler", "blocker", f"filler phrase: “{phrase}”"))
@@ -375,6 +501,71 @@ def police(
     if not data["cover_text"].strip():
         data["cover_text"] = _cover_words(data["hook"])
     return ReelPlan.model_validate(data), findings
+
+
+LITERARY = (
+    "quietly",
+    "softly",
+    "tender",
+    "whisper",
+    "somehow",
+    "in that moment",
+    "i realised",
+    "i realized",
+    "my heart",
+    "the little things",
+    "every single",
+    "ethereal",
+    "gentle",
+    "cherish",
+    "unspoken",
+)
+
+
+def _clean(text: str) -> str:
+    text = " ".join(_EMOJI.sub("", text).replace("#", "").split())
+    # How people type captions: no em dashes or semicolons, no full stop at the end.
+    text = re.sub(r"\s*[—–]\s*", ", ", text).replace(";", ",")
+    if text.endswith(".") and not text.endswith(".."):
+        text = text[:-1]
+    return text
+
+
+def _police_cuts(beat: dict[str, Any], spec: Any) -> None:
+    """Exactly the template's number of cuts; the beat's text and its cuts' text agree."""
+
+    cuts = [dict(c) for c in beat.get("cuts") or []]
+    if not cuts:
+        cuts = [
+            c.model_dump() for c in default_cuts(spec.cuts, beat["text"], beat["shot"]["action"])
+        ]
+    while len(cuts) < spec.cuts:
+        extra = dict(cuts[-1])
+        extra.update(text="", kicker="", framing=_FRAMINGS[len(cuts) % len(_FRAMINGS)])
+        cuts.append(extra)
+    cuts = cuts[: spec.cuts]
+    for c in cuts:
+        c["text"] = _clean(c.get("text", ""))
+        c["kicker"] = _clean(c.get("kicker", ""))[:24]
+        c["who"] = str(c.get("who") or "").strip().lower()[:12]
+        c["focus"] = str(c.get("focus") or beat["shot"]["action"])[:200]
+    if spec.text == "none":
+        for c in cuts:
+            c["text"] = ""
+    elif spec.text == "hook":
+        # The hook beat opens on the hook, word for word.
+        if not cuts[0]["text"] or _norm(cuts[0]["text"]) != _norm(beat["text"]):
+            rest = [c["text"] for c in cuts[1:] if c["text"]]
+            cuts[0]["text"] = beat["text"]
+            if rest and any(_norm(r) in _norm(beat["text"]) for r in rest):
+                for c in cuts[1:]:
+                    c["text"] = ""
+    elif not any(c["text"] for c in cuts) and beat["text"]:
+        cuts[0]["text"] = beat["text"]
+    lines = [c["text"] for c in cuts if c["text"]]
+    if spec.text != "hook" and lines:
+        beat["text"] = " ".join(lines)
+    beat["cuts"] = cuts
 
 
 def _cover_words(hook: str, limit: int = 8) -> str:

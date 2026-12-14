@@ -11,10 +11,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from content_lab_factory.render.camera import MOVES
+from content_lab_factory.render.edit import CAMERAS, TRANSITIONS
 
 ShotRoute = Literal["scene_still", "composite", "background_only"]
 TextRole = Literal["hook", "line", "reveal", "cta", "none"]
+PictureReuse = Literal["new", "previous", "first"]
+Framing = Literal["wide", "medium", "close", "detail"]
 
 
 class ShotSpec(BaseModel):
@@ -31,11 +33,18 @@ class ShotSpec(BaseModel):
         default_factory=list, max_length=4, description="Which cast roles appear"
     )
     action_hint: str = Field(default="", max_length=200, description="What happens / the pose")
-    cameras: list[str] = Field(default_factory=lambda: ["push_in", "handheld"], max_length=7)
+    cameras: list[str] = Field(default_factory=lambda: ["push_in", "handheld"], max_length=9)
+    picture: PictureReuse = Field(
+        default="new",
+        description=(
+            "new: this beat has its own picture; previous: cut again from the previous beat's "
+            "picture (same place, same moment, no extra cost); first: back to the first picture."
+        ),
+    )
 
     @model_validator(mode="after")
     def _cameras(self) -> ShotSpec:
-        self.cameras = [c for c in self.cameras if c in MOVES] or ["push_in"]
+        self.cameras = [c for c in self.cameras if c in CAMERAS] or ["push_in"]
         return self
 
 
@@ -48,22 +57,55 @@ class BeatSpec(BaseModel):
         default="", max_length=200, description="What the on-screen text does here"
     )
     shot: ShotSpec = Field(default_factory=ShotSpec)
+    cuts: int = Field(
+        default=1,
+        ge=1,
+        le=4,
+        description="How many cuts (framings of the picture) this beat is edited into",
+    )
+
+
+class EditSpec(BaseModel):
+    """How the reel is cut: rhythm, transitions, text motion and finishing touches."""
+
+    model_config = ConfigDict(extra="forbid")
+    transitions: list[str] = Field(
+        default_factory=lambda: ["cut", "cut", "punch"],
+        max_length=8,
+        description=f"Picked from in turn for each new cut: {', '.join(TRANSITIONS)}",
+    )
+    caption_motion: Literal["words", "pop", "type", "fade", "none"] = "words"
+    overlays: list[Literal["vignette", "light_leak"]] = Field(
+        default_factory=lambda: ["vignette"], max_length=2
+    )
+    opening: Literal["cut", "dip", "punch"] = "punch"
+
+    @model_validator(mode="after")
+    def _known(self) -> EditSpec:
+        self.transitions = [t for t in self.transitions if t in TRANSITIONS] or ["cut"]
+        return self
 
 
 class TextSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    look: Literal["serif", "sans", "boxed"] = "serif"
+    look: Literal["serif", "sans", "boxed", "note", "chat", "tiktok"] = "tiktok"
     position: Literal["upper", "center", "lower"] = "center"
     size: Literal["s", "m", "l"] = "m"
     case: Literal["as_written", "lower", "upper"] = "as_written"
     max_words_hook: int = Field(default=12, ge=3, le=25)
     max_words_line: int = Field(default=16, ge=3, le=30)
+    kicker: bool = Field(
+        default=False, description="Small label per cut, e.g. a time ('7:42 am') or 'day 3'"
+    )
 
 
 class SoundSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Literal["music", "none"] = "music"
     mood: str = Field(default="soft romantic", max_length=80)
+    style: Literal["", "soft", "lofi", "dreamy", "playful", "cinematic"] = Field(
+        default="", description="Generated music style; empty picks one from the mood"
+    )
     note: str = Field(
         default="", max_length=200, description="e.g. 'swap in a trending sound when posting'"
     )
@@ -90,6 +132,16 @@ class TemplateSpec(BaseModel):
     reel_type: str = Field(min_length=2, max_length=120)
     summary: str = Field(default="", max_length=500)
     hook_style: str = Field(default="", max_length=200)
+    story: list[str] = Field(
+        default_factory=list,
+        max_length=8,
+        description="The story shape in plain words, step by step (what each part must do)",
+    )
+    example: str = Field(
+        default="",
+        max_length=900,
+        description="One finished example script, to show the level of specificity wanted",
+    )
     visual_style: str = Field(default="", max_length=240)
     grade: Literal["", "warm", "golden", "cool", "muted", "film", "night"] = ""
     grain: float = Field(default=0.0, ge=0, le=0.12)
@@ -98,6 +150,7 @@ class TemplateSpec(BaseModel):
     text: TextSpec = Field(default_factory=TextSpec)
     sound: SoundSpec = Field(default_factory=SoundSpec)
     caption: CaptionSpec = Field(default_factory=CaptionSpec)
+    edit: EditSpec = Field(default_factory=EditSpec)
     min_seconds: float = Field(default=6, ge=3, le=90)
     max_seconds: float = Field(default=14, ge=3, le=90)
     avoid: list[str] = Field(

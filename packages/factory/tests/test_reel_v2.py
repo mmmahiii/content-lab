@@ -1,0 +1,141 @@
+"""The story-led reel line: music, framing, captions, the test page and the template mix."""
+
+from __future__ import annotations
+
+import numpy as np
+from PIL import Image
+
+from content_lab_factory.reels.framing import Box, Framings, frame_cuts, heuristic_box
+from content_lab_factory.render.captions import Caption, CaptionTrack
+from content_lab_factory.render.edit import frame_box
+from content_lab_factory.render.music import SAMPLE_RATE, beat_seconds, compose, style_for
+
+
+def test_music_styles_and_length():
+    assert style_for("soft romantic") == "soft"
+    assert style_for("lofi chill") == "lofi"
+    assert style_for("playful upbeat") == "playful"
+    assert style_for("anything else") == "soft"
+    assert abs(beat_seconds("soft") - 60 / 78) < 1e-9
+    out = compose("lofi", 3.0, seed="x")
+    assert out.shape == (3 * SAMPLE_RATE, 2)
+    assert 0.5 < np.max(np.abs(out)) <= 1.0
+    assert np.array_equal(out, compose("lofi", 3.0, seed="x"))  # same reel, same music
+
+
+def test_frame_box_is_reel_shaped_and_inside_the_picture():
+    cx, cy, w, h = frame_box((0.9, 0.9, 1.0, 1.0), (768, 1376))
+    assert abs(w / h - 1080 / 1920) < 1e-6
+    assert w >= 0.5 * 768 - 1e-6  # never so close that the picture goes soft
+    assert cx + w / 2 <= 768 + 1e-6 and cy + h / 2 <= 1376 + 1e-6
+
+
+class _Writer:
+    enabled = True
+    calls = 0
+
+    def structured(self, **kwargs):
+        self.calls += 1
+        return Framings(boxes=[Box(x0=0.1, y0=0.2, x1=0.6, y1=0.5)])
+
+
+def test_framing_asks_once_then_remembers(tmp_path):
+    pic = tmp_path / "p.png"
+    Image.new("RGB", (60, 100)).save(pic)
+    writer = _Writer()
+    wanted = [("wide", "the room"), ("close", "her face")]
+    boxes, fresh, source = frame_cuts(wanted, picture=pic, cache={}, writer=writer, subject="R")
+    assert source == "claude" and boxes[0] == (0, 0, 1, 1) and boxes[1] == (0.1, 0.2, 0.6, 0.5)
+    again, more, source = frame_cuts(wanted, picture=pic, cache=fresh, writer=writer, subject="R")
+    assert again == boxes and not more and source == "remembered" and writer.calls == 1
+    # No key: rules of thumb, hands and cups framed low.
+    plain, _, source = frame_cuts(
+        [("close", "his hands on the mug")], picture=pic, cache={}, writer=None, subject=None
+    )
+    assert source == "rule of thumb" and plain[0] == heuristic_box("detail", "")
+
+
+def test_captions_draw_every_look():
+    caps = [
+        Caption("three things he does", 0, 1, "serif", "words", kicker="01"),
+        Caption("boxed line here", 1, 2, "boxed", "pop"),
+        Caption("are you awake", 2, 3, "chat", "pop", who="her"),
+        Caption("you're on my legs", 3, 4, "chat", "pop", who="him", history=[("her", "hi")]),
+        Caption("a note title", 4, 5, "note", "type", history=[("", "earlier line")]),
+    ]
+    track = CaptionTrack(caps)
+    blank = Image.new("RGBA", (1080, 1920), (0, 0, 0, 255))
+    for t in (0.5, 1.5, 2.5, 3.1, 3.9, 4.6):
+        frame = track.draw(blank.copy(), t)
+        assert frame.getbbox() and frame.convert("L").getextrema()[1] > 0
+
+
+def _set_up_page(factory, image_file):
+    page = factory.pages.create("@lovedripworld")
+    factory.pages._write_dna(page["id"], {"niche": "couples"}, "approved")
+    ref = image_file("ref.png")
+    for name, role in (("Ava", "girlfriend"), ("Leo", "boyfriend")):
+        c = factory.pages.create_character(
+            page["id"], name=name, profile={"role_in_template": role}
+        )
+        factory.pages.add_reference(c["id"], ref)
+        factory.pages.update_character(c["id"], status="approved")
+    return page
+
+
+def test_test_page_borrows_the_world_and_pauses_the_real_page(factory, image_file):
+    real = _set_up_page(factory, image_file)
+    test = factory.pages.ensure_test_page()
+    assert test["handle"] == "@couples.lab" and test["test_page_of"] == "@lovedripworld"
+    assert test["dna_status"] == "approved" and test["template_id"] == "mix"
+    assert len(factory.pages.characters(test["id"])) == 2
+    assert factory.pages.require(real["id"])["status"] == "paused"
+    assert factory.pages.ensure_test_page() is None  # only ever once
+
+
+def test_mix_rotates_through_every_template(factory):
+    ids = factory.line.queue(template_id="mix", count=4, run=False)
+    used = [factory.line.require(i)["template_id"] for i in ids]
+    assert len(set(used)) == 4
+    nxt = factory.line.queue(template_id="mix", count=1, run=False)
+    assert factory.line.require(nxt[0])["template_id"] not in used
+
+
+def test_library_template_makes_a_multi_cut_reel(factory):
+    from content_lab_factory.reels.library import LIBRARY
+
+    spec = dict(LIBRARY)["Then vs now"].model_copy(deep=True)
+    spec.min_seconds, spec.max_seconds = 4, 7
+    t = factory.templates.create(name="Short then vs now", spec=spec)
+    [reel_id] = factory.line.queue(template_id=t["id"], run=False)
+    reel = factory.line.make(reel_id)
+    assert reel["status"] == "ready", reel["error"]
+    beats = reel["recipe"]["beats"]
+    cuts = [c for b in beats for c in b["cuts"]]
+    assert len(cuts) == sum(b.cuts for b in spec.beats)
+    # "then" re-cuts the hook's picture: nothing new is resolved for it.
+    assert beats[1]["parts"] == [] and beats[1]["decisions"][0]["decision"] == "reuse"
+    assert reel["recipe"]["sound"]["generated"] == "music"
+    assert 4 - 0.5 <= reel["qa"]["media"]["duration"] <= 7 + 0.5
+
+
+def test_long_chat_keeps_the_new_message_inside_the_safe_area():
+    long = " ".join(["word"] * 18)
+    history = [("her" if i % 2 else "him", long) for i in range(5)]
+    track = CaptionTrack([Caption(long, 0, 1, "chat", "pop", who="him", history=history)])
+    _cap, sprites, _extra = track.items[0]
+    newest = sprites[-1]
+    assert newest.y + newest.image.height <= 1920 - 520 + 30
+
+
+def test_mirrored_picture_mirrors_its_framing():
+    from content_lab_factory.render.edit import Cut, render_cut_frame
+
+    img = Image.new("RGB", (1000, 1800), (0, 0, 0))
+    img.paste((255, 255, 255), (0, 0, 500, 1800))  # left half white
+    left = (0.0, 0.0, 0.5, 0.5)
+    plain = render_cut_frame(img, Cut(img, 1, left, "locked"), 0)
+    flipped = Image.eval(img, lambda v: v).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    mirrored = render_cut_frame(flipped, Cut(img, 1, left, "locked", transform={"mirror": True}), 0)
+    assert plain.convert("L").getextrema()[1] == 255
+    assert mirrored.convert("L").getpixel((540, 960)) == plain.convert("L").getpixel((540, 960))

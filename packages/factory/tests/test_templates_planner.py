@@ -4,21 +4,46 @@ from types import SimpleNamespace
 
 import pytest
 
+from content_lab_factory.db import dumps
+from content_lab_factory.reels.library import LIBRARY
 from content_lab_factory.reels.planner import PlanContext, draft_plan, police, similarity
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV, TemplateSpec
 from content_lab_factory.reels.templates import TemplateError, draft_from_english
 
 
-def test_starter_template_is_seeded(factory):
+def test_starter_and_library_templates_are_seeded(factory):
     rows = factory.templates.list()
-    assert [r["name"] for r in rows] == ["Soft-luxury couple POV"]
-    spec = factory.templates.spec(rows[0]["id"])
-    assert spec.beats[0].text == "hook" and 7 <= spec.target_seconds <= 13
+    names = {r["name"] for r in rows}
+    assert "Soft-luxury couple POV" in names and "Text thread" in names
+    assert "Quiet secret POV" not in names  # the starter already is that template
+    assert len(rows) == len(LIBRARY)
+    starter = next(r for r in rows if r["name"] == "Soft-luxury couple POV")
+    spec = factory.templates.spec(starter["id"])
+    assert starter["id"] == "TPL_001" and spec.story and spec.beats[0].cuts == 2
+    # Seeding again adds nothing, and a library template the user deleted stays deleted.
+    factory.templates.ensure_starters()
+    assert len(factory.templates.list()) == len(rows)
+
+
+def test_untouched_old_starter_is_upgraded(factory):
+    factory.db.execute(
+        "UPDATE templates SET spec = ? WHERE id = 'TPL_001'", (dumps(SOFT_LUXURY_POV.model_dump()),)
+    )
+    factory.templates.ensure_starters()
+    row = factory.templates.require("TPL_001")
+    assert row["version"] == 2 and row["spec"]["story"]
+
+
+def test_every_library_template_fits_its_own_length():
+    for name, spec in LIBRARY:
+        assert spec.min_seconds <= spec.target_seconds <= spec.max_seconds + 0.5, name
+        assert spec.beats[0].text == "hook" and spec.beats[0].shot.picture == "new", name
+        assert spec.example and spec.story, name
 
 
 def test_template_versions_and_validation(factory):
     t = factory.templates.create(name="Tips", spec=SOFT_LUXURY_POV.model_dump())
-    assert t["id"] == "TPL_002" and t["version"] == 1
+    assert t["id"].startswith("TPL_") and t["version"] == 1
     spec = t["spec"] | {"reel_type": "3 tips"}
     t2 = factory.templates.update(t["id"], spec=spec)
     assert t2["version"] == 2 and t2["spec"]["reel_type"] == "3 tips"
