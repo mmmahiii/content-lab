@@ -264,3 +264,25 @@ def test_places_past_the_starter_set_are_not_bought(config):
     assert len(f.bank.list(kind="scene")) == 3
     assert reel["cost_gbp"] <= 0.10
     f.db.close()
+
+
+def test_stand_ins_never_guide_a_real_picture(config):
+    from content_lab_factory.factory import Factory
+    from content_lab_factory.providers.images import PlaceholderImageProvider
+
+    f = Factory.build(config, image_provider=PlaceholderImageProvider())
+    t = f.templates.create(name="Fast POV", spec=FAST)
+    stand_ins = {
+        f.maker.make(kind="background", description=s, tags={"setting": [s]}, status="approved")[
+            "id"
+        ]
+        for s in ("hotel", "car", "cafe")
+    }
+    f.maker.provider = _paid_provider(0.0336)
+    [reel_id] = f.line.queue(template_id=t["id"], run=False)
+    reel = f.line.make(reel_id)
+    assert reel["status"] == "ready", reel["error"]
+    scenes = f.bank.list(kind="scene")
+    assert scenes
+    assert not any(stand_ins & set(s["provenance"].get("source_asset_ids") or []) for s in scenes)
+    f.db.close()

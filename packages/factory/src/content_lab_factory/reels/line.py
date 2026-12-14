@@ -518,6 +518,10 @@ class ReelLine:
                     )
                 else:
                     bg = self.resolver.resolve(place, chosen=chosen, seed=reel_id)
+                if bg.asset_id and not self.maker.is_placeholder:
+                    flags = self.bank.require(bg.asset_id).get("flags") or []
+                    if "placeholder" in flags:  # its label would be drawn into the real picture
+                        bg.asset_id = None
                 refs = [bg.asset_id] if bg.asset_id else []
                 if bg.asset_id:
                     decisions.append(bg.as_dict())
