@@ -117,3 +117,25 @@ def test_library_template_makes_a_multi_cut_reel(factory):
     assert beats[1]["parts"] == [] and beats[1]["decisions"][0]["decision"] == "reuse"
     assert reel["recipe"]["sound"]["generated"] == "music"
     assert 4 - 0.5 <= reel["qa"]["media"]["duration"] <= 7 + 0.5
+
+
+def test_long_chat_keeps_the_new_message_inside_the_safe_area():
+    long = " ".join(["word"] * 18)
+    history = [("her" if i % 2 else "him", long) for i in range(5)]
+    track = CaptionTrack([Caption(long, 0, 1, "chat", "pop", who="him", history=history)])
+    _cap, sprites, _extra = track.items[0]
+    newest = sprites[-1]
+    assert newest.y + newest.image.height <= 1920 - 520 + 30
+
+
+def test_mirrored_picture_mirrors_its_framing():
+    from content_lab_factory.render.edit import Cut, render_cut_frame
+
+    img = Image.new("RGB", (1000, 1800), (0, 0, 0))
+    img.paste((255, 255, 255), (0, 0, 500, 1800))  # left half white
+    left = (0.0, 0.0, 0.5, 0.5)
+    plain = render_cut_frame(img, Cut(img, 1, left, "locked"), 0)
+    flipped = Image.eval(img, lambda v: v).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    mirrored = render_cut_frame(flipped, Cut(img, 1, left, "locked", transform={"mirror": True}), 0)
+    assert plain.convert("L").getextrema()[1] == 255
+    assert mirrored.convert("L").getpixel((540, 960)) == plain.convert("L").getpixel((540, 960))

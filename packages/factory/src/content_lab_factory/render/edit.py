@@ -132,7 +132,11 @@ def prepare(cut: Cut) -> Image.Image:
 def render_cut_frame(
     img: Image.Image, cut: Cut, t: float, extra_zoom: float = 1.0, shift: float = 0.0
 ) -> Image.Image:
-    cx, cy, w, h = frame_box(cut.box, img.size)
+    box = cut.box
+    if cut.transform.get("mirror"):
+        # Framings were found on the unmirrored picture; mirror them with it.
+        box = (1.0 - box[2], box[1], 1.0 - box[0], box[3])
+    cx, cy, w, h = frame_box(box, img.size)
     zoom, ox, oy, rot = camera(cut.camera, t, cut.duration)
     zoom *= extra_zoom * float(cut.transform.get("crop_zoom") or 1.0)
     w, h = w / zoom, h / zoom

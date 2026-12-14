@@ -273,13 +273,22 @@ class CaptionTrack:
                 extra["note"] = _note_card(cap)
                 extra["cache"] = {}
             elif cap.look == "chat":
-                y = SAFE_TOP + 60
-                for who, msg in cap.history[-4:]:
-                    b = _bubble(msg, _is_mine(who))
-                    x = WIDTH - SAFE_RIGHT - b.width + 30 if _is_mine(who) else SAFE_LEFT - 20
-                    sprites.append(Sprite(b, x, y, -1.0, rise=0))
-                    y += b.height + 8
+                # Keep only as much history as fits above the new message, inside the
+                # safe area (oldest messages scroll off the top, like a real chat).
                 b = _bubble(cap.text, _is_mine(cap.who))
+                room = HEIGHT - SAFE_BOTTOM - (SAFE_TOP + 60) - b.height
+                earlier: list[tuple[str, str, Image.Image]] = []
+                for who, msg in reversed(cap.history[-6:]):
+                    old = _bubble(msg, _is_mine(who))
+                    if old.height + 8 > room:
+                        break
+                    room -= old.height + 8
+                    earlier.insert(0, (who, msg, old))
+                y = SAFE_TOP + 60
+                for who, _msg, old in earlier:
+                    x = WIDTH - SAFE_RIGHT - old.width + 30 if _is_mine(who) else SAFE_LEFT - 20
+                    sprites.append(Sprite(old, x, y, -1.0, rise=0))
+                    y += old.height + 8
                 mine = _is_mine(cap.who)
                 x = WIDTH - SAFE_RIGHT - b.width + 30 if mine else SAFE_LEFT - 20
                 delay = 0.0 if mine else min(0.45, duration * 0.3)
