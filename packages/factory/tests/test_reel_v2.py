@@ -140,7 +140,9 @@ def test_library_template_makes_a_multi_cut_reel(factory):
     assert len(cuts) == sum(b.cuts for b in spec.beats)
     # "then" re-cuts the hook's picture: nothing new is resolved for it.
     assert beats[1]["parts"] == [] and beats[1]["decisions"][0]["decision"] == "reuse"
-    assert reel["recipe"]["sound"]["generated"] == "music"
+    # No computer-made music: without a bank track the reel uses real sounds only.
+    assert reel["recipe"]["sound"]["mode"] == "no music: real sounds only"
+    assert "generated" not in reel["recipe"]["sound"]
     assert 4 - 0.5 <= reel["qa"]["media"]["duration"] <= 7 + 0.5
 
 

@@ -207,7 +207,11 @@ def design(
     style: str,
     beat: float,
     reel_id: str,
+    music_available: bool = True,
 ) -> Design:
+    """``music_available``: a track from the bank fits. Without one there is no music at all
+    (the computer-made music was judged not good enough to use)."""
+
     rng = random.Random(f"sound|{reel_id}")
     total = sum(c.duration for c in cuts)
     mode_spec = template.sound.mode
@@ -228,7 +232,13 @@ def design(
     why.append(f"Heard on screen: {heard_desc}.")
 
     # -- music or not --
-    if mode_spec == "auto" and covered >= 0.5 and not text_led:
+    if not music_available:
+        mode = "asmr"
+        why.append(
+            "No music: only tracks added to the bank are used, and none fits this reel. "
+            "The real sounds carry it."
+        )
+    elif mode_spec == "auto" and covered >= 0.5 and not text_led:
         r = rng.random()
         if wants_none or r < 0.45:
             mode = "asmr"
@@ -362,7 +372,7 @@ def design(
         if last_hit is not None and last_hit > total - 1.6 and rng.random() < 0.35:
             d.button = last_hit
             why.append("The music stops dead on the last hit.")
-        why.append(f"Music: generated '{d.style}' style, kept under the real sounds.")
+        why.append("Music: a track from the bank, kept under the real sounds.")
     elif d.mode == "asmr":
         why.append("Very quiet room air under everything so gaps never sound dead.")
     return d

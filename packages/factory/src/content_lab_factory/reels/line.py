@@ -43,7 +43,7 @@ from content_lab_factory.render.audio import fit_track
 from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.compose import Layer, compose, open_rgb
 from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
-from content_lab_factory.render.music import beat_seconds, generated_music
+from content_lab_factory.render.music import beat_seconds
 from content_lab_factory.render.text import TextStyle, render_text_layer
 from content_lab_factory.sounds import SoundShelf
 from content_lab_factory.spend import SpendBlocked
@@ -858,6 +858,7 @@ class ReelLine:
             reel_id=reel_id,
             work=work,
         )
+        music_path, music = self._music(plan, template, page, reel_id, work, chosen, total)
         design = director.design(
             template=template,
             plan_mood=plan.music_mood,
@@ -870,13 +871,10 @@ class ReelLine:
             style=style,
             beat=beat,
             reel_id=reel_id,
+            music_available=music_path is not None,
         )
-        music_path: Path | None = None
-        music: dict[str, Any] = {}
-        if design.mode in ("music", "music_and_sounds"):
-            music_path, music = self._music(
-                plan, template, page, reel_id, work, chosen, total, style
-            )
+        if design.mode not in ("music", "music_and_sounds"):
+            music_path, music = None, {}
         page_id = page["id"] if page else None
         out, used = director.mix(
             design,
@@ -901,9 +899,9 @@ class ReelLine:
         work: Path,
         chosen: list[str],
         total: float,
-        style: str,
-    ) -> tuple[Path, dict[str, Any]]:
-        """A track from the bank when one fits (your own uploads win), else a generated one."""
+    ) -> tuple[Path | None, dict[str, Any]]:
+        """A music track from the bank when one fits, else none. Computer-made music is never
+        used: it was judged not good enough (2026-12-15)."""
 
         mood = plan.music_mood or template.sound.mood
         res = self.resolver.resolve(
@@ -917,29 +915,20 @@ class ReelLine:
             can_create=False,
             seed=reel_id,
         )
-        if res.asset_id and "weak_match" not in res.flags:
-            asset = self.bank.require(res.asset_id)
-            path = self._path(res.asset_id)
-            section = str(res.transform.get("trim") or "start")
-            out = fit_track(
-                path,
-                total,
-                work / "music.wav",
-                section=section,
-                track_length=asset["attrs"].get("duration"),
-                ffmpeg=self.config.ffmpeg_bin,
-            )
-            return out, {"asset_id": res.asset_id, "section": section, "decision": res.as_dict()}
-        out = generated_music(
-            style, total, work / "music.wav", seed=reel_id, ffmpeg=self.config.ffmpeg_bin
+        if not res.asset_id or "weak_match" in res.flags:
+            return None, {}
+        asset = self.bank.require(res.asset_id)
+        path = self._path(res.asset_id)
+        section = str(res.transform.get("trim") or "start")
+        out = fit_track(
+            path,
+            total,
+            work / "music.wav",
+            section=section,
+            track_length=asset["attrs"].get("duration"),
+            ffmpeg=self.config.ffmpeg_bin,
         )
-        return out, {
-            "generated": "music",
-            "style": style,
-            "bpm": round(60 / beat_seconds(style)),
-            "mood": mood,
-            "decision": res.as_dict(),
-        }
+        return out, {"asset_id": res.asset_id, "section": section, "decision": res.as_dict()}
 
     # ---- the edit ------------------------------------------------------------------------
     def _edit(

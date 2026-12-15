@@ -66,7 +66,7 @@ def test_shelf_makes_a_few_takes_then_reuses(factory):
     assert shelf.get("violin", page_id=None, reel_id="x")[0] is None
 
 
-def _design(template, heard, *, captions=(), mood="", reel_id="r1"):
+def _design(template, heard, *, captions=(), mood="", reel_id="r1", music=True):
     spans = [(i * 2.0, i * 2.0 + 2.0) for i in range(len(heard))]
     cuts = [Cut(IMG, 2.0, transition="whip" if i else "cut") for i in range(len(heard))]
     return director.design(
@@ -81,6 +81,7 @@ def _design(template, heard, *, captions=(), mood="", reel_id="r1"):
         style="playful",
         beat=0.6,
         reel_id=reel_id,
+        music_available=music,
     )
 
 
@@ -187,3 +188,14 @@ def test_page_kind_comes_from_the_dna_niche_only(factory):
     pages._write_dna(cook["id"], {"niche": "easy weeknight recipes", "niche_tags": []}, "approved")
     # The page store and the reel line agree, so a cooking page needs no cast.
     assert pages.niche_of(cook["id"]) == factory.line.page_niche(cook["id"]) == "cooking"
+
+
+def test_no_bank_music_means_no_music_at_all():
+    for tpl in (
+        COOK["3-ingredient dinner"],
+        COOK["Mum's recipe by text"],
+        dict(LIBRARY)["Then vs now"],
+    ):
+        for i in range(10):
+            d = _design(tpl, [["sizzle"], []], reel_id=f"r{i}", music=False)
+            assert d.mode == "asmr" and not d.drops and d.music_in == 0
