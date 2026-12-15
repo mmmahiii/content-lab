@@ -171,3 +171,19 @@ def test_cooking_templates_already_saved_switch_to_auto(factory):
     factory.templates.ensure_starters()
     row = next(t for t in factory.templates.list() if t["name"] == "3-ingredient dinner")
     assert row["spec"]["sound"]["mode"] == "auto"
+
+
+def test_page_kind_comes_from_the_dna_niche_only(factory):
+    pages = factory.pages
+    couple = pages.create("@couple.test", "instagram", daily_target=3)
+    pages._write_dna(
+        couple["id"],
+        {"niche": "couples and relationships", "past_winners": ["our favourite dinner date"]},
+        "approved",
+    )
+    assert pages.niche_of(couple["id"]) == "couples"
+    assert factory.line.page_niche(couple["id"]) == "couples"
+    cook = pages.create("@cook.test", "instagram", daily_target=3)
+    pages._write_dna(cook["id"], {"niche": "easy weeknight recipes", "niche_tags": []}, "approved")
+    # The page store and the reel line agree, so a cooking page needs no cast.
+    assert pages.niche_of(cook["id"]) == factory.line.page_niche(cook["id"]) == "cooking"

@@ -30,7 +30,7 @@ from content_lab_factory.assets.resolve import AssetResolver, Resolution, Slot
 from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.eyes import EyesStore
-from content_lab_factory.pilot.pages import MIX
+from content_lab_factory.pilot.pages import MIX, page_niche
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels import qa
@@ -159,20 +159,9 @@ class ReelLine:
         return ids
 
     def page_niche(self, page_id: str | None) -> str | None:
-        """The page's kind: as set, else read from its Page DNA (food words mean cooking;
-        every other page so far is a couples page)."""
+        """The page's kind (see :func:`pilot.pages.page_niche`)."""
 
-        if not page_id:
-            return None
-        niche = self.db.get_setting(f"page_niche:{page_id}")
-        if niche:
-            return niche
-        row = self.db.one("SELECT dna FROM pages WHERE id = ?", (page_id,))
-        if not row:
-            return None
-        words = json.dumps(row["dna"] or {}).lower()
-        food = ("cook", "recipe", "food", "kitchen", "dinner", "meal", "baking")
-        return "cooking" if any(w in words for w in food) else "couples"
+        return page_niche(self.db, page_id)
 
     def mix_templates(self, page_id: str | None) -> list[str]:
         """Active templates that fit the page's kind (cooking, couples...): its own kind first,

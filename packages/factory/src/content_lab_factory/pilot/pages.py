@@ -30,6 +30,29 @@ PROFILE_FIELDS = (
 
 TEST_HANDLE = "@faceless.kitchen"
 # The development page's identity: written by hand, so it costs nothing to set up.
+_FOOD_WORDS = ("cook", "recipe", "food", "kitchen", "dinner", "meal", "baking")
+
+
+def page_niche(db: Database, page_id: str | None) -> str | None:
+    """The page's kind: as set, else read from its Page DNA's niche line and tags only (food
+    words there mean cooking; every other page so far is a couples page). Captions, past
+    winners and the like are ignored: a couples page can mention a dinner date."""
+
+    if not page_id:
+        return None
+    niche = db.get_setting(f"page_niche:{page_id}")
+    if niche:
+        return str(niche)
+    row = db.one("SELECT dna FROM pages WHERE id = ?", (page_id,))
+    if not row:
+        return None
+    dna = row["dna"] or {}
+    about = " ".join(
+        [str(dna.get("niche") or "")] + [str(t) for t in (dna.get("niche_tags") or [])]
+    ).lower()
+    return "cooking" if any(w in about for w in _FOOD_WORDS) else "couples"
+
+
 KITCHEN_DNA: dict[str, Any] = {
     "niche": "Faceless home cooking: cheap, quick, real dinners, shown with hands and food only",
     "niche_tags": ["cooking", "easy recipes", "budget meals", "dinner ideas", "faceless"],
@@ -122,7 +145,7 @@ class PageStore:
         return self.db.get_setting(f"dev_world:{page_id}") if page_id else None
 
     def niche_of(self, page_id: str | None) -> str | None:
-        return self.db.get_setting(f"page_niche:{page_id}") if page_id else None
+        return page_niche(self.db, page_id)
 
     def is_test_page(self, page_id: str) -> bool:
         return bool(
