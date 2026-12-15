@@ -1,0 +1,173 @@
+"""The sound director: hearing scenes, the sound shelf, music-or-not, and the mix."""
+
+from __future__ import annotations
+
+import wave
+
+import numpy as np
+from PIL import Image
+
+from content_lab_factory.reels import sound as director
+from content_lab_factory.reels.cooking import COOKING_LIBRARY
+from content_lab_factory.reels.library import LIBRARY
+from content_lab_factory.render import foley
+from content_lab_factory.render.captions import Caption
+from content_lab_factory.render.edit import Cut
+from content_lab_factory.sounds import VARIANTS, clean_words, hear_text, pack_sounds
+
+COOK = dict(COOKING_LIBRARY)
+IMG = Image.new("RGB", (8, 8))
+
+
+def test_scene_text_is_heard_as_sound_words():
+    assert hear_text("onions frying in a pan") == ["sizzle"]
+    assert hear_text("a pot of pasta at a rolling boil") == ["boil"]  # not "oil" -> sizzle
+    assert "chop" in hear_text("hands dicing garlic on a board")
+    assert hear_text("the finished plate on the table") == ["clink"]
+    assert hear_text("a quiet kitchen window") == []
+    assert clean_words(["Sizzle", "sizzling oil", "violin", "chop"]) == ["sizzle", "chop"]
+
+
+def test_every_generated_sound_is_clean():
+    for name, recipe in foley.RECIPES.items():
+        x = foley.make(name, "t")
+        assert x.ndim == 2 and x.shape[1] == 2, name
+        assert np.isfinite(x).all() and np.max(np.abs(x)) <= 0.9, name
+        assert len(x) > (foley.SR * 5 if recipe.kind == "bed" else foley.SR * 0.1), name
+    assert not np.array_equal(foley.make("chop", "a"), foley.make("chop", "b"))
+
+
+def test_starter_effects_are_in_the_bank_once(factory):
+    sounds = factory.bank.list(kind="sound", limit=500)
+    assert len(sounds) == len(pack_sounds()) == 42
+    assert all(s["rights"]["licence"] == "CC0-1.0" for s in sounds)
+    from content_lab_factory.sounds import ensure_pack
+
+    assert ensure_pack(factory.bank, factory.db) == 0
+
+
+def test_shelf_makes_a_few_takes_then_reuses(factory):
+    shelf = factory.line.shelf
+    made = []
+    for i in range(VARIANTS + 2):
+        path, rec = shelf.get("sizzle", page_id=None, reel_id=f"r{i}")
+        assert path is not None and path.exists()
+        made.append(rec["decision"])
+        if rec.get("asset_id"):
+            factory.bank.record_usage(
+                asset_id=rec["asset_id"], reel_id=f"r{i}", page_id=None, role="s", decision="reuse"
+            )
+    assert made[:VARIANTS] == ["create"] * VARIANTS
+    assert made[VARIANTS:] == ["reuse", "reuse"]
+    # Shipped effects are found by their words.
+    path, rec = shelf.get("message in", page_id=None, reel_id="x")
+    assert path is not None and rec["decision"] == "reuse"
+    # A word nobody can make or find.
+    assert shelf.get("violin", page_id=None, reel_id="x")[0] is None
+
+
+def _design(template, heard, *, captions=(), mood="", reel_id="r1"):
+    spans = [(i * 2.0, i * 2.0 + 2.0) for i in range(len(heard))]
+    cuts = [Cut(IMG, 2.0, transition="whip" if i else "cut") for i in range(len(heard))]
+    return director.design(
+        template=template,
+        plan_mood=mood,
+        heard=heard,
+        beat_spans=spans,
+        beat_roles=[f"beat {i}" for i in range(len(heard))[:-1]] + ["payoff"],
+        cuts=cuts,
+        cut_starts=[s for s, _e in spans],
+        captions=list(captions),
+        style="playful",
+        beat=0.6,
+        reel_id=reel_id,
+    )
+
+
+def test_cooking_reels_choose_music_or_real_sound():
+    tpl = COOK["3-ingredient dinner"]
+    assert tpl.sound.mode == "auto"
+    heard = [["sizzle"], ["chop"], ["sizzle", "stir"], ["clink"]]
+    modes = {_design(tpl, heard, reel_id=f"r{i}").mode for i in range(30)}
+    assert modes == {"asmr", "music_and_sounds"}  # both happen, chosen per reel
+    asmr = _design(tpl, heard, mood="no music")
+    assert asmr.mode == "asmr" and asmr.room_db is not None
+    chops = [lay for lay in asmr.layers if lay.word == "chop"]
+    assert len(chops) >= 3  # a rhythm, not one hit
+    # Nothing heard: music carries it.
+    assert _design(tpl, [[], [], [], []]).mode == "music"
+
+
+def test_quiet_shot_keeps_the_pan_going_softly():
+    tpl = COOK["3-ingredient dinner"]
+    d = _design(tpl, [["sizzle"], [], ["sizzle"]], mood="no music")
+    beds = [lay for lay in d.layers if lay.word == "sizzle"]
+    assert len(beds) == 3
+    assert beds[1].gain_db < beds[0].gain_db - 6
+
+
+def test_text_reels_get_phone_sounds():
+    chat = COOK["Mum's recipe by text"]
+    caps = [
+        Caption("hi", 0, 2, look="chat", motion="pop", who="me"),
+        Caption("yes", 2, 4, look="chat", motion="pop", who="mum"),
+    ]
+    d = _design(chat, [["simmer"], ["simmer"]], captions=caps)
+    assert d.mode == "music_and_sounds"
+    words = [lay.word for lay in d.layers]
+    assert "message out" in words and "message in" in words
+    notes = COOK["Notes app recipe"]
+    caps = [Caption("tuesday traybake", 0, 2, look="note", motion="type")]
+    d = _design(notes, [[], []], captions=caps)
+    assert any(lay.word == "typing" for lay in d.layers)
+
+
+def test_couples_templates_keep_their_music():
+    tpl = dict(LIBRARY)["Then vs now"]
+    d = _design(tpl, [["rain"], []])
+    assert d.mode == "music_and_sounds"
+    assert director.choose_style(tpl, "", "r1") in (
+        "playful",
+        "lofi",
+        "soft",
+        "cinematic",
+        "dreamy",
+    )
+    # Dreamy is never used under food.
+    assert all(
+        director.choose_style(COOK["Notes app recipe"], "", f"r{i}") != "dreamy" for i in range(20)
+    )
+
+
+def test_mix_is_the_reels_length_and_loudness(factory, tmp_path):
+    tpl = COOK["3-ingredient dinner"]
+    d = _design(tpl, [["sizzle"], ["chop"], ["clink"]], mood="no music")
+    out, used = director.mix(
+        d,
+        total=6.0,
+        shelf=factory.line.shelf,
+        music=None,
+        out=tmp_path / "s.wav",
+        page_id=None,
+        reel_id="r1",
+    )
+    assert out is not None
+    with wave.open(str(out)) as w:
+        assert abs(w.getnframes() / w.getframerate() - 6.0) < 0.05
+    words = {u["word"] for u in used}
+    assert {"sizzle", "chop", "clink", "room"} <= words
+    record = director.describe(d, used, ["planned"] * 3)
+    assert record["mode"] == "no music: real sounds only" and record["why"]
+
+
+def test_cooking_templates_already_saved_switch_to_auto(factory):
+    row = next(t for t in factory.templates.list() if t["name"] == "3-ingredient dinner")
+    spec = dict(row["spec"])
+    spec["sound"] = {**spec["sound"], "mode": "music"}
+    from content_lab_factory.db import dumps
+
+    factory.db.execute("UPDATE templates SET spec = ? WHERE id = ?", (dumps(spec), row["id"]))
+    factory.db.set_setting("cooking_sound_auto", False)
+    factory.templates.ensure_starters()
+    row = next(t for t in factory.templates.list() if t["name"] == "3-ingredient dinner")
+    assert row["spec"]["sound"]["mode"] == "auto"

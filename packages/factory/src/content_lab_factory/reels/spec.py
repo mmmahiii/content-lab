@@ -101,7 +101,11 @@ class TextSpec(BaseModel):
 
 class SoundSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    mode: Literal["music", "none"] = "music"
+    mode: Literal["music", "auto", "none"] = Field(
+        default="music",
+        description="music: always a track; auto: the sound director decides per reel (music, "
+        "or real sounds only when the scenes carry it); none: silent",
+    )
     mood: str = Field(default="soft romantic", max_length=80)
     style: Literal["", "soft", "lofi", "dreamy", "playful", "cinematic"] = Field(
         default="", description="Generated music style; empty picks one from the mood"

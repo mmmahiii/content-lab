@@ -18,7 +18,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
 from content_lab_factory.reels.spec import TemplateSpec
+from content_lab_factory.sounds import WORDS as _SOUND_WORDS
 from content_lab_factory.spend import SpendBlocked
+
+SOUND_WORDS = list(_SOUND_WORDS)
 
 
 class PlannedShot(BaseModel):
@@ -34,6 +37,12 @@ class PlannedShot(BaseModel):
     cast_roles: list[str] = Field(description="Which template cast roles are in the shot")
     action: str = Field(description="What is happening, one sentence, filmable as a still")
     mood_tags: list[str] = Field(description="1-3 mood words")
+    sounds: list[str] = Field(
+        default_factory=list,
+        description="0-3 things you'd HEAR in this shot, from: "
+        + ", ".join(SOUND_WORDS)
+        + " ([] for a still or quiet shot)",
+    )
     camera: str = Field(description="One camera move from the beat's allowed list")
 
 
@@ -80,7 +89,10 @@ class ReelPlan(BaseModel):
     pinned_comment: str
     alt_text: str = Field(description="Accessible description of what the reel shows")
     cover_text: str = Field(description="the cover text: usually the hook itself, at most 8 words")
-    music_mood: str
+    music_mood: str = Field(
+        description="The music's mood in 1-3 words, or 'no music' when the shots' own sounds "
+        "(sizzling, chopping) should carry the reel"
+    )
     posting_note: str = Field(description="When/how to post it, one sentence")
 
 

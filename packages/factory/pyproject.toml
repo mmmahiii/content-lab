@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Content Lab factory service: asset bank, spend cap, reel templates, assembly and the pilot page"
 authors = ["Content Lab"]
 packages = [{ include = "content_lab_factory", from = "src" }]
-include = ["src/content_lab_factory/fonts/*.ttf"]
+include = ["src/content_lab_factory/fonts/*.ttf", "src/content_lab_factory/sounds/sfx_kit/*"]
 
 [tool.poetry.dependencies]
 python = "^3.11"

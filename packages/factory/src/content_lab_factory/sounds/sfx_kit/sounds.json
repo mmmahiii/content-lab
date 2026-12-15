@@ -1,0 +1,1099 @@
+{
+ "source": "SFX Kit by Wyzowl v1.0.0 (https://github.com/wyzowl/sfx-kit)",
+ "license": "CC0-1.0",
+ "sounds": [
+  {
+   "id": "foley-card-touch",
+   "name": "Card touch",
+   "category": "foley",
+   "description": "A stiff card set down: a short, crisp tack.",
+   "use_for": [
+    "Cards dealt or placed",
+    "Business or credit cards",
+    "Tickets and labels",
+    "Something being touched, tapped or set down"
+   ],
+   "avoid_for": [
+    "Long movements (use slide)"
+   ],
+   "tags": [
+    "foley",
+    "card",
+    "touch",
+    "material",
+    "natural"
+   ],
+   "duration": 0.05,
+   "sync_at": 0.01,
+   "lufs": -24
+  },
+  {
+   "id": "foley-glass-touch",
+   "name": "Glass touch",
+   "category": "foley",
+   "description": "A glass clink that rings out.",
+   "use_for": [
+    "Glasses and bottles",
+    "Glass screens and panels",
+    "A toast or a clink of success",
+    "Something being touched, tapped or set down"
+   ],
+   "avoid_for": [
+    "Long movements (use slide)",
+    "Rapid repeats: it rings"
+   ],
+   "tags": [
+    "foley",
+    "glass",
+    "touch",
+    "material",
+    "natural"
+   ],
+   "duration": 0.47,
+   "sync_at": 0.011,
+   "lufs": -24
+  },
+  {
+   "id": "foley-paper-touch",
+   "name": "Paper touch",
+   "category": "foley",
+   "description": "A sheet of paper handled: a quick crinkle and rustle.",
+   "use_for": [
+    "Documents, letters and invoices appearing",
+    "Pages turning or notes being handled",
+    "Paperwork and forms",
+    "Something being touched, tapped or set down"
+   ],
+   "avoid_for": [
+    "Long movements (use slide)"
+   ],
+   "tags": [
+    "foley",
+    "paper",
+    "touch",
+    "material",
+    "natural"
+   ],
+   "duration": 0.31,
+   "sync_at": 0.022,
+   "lufs": -24
+  },
+  {
+   "id": "foley-wood-touch",
+   "name": "Wood touch",
+   "category": "foley",
+   "description": "A knuckle knock on wood.",
+   "use_for": [
+    "Wooden objects and furniture",
+    "Knocking on a surface",
+    "Natural, crafted products",
+    "Something being touched, tapped or set down"
+   ],
+   "avoid_for": [
+    "Long movements (use slide)"
+   ],
+   "tags": [
+    "foley",
+    "wood",
+    "touch",
+    "material",
+    "natural"
+   ],
+   "duration": 0.128,
+   "sync_at": 0.012,
+   "lufs": -24
+  },
+  {
+   "id": "impact-light-firm",
+   "name": "Impact, light, on a firm surface",
+   "category": "impacts",
+   "description": "A light wooden tap: a small object set down on a table.",
+   "use_for": [
+    "Small elements landing or snapping into place",
+    "Icons dropping into a grid",
+    "Labels and tags settling",
+    "Natural, everyday landings"
+   ],
+   "avoid_for": [
+    "Big, heavy moves"
+   ],
+   "tags": [
+    "impact",
+    "hit",
+    "land",
+    "drop",
+    "knock",
+    "light",
+    "natural"
+   ],
+   "duration": 0.099,
+   "sync_at": 0.011,
+   "lufs": -25
+  },
+  {
+   "id": "impact-medium-firm",
+   "name": "Impact, medium, on a firm surface",
+   "category": "impacts",
+   "description": "A solid knock: a medium-sized object landing on wood.",
+   "use_for": [
+    "Cards and panels landing",
+    "Objects dropping into frame",
+    "A title setting into place",
+    "Natural, everyday landings"
+   ],
+   "avoid_for": [
+    "Tiny details"
+   ],
+   "tags": [
+    "impact",
+    "hit",
+    "land",
+    "drop",
+    "knock",
+    "medium",
+    "natural"
+   ],
+   "duration": 0.175,
+   "sync_at": 0.012,
+   "lufs": -22
+  },
+  {
+   "id": "keyboard-return-soft",
+   "name": "Return key, soft",
+   "category": "keyboard",
+   "description": "A soft press of the Return key, a little fuller than a letter.",
+   "use_for": [
+    "Pressing Enter to send, submit or search",
+    "The end of a typed line",
+    "A decisive keyboard moment"
+   ],
+   "avoid_for": [
+    "Long runs of typing (use a typing run)"
+   ],
+   "tags": [
+    "keyboard",
+    "typing",
+    "key",
+    "return",
+    "soft",
+    "natural"
+   ],
+   "duration": 0.106,
+   "sync_at": 0.009,
+   "lufs": -30
+  },
+  {
+   "id": "keyboard-typing-quick-long",
+   "name": "Typing, quick, long",
+   "category": "keyboard",
+   "description": "Quick typing for a full line of text.",
+   "use_for": [
+    "Text being typed into a field or document",
+    "Typing that lasts about 3.1 seconds",
+    "Fast, confident typing: search boxes, chat"
+   ],
+   "avoid_for": [
+    "Text that appears all at once (use a single key or nothing)",
+    "Typing much longer than the run: loop a medium run instead of stretching it"
+   ],
+   "tags": [
+    "keyboard",
+    "typing",
+    "key",
+    "quick",
+    "long",
+    "natural"
+   ],
+   "duration": 3.152,
+   "sync_at": 0,
+   "lufs": -27
+  },
+  {
+   "id": "keyboard-typing-quick-medium",
+   "name": "Typing, quick, medium",
+   "category": "keyboard",
+   "description": "Quick, fluent typing, about a short phrase.",
+   "use_for": [
+    "Text being typed into a field or document",
+    "Typing that lasts about 1.6 seconds",
+    "Fast, confident typing: search boxes, chat"
+   ],
+   "avoid_for": [
+    "Text that appears all at once (use a single key or nothing)",
+    "Typing much longer than the run: loop a medium run instead of stretching it"
+   ],
+   "tags": [
+    "keyboard",
+    "typing",
+    "key",
+    "quick",
+    "medium",
+    "natural"
+   ],
+   "duration": 1.656,
+   "sync_at": 0,
+   "lufs": -27
+  },
+  {
+   "id": "keyboard-typing-quick-short",
+   "name": "Typing, quick, short",
+   "category": "keyboard",
+   "description": "A quick burst of typing: a word or two.",
+   "use_for": [
+    "Text being typed into a field or document",
+    "Typing that lasts about 0.75 seconds",
+    "Fast, confident typing: search boxes, chat"
+   ],
+   "avoid_for": [
+    "Text that appears all at once (use a single key or nothing)",
+    "Typing much longer than the run: loop a medium run instead of stretching it"
+   ],
+   "tags": [
+    "keyboard",
+    "typing",
+    "key",
+    "quick",
+    "short",
+    "natural"
+   ],
+   "duration": 0.73,
+   "sync_at": 0,
+   "lufs": -27
+  },
+  {
+   "id": "keyboard-typing-steady-medium",
+   "name": "Typing, steady, medium",
+   "category": "keyboard",
+   "description": "Steady typing, about a short phrase.",
+   "use_for": [
+    "Text being typed into a field or document",
+    "Typing that lasts about 1.6 seconds",
+    "Calm, deliberate typing: forms, documents"
+   ],
+   "avoid_for": [
+    "Text that appears all at once (use a single key or nothing)",
+    "Typing much longer than the run: loop a medium run instead of stretching it"
+   ],
+   "tags": [
+    "keyboard",
+    "typing",
+    "key",
+    "steady",
+    "medium",
+    "natural"
+   ],
+   "duration": 1.532,
+   "sync_at": 0,
+   "lufs": -27
+  },
+  {
+   "id": "notification-message-in-clear",
+   "name": "Message arriving, clear",
+   "category": "notifications",
+   "description": "A bubble and a bright ping: a message arrives.",
+   "use_for": [
+    "A message or email arriving",
+    "A chat bubble appearing",
+    "A new notification on a phone"
+   ],
+   "avoid_for": [
+    "Sending (use message out)",
+    "Quiet, delicate scenes (use soft)"
+   ],
+   "tags": [
+    "notification",
+    "message in",
+    "clear",
+    "ui",
+    "tone",
+    "chime",
+    "natural"
+   ],
+   "duration": 0.607,
+   "sync_at": 0.041,
+   "lufs": -21
+  },
+  {
+   "id": "notification-message-in-soft",
+   "name": "Message arriving, soft",
+   "category": "notifications",
+   "description": "A little bubble and a warm note: a new message.",
+   "use_for": [
+    "A message or email arriving",
+    "A chat bubble appearing",
+    "A new notification on a phone"
+   ],
+   "avoid_for": [
+    "Sending (use message out)",
+    "Moments that must cut through loud music (use clear)"
+   ],
+   "tags": [
+    "notification",
+    "message in",
+    "soft",
+    "ui",
+    "tone",
+    "marimba",
+    "natural"
+   ],
+   "duration": 0.423,
+   "sync_at": 0.046,
+   "lufs": -24
+  },
+  {
+   "id": "notification-message-out-soft",
+   "name": "Message sent, soft",
+   "category": "notifications",
+   "description": "A soft puff of air with a small note: sent.",
+   "use_for": [
+    "A message or email being sent",
+    "Sharing or posting",
+    "Something flying off to someone"
+   ],
+   "avoid_for": [
+    "Receiving (use message in)",
+    "Moments that must cut through loud music (use clear)"
+   ],
+   "tags": [
+    "notification",
+    "message out",
+    "soft",
+    "ui",
+    "tone",
+    "marimba",
+    "natural"
+   ],
+   "duration": 0.283,
+   "sync_at": 0.061,
+   "lufs": -24
+  },
+  {
+   "id": "notification-success-soft",
+   "name": "Success, soft",
+   "category": "notifications",
+   "description": "A warm, rising three-note marimba arpeggio: done.",
+   "use_for": [
+    "A task completed or a form submitted",
+    "A tick or checkmark appearing",
+    "Goals reached, positive results"
+   ],
+   "avoid_for": [
+    "Errors or warnings",
+    "Moments that must cut through loud music (use clear)"
+   ],
+   "tags": [
+    "notification",
+    "success",
+    "soft",
+    "ui",
+    "tone",
+    "marimba",
+    "natural"
+   ],
+   "duration": 0.53,
+   "sync_at": 0,
+   "lufs": -24
+  },
+  {
+   "id": "notification-success-sparkle",
+   "name": "Success, sparkle",
+   "category": "notifications",
+   "description": "A quick kalimba arpeggio up an octave, with a few glints: delight.",
+   "use_for": [
+    "A task done, a goal reached, a right answer",
+    "A tick, a badge or a reward appearing",
+    "Positive results and progress"
+   ],
+   "avoid_for": [
+    "Errors and warnings"
+   ],
+   "tags": [
+    "notification",
+    "success",
+    "correct",
+    "sparkle",
+    "ui",
+    "tone",
+    "natural"
+   ],
+   "duration": 0.632,
+   "sync_at": 0,
+   "lufs": -22.5
+  },
+  {
+   "id": "notification-success-warm",
+   "name": "Success, warm",
+   "category": "notifications",
+   "description": "A soft, rolled marimba chord: quietly done.",
+   "use_for": [
+    "A task done, a goal reached, a right answer",
+    "A tick, a badge or a reward appearing",
+    "Positive results and progress"
+   ],
+   "avoid_for": [
+    "Errors and warnings"
+   ],
+   "tags": [
+    "notification",
+    "success",
+    "correct",
+    "warm",
+    "ui",
+    "tone",
+    "natural"
+   ],
+   "duration": 0.68,
+   "sync_at": 0,
+   "lufs": -22.5
+  },
+  {
+   "id": "phone-vibrate-hand",
+   "name": "Phone vibrating in the hand",
+   "category": "phone",
+   "description": "A phone buzzing once in the hand.",
+   "use_for": [
+    "A quick alert on a phone in hand",
+    "Haptic feedback in an app demo",
+    "A reminder"
+   ],
+   "avoid_for": [
+    "Scenes with no phone in them: a buzz reads as a phone"
+   ],
+   "tags": [
+    "phone",
+    "mobile",
+    "call",
+    "vibrate hand",
+    "vibration",
+    "buzz",
+    "natural"
+   ],
+   "duration": 0.344,
+   "sync_at": 0,
+   "lufs": -27
+  },
+  {
+   "id": "phone-vibrate-table",
+   "name": "Phone vibrating on a table",
+   "category": "phone",
+   "description": "A phone vibrating on a table, twice: a buzzing rattle.",
+   "use_for": [
+    "A message or call arriving on a phone",
+    "Notifications piling up",
+    "A phone on a desk in a scene"
+   ],
+   "avoid_for": [
+    "Scenes with no phone in them: a buzz reads as a phone"
+   ],
+   "tags": [
+    "phone",
+    "mobile",
+    "call",
+    "vibrate table",
+    "vibration",
+    "buzz",
+    "natural"
+   ],
+   "duration": 1.116,
+   "sync_at": 0,
+   "lufs": -24
+  },
+  {
+   "id": "pop-medium-bubble",
+   "name": "Bubble pop, medium",
+   "category": "pops",
+   "description": "A clean bubble plip with a small one after it.",
+   "use_for": [
+    "Playful appear moments",
+    "Chat bubbles and messages appearing",
+    "Light, friendly reveals",
+    "Cards, buttons and labels"
+   ],
+   "avoid_for": [
+    "Serious or corporate moments"
+   ],
+   "tags": [
+    "pop",
+    "bubble",
+    "medium",
+    "natural"
+   ],
+   "duration": 0.126,
+   "sync_at": 0.011,
+   "lufs": -22.5
+  },
+  {
+   "id": "pop-medium-in",
+   "name": "Pop in, medium",
+   "category": "pops",
+   "description": "A round, friendly pop that lifts into place.",
+   "use_for": [
+    "Elements appearing or scaling up into view",
+    "Icons, badges and stickers popping in",
+    "Points on a chart appearing",
+    "Cards, buttons and labels"
+   ],
+   "avoid_for": [
+    "Things leaving the screen (use pop out)"
+   ],
+   "tags": [
+    "pop",
+    "appear",
+    "medium",
+    "natural"
+   ],
+   "duration": 0.06,
+   "sync_at": 0.011,
+   "lufs": -22.5
+  },
+  {
+   "id": "pop-small-bubble",
+   "name": "Bubble pop, small",
+   "category": "pops",
+   "description": "A tiny water-bubble blip, light and quick.",
+   "use_for": [
+    "Playful appear moments",
+    "Chat bubbles and messages appearing",
+    "Light, friendly reveals",
+    "Small elements: dots, icons, badges"
+   ],
+   "avoid_for": [
+    "Serious or corporate moments",
+    "Big shapes"
+   ],
+   "tags": [
+    "pop",
+    "bubble",
+    "small",
+    "natural"
+   ],
+   "duration": 0.081,
+   "sync_at": 0.01,
+   "lufs": -25
+  },
+  {
+   "id": "pop-small-in",
+   "name": "Pop in, small",
+   "category": "pops",
+   "description": "A tiny, bright pop that lifts as it appears.",
+   "use_for": [
+    "Elements appearing or scaling up into view",
+    "Icons, badges and stickers popping in",
+    "Points on a chart appearing",
+    "Small elements: dots, icons, badges"
+   ],
+   "avoid_for": [
+    "Things leaving the screen (use pop out)",
+    "Big shapes"
+   ],
+   "tags": [
+    "pop",
+    "appear",
+    "small",
+    "natural"
+   ],
+   "duration": 0.04,
+   "sync_at": 0.01,
+   "lufs": -25
+  },
+  {
+   "id": "props-drip",
+   "name": "Drips",
+   "category": "everyday-props",
+   "description": "Water dripping into a basin: plink, plink.",
+   "use_for": [
+    "A leak, a drip, waste",
+    "Water, plumbing and saving water",
+    "Time passing slowly"
+   ],
+   "avoid_for": [
+    "Abstract ideas better shown with a UI or motion sound"
+   ],
+   "tags": [
+    "props",
+    "objects",
+    "foley",
+    "drip",
+    "water",
+    "natural"
+   ],
+   "duration": 1.417,
+   "sync_at": 0,
+   "lufs": -26
+  },
+  {
+   "id": "props-page-turn",
+   "name": "Page turn",
+   "category": "everyday-props",
+   "description": "A page turning: lifted at the corner, swung over and falling flat.",
+   "use_for": [
+    "Turning to the next page or chapter",
+    "Reports, documents and guides",
+    "Moving on to the next step"
+   ],
+   "avoid_for": [
+    "Abstract ideas better shown with a UI or motion sound"
+   ],
+   "tags": [
+    "props",
+    "objects",
+    "foley",
+    "page turn",
+    "natural"
+   ],
+   "duration": 0.54,
+   "sync_at": 0,
+   "lufs": -26
+  },
+  {
+   "id": "props-splash",
+   "name": "Splash",
+   "category": "everyday-props",
+   "description": "Something dropping into water: a plop, a splash and drops falling back.",
+   "use_for": [
+    "Something dropping into water",
+    "Diving in, taking the plunge",
+    "Drinks, water and cleaning"
+   ],
+   "avoid_for": [
+    "Abstract ideas better shown with a UI or motion sound"
+   ],
+   "tags": [
+    "props",
+    "objects",
+    "foley",
+    "splash",
+    "water",
+    "natural"
+   ],
+   "duration": 0.673,
+   "sync_at": 0.013,
+   "lufs": -23
+  },
+  {
+   "id": "shimmer-medium-soft",
+   "name": "Shimmer, medium, soft",
+   "category": "shimmers",
+   "description": "A shimmer: a few soft, glassy glints that ring out gently.",
+   "use_for": [
+    "Gentle highlights: a feature, a benefit, a tick",
+    "Elements lighting up or being highlighted",
+    "A quick highlight"
+   ],
+   "avoid_for": [
+    "Negative or serious moments"
+   ],
+   "tags": [
+    "shimmer",
+    "sparkle",
+    "glint",
+    "reveal",
+    "magic",
+    "soft",
+    "medium",
+    "natural"
+   ],
+   "duration": 1.13,
+   "sync_at": 0.011,
+   "lufs": -25
+  },
+  {
+   "id": "shimmer-short-soft",
+   "name": "Shimmer, short, soft",
+   "category": "shimmers",
+   "description": "A short shimmer: a few soft, glassy glints that ring out gently.",
+   "use_for": [
+    "Gentle highlights: a feature, a benefit, a tick",
+    "Elements lighting up or being highlighted",
+    "A quick highlight"
+   ],
+   "avoid_for": [
+    "Negative or serious moments"
+   ],
+   "tags": [
+    "shimmer",
+    "sparkle",
+    "glint",
+    "reveal",
+    "magic",
+    "soft",
+    "short",
+    "natural"
+   ],
+   "duration": 0.478,
+   "sync_at": 0.012,
+   "lufs": -25
+  },
+  {
+   "id": "swish-medium",
+   "name": "Swish, medium",
+   "category": "swishes-and-zips",
+   "description": "A quick, clean swish through the air, with a little whistle.",
+   "use_for": [
+    "Text, icons or arrows flicked into place",
+    "Quick cuts, wipes and whip transitions",
+    "A line or pointer sweeping across"
+   ],
+   "avoid_for": [
+    "Slow, calm moves (use a whoosh)"
+   ],
+   "tags": [
+    "swish",
+    "movement",
+    "air",
+    "quick",
+    "medium",
+    "natural"
+   ],
+   "duration": 0.201,
+   "sync_at": 0.076,
+   "lufs": -21
+  },
+  {
+   "id": "swish-soft",
+   "name": "Swish, soft",
+   "category": "swishes-and-zips",
+   "description": "A soft, thin swish: something light flicked past.",
+   "use_for": [
+    "Text, icons or arrows flicked into place",
+    "Quick cuts, wipes and whip transitions",
+    "A line or pointer sweeping across"
+   ],
+   "avoid_for": [
+    "Big, heavy moves (use a whoosh)"
+   ],
+   "tags": [
+    "swish",
+    "movement",
+    "air",
+    "quick",
+    "soft",
+    "natural"
+   ],
+   "duration": 0.223,
+   "sync_at": 0.085,
+   "lufs": -24
+  },
+  {
+   "id": "time-stopwatch",
+   "name": "Stopwatch",
+   "category": "time",
+   "description": "A stopwatch: a click to start, fine ticking, a click to stop.",
+   "use_for": [
+    "Timing something: speed, records, races",
+    "How long something takes",
+    "Quick results"
+   ],
+   "avoid_for": [
+    "Moments that need no sense of time"
+   ],
+   "tags": [
+    "time",
+    "clock",
+    "stopwatch",
+    "natural"
+   ],
+   "duration": 1.628,
+   "sync_at": 0,
+   "lufs": -26
+  },
+  {
+   "id": "time-timer",
+   "name": "Timer done",
+   "category": "time",
+   "description": "A timer finishing: a click and a bright ting-ting.",
+   "use_for": [
+    "Time's up, done, ready",
+    "Cooking and processes finishing",
+    "A task complete"
+   ],
+   "avoid_for": [
+    "Moments that need no sense of time"
+   ],
+   "tags": [
+    "time",
+    "clock",
+    "timer",
+    "natural"
+   ],
+   "duration": 1.102,
+   "sync_at": 0.139,
+   "lufs": -22
+  },
+  {
+   "id": "tone-ding-high",
+   "name": "Ding, high",
+   "category": "tones",
+   "description": "A small bell's clear ding (E, high).",
+   "use_for": [
+    "Highlighting a key point, a feature or a benefit",
+    "A tick, an answer or a result appearing",
+    "An idea: the lightbulb moment"
+   ],
+   "avoid_for": [
+    "Errors or warnings"
+   ],
+   "tags": [
+    "tone",
+    "ding",
+    "bell",
+    "high",
+    "note",
+    "musical",
+    "natural"
+   ],
+   "duration": 0.812,
+   "sync_at": 0,
+   "lufs": -23
+  },
+  {
+   "id": "tone-ding-mid",
+   "name": "Ding, middle",
+   "category": "tones",
+   "description": "A small bell's clear ding (C, middle).",
+   "use_for": [
+    "Highlighting a key point, a feature or a benefit",
+    "A tick, an answer or a result appearing",
+    "An idea: the lightbulb moment"
+   ],
+   "avoid_for": [
+    "Errors or warnings"
+   ],
+   "tags": [
+    "tone",
+    "ding",
+    "bell",
+    "mid",
+    "note",
+    "musical",
+    "natural"
+   ],
+   "duration": 1.064,
+   "sync_at": 0,
+   "lufs": -23
+  },
+  {
+   "id": "whoosh-fast-medium",
+   "name": "Whoosh, fast and medium",
+   "category": "whooshes",
+   "description": "A quick, clean swish of air with a defined middle.",
+   "use_for": [
+    "Cards flicking in or out",
+    "Carousel and tab swipes",
+    "Menus and drawers opening",
+    "Quick text slides"
+   ],
+   "avoid_for": [
+    "Very subtle micro-interactions (use soft)",
+    "Slow, calm moves"
+   ],
+   "tags": [
+    "whoosh",
+    "swish",
+    "transition",
+    "movement",
+    "air",
+    "natural",
+    "quick",
+    "balanced"
+   ],
+   "duration": 0.252,
+   "sync_at": 0.096,
+   "lufs": -20.5
+  },
+  {
+   "id": "whoosh-fast-soft",
+   "name": "Whoosh, fast and soft",
+   "category": "whooshes",
+   "description": "A quick, gentle puff of air with a soft edge and no weight.",
+   "use_for": [
+    "Small icons or text sliding in",
+    "A line of text changing",
+    "Tooltips, chips and small UI panels moving",
+    "List items arriving one after another (at a lower gain)"
+   ],
+   "avoid_for": [
+    "Heavy objects",
+    "Big scene changes"
+   ],
+   "tags": [
+    "whoosh",
+    "swish",
+    "transition",
+    "movement",
+    "air",
+    "natural",
+    "quick",
+    "subtle"
+   ],
+   "duration": 0.25,
+   "sync_at": 0.099,
+   "lufs": -24
+  },
+  {
+   "id": "whoosh-medium-medium",
+   "name": "Whoosh, medium and medium",
+   "category": "whooshes",
+   "description": "A balanced swish of air: a clear rise, a defined peak and a smooth fade.",
+   "use_for": [
+    "Standard scene transitions",
+    "Cards and screens sliding across",
+    "A device moving into frame",
+    "Titles moving into place"
+   ],
+   "avoid_for": [
+    "Tiny UI details",
+    "Very slow moves"
+   ],
+   "tags": [
+    "whoosh",
+    "swish",
+    "transition",
+    "movement",
+    "air",
+    "natural",
+    "standard",
+    "balanced"
+   ],
+   "duration": 0.517,
+   "sync_at": 0.209,
+   "lufs": -20.5
+  },
+  {
+   "id": "whoosh-medium-soft",
+   "name": "Whoosh, medium and soft",
+   "category": "whooshes",
+   "description": "A smooth, gentle sweep of air that rises and fades without an edge.",
+   "use_for": [
+    "Panels sliding in",
+    "Gentle card reveals",
+    "Backgrounds shifting",
+    "Calm transitions between explainer scenes"
+   ],
+   "avoid_for": [
+    "Snappy, quick moves",
+    "Energetic edits"
+   ],
+   "tags": [
+    "whoosh",
+    "swish",
+    "transition",
+    "movement",
+    "air",
+    "natural",
+    "standard",
+    "subtle"
+   ],
+   "duration": 0.543,
+   "sync_at": 0.229,
+   "lufs": -24
+  },
+  {
+   "id": "whoosh-slow-soft",
+   "name": "Whoosh, slow and soft",
+   "category": "whooshes",
+   "description": "A long, soft breath of air drifting past.",
+   "use_for": [
+    "Slow camera drifts",
+    "Large shapes moving gently",
+    "Soft moves between calm scenes"
+   ],
+   "avoid_for": [
+    "Quick moves",
+    "Anything that needs energy"
+   ],
+   "tags": [
+    "whoosh",
+    "swish",
+    "transition",
+    "movement",
+    "air",
+    "natural",
+    "slow",
+    "subtle"
+   ],
+   "duration": 1.049,
+   "sync_at": 0.452,
+   "lufs": -24
+  },
+  {
+   "id": "writing-pen-write",
+   "name": "Pen writing",
+   "category": "writing-and-drawing",
+   "description": "A pen on paper, writing a word or two.",
+   "use_for": [
+    "Handwritten words appearing",
+    "Whiteboard and hand-drawn explainers",
+    "Notes, signatures and labels being written"
+   ],
+   "avoid_for": [
+    "Typed text (use keyboard)",
+    "Loud moments: it's a quiet, close sound"
+   ],
+   "tags": [
+    "writing",
+    "drawing",
+    "pen",
+    "write",
+    "handwriting",
+    "natural"
+   ],
+   "duration": 1.328,
+   "sync_at": 0,
+   "lufs": -27
+  },
+  {
+   "id": "writing-pencil-write",
+   "name": "Pencil writing",
+   "category": "writing-and-drawing",
+   "description": "A pencil on paper, writing a word or two.",
+   "use_for": [
+    "Handwritten words appearing",
+    "Whiteboard and hand-drawn explainers",
+    "Notes, signatures and labels being written"
+   ],
+   "avoid_for": [
+    "Typed text (use keyboard)",
+    "Loud moments: it's a quiet, close sound"
+   ],
+   "tags": [
+    "writing",
+    "drawing",
+    "pencil",
+    "write",
+    "handwriting",
+    "natural"
+   ],
+   "duration": 1.191,
+   "sync_at": 0,
+   "lufs": -26
+  },
+  {
+   "id": "zip-in-soft",
+   "name": "Zip in, soft",
+   "category": "swishes-and-zips",
+   "description": "Something small zipping gently into place.",
+   "use_for": [
+    "Icons, labels or badges zipping in and stopping",
+    "A line drawing to its end",
+    "Arrows reaching a target (add a light impact)"
+   ],
+   "avoid_for": [
+    "Big, heavy moves (use a whoosh)",
+    "Things leaving (use zip out)"
+   ],
+   "tags": [
+    "zip",
+    "movement",
+    "air",
+    "quick",
+    "zip in",
+    "soft",
+    "natural"
+   ],
+   "duration": 0.414,
+   "sync_at": 0.294,
+   "lufs": -24
+  }
+ ]
+}

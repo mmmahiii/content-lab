@@ -77,6 +77,17 @@ class TemplateStore:
                         "UPDATE templates SET spec = ? WHERE id = ?", (dumps(spec), row["id"])
                     )
             self.db.set_setting("niche_tagged", True)
+        if not self.db.get_setting("cooking_sound_auto"):
+            # Cooking reels let the sound director choose music or real kitchen sound.
+            for row in self.list():
+                spec = dict(row["spec"] or {})
+                sound = dict(spec.get("sound") or {})
+                if spec.get("niche") == "cooking" and sound.get("mode", "music") == "music":
+                    spec["sound"] = {**sound, "mode": "auto"}
+                    self.db.execute(
+                        "UPDATE templates SET spec = ? WHERE id = ?", (dumps(spec), row["id"])
+                    )
+            self.db.set_setting("cooking_sound_auto", True)
         added = set(self.db.get_setting("library_templates_added", []) or [])
         names = {row["name"] for row in self.list()}
         if STARTER_NAME in names:

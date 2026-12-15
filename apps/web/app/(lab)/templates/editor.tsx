@@ -434,7 +434,8 @@ export function TemplateEditor({
                   value={spec.sound.mode}
                   onChange={(v) => set('sound', { ...spec.sound, mode: v })}
                   options={[
-                    ['music', 'Music'],
+                    ['auto', 'Fits each scene'],
+                    ['music', 'Always music'],
                     ['none', 'Silent'],
                   ]}
                 />

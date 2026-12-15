@@ -34,6 +34,7 @@ from content_lab_factory.pilot.pages import MIX
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels import qa
+from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.framing import frame_cuts
 from content_lab_factory.reels.planner import Finding, PlanContext, ReelPlan, plan_reel, police
 from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
@@ -42,8 +43,9 @@ from content_lab_factory.render.audio import fit_track
 from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.compose import Layer, compose, open_rgb
 from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
-from content_lab_factory.render.music import beat_seconds, generated_music, style_for
+from content_lab_factory.render.music import beat_seconds, generated_music
 from content_lab_factory.render.text import TextStyle, render_text_layer
+from content_lab_factory.sounds import SoundShelf
 from content_lab_factory.spend import SpendBlocked
 
 REEL_STATUSES = (
@@ -124,6 +126,7 @@ class ReelLine:
         self.maker = maker
         self.writer = writer
         self.templates = templates
+        self.shelf = SoundShelf(bank, resolver, ffmpeg=config.ffmpeg_bin)
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="reel-line")
         self._lock = threading.Lock()
 
@@ -291,14 +294,26 @@ class ReelLine:
         hook_asset = self._hook_asset(plan, page, reel_id)
         with tempfile.TemporaryDirectory(prefix="reel-") as tmp:
             work = Path(tmp)
-            music_style = template.sound.style or style_for(plan.music_mood or template.sound.mood)
+            music_style = director.choose_style(template, plan.music_mood, reel_id)
             beat = beat_seconds(music_style)
             cuts, captions, cut_records = self._edit(
                 plan, template, visuals, beat=beat, reel_id=reel_id, work=work
             )
             total = sum(c.duration for c in cuts)
             sound, music_record = self._soundtrack(
-                plan, template, page, reel_id, work, chosen, total=total, style=music_style
+                plan,
+                template,
+                page,
+                reel_id,
+                work,
+                chosen,
+                total=total,
+                style=music_style,
+                beat=beat,
+                visuals=visuals,
+                cuts=cuts,
+                captions=captions,
+                cut_records=cut_records,
             )
             video = folder / "reel.mp4"
             render_reel(
@@ -371,6 +386,15 @@ class ReelLine:
                 role="hook",
                 decision=hook_asset["decision"],
             )
+        for used in music_record.get("sounds", []):
+            if used.get("asset_id"):
+                self.bank.record_usage(
+                    asset_id=used["asset_id"],
+                    reel_id=reel_id,
+                    page_id=reel["page_id"],
+                    role=f"sound: {used['word']}",
+                    decision="create" if used.get("decision") == "create" else "reuse",
+                )
         if music_record.get("asset_id"):
             self.bank.record_usage(
                 asset_id=music_record["asset_id"],
@@ -806,9 +830,92 @@ class ReelLine:
         *,
         total: float,
         style: str,
+        beat: float,
+        visuals: list[BeatVisual],
+        cuts: list[Cut],
+        captions: list[Caption],
+        cut_records: list[list[dict[str, Any]]],
     ) -> tuple[Path | None, dict[str, Any]]:
+        """Hear each scene, decide music or real sound, and mix (see :mod:`reels.sound`)."""
+
         if template.sound.mode == "none":
             return None, {"mode": "none"}
+        # Where each beat sits on the timeline.
+        spans: list[tuple[float, float]] = []
+        starts: list[float] = []
+        t = 0.0
+        for records in cut_records:
+            n = max(len(records), 1)
+            beat_cuts = cuts[len(starts) : len(starts) + n]
+            starts += [t + sum(c.duration for c in beat_cuts[:k]) for k in range(len(beat_cuts))]
+            length = sum(c.duration for c in beat_cuts)
+            spans.append((t, t + length))
+            t += length
+        heard = director.hear(
+            [
+                {
+                    "asset_id": visual.source_asset,
+                    "image": visual.image,
+                    "planned": planned.shot.sounds,
+                    "text": " ".join(
+                        [planned.shot.action, planned.shot.dish, planned.shot.setting]
+                        + [c.focus for c in planned.cuts]
+                    ),
+                }
+                for planned, visual in zip(plan.beats, visuals, strict=True)
+            ],
+            writer=self.writer,
+            bank=self.bank,
+            reel_id=reel_id,
+            work=work,
+        )
+        design = director.design(
+            template=template,
+            plan_mood=plan.music_mood,
+            heard=[words for words, _how in heard],
+            beat_spans=spans,
+            beat_roles=[p.role for p in plan.beats],
+            cuts=cuts,
+            cut_starts=starts,
+            captions=captions,
+            style=style,
+            beat=beat,
+            reel_id=reel_id,
+        )
+        music_path: Path | None = None
+        music: dict[str, Any] = {}
+        if design.mode in ("music", "music_and_sounds"):
+            music_path, music = self._music(
+                plan, template, page, reel_id, work, chosen, total, style
+            )
+        page_id = page["id"] if page else None
+        out, used = director.mix(
+            design,
+            total=total,
+            shelf=self.shelf,
+            music=music_path,
+            out=work / "sound.wav",
+            page_id=page_id,
+            reel_id=reel_id,
+            niche=template.niche,
+            ffmpeg=self.config.ffmpeg_bin,
+        )
+        record = director.describe(design, used, [how for _w, how in heard])
+        return out, {**music, **record, "sounds": used, "note": template.sound.note}
+
+    def _music(
+        self,
+        plan: ReelPlan,
+        template: TemplateSpec,
+        page: dict[str, Any] | None,
+        reel_id: str,
+        work: Path,
+        chosen: list[str],
+        total: float,
+        style: str,
+    ) -> tuple[Path, dict[str, Any]]:
+        """A track from the bank when one fits (your own uploads win), else a generated one."""
+
         mood = plan.music_mood or template.sound.mood
         res = self.resolver.resolve(
             Slot(
@@ -833,12 +940,7 @@ class ReelLine:
                 track_length=asset["attrs"].get("duration"),
                 ffmpeg=self.config.ffmpeg_bin,
             )
-            return out, {
-                "asset_id": res.asset_id,
-                "section": section,
-                "decision": res.as_dict(),
-                "note": template.sound.note,
-            }
+            return out, {"asset_id": res.asset_id, "section": section, "decision": res.as_dict()}
         out = generated_music(
             style, total, work / "music.wav", seed=reel_id, ffmpeg=self.config.ffmpeg_bin
         )
@@ -848,7 +950,6 @@ class ReelLine:
             "bpm": round(60 / beat_seconds(style)),
             "mood": mood,
             "decision": res.as_dict(),
-            "note": template.sound.note,
         }
 
     # ---- the edit ------------------------------------------------------------------------

@@ -389,6 +389,8 @@ export function ReelDetailView({ id }: { id: string }) {
             </Card>
           ) : null}
 
+          {data.recipe?.sound?.why ? <SoundCard sound={data.recipe.sound as ReelSound} /> : null}
+
           <Card>
             <CardTitle>History</CardTitle>
             <ul className="space-y-1.5 text-sm">
@@ -454,6 +456,42 @@ function PostedCard({ reel }: { reel: ReelDetail }) {
       ) : (
         <p className="text-sm text-fg-muted">No numbers yet. Add them 48 hours after posting.</p>
       )}
+    </Card>
+  );
+}
+
+type ReelSound = {
+  mode?: string;
+  why?: string[];
+  sounds?: { word: string; asset_id?: string; decision: string }[];
+};
+
+/** Why the reel sounds the way it does, and which bank sounds it used. */
+function SoundCard({ sound }: { sound: ReelSound }) {
+  const used = (sound.sounds ?? []).filter((s) => s.asset_id);
+  return (
+    <Card>
+      <CardTitle hint={sound.mode}>Sound</CardTitle>
+      <ul className="list-disc space-y-1 pl-5 text-sm text-fg-muted">
+        {(sound.why ?? []).map((line, i) => (
+          <li key={i}>{line}</li>
+        ))}
+      </ul>
+      {used.length ? (
+        <p className="mt-3 text-xs text-fg-subtle">
+          From the bank:{' '}
+          {used.map((s, i) => (
+            <span key={`${s.asset_id}-${i}`}>
+              {i ? ', ' : ''}
+              <Link href={`/assets/${s.asset_id}`} className="font-mono hover:underline">
+                {s.asset_id}
+              </Link>{' '}
+              ({s.word}
+              {s.decision === 'create' ? ', new' : ''})
+            </span>
+          ))}
+        </p>
+      ) : null}
     </Card>
   );
 }

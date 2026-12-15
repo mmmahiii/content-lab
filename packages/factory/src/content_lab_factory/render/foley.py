@@ -1,0 +1,420 @@
+"""Free, generated real-world sounds: sizzling, chopping, pouring, bubbling, clinking, rain.
+
+When the bank has no recording of a sound a scene needs, one is synthesised here from how
+the real thing makes its noise (oil spitting is thousands of tiny clicks, a bubble is a
+short rising whistle, a knife on a board is a knock through a few wooden resonances), saved
+to the bank and reused from then on. Nothing is paid for and there is no licence question.
+
+Every sound is either a *bed* (a seamless loop that runs under a scene: sizzle, simmer,
+rain) or a *hit* (a one-shot that lands on a moment: a chop, a clink, a crunch).
+
+Deliberately absent: drones, sustained tones, minor-key anything, and loud hiss. Beds are
+textures made of many small real events, which is what keeps them from sounding eerie.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import wave
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+SR = 48_000
+
+
+def _rng(seed: str) -> np.random.Generator:
+    return np.random.default_rng(int(hashlib.sha256(seed.encode()).hexdigest(), 16) % 2**32)
+
+
+def _band(x: np.ndarray, lo: float, hi: float, order: int = 4) -> np.ndarray:
+    """Smooth spectral band-pass (lo=0 for low-pass, hi=0 for high-pass)."""
+
+    spec = np.fft.rfft(x)
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    gain = np.ones_like(f)
+    if hi:
+        gain *= 1 / np.sqrt(1 + (f / hi) ** order)
+    if lo:
+        gain *= 1 - 1 / np.sqrt(1 + (f / lo) ** order)
+    return np.fft.irfft(spec * gain, n=len(x))
+
+
+def _resonate(x: np.ndarray, modes: list[tuple[float, float, float]]) -> np.ndarray:
+    """Excite damped resonances (freq Hz, decay s, gain) with signal x (convolution by FFT)."""
+
+    n = len(x)
+    t = np.arange(n) / SR
+    ir = np.zeros(n)
+    for freq, decay, gain in modes:
+        ir += gain * np.sin(2 * np.pi * freq * t) * np.exp(-t / decay)
+    size = 2 * n
+    return np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(ir, size), size)[:n]
+
+
+def _slow_wave(n: int, rng: np.random.Generator, rate: float, depth: float) -> np.ndarray:
+    """A smooth random level wander around 1 (the 'breathing' of real textures)."""
+
+    points = max(int(n / SR * rate) + 3, 4)
+    knots = 1 + depth * rng.uniform(-1, 1, points)
+    return np.interp(np.arange(n), np.linspace(0, n, points), knots)
+
+
+def _events(n: int, rate: float, rng: np.random.Generator) -> np.ndarray:
+    """Indices of random (Poisson) events at ``rate`` per second."""
+
+    count = rng.poisson(rate * n / SR)
+    return np.sort(rng.integers(0, n, count))
+
+
+def _bubble(f0: float, rng: np.random.Generator, gain: float = 1.0) -> np.ndarray:
+    """One bubble: a short sine whose pitch rises as it decays (van den Doel's model)."""
+
+    decay = 1 / (0.13 * f0 + 0.0072 * f0**1.5)
+    length = min(int(decay * 6 * SR), int(0.12 * SR))
+    t = np.arange(length) / SR
+    rise = rng.uniform(0.1, 0.6) * f0 * t / max(decay * 6, 1e-3)
+    phase = 2 * np.pi * np.cumsum(f0 + rise) / SR
+    env = np.exp(-t / decay) * np.clip(t / 0.0008, 0, 1)
+    return gain * np.sin(phase) * env
+
+
+def _scatter(n: int, at: np.ndarray, sounds: list[np.ndarray]) -> np.ndarray:
+    out = np.zeros(n + int(0.15 * SR))
+    for i, s in zip(at, sounds, strict=False):
+        out[i : i + len(s)] += s
+    return out[:n]
+
+
+def _loop(x: np.ndarray, fade: float = 0.5) -> np.ndarray:
+    """Make a bed loop seamlessly: crossfade its tail into its head."""
+
+    k = int(fade * SR)
+    if len(x) <= 2 * k:
+        return x
+    ramp = np.linspace(0, 1, k)[:, None] if x.ndim == 2 else np.linspace(0, 1, k)
+    head = x[:k] * ramp + x[-k:] * (1 - ramp)
+    return np.concatenate([head, x[k:-k]])
+
+
+def _stereo(left: np.ndarray, right: np.ndarray) -> np.ndarray:
+    return np.stack([left, right], axis=1)
+
+
+# ---- beds ------------------------------------------------------------------------------
+
+
+def sizzle(seconds: float, rng: np.random.Generator, heat: float = 1.0) -> np.ndarray:
+    """Oil frying: dense tiny crackles, the odd spit, a soft bright hiss that breathes."""
+
+    n = int(seconds * SR)
+
+    def channel(r: np.random.Generator) -> np.ndarray:
+        crackle = np.zeros(n)
+        idx = _events(n, 1500 * heat, r)
+        crackle[idx] = r.lognormal(0, 0.9, len(idx)) * r.choice([-1, 1], len(idx))
+        crackle = _band(crackle, 2000, 8000, order=8)
+        spits = np.zeros(n)
+        idx = _events(n, 5 * heat, r)
+        spits[idx] = r.lognormal(0.8, 0.5, len(idx)) * r.choice([-1, 1], len(idx))
+        spits = _band(spits, 900, 4200, order=2)
+        hiss = _band(r.standard_normal(n), 3000, 9000, order=8) * 0.04
+        wave_ = _slow_wave(n, r, 0.8, 0.3)
+        return (crackle * 0.5 + spits * 0.5 + hiss) * wave_
+
+    return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))))
+
+
+def simmer(seconds: float, rng: np.random.Generator, boil: bool = False) -> np.ndarray:
+    """A pot bubbling: gentle blips (simmer) or a busy rolling boil."""
+
+    n = int(seconds * SR)
+    rate, lo, hi = (55, 260, 900) if boil else (14, 380, 1300)
+
+    def channel(r: np.random.Generator) -> np.ndarray:
+        at = _events(n, rate, r)
+        bubbles = [_bubble(r.uniform(lo, hi), r, r.lognormal(0, 0.4)) for _ in at]
+        x = _scatter(n, at, bubbles)
+        if boil:
+            x += _band(r.standard_normal(n), 60, 420) * 0.06 * _slow_wave(n, r, 1.5, 0.4)
+        return _band(x, 120, 5000)
+
+    return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))))
+
+
+def running_water(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """A tap running into a sink: a cloud of small bubbles over splashy noise."""
+
+    n = int(seconds * SR)
+
+    def channel(r: np.random.Generator) -> np.ndarray:
+        at = _events(n, 700, r)
+        bubbles = [_bubble(r.uniform(900, 4200), r, r.lognormal(-0.5, 0.5)) for _ in at]
+        splash = _band(r.standard_normal(n), 700, 7000) * 0.12 * _slow_wave(n, r, 6, 0.25)
+        return _scatter(n, at, bubbles) * 0.6 + splash
+
+    return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))))
+
+
+def stir(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """A wooden spoon going round a pan: soft scrapes in a circular rhythm, a little sizzle."""
+
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    speed = rng.uniform(0.9, 1.4)
+    cycle = 0.5 + 0.5 * np.sin(2 * np.pi * speed * t) ** 2
+    scrape = _band(rng.standard_normal(n), 900, 3800) * cycle**2 * 0.25
+    scrape = scrape * 0.7 + _resonate(scrape, [(1150, 0.04, 0.02), (2700, 0.03, 0.015)]) * 0.3
+    under = sizzle(seconds, rng, heat=0.35)[:, 0] * 0.35
+    m = min(len(under), n)
+    scrape, under = scrape[:m], under[:m]
+    left = scrape + under
+    right = np.roll(scrape, int(0.004 * SR)) + under
+    return _loop(_stereo(left, right))
+
+
+def fire(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """A wood fire or fireplace: warm low crackle and snaps (cosy scenes)."""
+
+    n = int(seconds * SR)
+
+    def channel(r: np.random.Generator) -> np.ndarray:
+        crackle = np.zeros(n)
+        idx = _events(n, 90, r)
+        crackle[idx] = r.lognormal(0, 1.0, len(idx)) * r.choice([-1, 1], len(idx))
+        crackle = _band(crackle, 600, 5000, order=2)
+        snaps = np.zeros(n)
+        idx = _events(n, 1.5, r)
+        snaps[idx] = r.lognormal(1.2, 0.4, len(idx))
+        snaps = _band(snaps, 1500, 7000, order=2)
+        roar = _band(r.standard_normal(n), 40, 260) * 0.08 * _slow_wave(n, r, 0.6, 0.4)
+        return crackle * 0.4 + snaps * 0.4 + roar
+
+    return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))))
+
+
+def rain(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """Rain on a window: thousands of soft drops, a gentle wash, no wind howl."""
+
+    n = int(seconds * SR)
+
+    def channel(r: np.random.Generator) -> np.ndarray:
+        drops = np.zeros(n)
+        idx = _events(n, 2200, r)
+        drops[idx] = r.lognormal(-0.3, 0.7, len(idx)) * r.choice([-1, 1], len(idx))
+        drops = _band(drops, 1200, 8000, order=2)
+        wash = _band(r.standard_normal(n), 300, 5000) * 0.05 * _slow_wave(n, r, 0.3, 0.2)
+        plinks = [_bubble(r.uniform(1800, 4500), r, 0.6) for _ in range(int(seconds * 4))]
+        at = np.sort(r.integers(0, n, len(plinks)))
+        return drops * 0.3 + wash + _scatter(n, at, plinks) * 0.25
+
+    return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))))
+
+
+def room(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """A quiet room: soft, dark air. Only ever mixed very low, so silence never sounds dead."""
+
+    n = int(seconds * SR)
+    white = rng.standard_normal((n, 2))
+    pinkish = np.stack([_band(white[:, c], 70, 900, order=2) for c in range(2)], axis=1)
+    return _loop(pinkish * _slow_wave(n, rng, 0.2, 0.15)[:, None])
+
+
+# ---- hits ------------------------------------------------------------------------------
+
+
+def chop(rng: np.random.Generator) -> np.ndarray:
+    """One knife chop through a vegetable onto a wooden board."""
+
+    n = int(0.32 * SR)
+    burst = np.zeros(n)
+    k = int(0.003 * SR)
+    burst[:k] = rng.standard_normal(k) * np.linspace(1, 0, k)
+    base = rng.uniform(150, 230)
+    wood = _resonate(
+        burst,
+        [
+            (base, 0.045, 1.0),
+            (base * rng.uniform(2.2, 2.6), 0.03, 0.6),
+            (base * rng.uniform(5.0, 6.0), 0.015, 0.35),
+        ],
+    )
+    crisp_len = int(rng.uniform(0.018, 0.04) * SR)
+    crisp = np.zeros(n)
+    grains = rng.standard_normal(crisp_len) * (rng.random(crisp_len) < 0.35)
+    crisp[:crisp_len] = grains * np.exp(-np.arange(crisp_len) / (crisp_len / 3))
+    crisp = _band(crisp, 2000, 7500)
+    hit = wood / (np.max(np.abs(wood)) + 1e-9) + crisp * rng.uniform(0.6, 1.2) / (
+        np.max(np.abs(crisp)) + 1e-9
+    )
+    return _stereo(hit, np.roll(hit, int(0.0006 * SR)))
+
+
+def crunch(rng: np.random.Generator) -> np.ndarray:
+    """A crispy bite: a fast run of tiny cracks with a little body."""
+
+    n = int(0.55 * SR)
+    t = np.arange(n) / SR
+    density = np.exp(-t / rng.uniform(0.12, 0.22))
+    grains = np.zeros(n)
+    for _ in range(int(rng.integers(50, 95))):
+        i = int(rng.exponential(0.09) * SR)
+        if i >= n - 400:
+            continue
+        g = int(rng.uniform(0.002, 0.007) * SR)
+        grains[i : i + g] += rng.standard_normal(g) * np.exp(-np.arange(g) / (g / 3)) * density[i]
+    cracks = _band(grains, 900, 7000)
+    body = _band(grains, 60, 400) * 0.6
+    hit = cracks + body
+    return _stereo(hit, hit)
+
+
+def clink(rng: np.random.Generator, size: str = "plate") -> np.ndarray:
+    """China or cutlery: a strike into a few bright, slightly inharmonic partials."""
+
+    n = int(0.9 * SR)
+    f0 = rng.uniform(1700, 2600) if size == "plate" else rng.uniform(3200, 4800)
+    burst = np.zeros(n)
+    k = int(0.0015 * SR)
+    burst[:k] = rng.standard_normal(k)
+    ratios = (1.0, 2.32, 4.25, 6.63) if size == "plate" else (1.0, 2.76, 5.4)
+    decay = 0.2 if size == "plate" else 0.12
+    modes = [(f0 * r, decay / (1 + i * 1.2), 1 / (1 + i)) for i, r in enumerate(ratios)]
+    tone = _resonate(burst, modes)
+    tone /= np.max(np.abs(tone)) + 1e-9
+    if size == "plate":
+        # Set down on a wooden table: a soft knock under the china.
+        base = rng.uniform(120, 170)
+        thud = _resonate(burst, [(base, 0.05, 1.0), (base * 2.4, 0.03, 0.5)])
+        hit = tone * 0.45 + thud / (np.max(np.abs(thud)) + 1e-9)
+    else:
+        hit = tone
+    return _stereo(hit, np.roll(hit, int(0.0004 * SR)))
+
+
+def whisk(rng: np.random.Generator, seconds: float = 1.6) -> np.ndarray:
+    """A whisk in a bowl: quick metal ticks with a soft swish."""
+
+    n = int(seconds * SR)
+    out = np.zeros(n)
+    rate = rng.uniform(7, 10)
+    t = 0.0
+    while t < seconds - 0.1:
+        i = int(t * SR)
+        tick = clink(rng, "fork")[:, 0][: int(0.08 * SR)] * rng.uniform(0.15, 0.35)
+        out[i : i + len(tick)] += tick[: n - i]
+        t += 1 / rate * rng.uniform(0.85, 1.15)
+    swish = _band(rng.standard_normal(n), 1500, 6000) * 0.05
+    swish *= 0.5 + 0.5 * np.sin(2 * np.pi * rate * np.arange(n) / SR) ** 2
+    env = np.clip(np.arange(n) / (0.05 * SR), 0, 1) * np.clip((n - np.arange(n)) / (0.2 * SR), 0, 1)
+    x = (out + swish) * env
+    return _stereo(x, np.roll(x, int(0.002 * SR)))
+
+
+def pour(rng: np.random.Generator, seconds: float = 1.8) -> np.ndarray:
+    """Liquid poured into a glass or pan: a bubbly stream whose pitch rises as it fills."""
+
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    fill = t / seconds
+    at = _events(n, 380, rng)
+    bubbles = [
+        _bubble(rng.uniform(700, 1700) * (1 + 1.2 * fill[i]), rng, rng.lognormal(-0.3, 0.5))
+        for i in at
+    ]
+    stream = _scatter(n, at, bubbles)
+    noise = rng.standard_normal(n)
+    centre = 500 * (1 + 1.6 * fill)
+    # A rising resonance: band-pass the noise in short windows around the moving centre.
+    body = np.zeros(n)
+    w = int(0.05 * SR)
+    for s in range(0, n, w // 2):
+        seg = noise[s : s + w]
+        if len(seg) < 64:
+            break
+        c = centre[min(s + w // 2, n - 1)]
+        part = _band(seg, c * 0.7, c * 1.4) * np.hanning(len(seg))
+        body[s : s + len(seg)] += part
+    env = np.clip(t / 0.06, 0, 1) * np.clip((seconds - t) / 0.25, 0, 1)
+    x = (stream * 0.6 + body * 0.25) * env
+    return _stereo(x, np.roll(x, int(0.0015 * SR)))
+
+
+def egg_crack(rng: np.random.Generator) -> np.ndarray:
+    """An egg tapped on a bowl's edge and cracked open."""
+
+    n = int(0.6 * SR)
+    tap = clink(rng, "plate")[:, 0][:n] * 0.35
+    crack_at = int(rng.uniform(0.12, 0.2) * SR)
+    g = int(0.05 * SR)
+    crack = np.zeros(n)
+    crack[crack_at : crack_at + g] = (
+        rng.standard_normal(g) * (rng.random(g) < 0.4) * np.exp(-np.arange(g) / (g / 4))
+    )
+    crack = _band(crack, 1500, 7000)
+    x = tap / (np.max(np.abs(tap)) + 1e-9) * 0.5 + crack / (np.max(np.abs(crack)) + 1e-9)
+    return _stereo(x, x)
+
+
+# ---- the catalogue ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Recipe:
+    kind: str  # "bed" or "hit"
+    make: Callable[[np.random.Generator], np.ndarray]
+    title: str
+
+
+BED_SECONDS = 10.0
+
+RECIPES: dict[str, Recipe] = {
+    "sizzle": Recipe("bed", lambda r: sizzle(BED_SECONDS, r, r.uniform(0.8, 1.2)), "Oil sizzling"),
+    "simmer": Recipe("bed", lambda r: simmer(BED_SECONDS, r), "Pot simmering"),
+    "boil": Recipe("bed", lambda r: simmer(BED_SECONDS, r, boil=True), "Water at a rolling boil"),
+    "stir": Recipe("bed", lambda r: stir(BED_SECONDS, r), "Spoon stirring a pan"),
+    "running water": Recipe("bed", lambda r: running_water(BED_SECONDS, r), "Tap running"),
+    "fire": Recipe("bed", lambda r: fire(BED_SECONDS, r), "Fire crackling"),
+    "rain": Recipe("bed", lambda r: rain(BED_SECONDS, r), "Rain on a window"),
+    "room": Recipe("bed", lambda r: room(BED_SECONDS, r), "Quiet room air"),
+    "chop": Recipe("hit", chop, "Knife chop on a board"),
+    "crunch": Recipe("hit", crunch, "Crispy bite"),
+    "clink": Recipe("hit", lambda r: clink(r, "plate"), "Plate clink"),
+    "cutlery": Recipe("hit", lambda r: clink(r, "fork"), "Fork on a plate"),
+    "whisk": Recipe("hit", whisk, "Whisking in a bowl"),
+    "pour": Recipe("hit", pour, "Pouring"),
+    "egg crack": Recipe("hit", egg_crack, "Egg cracking"),
+}
+
+
+def make(name: str, seed: str) -> np.ndarray:
+    """A finished, levelled stereo sound: beds at a steady level, hits peaking at -3 dBFS."""
+
+    recipe = RECIPES[name]
+    x = recipe.make(_rng(f"{name}|{seed}"))
+    x = x - x.mean(axis=0, keepdims=True)
+    # Soft edges: no clicks at the start or end of a hit.
+    edge = min(int(0.002 * SR), len(x) // 4)
+    x[:edge] *= np.linspace(0, 1, edge)[:, None]
+    x[-edge * 4 :] *= np.linspace(1, 0, edge * 4)[:, None]
+    if recipe.kind == "bed":
+        rms = float(np.sqrt(np.mean(x**2))) or 1.0
+        x = x * (10 ** (-20 / 20) / rms)
+        peak = float(np.max(np.abs(x)))
+        if peak > 0.89:  # rare spits: tame them rather than clip
+            x = np.tanh(x / 0.89) * 0.89
+    else:
+        x = x * (10 ** (-3 / 20) / (float(np.max(np.abs(x))) or 1.0))
+    return x.astype(np.float32)
+
+
+def write_wav(samples: np.ndarray, out: Path) -> Path:
+    data = (np.clip(samples, -1, 1) * 32767).astype("<i2")
+    with wave.open(str(out), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(data.tobytes())
+    return out

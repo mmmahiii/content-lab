@@ -268,7 +268,7 @@ export interface TemplateSpec {
     max_words_hook: number;
     max_words_line: number;
   };
-  sound: { mode: 'music' | 'none'; mood: string; note: string };
+  sound: { mode: 'music' | 'auto' | 'none'; mood: string; note: string };
   caption: {
     variants: number;
     length: 'one_line' | 'short' | 'medium';

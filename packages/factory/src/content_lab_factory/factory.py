@@ -23,6 +23,7 @@ from content_lab_factory.providers.images import ImageProvider, build_image_prov
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels.line import ReelLine
 from content_lab_factory.reels.templates import TemplateStore
+from content_lab_factory.sounds import ensure_pack
 from content_lab_factory.spend import SpendGuard
 
 
@@ -78,6 +79,7 @@ class Factory:
         bank = AssetBank(
             db, config.files_dir, ffmpeg_bin=config.ffmpeg_bin, ffprobe_bin=config.ffprobe_bin
         )
+        ensure_pack(bank, db)
         provider = image_provider or build_image_provider(config)
         resolver = AssetResolver(bank)
         maker = AssetMaker(db=db, bank=bank, provider=provider, spend=spend)

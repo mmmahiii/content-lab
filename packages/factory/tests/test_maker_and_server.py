@@ -14,6 +14,7 @@ from content_lab_factory.providers.images import (
     has_real_alpha,
     key_out_green,
 )
+from content_lab_factory.sounds import pack_sounds
 from content_lab_factory.spend import SpendBlocked
 
 
@@ -131,7 +132,8 @@ def test_server_flow(client, image_file):
     assert detail["history"]["versions"][0]["version"] == 1
 
     overview = client.get("/overview").json()
-    assert overview["assets"]["total"] == 3
+    # 3 made here, plus the starter sound effects added to every bank.
+    assert overview["assets"]["total"] == 3 + len(pack_sounds())
     assert overview["capabilities"]["image_maker"]["real"] is False
 
     assert client.put("/settings", json={"paused": True}).json()["paused"] is True

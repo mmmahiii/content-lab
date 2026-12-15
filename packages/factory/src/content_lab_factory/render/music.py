@@ -63,12 +63,12 @@ STYLES: dict[str, Style] = {
         bpm=70,
         key=64,
         chords=(_I, _iii, _vi, _IV),
-        keys=0.55,
-        arp=0.55,
-        pad=0.7,
+        keys=0.7,
+        arp=0.5,
+        pad=0.4,
         bass=0.45,
         brightness=6000,
-        reverb=0.38,
+        reverb=0.24,
     ),
     # Light and bouncy: brighter, quicker, soft kit.
     "playful": Style(
@@ -89,10 +89,10 @@ STYLES: dict[str, Style] = {
         chords=(_vi, _IV, _I, _V),
         keys=0.8,
         arp=0.3,
-        pad=0.85,
+        pad=0.6,
         bass=0.7,
         brightness=5600,
-        reverb=0.36,
+        reverb=0.26,
     ),
 }
 
@@ -196,7 +196,7 @@ def _lowpass(x: np.ndarray, cutoff: float, *, high: float = 0.0) -> np.ndarray:
     return np.fft.irfft(spec * gain, n=len(x))
 
 
-def _reverb(x: np.ndarray, rng: np.random.Generator, seconds: float = 2.2) -> np.ndarray:
+def _reverb(x: np.ndarray, rng: np.random.Generator, seconds: float = 1.5) -> np.ndarray:
     n = int(seconds * SAMPLE_RATE)
     t = np.arange(n) / SAMPLE_RATE
     ir = rng.standard_normal(n) * np.exp(-t / (seconds / 6.9))
