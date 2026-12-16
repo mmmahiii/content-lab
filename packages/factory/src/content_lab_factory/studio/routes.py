@@ -510,3 +510,26 @@ MODES = [
     {"id": "chaos", "label": "Chaos", "status": "not built", "what": "A small slice of deliberately weird videos: odd formats and mash-ups no one is making yet, to find the next big shape."},
     {"id": "remix", "label": "Remix across NPCs", "status": "not built", "what": "NPCs swap what works: a hook shape winning on the cooking page gets tried on the Marvel page."},
 ]
+
+
+@router.get("/studio/reels/{reel_id}/brief")
+def reel_brief(reel_id: str) -> dict[str, Any]:
+    """Which batch a reel came from: topic, angle (with its hook shape), themes, the NPC."""
+
+    store = _store()
+    reel = store.db.one("SELECT id, page_id FROM reels WHERE id = ?", (reel_id,))
+    if reel is None:
+        raise HTTPException(status_code=404, detail="reel not found")
+    brief = dict(store.db.get_setting(f"reel_brief:{reel_id}") or {})
+    owner = store.owner_of(reel["page_id"]) if reel["page_id"] else None
+    angle = str(brief.get("angle") or "")
+    shape, _, rest = angle.partition(" hook: ")
+    return {
+        "brief": brief or None,
+        "topic": brief.get("topic") or "",
+        "themes": brief.get("themes") or [],
+        "kind": brief.get("kind") or "",
+        "angle": rest if rest else angle,
+        "hook_shape": shape if rest else "",
+        "npc": {"id": owner["id"], "name": owner["name"], "look": owner["look"]} if owner else None,
+    }
