@@ -115,6 +115,8 @@ class PlanContext:
     bank_hooks: list[str] = field(default_factory=list)
     # Real hooks that are working in the feed right now (from the eyes): shapes, not words.
     feed_hooks: list[str] = field(default_factory=list)
+    # A batch brief: {"topic": str, "themes": [str], "kind": "text"|"animation"|"real"}.
+    brief: dict[str, Any] = field(default_factory=dict)
     seed: str = ""
 
 
@@ -185,6 +187,7 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
             if ctx.feed_hooks
             else []
         ),
+        *(_brief_lines(ctx.brief) if ctx.brief else []),
         _beat_guide(template),
         (
             f"Write one reel with exactly {len(template.beats)} beats, in the template's order,"
@@ -237,6 +240,27 @@ def _beat_guide(template: TemplateSpec) -> str:
             " like '01', or 'then'/'now'), consistent across the reel."
         )
     return "\n\n".join(lines)
+
+
+def _brief_lines(brief: dict[str, Any]) -> list[str]:
+    """The batch brief, as the planner's most important instruction after the template."""
+
+    out = []
+    if brief.get("topic"):
+        out.append(
+            f"THIS REEL'S TOPIC (the person asked for it, it wins over everything except the"
+            f" template's shape): {brief['topic']}. Each reel in the batch takes a different"
+            " angle on it, so make this one specific and unlike the obvious take."
+        )
+    themes = [str(t) for t in brief.get("themes") or [] if str(t).strip()]
+    if themes:
+        out.append(
+            "Recurring elements that must appear in every reel of this batch (work them in"
+            " naturally, in the story or the shots): " + "; ".join(themes[:12])
+        )
+    if brief.get("angle"):
+        out.append(f"Angle for this reel: {brief['angle']}")
+    return out
 
 
 def plan_reel(
@@ -341,6 +365,15 @@ def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
     recent = {_norm(h) for h in ctx.recent_hooks}
     if template.niche == "cooking":
         return _draft_cooking(template, ctx, rng, recent)
+    if ctx.brief and template.niche != "couples":
+        # Pages outside couples (comics, visionary, generic text) draft from the brief,
+        # never from couples lines. The studio module ships with the UI rebuild.
+        try:
+            from content_lab_factory.studio.drafts import draft_from_brief
+        except ImportError:
+            draft_from_brief = None
+        if draft_from_brief is not None:
+            return draft_from_brief(template, ctx, ctx.brief)
     hook_pool = [
         h for h in [*ctx.bank_hooks, *_SECRET_HOOKS] if _norm(h) not in recent
     ] or _SECRET_HOOKS

@@ -531,11 +531,20 @@ def patch_template(template_id: str, body: TemplatePatch) -> dict[str, Any]:
 # ---- reels -----------------------------------------------------------------------------
 
 
+class BriefIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    topic: str = Field(default="", max_length=300)
+    themes: list[str] = Field(default_factory=list, max_length=12)
+    kind: str = Field(default="", max_length=20)  # text | animation | real
+    angles: list[str] = Field(default_factory=list, max_length=50)
+
+
 class BatchIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     template_id: str
-    count: int = Field(default=1, ge=1, le=12)
+    count: int = Field(default=1, ge=1, le=50)
     page_id: str | None = None
+    brief: BriefIn | None = None
 
 
 @app.post("/reels/batch", status_code=202)
@@ -557,7 +566,12 @@ def make_reels(body: BatchIn) -> dict[str, Any]:
             )
         if page["status"] == "paused":
             raise HTTPException(status_code=409, detail=f"{page['handle']} is paused.")
-    ids = f.line.queue(template_id=body.template_id, page_id=body.page_id, count=body.count)
+    ids = f.line.queue(
+        template_id=body.template_id,
+        page_id=body.page_id,
+        count=body.count,
+        brief=body.brief.model_dump() if body.brief else None,
+    )
     return {"reel_ids": ids}
 
 
@@ -708,6 +722,7 @@ class KeysIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     anthropic: str | None = Field(default=None, max_length=500)
     gemini: str | None = Field(default=None, max_length=500)
+    pexels: str | None = Field(default=None, max_length=500)
 
 
 def _keys_view(f: Factory) -> dict[str, Any]:

@@ -19,6 +19,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 from content_lab_factory.render.captions import CaptionTrack
 from content_lab_factory.render.grade import apply_grade, blend_grain, grain_frames
+from content_lab_factory.render.motion import ClipReader, StillMotion
 from content_lab_factory.render.text import HEIGHT, WIDTH
 
 FPS = 30
@@ -48,6 +49,11 @@ class Cut:
     camera: str = "push_in"
     transition: str = "cut"  # how this cut comes in
     transform: dict[str, Any] = field(default_factory=dict)  # grade, grain, mirror
+    # A real video clip for this cut (``image`` is then just one of its frames).
+    video: Path | None = None
+    video_start: float = 0.0  # where in the clip this cut starts, seconds
+    # Life added to a still: "steam", "shimmer" (see render.motion).
+    motion: tuple[str, ...] = ()
 
 
 def _ease(x: float) -> float:
@@ -130,13 +136,19 @@ def prepare(cut: Cut) -> Image.Image:
 
 
 def render_cut_frame(
-    img: Image.Image, cut: Cut, t: float, extra_zoom: float = 1.0, shift: float = 0.0
+    img: Image.Image,
+    cut: Cut,
+    t: float,
+    extra_zoom: float = 1.0,
+    shift: float = 0.0,
+    *,
+    clip: bool = False,
 ) -> Image.Image:
     box = cut.box
-    if cut.transform.get("mirror"):
+    if cut.transform.get("mirror") and not clip:  # clip frames arrive already mirrored
         # Framings were found on the unmirrored picture; mirror them with it.
         box = (1.0 - box[2], box[1], 1.0 - box[0], box[3])
-    cx, cy, w, h = frame_box(box, img.size)
+    cx, cy, w, h = frame_box(box, img.size, 0.8 if clip else MIN_BOX_WIDTH)
     zoom, ox, oy, rot = camera(cut.camera, t, cut.duration)
     zoom *= extra_zoom * float(cut.transform.get("crop_zoom") or 1.0)
     w, h = w / zoom, h / zoom
@@ -246,21 +258,40 @@ def render_reel(
     previous: Image.Image | None = None
     prepared: dict[int, Image.Image] = {}
     try:
-        for cut in cuts:
-            key = id(cut.image)
-            if key not in prepared:
-                prepared[key] = prepare(cut)
-            base = prepared[key]
+        for n_cut, cut in enumerate(cuts):
             frames = max(1, round(cut.duration * FPS))
+            clip = None
+            if cut.video is not None:
+                clip = iter(
+                    ClipReader(
+                        cut.video,
+                        start=cut.video_start,
+                        duration=frames / FPS,
+                        speed=float(cut.transform.get("speed") or 1.0),
+                        mirror=bool(cut.transform.get("mirror")),
+                        ffmpeg=ffmpeg,
+                    )
+                )
+                base = cut.image
+            else:
+                key = id(cut.image)
+                if key not in prepared:
+                    prepared[key] = prepare(cut)
+                base = prepared[key]
+            life = StillMotion(cut.motion, seed=f"{n_cut}") if cut.motion and clip is None else None
             for i in range(frames):
                 t = i / FPS
                 tg = start + t
+                if clip is not None:
+                    base = apply_grade(next(clip), cut.transform.get("grade"))
                 extra_zoom, shift = 1.0, 0.0
                 if cut.transition == "punch":
                     extra_zoom = 1.0 + 0.12 * (1 - _ease_out(t / 0.25))
                 if cut.transition == "whip" and t < 0.2:
                     shift = 0.35 * (1 - _ease_out(t / 0.2))
-                frame = render_cut_frame(base, cut, t, extra_zoom, shift)
+                frame = render_cut_frame(base, cut, t, extra_zoom, shift, clip=clip is not None)
+                if life is not None:
+                    frame = life.apply(frame, tg)
                 if cut.transition == "whip" and t < 0.2:
                     blur = int(40 * (1 - t / 0.2))
                     if blur > 2:
