@@ -22,6 +22,7 @@ from typing import Any, Protocol
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.spend import image_cost_usd
 
 
@@ -66,8 +67,6 @@ class GeminiImageProvider:
     SDK's Interactions API (``client.interactions.create``)."""
 
     name = "gemini"
-    # Free key check: a one-word answer from the current Flash text model (well under 0.01p).
-    CHECK_MODEL = "gemini-3.8-flash"
     MAX_REFERENCES = 4  # keeps a picture's input cost small and predictable
     # The SDK retries quota errors for up to an hour; a reel shouldn't wait that long.
     DEADLINE_S = 240
@@ -98,18 +97,12 @@ class GeminiImageProvider:
         return image_cost_usd(self.model, count, references=self.MAX_REFERENCES)
 
     def check(self) -> str:
-        """One tiny ``interactions.create`` call that proves the key works end to end."""
+        """Check the selected model without making an unmetered generation call."""
 
-        interaction = self.client.interactions.create(
-            model=self.CHECK_MODEL,
-            input="Reply with the single word: ok",
-            generation_config={"thinking_level": "low"},
-            store=False,
-        )
-        answer = (getattr(interaction, "output_text", None) or "").strip()
-        if not answer:
-            raise ImageProviderError("the test call came back empty")
-        return f"Gemini answered “{answer[:20]}” ({self.CHECK_MODEL}); pictures use {self.model}"
+        info = self.client.models.get(model=self.model)
+        if not getattr(info, "name", None):
+            raise ImageProviderError("No model returned")
+        return f"Gemini recognises {self.model}. Picture quota has not been checked."
 
     def generate(
         self,
@@ -142,7 +135,7 @@ class GeminiImageProvider:
                     aspect_ratio=aspect_ratio,
                     transparent=False,
                 )
-            raise ImageProviderError(f"image model failed: {exc}") from exc
+            raise ImageProviderError(provider_message("Gemini", exc)) from None
         data = _interaction_image_bytes(interaction)
         if data is None:
             raise ImageProviderError("image model returned no image (it may have declined)")
@@ -232,8 +225,14 @@ def _image_part(path: Path) -> dict[str, Any]:
 def _interaction_image_bytes(interaction: Any) -> bytes | None:
     image = getattr(interaction, "output_image", None)
     if image is None:
-        for step in getattr(interaction, "steps", None) or []:
-            for item in getattr(step, "content", None) or []:
+        # Match the SDK's output_image semantics. A declined request can still
+        # include reference pictures or generated pictures from an earlier turn.
+        for step in reversed(getattr(interaction, "steps", None) or []):
+            if getattr(step, "type", None) == "user_input":
+                break
+            if getattr(step, "type", None) != "model_output":
+                continue
+            for item in reversed(getattr(step, "content", None) or []):
                 if getattr(item, "type", None) == "image" and getattr(item, "data", None):
                     image = item
                     break

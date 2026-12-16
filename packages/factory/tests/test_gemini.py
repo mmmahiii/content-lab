@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from google.genai import interactions
@@ -94,11 +95,14 @@ def test_no_image_is_an_error():
         _provider(fake).generate("x")
 
 
-def test_check_is_one_tiny_interactions_call():
-    fake = FakeInteractions(reply=SimpleNamespace(output_text="ok"))
-    message = _provider(fake).check()
-    assert "ok" in message and fake.calls[0]["model"] == GeminiImageProvider.CHECK_MODEL
-    assert fake.calls[0]["store"] is False
+def test_check_looks_up_the_selected_picture_model_without_generating():
+    client = Mock()
+    model = "gemini-3.1-flash-lite-image"
+    client.models.get.return_value.name = "models/" + model
+    message = GeminiImageProvider("unused", model, client=client).check()
+    assert model in message and "quota" in message
+    client.models.get.assert_called_once_with(model=model)
+    client.interactions.create.assert_not_called()
 
 
 def test_a_picture_fits_well_inside_the_reel_limit():

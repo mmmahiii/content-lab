@@ -1,0 +1,44 @@
+name: Factory tests
+
+on:
+  pull_request:
+    paths:
+      - "packages/factory/**"
+      - "scripts/smoke_real_keys.py"
+      - ".github/workflows/factory-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/factory/**"
+      - "scripts/smoke_real_keys.py"
+      - ".github/workflows/factory-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  factory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install FFmpeg and factory dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install -e packages/factory 'pytest>=8.2,<9' 'httpx>=0.27'
+      - name: Run factory tests without API keys
+        working-directory: packages/factory
+        run: python -m pytest tests -q --durations=10

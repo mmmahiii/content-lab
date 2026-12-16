@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.media import sha256_file
@@ -96,8 +96,16 @@ FORMAT_LABELS = {
 }
 
 
+def _require_reading_fields(schema: dict[str, Any]) -> None:
+    # Haiku rejects the many possible combinations of optional fields. Ask for a
+    # fixed set of keys, keeping local defaults for partial readings edited by hand.
+    schema["required"] = list(schema["properties"])
+
+
 class ReelReading(BaseModel):
     """What one screenshot of a reel shows."""
+
+    model_config = ConfigDict(json_schema_extra=_require_reading_fields)
 
     is_reel: bool = Field(description="false if this isn't a screenshot of a short video post")
     page_handle: str = Field(default="", max_length=80, description="the poster's @handle if shown")
@@ -141,7 +149,8 @@ class ReelReading(BaseModel):
 
 SYSTEM = """You study screenshots of short vertical videos (Instagram Reels, TikToks) that \
 did well, for a small studio that runs pages in different niches (cooking, couples and \
-more). Read only what the screenshot shows; never guess numbers. Copy on-screen text exactly. Numbers: copy them as \
+more). Use empty strings for missing details and "other" for unknown styles or formats. \
+Read only what the screenshot shows; never guess numbers. Copy on-screen text exactly. Numbers: copy them as \
 shown (12.4K, 1.2M, 845). Choose the closest hook style and format. For closest_template, \
 pick a template only if a reel made from it would look and read like this one."""
 
@@ -203,26 +212,32 @@ class EyesStore:
         folder = self.files_dir / "eyes"
         folder.mkdir(parents=True, exist_ok=True)
         digest = sha256_file(file)[:16]
-        existing = self.db.one("SELECT id FROM sightings WHERE file LIKE ?", (f"eyes/{digest}%",))
-        if existing:
-            return self.require(existing["id"])
-        target = folder / f"{digest}{file.suffix.lower() or '.png'}"
-        shutil.copyfile(file, target)
-        sighting_id = self.db.next_id("SEEN")
-        stamp = now_iso()
-        self.db.execute(
-            "INSERT INTO sightings(id, source, file, link, note, status, created_at, updated_at)"
-            " VALUES (?, 'screenshot', ?, ?, ?, 'reading', ?, ?)",
-            (
-                sighting_id,
-                str(target.relative_to(self.files_dir)),
-                link.strip() or None,
-                note.strip() or None,
-                stamp,
-                stamp,
-            ),
-        )
-        self.db.log_event(sighting_id, "spotted", {"source": "screenshot"})
+        # Claim one reading even for concurrent uploads. Old Windows records used
+        # a backslash, so include both spellings when checking the existing library.
+        with self.db.tx():
+            existing = self.db.one(
+                "SELECT id FROM sightings WHERE file LIKE ? OR file LIKE ?",
+                (f"eyes/{digest}%", f"eyes\\{digest}%"),
+            )
+            if existing:
+                return self.require(existing["id"])
+            target = folder / f"{digest}{file.suffix.lower() or '.png'}"
+            shutil.copyfile(file, target)
+            sighting_id = self.db.next_id("SEEN")
+            stamp = now_iso()
+            self.db.execute(
+                "INSERT INTO sightings(id, source, file, link, note, status, created_at, updated_at)"
+                " VALUES (?, 'screenshot', ?, ?, ?, 'reading', ?, ?)",
+                (
+                    sighting_id,
+                    target.relative_to(self.files_dir).as_posix(),
+                    link.strip() or None,
+                    note.strip() or None,
+                    stamp,
+                    stamp,
+                ),
+            )
+            self.db.log_event(sighting_id, "spotted", {"source": "screenshot"})
         if run:
             self._pool.submit(self._read_safely, sighting_id)
         else:
@@ -230,8 +245,14 @@ class EyesStore:
         return self.require(sighting_id)
 
     def reread(self, sighting_id: str, *, run: bool = True) -> dict[str, Any]:
-        self.require(sighting_id)
-        self._set(sighting_id, status="reading", error=None)
+        # Claim the read atomically so a double click can't buy the same reading twice.
+        claimed = self.db.execute(
+            "UPDATE sightings SET status = 'reading', error = NULL, updated_at = ?"
+            " WHERE id = ? AND status != 'reading'",
+            (now_iso(), sighting_id),
+        )
+        if not claimed.rowcount:
+            return self.require(sighting_id)
         if run:
             self._pool.submit(self._read_safely, sighting_id)
         else:

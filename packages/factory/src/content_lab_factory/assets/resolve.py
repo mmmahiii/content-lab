@@ -35,6 +35,7 @@ from typing import Any, Literal
 
 from content_lab_factory.assets.bank import AssetBank, normalize_tags
 from content_lab_factory.assets.kinds import get_kind
+from content_lab_factory.pilot.pages import page_niche
 
 Decision = Literal["reuse", "reuse_with_transform", "create", "none"]
 
@@ -173,6 +174,10 @@ class AssetResolver:
 
         kind = get_kind(slot.kind)
         wanted = normalize_tags(slot.tags)
+        # Clips have search queries or filenames, never the generated picture brief.
+        picture = slot.kind in ("background", "scene") and "faceless" in wanted.get("shot", [])
+        niche = page_niche(self.bank.db, slot.page_id) if picture else None
+        dishes = wanted.get("dish")
         rows = self.bank.list(kind=slot.kind, status="approved", page_id=slot.page_id, limit=1000)
         # Assets still waiting for approval are listed as rejected so the record is honest.
         drafts = self.bank.list(kind=slot.kind, status="draft", page_id=slot.page_id, limit=200)
@@ -202,10 +207,25 @@ class AssetResolver:
             ):
                 # Prefer real assets; placeholders only when nothing real exists.
                 cand.score -= 0.3
-            dishes = wanted.get("dish")
             if reason is None and dishes and not set(dishes) & set(asset["tags"].get("dish", [])):
                 # On a food page a different dish is never a match, however alike the kitchen.
                 reason = "a different dish"
+            if reason is None and niche == "cooking" and not dishes:
+                # A missing dish used to match any food in the same kitchen. Only
+                # reuse the same shot, comparing the full brief (titles are clipped).
+                original = (asset.get("provenance") or {}).get("description")
+                if not slot.description.strip() or original != slot.description:
+                    reason = "no dish specified and the shot descriptions differ"
+            if (
+                reason is None
+                and niche
+                and niche != "cooking"
+                and "unreviewed" in (asset.get("flags") or [])
+                and str((asset.get("provenance") or {}).get("prompt", "")).startswith(
+                    "A faceless close-up for a short cooking video:"
+                )
+            ):
+                reason = "made with an old cooking prompt for a non-food page"
             if reason:
                 cand.rejected = reason
                 continue

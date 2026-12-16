@@ -18,6 +18,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.spend import SpendGuard, llm_cost_usd
 
 T = TypeVar("T", bound=BaseModel)
@@ -124,7 +125,7 @@ class OpenAIWriter:
                 status="failed",
                 reservation=reservation,
             )
-            raise WriterUnavailable(f"ChatGPT call failed: {exc}") from exc
+            raise WriterUnavailable(provider_message("ChatGPT", exc)) from None
         usage = getattr(response, "usage", None)
         cached = int(getattr(getattr(usage, "input_tokens_details", None), "cached_tokens", 0) or 0)
         input_tokens = int(getattr(usage, "input_tokens", 0) or 0)
