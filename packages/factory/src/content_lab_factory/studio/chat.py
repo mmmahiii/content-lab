@@ -343,11 +343,11 @@ class NpcBrain:
         if reasons:
             reason, n = reasons.most_common(1)[0]
             lessons.append(f"the most common reason you kill my videos is “{reason}” ({n}x). i'll be stricter on it.")
-        seen_new = int(db.scalar("SELECT COUNT(*) FROM sightings WHERE status = 'read' AND source != 'pasted' AND updated_at > ?", (since,)) or 0)
-        if seen_new and self.eyes is not None:
-            lessons.append(f"the eyes saw {seen_new} new reels; their hook shapes now feed my next scripts.")
         # Hooks at volume: what the pile of hooks says, and how the next videos will open.
         niches = [n for n in (self.store.pages.niche_of(p) for p in npc["page_ids"]) if n]
+        seen_new = self._seen_new(since, niches)
+        if seen_new and self.eyes is not None:
+            lessons.append(f"the eyes saw {seen_new} new reels; their hook shapes now feed my next scripts.")
         drop = HookDrop(db)
         hooks = drop.digest(niches, since=since if since != "1970" else None)
         if hooks["total"]:
@@ -403,6 +403,25 @@ class NpcBrain:
             self.store.say(npc_id, "npc", summary, {"lessons": lessons, "by": "learn"})
         db.log_event(npc_id, "npc_learned", {"lessons": lessons, "scores": scores})
         return {"summary": summary, "lessons": lessons, "scores": scores, "new_reels": len(new), "report": report}
+
+    def _seen_new(self, since: str, niches: list[str]) -> int:
+        """New screenshots the Eyes read that matter to this NPC: its own topic, or no topic
+        known. A cooking NPC doesn't count the comics reels."""
+
+        import json
+
+        rows = self.store.db.all(
+            "SELECT reading FROM sightings WHERE status = 'read' AND source != 'pasted' AND updated_at > ?",
+            (since,),
+        )
+        wanted = [n.lower() for n in niches if n]
+        count = 0
+        for r in rows:
+            reading = r["reading"] if isinstance(r["reading"], dict) else json.loads(r["reading"] or "{}")
+            niche = str(reading.get("niche") or "").lower()
+            if not niche or not wanted or any(n in niche for n in wanted):
+                count += 1
+        return count
 
     def _report(
         self,

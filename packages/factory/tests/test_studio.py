@@ -229,3 +229,29 @@ def test_reel_brief_and_eyes_lists_screenshots_only(client, factory):
     eyes = client.get("/eyes").json()
     assert eyes["pasted"] == 2
     assert all(s["source"] != "pasted" for s in eyes["sightings"])
+
+
+def test_cartoon_scenes_keep_the_figure_and_learn_counts_own_topic(client, factory):
+    from content_lab_factory.studio.formats import visionary_templates
+
+    for _name, spec in visionary_templates():
+        for beat in spec.beats:
+            if "cartoon" in beat.shot.action_hint:
+                assert beat.shot.route == "scene_still"
+    import json
+
+    db = factory.store.db if hasattr(factory, "store") else factory.db
+    now = "2999-01-01T00:00:00"
+    for i, niche in enumerate(["cooking"] * 2 + ["comics"] * 3 + [""]):
+        db.execute(
+            "INSERT INTO sightings(id, source, file, link, note, status, reading, created_at, updated_at)"
+            " VALUES (?, 'screenshot', NULL, '', '', 'read', ?, ?, ?)",
+            (f"SEEN_T{i}", json.dumps({"niche": niche}), now, now),
+        )
+    basil, _nova, pip = client.get("/npcs").json()["npcs"]
+    a = client.post(f"/npcs/{basil['id']}/learn").json()
+    b = client.post(f"/npcs/{pip['id']}/learn").json()
+    ra = (a.get("report") or a.get("brain", {}).get("last_report") or {})
+    rb = (b.get("report") or b.get("brain", {}).get("last_report") or {})
+    assert ra["studied"]["eyes_new"] == 3  # 2 cooking + 1 with no topic
+    assert rb["studied"]["eyes_new"] == 4  # 3 comics + 1 with no topic

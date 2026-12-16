@@ -105,6 +105,12 @@ def template_kind(db: Database, row: dict[str, Any]) -> str:
 # ---- templates for the demo pages ---------------------------------------------------------
 
 
+# Cartoon scenes have a figure doing something. A background-only picture is an empty place,
+# so the figure and the action were lost (Nova's lamp-builder came out as an empty room).
+# A scene picture carries the setting AND the action.
+CARTOON_ROUTE = "scene_still"
+
+
 def _beat(
     role: str,
     seconds: float,
@@ -116,6 +122,7 @@ def _beat(
     picture: str = "new",
     cuts: int = 1,
     cameras: list[str] | None = None,
+    route: str = "background_only",
 ) -> BeatSpec:
     return BeatSpec(
         role=role,
@@ -124,7 +131,7 @@ def _beat(
         text_hint=hint,
         cuts=cuts,
         shot=ShotSpec(
-            route="background_only",
+            route=route,  # type: ignore[arg-type]
             setting_hint=where,
             action_hint=action,
             cameras=cameras or ["push_slow", "drift_up"],
@@ -510,10 +517,10 @@ def visionary_templates() -> list[tuple[str, TemplateSpec]]:
                 story=["Hook: a specific quiet moment.", "Two scenes of the unglamorous work.", "Payoff: one sentence of perspective."],
                 example="5:02am. nobody claps for this part | same desk. same coffee. 400 days | the idea everyone laughed at is paying rent now | build anyway",
                 beats=[
-                    _beat("hook", 2.6, "hook", "quiet moment", where="dim bedroom-office, desk lamp, window still dark", action="cartoon figure sitting up in bed, eyes half-closed", cameras=["push_slow"]),
-                    _beat("work", 2.6, "line", "the unglamorous work", where="small desk with a laptop and a mug", action="cartoon figure typing, steam from the mug", cameras=["drift_up", "push_in"]),
+                    _beat("hook", 2.6, "hook", "quiet moment", where="dim bedroom-office, desk lamp, window still dark", action="cartoon figure sitting up in bed, eyes half-closed", route=CARTOON_ROUTE, cameras=["push_slow"]),
+                    _beat("work", 2.6, "line", "the unglamorous work", where="small desk with a laptop and a mug", action="cartoon figure typing, steam from the mug", route=CARTOON_ROUTE, cameras=["drift_up", "push_in"]),
                     _beat("doubt", 2.6, "line", "the doubt", picture="previous", cameras=["pan_left"]),
-                    _beat("payoff", 3.0, "reveal", "the line worth saving", where="rooftop at sunrise, city below", action="cartoon figure looking out, back to camera", cameras=["pull_out"]),
+                    _beat("payoff", 3.0, "reveal", "the line worth saving", where="rooftop at sunrise, city below", action="cartoon figure looking out, back to camera", route=CARTOON_ROUTE, cameras=["pull_out"]),
                 ],
                 edit=EditSpec(transitions=["fade", "cut"], caption_motion="words", overlays=["vignette"], opening="dip"),
                 caption=CaptionSpec(cta="save this for the hard days"),
@@ -528,10 +535,10 @@ def visionary_templates() -> list[tuple[str, TemplateSpec]]:
                 story=["Hook: the promise.", "Three habits, concrete and doable.", "Closer: which one you'll try."],
                 example="3 things visionaries do that look weird at first | they write the headline before the product | they say no to good ideas | they walk without their phone | which one are you stealing",
                 beats=[
-                    _beat("hook", 2.4, "hook", "promise", where="dim study with a single hanging bulb", action="cartoon figure sitting on a stool, thinking", cameras=["push_slow"]),
-                    _beat("habit 1", 2.4, "line", "habit 1", where="desk covered in sticky notes", action="cartoon figure pinning a note", cameras=["push_in"]),
+                    _beat("hook", 2.4, "hook", "promise", where="dim study with a single hanging bulb", action="cartoon figure sitting on a stool, thinking", route=CARTOON_ROUTE, cameras=["push_slow"]),
+                    _beat("habit 1", 2.4, "line", "habit 1", where="desk covered in sticky notes", action="cartoon figure pinning a note", route=CARTOON_ROUTE, cameras=["push_in"]),
                     _beat("habit 2", 2.4, "line", "habit 2", picture="previous", cameras=["pan_right"]),
-                    _beat("habit 3", 2.4, "line", "habit 3", where="park path at golden hour", action="cartoon figure walking, hands in pockets", cameras=["drift_up"]),
+                    _beat("habit 3", 2.4, "line", "habit 3", where="park path at golden hour", action="cartoon figure walking, hands in pockets", route=CARTOON_ROUTE, cameras=["drift_up"]),
                     _beat("closer", 2.2, "cta", "which one", picture="first", cameras=["pull_out"]),
                 ],
                 edit=EditSpec(transitions=["cut", "whip"], caption_motion="words"),
@@ -547,7 +554,7 @@ def visionary_templates() -> list[tuple[str, TemplateSpec]]:
                 story=["First half of the line: sets up a contrast.", "Second half: the turn.", "Sign-off: tiny and humble."],
                 example="you don't need a bigger room | you need to stop furnishing it with other people's opinions | - from someone still learning",
                 beats=[
-                    _beat("first half", 3.2, "hook", "first half", where="window seat at night, rain outside", action="cartoon figure holding a mug, looking out", cameras=["push_slow"]),
+                    _beat("first half", 3.2, "hook", "first half", where="window seat at night, rain outside", action="cartoon figure holding a mug, looking out", route=CARTOON_ROUTE, cameras=["push_slow"]),
                     _beat("second half", 3.4, "reveal", "the turn", picture="previous", cameras=["push_in"]),
                     _beat("sign-off", 2.4, "line", "humble sign-off", picture="previous", cameras=["pull_out"]),
                 ],
@@ -565,8 +572,8 @@ def visionary_templates() -> list[tuple[str, TemplateSpec]]:
                 story=["Then: the struggle, one object.", "Now: the same object, changed.", "What didn't change, one line."],
                 example="12 months ago: 3 followers and a broken chair | now: same chair, 40k people reading | still fixing the chair",
                 beats=[
-                    _beat("then", 3.0, "hook", "then", where="cramped room, broken chair, one lamp", action="cartoon figure hunched over a laptop", cameras=["push_slow"]),
-                    _beat("now", 3.0, "line", "now", where="same room tidier, plants, warm light", action="cartoon figure smiling at the screen", cameras=["push_in"]),
+                    _beat("then", 3.0, "hook", "then", where="cramped room, broken chair, one lamp", action="cartoon figure hunched over a laptop", route=CARTOON_ROUTE, cameras=["push_slow"]),
+                    _beat("now", 3.0, "line", "now", where="same room tidier, plants, warm light", action="cartoon figure smiling at the screen", route=CARTOON_ROUTE, cameras=["push_in"]),
                     _beat("same", 2.6, "reveal", "what stayed", picture="previous", cameras=["pull_out"]),
                 ],
                 edit=EditSpec(transitions=["whip", "cut"], caption_motion="pop"),
@@ -612,7 +619,7 @@ def any_page_templates() -> list[tuple[str, TemplateSpec]]:
                 visual_style=GENERIC_CARTOON,
                 grade="film",
                 beats=[
-                    _beat("hook", 2.6, "hook", "surprising claim", where="simple cartoon room, one lamp", action="cartoon character looking surprised", cameras=["push_slow"]),
+                    _beat("hook", 2.6, "hook", "surprising claim", where="simple cartoon room, one lamp", action="cartoon character looking surprised", route=CARTOON_ROUTE, cameras=["push_slow"]),
                     _beat("why 1", 2.4, "line", "first reason", where="cartoon close-up of the object", action="the object glows slightly", cameras=["push_in"]),
                     _beat("why 2", 2.4, "line", "second reason", picture="previous", cameras=["pan_right"]),
                     _beat("payoff", 2.6, "reveal", "what to do", picture="first", cameras=["pull_out"]),
@@ -633,8 +640,8 @@ def any_page_templates() -> list[tuple[str, TemplateSpec]]:
                 visual_style=GENERIC_CARTOON,
                 grade="warm",
                 beats=[
-                    _beat("setup", 3.0, "hook", "relatable moment", where="cartoon bedroom at night", action="cartoon character in bed with a phone", cameras=["push_slow"]),
-                    _beat("turn", 3.0, "line", "the turn", where="cartoon kitchen", action="cartoon character staring into the fridge", cameras=["push_in"]),
+                    _beat("setup", 3.0, "hook", "relatable moment", where="cartoon bedroom at night", action="cartoon character in bed with a phone", route=CARTOON_ROUTE, cameras=["push_slow"]),
+                    _beat("turn", 3.0, "line", "the turn", where="cartoon kitchen", action="cartoon character staring into the fridge", route=CARTOON_ROUTE, cameras=["push_in"]),
                     _beat("twist", 3.0, "reveal", "punchline", picture="previous", cameras=["pull_out"]),
                 ],
                 text=TextSpec(look="tiktok", position="lower", size="l", case="lower"),
