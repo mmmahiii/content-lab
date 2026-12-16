@@ -149,8 +149,8 @@ function Accuracy({ account }: { account: MoneyAccount }) {
         From {account.label}&apos;s own bill up to the end of{' '}
         {account.exact_through ? shortDay(account.exact_through) : 'yesterday'} (UTC), so other
         tools using this account are counted
-        {outside >= 0.005 ? ` (${money(outside)} of it was spent outside Content Lab)` : ''}. Today
-        adds only Content Lab&apos;s own spending until the bill catches up.
+        {outside >= 0.005 ? ` (${money(outside)} of it was spent outside Content Lab)` : ''}.
+        Anything after that counts Content Lab&apos;s own spending until the bill catches up.
       </div>
     );
   }
