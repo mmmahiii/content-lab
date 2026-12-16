@@ -200,6 +200,10 @@ function Flower({ npc }: { npc: NpcSummary }) {
                     alt=""
                     className="h-full w-full object-cover opacity-50 grayscale"
                   />
+                ) : s.hook ? (
+                  <div className="flex h-full w-full items-end justify-center px-5 pb-6 text-center text-[8px] font-semibold leading-tight text-cyan-100/90">
+                    “{s.hook.length > 48 ? `${s.hook.slice(0, 46)}…` : s.hook}”
+                  </div>
                 ) : null}
                 <div className="absolute inset-0 bg-cyan-300/15" />
                 <div

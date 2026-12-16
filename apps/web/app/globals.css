@@ -197,7 +197,6 @@
 @keyframes hex-rise {
   from {
     --hex-h: 0px;
-    opacity: 0;
   }
 }
 @keyframes hex-pulse {

@@ -174,6 +174,8 @@ export interface NpcReel {
 }
 
 export interface NpcSummary {
+  last_lesson?: string | null;
+  next_shapes?: { label: string; count: number }[];
   id: string;
   name: string;
   title: string;

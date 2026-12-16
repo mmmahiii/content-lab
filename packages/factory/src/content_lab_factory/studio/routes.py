@@ -111,6 +111,14 @@ def _summary(npc: dict[str, Any]) -> dict[str, Any]:
         "lessons": len(brain["lessons"]),
         "themes": brain["themes"],
         "last_learned_at": brain.get("last_learned_at"),
+        "last_lesson": (brain.get("last_report") or {}).get("learned", [None])[0]
+        if (brain.get("last_report") or {}).get("learned")
+        else None,
+        "next_shapes": [
+            {"label": x["label"], "count": x["count"]}
+            for x in ((brain.get("last_report") or {}).get("hook_plan") or [])
+            if x.get("why") == "proven"
+        ][:3],
         "making": [
             {
                 "id": r["id"],

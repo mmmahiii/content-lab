@@ -10,6 +10,7 @@ import {
   Sparkles,
   Users,
   Wand2,
+  GraduationCap,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -285,6 +286,22 @@ function NpcCard({ npc }: { npc: NpcSummary }) {
           );
         })}
       </div>
+      {npc.last_lesson ? (
+        <Link
+          href="/learn"
+          className="relative mx-5 mb-2 flex items-start gap-1.5 rounded-xl border border-accent/25 bg-accent/5 px-3 py-1.5 text-xs hover:border-accent/50"
+        >
+          <GraduationCap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+          <span className="min-w-0">
+            <span className="line-clamp-1 text-fg">{npc.last_lesson}</span>
+            {npc.next_shapes?.length ? (
+              <span className="block text-fg-subtle">
+                Next 20 open with: {npc.next_shapes.map((x) => `${x.label} ×${x.count}`).join(', ')}
+              </span>
+            ) : null}
+          </span>
+        </Link>
+      ) : null}
       {last ? (
         <div className="relative mx-5 mb-3 rounded-2xl rounded-tl-sm border border-line bg-white/5 px-3 py-2 text-sm text-fg-muted">
           <span className="line-clamp-2">
