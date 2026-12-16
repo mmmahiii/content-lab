@@ -184,7 +184,9 @@ class NpcBrain:
             "themes": themes,
             "kind": kind,
             "templates": [{"id": t["id"], "name": t["name"]} for t in templates[:8]],
-            "angles": suggest_angles(p.get("topic") or "", p["count"])[:6],
+            "angles": suggest_angles(
+                p.get("topic") or "", p["count"], self.store.pages.niche_of(page_id) if page_id else None
+            )[:6],
             "status": "proposed",
         }
 
@@ -200,7 +202,11 @@ class NpcBrain:
                 made["topic"] = about.split(":")[0][:80]
             meta["proposal"] = self._proposal(npc, made)
             p = meta["proposal"]
-            extra = f", with {', '.join(p['themes'])} in every one" if p["themes"] else ""
+            extra = (
+                " with " + ", ".join(f"“{t}”" for t in p["themes"]) + " in every one"
+                if p["themes"]
+                else ""
+            )
             return (
                 f"on it. {p['count']} videos about {p['topic']}{extra}. i'll spread them over"
                 f" {len(p['templates']) or 'my'} formats and different angles so no two feel the"

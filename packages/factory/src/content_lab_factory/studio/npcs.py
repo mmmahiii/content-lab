@@ -58,6 +58,49 @@ ACCESSORIES = ("none", "chef_hat", "glasses", "headphones", "cap", "mask", "halo
 # The per-reel hard limit (10p by default) always wins.
 KIND_COST_GBP = {"text": 0.01, "animation": 0.04, "real": 0.06}
 
+NICHE_ANGLES: dict[str, tuple[str, ...]] = {
+    "comics": (
+        "{t}, ranked worst to best",
+        "a myth fans still believe about {t}",
+        "the part of {t} nobody talks about",
+        "what the comics did first vs the films",
+        "{t} that changed everything",
+        "a quiz only real fans pass: {t}",
+        "the most underrated take on {t}",
+        "explaining {t} to someone who never read a comic",
+        "hot takes about {t}",
+        "{t}: then vs now",
+        "the detail in {t} everyone missed",
+        "if {t} happened in real life",
+    ),
+    "cooking": (
+        "the cheap version of {t}",
+        "{t} in under 10 minutes",
+        "the mistake everyone makes with {t}",
+        "{t} but make it fancy",
+        "the lazy way to do {t}",
+        "{t} with what's already in your fridge",
+        "rating viral {t} hacks",
+        "{t} for one person",
+        "{t}: restaurant price vs home price",
+        "the crispy trick for {t}",
+        "{t} the way mum makes it",
+        "{t} for a date night at home",
+    ),
+    "visionary": (
+        "the quiet part of {t} nobody films",
+        "{t} at 5am",
+        "one line about {t} worth saving",
+        "what {t} looks like a year later",
+        "the habit behind {t}",
+        "{t} when nobody believes in you",
+        "the unglamorous side of {t}",
+        "a tiny story about {t}",
+        "{t}: then vs now",
+        "the advice about {t} you'll hate but need",
+    ),
+}
+
 ANGLES = (
     "the cheap version of {t}",
     "{t} in under 5 minutes",
@@ -475,7 +518,9 @@ class NpcStore:
         ids = [t["id"] for t in chosen]
         scores = self.brain(npc_id)["template_scores"] if npc_id else {}
         plan = split_count(count, ids, scores)
-        all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()] or suggest_angles(topic, count)
+        all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()] or suggest_angles(
+            topic, count, self.pages.niche_of(page_id)
+        )
         queued: list[str] = []
         supports_brief = "brief" in inspect.signature(self.line.queue).parameters
         offset = 0
@@ -721,11 +766,14 @@ def next_interview_question(answers: dict[str, str], asked_deeper: int = 0) -> d
     return None
 
 
-def suggest_angles(topic: str, count: int) -> list[str]:
+def suggest_angles(topic: str, count: int, niche: str | None = None) -> list[str]:
+    """Different ways into the same topic, so a big batch doesn't repeat itself (free)."""
+
     if not topic:
         return []
     t = topic.strip().rstrip(".").lower()
-    return [a.format(t=t) for a in ANGLES][: max(4, min(count, len(ANGLES)))]
+    pool = NICHE_ANGLES.get(niche or "", ANGLES)
+    return [a.format(t=t) for a in pool][: max(4, min(count, len(pool)))]
 
 
 def split_count(count: int, template_ids: list[str], scores: dict[str, float] | None = None) -> list[tuple[str, int]]:

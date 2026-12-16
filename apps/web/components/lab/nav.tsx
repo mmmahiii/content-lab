@@ -2,41 +2,71 @@
 
 import {
   Boxes,
+  Ear,
   Eye,
   Clapperboard,
   Film,
   Gauge,
   Heart,
   LayoutTemplate,
+  Map as MapIcon,
   Settings,
   Sparkles,
+  Users,
+  Wand2,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 import { cn } from '@/lib/cn';
 
-const ITEMS = [
-  { href: '/', label: 'Control panel', icon: Gauge },
-  { href: '/pages', label: 'Pages', icon: Heart },
-  { href: '/reels', label: 'Reels', icon: Film },
-  { href: '/eyes', label: 'Eyes', icon: Eye },
-  { href: '/templates', label: 'Templates', icon: LayoutTemplate },
-  { href: '/assets', label: 'Asset bank', icon: Boxes },
-] as const;
+type Item = { href: string; label: string; icon: typeof Gauge; badge?: string };
 
-const TOOLS = [
-  { href: '/make', label: 'Quick Reel', icon: Clapperboard },
-  { href: '/settings', label: 'Settings', icon: Settings },
-] as const;
+const GROUPS: { title?: string; items: Item[] }[] = [
+  {
+    items: [
+      { href: '/', label: 'NPCs', icon: Users, badge: 'new' },
+      { href: '/create', label: 'Create', icon: Wand2, badge: 'new' },
+      { href: '/reels', label: 'Reels', icon: Film },
+    ],
+  },
+  {
+    title: 'Senses',
+    items: [
+      { href: '/eyes', label: 'Eyes', icon: Eye },
+      { href: '/ears', label: 'Ears', icon: Ear },
+    ],
+  },
+  {
+    title: 'Factory',
+    items: [
+      { href: '/pages', label: 'Pages', icon: Heart },
+      { href: '/templates', label: 'Templates', icon: LayoutTemplate },
+      { href: '/assets', label: 'Asset bank', icon: Boxes },
+    ],
+  },
+  {
+    title: 'Control',
+    items: [
+      { href: '/control', label: 'Control panel', icon: Gauge },
+      { href: '/plan', label: 'The plan', icon: MapIcon },
+      { href: '/settings', label: 'Settings', icon: Settings },
+    ],
+  },
+  {
+    title: 'Tools',
+    items: [{ href: '/make', label: 'Quick Reel', icon: Clapperboard }],
+  },
+];
 
 function isActive(pathname: string, href: string) {
-  return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+  if (href === '/') return pathname === '/' || pathname.startsWith('/npcs');
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export function LabNav() {
   const pathname = usePathname() ?? '/';
-  const link = (item: { href: string; label: string; icon: typeof Gauge }) => {
+  const link = (item: Item) => {
     const Icon = item.icon;
     const active = isActive(pathname, item.href);
     return (
@@ -51,23 +81,33 @@ export function LabNav() {
       >
         <Icon className="h-4 w-4" aria-hidden />
         {item.label}
+        {item.badge ? (
+          <span className="ml-auto hidden rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold text-accent md:inline">
+            {item.badge}
+          </span>
+        ) : null}
       </Link>
     );
   };
   return (
     <nav
       aria-label="Main"
-      className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2 md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:flex-col md:overflow-visible md:border-b-0 md:border-r md:px-3 md:py-5"
+      className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2 md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r md:px-3 md:py-5"
     >
-      <Link href="/" className="mr-2 flex shrink-0 items-center gap-2 px-3 py-2 md:mb-4 md:mr-0">
+      <Link href="/" className="mr-2 flex shrink-0 items-center gap-2 px-3 py-2 md:mb-3 md:mr-0">
         <Sparkles className="h-5 w-5 text-accent" aria-hidden />
         <span className="text-[15px] font-bold tracking-tight">Content Lab</span>
       </Link>
-      {ITEMS.map(link)}
-      <div className="hidden px-3 pb-1 pt-5 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle md:block">
-        Tools
-      </div>
-      {TOOLS.map(link)}
+      {GROUPS.map((g, i) => (
+        <div key={g.title ?? i} className="contents md:block">
+          {g.title ? (
+            <div className="hidden px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle md:block">
+              {g.title}
+            </div>
+          ) : null}
+          {g.items.map(link)}
+        </div>
+      ))}
     </nav>
   );
 }

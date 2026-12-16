@@ -260,11 +260,13 @@ def kinds(page_id: str | None = None) -> dict[str, Any]:
 class AnglesIn(BaseModel):
     topic: str = Field(min_length=1, max_length=200)
     count: int = Field(default=12, ge=1, le=100)
+    page_id: str | None = None
 
 
 @router.post("/studio/angles")
 def angles(body: AnglesIn) -> dict[str, Any]:
-    return {"angles": suggest_angles(body.topic, body.count), "by": "built-in"}
+    niche = _store().pages.niche_of(body.page_id) if body.page_id else None
+    return {"angles": suggest_angles(body.topic, body.count, niche), "by": "built-in"}
 
 
 @router.get("/setup/next")
