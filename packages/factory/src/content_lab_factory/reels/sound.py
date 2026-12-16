@@ -342,8 +342,16 @@ def design(
         why.append(f"Chopping played as a {chop_feel} rhythm on the beat.")
 
     # -- the edit: transitions and text --
+    # Comic pages turn a page on each new beat, like flipping to the next panel.
+    turns: set[float] = set()
+    if str(getattr(template, "niche", "") or "").lower() == "comics":
+        for start, _end in beat_spans[1:]:
+            d.layers.append(Layer("page turn", start - 0.25, -12.0))
+            turns.add(round(start, 2))
+        if turns:
+            why.append("A page turns on each new panel.")
     for cut, at in zip(cuts, cut_starts, strict=True):
-        if at <= 0:
+        if at <= 0 or round(at, 2) in turns:
             continue
         gain = -13.0 if mode != "asmr" else -17.0
         if cut.transition == "whip":

@@ -260,33 +260,39 @@ class StillMotion:
 
     # ---- drawn stills: free "animation" ------------------------------------------------
 
-    def _grid(self) -> tuple[np.ndarray, np.ndarray]:
-        if not hasattr(self, "_yy"):
-            self._yy, self._xx = np.mgrid[0:HEIGHT, 0:WIDTH].astype(np.float32)
+    _FIELDS: tuple[np.ndarray, ...] | None = None  # shared by every cut: same frame size
+
+    def _fields(self) -> None:
+        """Per-pixel fields for the warp, built once per process; each frame only scales them."""
+        if not hasattr(self, "_phase"):
             self._phase = float(self.rng.uniform(0, 2 * np.pi))
-        return self._yy, self._xx
+        if StillMotion._FIELDS is None:
+            yy, xx = np.mgrid[0:HEIGHT, 0:WIDTH].astype(np.float32)
+            # 0 at the top (far), 1 at the bottom (near): the near part drifts more.
+            depth = (yy / HEIGHT) ** 1.6
+            cx, cy = WIDTH * 0.5, HEIGHT * 0.52
+            rx, ry = xx - cx, yy - cy
+            fall = np.exp(-(rx**2 / (WIDTH * 0.32) ** 2 + ry**2 / (HEIGHT * 0.24) ** 2))
+            StillMotion._FIELDS = (xx, yy, depth, rx * fall, ry * fall)
+        self._xx, self._yy, self._depth, self._bx, self._by = StillMotion._FIELDS
 
     def _warp(self, frame: Image.Image, t: float) -> Image.Image:
         """Depth sway (the lower, nearer part of the picture drifts more than the far top)
         and a slow breath around the subject, as one pixel remap."""
-        yy, xx = self._grid()
-        dx = np.zeros_like(xx)
-        dy = np.zeros_like(yy)
+        self._fields()
+        ax = ay = k = 0.0
         if "parallax" in self.effects:
-            depth = (yy / HEIGHT) ** 1.6  # 0 at the top (far), 1 at the bottom (near)
-            dx += 16.0 * depth * np.sin(2 * np.pi * t / 5.5 + self._phase)
-            dy += 5.0 * depth * np.sin(2 * np.pi * t / 7.0 + self._phase)
+            ax = 16.0 * np.sin(2 * np.pi * t / 5.5 + self._phase)
+            ay = 5.0 * np.sin(2 * np.pi * t / 7.0 + self._phase)
         if "breathe" in self.effects:
-            cx, cy = WIDTH * 0.5, HEIGHT * 0.52
-            rx, ry = xx - cx, yy - cy
-            fall = np.exp(-(rx**2 / (WIDTH * 0.32) ** 2 + ry**2 / (HEIGHT * 0.24) ** 2))
-            k = 0.014 * np.sin(2 * np.pi * t / 3.2 + self._phase) * fall
-            dx -= rx * k
-            dy -= ry * k
-        sx = np.clip(np.rint(xx + dx), 0, WIDTH - 1).astype(np.int32)
-        sy = np.clip(np.rint(yy + dy), 0, HEIGHT - 1).astype(np.int32)
-        arr = np.asarray(frame)
-        return Image.fromarray(arr[sy, sx])
+            k = 0.014 * np.sin(2 * np.pi * t / 3.2 + self._phase)
+        sx = self._xx + ax * self._depth - k * self._bx
+        sy = self._yy + ay * self._depth - k * self._by
+        np.clip(sx, 0, WIDTH - 1, out=sx)
+        np.clip(sy, 0, HEIGHT - 1, out=sy)
+        idx = sy.astype(np.int32) * WIDTH + sx.astype(np.int32)
+        arr = np.asarray(frame).reshape(-1, 3)
+        return Image.fromarray(arr[idx].reshape(HEIGHT, WIDTH, 3))
 
     def _sweep(self, frame: Image.Image, t: float) -> Image.Image:
         """A soft diagonal light sweep every few seconds."""
