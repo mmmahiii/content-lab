@@ -146,6 +146,7 @@ export interface LearningResponse {
     learn_count: number;
   }[];
   hooks: HookDigest;
+  cost?: { month: string; total_gbp: number; calls: number; eyes: number; hooks: number; npcs: number };
   modes: { id: string; label: string; status: string; what: string }[];
   shapes: { id: string; label: string }[];
 }

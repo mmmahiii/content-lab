@@ -498,9 +498,39 @@ def learning(npc_id: str | None = None) -> dict[str, Any]:
     return {
         "npcs": out,
         "hooks": drop.digest(None),
+        "cost": _learning_cost(store),
         "modes": MODES,
         "shapes": [{"id": k, "label": v["label"]} for k, v in HOOK_SHAPES.items()],
     }
+
+
+def _learning_cost(store: NpcStore) -> dict[str, Any]:
+    """What watching and learning cost this month, kept apart from reel spend: reading
+    screenshots (Eyes), sorting hook piles, NPC chat and Learn. None of it counts toward a
+    reel's 10p limit; all of it counts toward the monthly cap."""
+
+    month = store.spend.month()
+    rows = store.db.all(
+        "SELECT subject, COALESCE(SUM(cost_gbp), 0) AS gbp, COUNT(*) AS calls FROM spend"
+        " WHERE month = ? AND status != 'blocked' GROUP BY subject",
+        (month,),
+    )
+    parts = {"eyes": 0.0, "hooks": 0.0, "npcs": 0.0}
+    calls = 0
+    for r in rows:
+        subject = str(r["subject"] or "")
+        if subject.startswith("SEEN"):
+            key = "eyes"
+        elif subject == "hooks":
+            key = "hooks"
+        elif subject.startswith("NPC"):
+            key = "npcs"
+        else:
+            continue
+        parts[key] += float(r["gbp"] or 0)
+        calls += int(r["calls"] or 0)
+    total = sum(parts.values())
+    return {"month": month, "total_gbp": round(total, 4), "calls": calls, **{k: round(v, 4) for k, v in parts.items()}}
 
 
 MODES = [

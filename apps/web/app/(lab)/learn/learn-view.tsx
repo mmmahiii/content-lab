@@ -28,7 +28,7 @@ import {
 } from '@/components/lab/ui';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
-import { sendJson, useFactory } from '@/lib/factory';
+import { pence, sendJson, useFactory } from '@/lib/factory';
 import { uploadScreenshots, type HookDropResult, type LearningResponse } from '@/lib/studio';
 
 const MODE_ICON: Record<string, typeof Target> = {
@@ -284,6 +284,15 @@ export function LearnView() {
                 the hook plan in Create, step 6.
               </li>
             </ul>
+            {d?.cost ? (
+              <p className="mt-3 border-t border-line pt-3 text-xs text-fg-muted">
+                Watching and learning cost{' '}
+                <span className="font-medium text-fg">{pence(d.cost.total_gbp)}</span> this month
+                (Eyes {pence(d.cost.eyes)}, hook piles {pence(d.cost.hooks)}, NPC chat and Learn{' '}
+                {pence(d.cost.npcs)}). It counts toward the monthly cap, never toward a reel&apos;s
+                10p limit.
+              </p>
+            ) : null}
           </Card>
 
           {d ? (

@@ -255,3 +255,13 @@ def test_cartoon_scenes_keep_the_figure_and_learn_counts_own_topic(client, facto
     rb = (b.get("report") or b.get("brain", {}).get("last_report") or {})
     assert ra["studied"]["eyes_new"] == 3  # 2 cooking + 1 with no topic
     assert rb["studied"]["eyes_new"] == 4  # 3 comics + 1 with no topic
+
+
+def test_learning_cost_is_kept_apart_from_reels(client, factory):
+    spend = client.get("/npcs") and factory.line.maker.spend
+    for subject in ("SEEN_0001", "hooks", "NPC_001", "REEL_0009", "SETUP:PAGE_1"):
+        spend.record(provider="anthropic", model="m", purpose="t", cost_usd=0.01, subject=subject)
+    cost = client.get("/studio/learning").json()["cost"]
+    assert cost["calls"] == 3
+    assert cost["eyes"] > 0 and cost["hooks"] > 0 and cost["npcs"] > 0
+    assert abs(cost["total_gbp"] - (cost["eyes"] + cost["hooks"] + cost["npcs"])) < 1e-3
