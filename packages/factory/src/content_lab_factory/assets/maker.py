@@ -26,10 +26,13 @@ from content_lab_factory.spend import SpendGuard
 
 MAKEABLE = ("background", "scene", "character", "object", "overlay")
 
-_BASE_RULES = (
+_PHOTO = (
     "Vertical 9:16 photograph for a short-form video. Natural, believable, high-end phone or"
-    " mirrorless camera look with soft real light and shadows. No text, captions, watermarks,"
-    " logos or brand names anywhere in the image. Any people are fictional adults, not real or"
+    " mirrorless camera look with soft real light and shadows."
+)
+_BASE_RULES = (
+    "No text, captions, watermarks, logos or brand names anywhere in the image."
+    " Any people are fictional adults, not real or"
     " famous individuals."
 )
 
@@ -46,13 +49,17 @@ def build_prompt(
     tag_words = "; ".join(f"{group}: {', '.join(values)}" for group, values in tags.items())
     lines: list[str] = []
     faceless = "faceless" in (tags.get("shot") or [])
-    if kind == "background" and faceless:
+    if kind == "background" and faceless and tags.get("dish"):
         lines.append(f"A faceless close-up for a short cooking video: {description or tag_words}.")
         lines.append(
             "Hands and forearms may appear; never a face or a head. The food is the hero:"
             " appetising, real, a little messy, natural light, shot from above or close at"
             " counter height."
         )
+    elif kind == "background" and faceless:
+        # Comics, explainers and food pages can all ask for a faceless shot.
+        lines.append(f"A vertical backdrop for a faceless video: {description or tag_words}.")
+        lines.append("Show only the requested subject, never a face or a head.")
     elif kind == "background":
         lines.append(f"An empty place with no people in it: {description or tag_words}.")
         lines.append("Leave calm space in the middle and lower third where people could stand.")
@@ -77,6 +84,10 @@ def build_prompt(
         lines.append("Isolated object on a transparent background, soft studio light.")
     elif kind == "overlay":
         lines.append(f"A subtle full-frame overlay texture: {description or tag_words}.")
+    if any(word in style.lower() for word in ("illustrated", "cartoon", "comic-style")):
+        lines.append("Vertical 9:16 illustration in the requested style.")
+    else:
+        lines.append(_PHOTO)
     lines.append(_BASE_RULES)
     if style:
         lines.append(f"Visual style: {style}.")
@@ -197,6 +208,7 @@ class AssetMaker:
             )
         return self._save(
             kind=kind,
+            description=description,
             title=title or (description[:80] if description else f"New {spec.label.lower()}"),
             png=png,
             image=image,
@@ -215,6 +227,7 @@ class AssetMaker:
         *,
         kind: str,
         title: str,
+        description: str,
         png: bytes,
         image: GeneratedImage,
         prompt: str,
@@ -240,6 +253,7 @@ class AssetMaker:
                 provenance={
                     "provider": image.provider,
                     "model": image.model,
+                    "description": description,
                     "prompt": prompt,
                     "source_asset_ids": list(refs),
                     "cost_gbp": round(cost_gbp, 5),
