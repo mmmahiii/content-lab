@@ -172,7 +172,7 @@ def _admin_keys_view(f: Factory) -> dict[str, Any]:
         "keys": {
             provider: {**described[f"{provider}_admin"], "provider": provider, "make_url": url}
             for provider, (_var, _label, url) in ADMIN_KEYS.items()
-        }
+        },
     }
 
 
@@ -202,9 +202,7 @@ async def check_admin_keys() -> dict[str, Any]:
     """Read yesterday's bill with each admin key. Free: no model is called."""
 
     billing = _billing(factory())
-    return {
-        provider: await run_in_threadpool(billing.check, provider) for provider in ADMIN_KEYS
-    }
+    return {provider: await run_in_threadpool(billing.check, provider) for provider in ADMIN_KEYS}
 
 
 @app.delete("/credits/{entry_id}")
@@ -779,6 +777,7 @@ class KeysIn(BaseModel):
     anthropic: str | None = Field(default=None, max_length=500)
     gemini: str | None = Field(default=None, max_length=500)
     pexels: str | None = Field(default=None, max_length=500)
+    pixabay: str | None = Field(default=None, max_length=500)
     openai: str | None = Field(default=None, max_length=500)
 
 
@@ -864,6 +863,15 @@ async def check_keys() -> dict[str, Any]:
         out["gemini"] = await run_in_threadpool(_check, "Gemini", checker)
     else:
         out["gemini"] = {"ok": False, "message": "No Gemini key yet."}
+    clips = f.line._clips()
+    if clips.pixabay_key:
+
+        def _pixabay() -> str:
+            return f"{len(clips._pixabay('cooking'))} free clips found for 'cooking'"
+
+        out["pixabay"] = await run_in_threadpool(_check, "Pixabay", _pixabay)
+    else:
+        out["pixabay"] = {"ok": False, "message": "No Pixabay key yet."}
     return out
 
 

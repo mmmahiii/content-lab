@@ -10,7 +10,7 @@ import { sendJson, useFactory, type Capability } from '@/lib/factory';
 
 import { MoneyKeysCard } from './money-keys';
 
-type KeyName = 'openai' | 'anthropic' | 'gemini' | 'pexels';
+type KeyName = 'openai' | 'anthropic' | 'gemini' | 'pexels' | 'pixabay';
 
 interface KeyInfo {
   label: string;
@@ -50,8 +50,15 @@ const HELP: Record<KeyName, { what: string; where: string; url: string; steps: s
     steps:
       'Sign in, choose “Create new secret key”, copy it (it starts with sk-) and paste it here. Add a little credit under Billing.',
   },
+  pixabay: {
+    what: 'Free stock video. With it, real-life reels use real moving footage (cooking hands, pans, streets) instead of moving pictures. It costs nothing, and the clips are free to use without credit.',
+    where: 'Pixabay API',
+    url: 'https://pixabay.com/api/docs/',
+    steps:
+      'Make a free Pixabay account (Join, top right), then open this page again: your key is shown under “Parameters” next to “key”. Copy it and paste it here.',
+  },
   pexels: {
-    what: 'Free stock video. With it, real-life reels use real moving footage (cooking hands, pans, streets) instead of moving pictures. It costs nothing.',
+    what: 'Free stock video (Pexels has paused new keys for now; use Pixabay instead). With it, real-life reels use real moving footage (cooking hands, pans, streets) instead of moving pictures. It costs nothing.',
     where: 'Pexels API',
     url: 'https://www.pexels.com/api/',
     steps: 'Make a free account, choose “Your API key”, copy it and paste it here.',
@@ -191,9 +198,13 @@ function KeyCard({
           className={inputClass}
           value={value}
           placeholder={
-            { anthropic: 'sk-ant-…', gemini: 'AIza…', openai: 'sk-…', pexels: 'Your Pexels key' }[
-              name
-            ]
+            {
+              anthropic: 'sk-ant-…',
+              gemini: 'AIza…',
+              openai: 'sk-…',
+              pexels: 'Your Pexels key',
+              pixabay: 'Your Pixabay key',
+            }[name]
           }
           onChange={(e) => setValue(e.target.value)}
         />
@@ -339,7 +350,7 @@ export function SettingsView() {
       {current ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <WriterChoice view={current} onSaved={onSaved} />
-          {(['openai', 'anthropic', 'gemini', 'pexels'] as const)
+          {(['openai', 'anthropic', 'gemini', 'pixabay', 'pexels'] as const)
             .filter((name) => current.keys[name])
             .map((name) => (
               <KeyCard
@@ -357,8 +368,8 @@ export function SettingsView() {
       <div className="mt-4">
         <Notice>
           <b className="text-fg">AI video (Veo Lite): off.</b> It costs about 16p a clip, more than
-          your 10p per-reel limit, so real-life reels use bank clips, free Pexels footage or moving
-          pictures instead.
+          your 10p per-reel limit, so real-life reels use bank clips, free Pixabay or Pexels footage
+          or moving pictures instead.
         </Notice>
       </div>
       <p className="mt-4 text-xs text-fg-subtle">

@@ -38,6 +38,9 @@ from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
 from content_lab_factory.spend import SpendBlocked, SpendGuard
 
 PEXELS_SEARCH = "https://api.pexels.com/v1/videos/search"
+PIXABAY_SEARCH = "https://pixabay.com/api/videos/"
+# Pixabay asks that search results are cached for 24 hours.
+STOCK_CACHE_SECONDS = 24 * 3600
 CLIP_MAX_SECONDS = 8.0
 AI_VIDEO_MODEL = "veo-3.1-lite-generate-preview"
 AI_VIDEO_USD_PER_SECOND = 0.05
@@ -111,6 +114,14 @@ class ClipSource:
     def pexels_key(self) -> str:
         return self.env.get("PEXELS_API_KEY", "")
 
+    @property
+    def pixabay_key(self) -> str:
+        return self.env.get("PIXABAY_API_KEY", "")
+
+    def stock_sources(self) -> list[str]:
+        """Free stock libraries with a key, best first (Pexels has portrait search)."""
+        return [n for n, k in (("pexels", self.pexels_key), ("pixabay", self.pixabay_key)) if k]
+
     def from_stock(
         self,
         *,
@@ -120,31 +131,98 @@ class ClipSource:
         page_id: str | None,
         reel_id: str,
     ) -> ClipChoice | None:
-        if not self.pexels_key or not query:
+        if not query:
             return None
-        try:
-            found = self._pexels(query)
-        except Exception:  # noqa: BLE001 - no network or a bad key: fall back quietly
-            return None
-        if not found:
-            return None
-        pick = self._pick(found, description, reel_id)
-        if pick is None:
-            return None
-        video = found[pick]
-        try:
-            asset = self._save_stock(video, query=query, tags=tags, page_id=page_id)
-        except Exception:  # noqa: BLE001
-            return None
-        path = self.bank.file_path(asset["id"])
-        if path is None:
-            return None
-        return ClipChoice(
-            path,
-            asset["id"],
-            "clip",
-            {"decision": "create", "reason": f"stock footage from Pexels for '{query}'"},
+        for source in self.stock_sources():
+            try:
+                found = self._search(source, query)
+            except Exception:  # noqa: BLE001, S112 - no network or a bad key: try the next
+                continue
+            if not found:
+                continue
+            pick = self._pick(found, description, reel_id)
+            if pick is None:
+                continue
+            video = found[pick]
+            try:
+                asset = self._save_stock(video, query=query, tags=tags, page_id=page_id)
+            except Exception:  # noqa: BLE001, S112
+                continue
+            path = self.bank.file_path(asset["id"])
+            if path is None:
+                continue
+            return ClipChoice(
+                path,
+                asset["id"],
+                "clip",
+                {
+                    "decision": "create",
+                    "reason": f"stock footage from {video['source_name']} for '{query}'",
+                },
+            )
+        return None
+
+    def _search(self, source: str, query: str) -> list[dict[str, Any]]:
+        """One stock search, remembered for 24 hours (Pixabay's rule; it saves calls too)."""
+        key = f"stock_search:{source}:{query.lower()}"
+        cached = self.db.get_setting(key) if self.db is not None else None
+        if (
+            isinstance(cached, dict)
+            and time.time() - float(cached.get("at", 0)) < STOCK_CACHE_SECONDS
+        ):
+            return list(cached.get("found") or [])
+        found = self._pexels(query) if source == "pexels" else self._pixabay(query)
+        if self.db is not None:
+            self.db.set_setting(key, {"at": time.time(), "found": found})
+        return found
+
+    def _pixabay(self, query: str) -> list[dict[str, Any]]:
+        url = (
+            PIXABAY_SEARCH
+            + "?"
+            + urllib.parse.urlencode(
+                {
+                    "key": self.pixabay_key,
+                    "q": query[:100],
+                    "video_type": "film",
+                    "safesearch": "true",
+                    "per_page": 12,
+                }
+            )
         )
+        req = urllib.request.Request(url, headers={"User-Agent": "content-lab"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        portrait, landscape = [], []
+        for v in data.get("hits", []):
+            if (v.get("duration") or 0) < 2:
+                continue
+            sizes = [
+                f
+                for f in (v.get("videos") or {}).values()
+                if isinstance(f, dict)
+                and f.get("url")
+                and min(f.get("width") or 0, f.get("height") or 0) >= 720
+            ]
+            if not sizes:
+                continue
+            best = min(sizes, key=lambda f: (f.get("width") or 0) * (f.get("height") or 0))
+            item = {
+                "id": v["id"],
+                "source": "pixabay",
+                "source_name": "Pixabay",
+                "url": v.get("pageURL", ""),
+                "image": best.get("thumbnail", ""),
+                "duration": v.get("duration") or 0,
+                "file": best["url"],
+                "user": v.get("user", ""),
+                "user_url": f"https://pixabay.com/users/{v.get('user', '')}-{v.get('user_id', '')}/",
+            }
+            # Upright clips fill a reel; wide ones are cropped to the middle, so come second.
+            (
+                portrait if (best.get("height") or 0) > (best.get("width") or 0) else landscape
+            ).append(item)
+        return (portrait + landscape)[:6]
 
     def _pexels(self, query: str) -> list[dict[str, Any]]:
         url = (
@@ -172,6 +250,8 @@ class ClipSource:
             out.append(
                 {
                     "id": v["id"],
+                    "source": "pexels",
+                    "source_name": "Pexels",
                     "url": v.get("url", ""),
                     "image": v.get("image", ""),
                     "duration": v.get("duration") or 0,
@@ -234,7 +314,13 @@ class ClipSource:
             req = urllib.request.Request(video["file"], headers={"User-Agent": "content-lab"})
             with urllib.request.urlopen(req, timeout=120) as resp:
                 raw.write_bytes(resp.read())
-            out = self.trim(raw, Path(tmp) / f"pexels-{video['id']}.mp4")
+            source = video.get("source", "pexels")
+            out = self.trim(raw, Path(tmp) / f"{source}-{video['id']}.mp4")
+            licence = {
+                "pexels": "Pexels licence: free to use, no attribution required",
+                "pixabay": "Pixabay Content License: free to use and modify, no attribution "
+                "required",
+            }[source]
             return self.bank.create(
                 kind="clip",
                 title=f"Stock: {query}"[:120],
@@ -242,13 +328,13 @@ class ClipSource:
                 tags={**tags, "shot": sorted({*tags.get("shot", []), *query.split()})},
                 page_id=None,  # stock footage is useful to every page
                 rights={
-                    "source": "Pexels",
-                    "licence": "Pexels licence: free to use, no attribution required",
+                    "source": video.get("source_name", "Pexels"),
+                    "licence": licence,
                     "credit": video["user"],
                     "credit_url": video["user_url"],
                     "url": video["url"],
                 },
-                provenance={"provider": "pexels", "id": video["id"], "query": query},
+                provenance={"provider": source, "id": video["id"], "query": query},
                 attrs={"duration": min(video["duration"], CLIP_MAX_SECONDS)},
             )
 

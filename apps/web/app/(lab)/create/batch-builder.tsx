@@ -344,7 +344,7 @@ export function BatchBuilder() {
                 <span>
                   {npc ? `${npc.name} can make all three about the same topic. ` : ''}
                   {kinds.has('real')
-                    ? 'Real-life uses bank clips, free Pexels footage (add the key in Settings) or moving pictures. '
+                    ? 'Real-life uses bank clips, free Pixabay footage (add the free key in Settings) or moving pictures. '
                     : ''}
                   {kinds.has('animation')
                     ? 'Animation is cartoon-style pictures with camera moves for now.'
