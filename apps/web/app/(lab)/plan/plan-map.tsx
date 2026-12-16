@@ -98,7 +98,12 @@ const PLAN: Section[] = [
     parts: [
       { name: 'Per-format scores from approvals, kills and views', status: 'experimental', what: 'NPC Learn button; better formats get a bigger share of each batch.', where: '/' },
       { name: 'Idea score (novelty × pattern × emotion × platform × fit)', status: 'not built', what: 'Terms still need real definitions.' },
-      { name: 'Explore / exploit / mutation / chaos modes with fatigue', status: 'not built', what: 'Eyes already lean 70% towards proven formats.' },
+      { name: 'Hook drops: learn from ~100 hooks at a time', status: 'works', what: 'Paste a pile of hooks; sorted by shape for free, NPCs learn at once and show what changes in their next 20 videos.', where: '/learn' },
+      { name: 'Exploit (70% proven) and explore (30% new)', status: 'works', what: 'Used for hook shapes, formats and the Eyes template pick.', where: '/learn' },
+      { name: 'Mutation mode', status: 'not built', what: 'Small changes to a winning video (new hook, new ending) to find a better version.', where: '/learn' },
+      { name: 'Chaos mode', status: 'not built', what: 'A small slice of deliberately weird videos to find the next big shape.', where: '/learn' },
+      { name: 'Format fatigue', status: 'not built', what: 'Notice when a winning format starts to tire and rest it.' },
+      { name: 'Reel snapshots (several frames per reel)', status: 'not built', what: 'Today: one screenshot or a pasted hook per reel.' },
       { name: 'Per-part performance (each hook, background, sound scored)', status: 'not built', what: 'Data is recorded; scoring is not.' },
     ],
   },
