@@ -212,26 +212,32 @@ class EyesStore:
         folder = self.files_dir / "eyes"
         folder.mkdir(parents=True, exist_ok=True)
         digest = sha256_file(file)[:16]
-        existing = self.db.one("SELECT id FROM sightings WHERE file LIKE ?", (f"eyes/{digest}%",))
-        if existing:
-            return self.require(existing["id"])
-        target = folder / f"{digest}{file.suffix.lower() or '.png'}"
-        shutil.copyfile(file, target)
-        sighting_id = self.db.next_id("SEEN")
-        stamp = now_iso()
-        self.db.execute(
-            "INSERT INTO sightings(id, source, file, link, note, status, created_at, updated_at)"
-            " VALUES (?, 'screenshot', ?, ?, ?, 'reading', ?, ?)",
-            (
-                sighting_id,
-                str(target.relative_to(self.files_dir)),
-                link.strip() or None,
-                note.strip() or None,
-                stamp,
-                stamp,
-            ),
-        )
-        self.db.log_event(sighting_id, "spotted", {"source": "screenshot"})
+        # Claim one reading even for concurrent uploads. Old Windows records used
+        # a backslash, so include both spellings when checking the existing library.
+        with self.db.tx():
+            existing = self.db.one(
+                "SELECT id FROM sightings WHERE file LIKE ? OR file LIKE ?",
+                (f"eyes/{digest}%", f"eyes\\{digest}%"),
+            )
+            if existing:
+                return self.require(existing["id"])
+            target = folder / f"{digest}{file.suffix.lower() or '.png'}"
+            shutil.copyfile(file, target)
+            sighting_id = self.db.next_id("SEEN")
+            stamp = now_iso()
+            self.db.execute(
+                "INSERT INTO sightings(id, source, file, link, note, status, created_at, updated_at)"
+                " VALUES (?, 'screenshot', ?, ?, ?, 'reading', ?, ?)",
+                (
+                    sighting_id,
+                    target.relative_to(self.files_dir).as_posix(),
+                    link.strip() or None,
+                    note.strip() or None,
+                    stamp,
+                    stamp,
+                ),
+            )
+            self.db.log_event(sighting_id, "spotted", {"source": "screenshot"})
         if run:
             self._pool.submit(self._read_safely, sighting_id)
         else:

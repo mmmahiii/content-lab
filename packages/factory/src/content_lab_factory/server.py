@@ -1164,7 +1164,12 @@ def _stage_screenshots(files: list[UploadFile], folder: Path) -> list[Path]:
         try:
             with Image.open(path, formats=list(extensions)) as image:
                 extension = extensions[image.format]
+                if Image.MAX_IMAGE_PIXELS and image.width * image.height > Image.MAX_IMAGE_PIXELS:
+                    raise ValueError("Image too large")
                 image.verify()
+            # For JPEG in particular, verify() alone accepts truncated pixel data.
+            with Image.open(path, formats=list(extensions)) as image:
+                image.load()
         except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
             raise HTTPException(
                 status_code=422,
