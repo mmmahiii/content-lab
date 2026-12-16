@@ -587,13 +587,24 @@ def police(
         shot = beat["shot"]
         if shot["camera"] not in spec.shot.cameras:
             shot["camera"] = spec.shot.cameras[0]
-        if cast_roles:
-            shot["cast_roles"] = [r for r in shot["cast_roles"] if r in cast_roles]
+        # A template with no cast has no people: stray roles would add "People: hero." to
+        # picture descriptions.
+        shot["cast_roles"] = [r for r in shot["cast_roles"] if r in cast_roles]
         if spec.shot.route == "background_only":
             shot["cast_roles"] = []
         beat["text"] = _clean(beat["text"])
         beat["seconds"] = min(max(float(beat["seconds"]), 0.8), 15.0)
         _police_cuts(beat, spec)
+    # Food reels: every shot names its dish, so pictures are matched on the food, not just
+    # the kitchen and mood. A shot left blank takes the reel's main dish.
+    if template.niche == "cooking" or template.faceless:
+        dishes = [str(b["shot"].get("dish") or "").strip() for b in beats]
+        named = [d for d in dishes if d]
+        if named:
+            main = max(set(named), key=named.count)
+            for b, dish in zip(beats, dishes, strict=True):
+                if not dish:
+                    b["shot"]["dish"] = main
     # Length: scale into the template's bounds.
     total = sum(b["seconds"] for b in beats)
     target = min(max(total, template.min_seconds), template.max_seconds)

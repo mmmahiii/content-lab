@@ -133,6 +133,8 @@ class ReelLine:
     ) -> None:
         self.config = config
         self.eyes = eyes
+        # Starter-set pictures bought on behalf of each reel (they count toward its job limit).
+        self._starter_spend: dict[str, float] = {}
         self.db = db
         self.bank = bank
         self.resolver = resolver
@@ -239,13 +241,18 @@ class ReelLine:
         try:
             self.make(reel_id)
         except SpendBlocked as exc:
-            self._set(reel_id, status="failed", error=str(exc))
+            self._set(reel_id, status="failed", error=str(exc), cost_gbp=self._spent(reel_id))
             self.db.log_event(reel_id, "failed", {"error": str(exc), "reason": exc.reason})
         except ReelError as exc:
-            self._set(reel_id, status="failed", error=str(exc))
+            self._set(reel_id, status="failed", error=str(exc), cost_gbp=self._spent(reel_id))
             self.db.log_event(reel_id, "failed", {"error": str(exc)})
         except Exception as exc:  # noqa: BLE001 - recorded on the reel, never lost
-            self._set(reel_id, status="failed", error=f"{type(exc).__name__}: {exc}")
+            self._set(
+                reel_id,
+                status="failed",
+                error=f"{type(exc).__name__}: {exc}",
+                cost_gbp=self._spent(reel_id),
+            )
             self.db.log_event(
                 reel_id, "failed", {"error": str(exc), "trace": traceback.format_exc()[-1500:]}
             )
@@ -281,6 +288,7 @@ class ReelLine:
                 status="failed",
                 qa={"findings": [f.as_dict() for f in findings]},
                 error="the plan broke a rule (see checks)",
+                cost_gbp=self._spent(reel_id),
             )
             self.db.log_event(
                 reel_id, "plan_rejected", {"findings": [f.as_dict() for f in findings]}
@@ -532,7 +540,11 @@ class ReelLine:
         estimate = self.maker.estimate_gbp(1)
         if spend.would_allow(estimate, subject=reel_id):
             return reel_id
-        if self._starter(slot) and spend.would_allow(estimate):
+        # The starter set may pay for a picture the reel can't, but the job as a whole still
+        # stays inside the per-reel limit (the reel's own spend + starters bought for it).
+        starters = self._starter_spend.get(reel_id, 0.0)
+        within_job = spend.spent_on(reel_id) + starters + estimate <= spend.reel_cap_gbp + 1e-9
+        if self._starter(slot) and within_job and spend.would_allow(estimate):
             return f"SETUP:{(slot.page_id if slot else None) or 'shared'}"
         return None
 
@@ -598,6 +610,10 @@ class ReelLine:
             fallback.reason = f"could not make a new one ({exc}); {fallback.reason}"
             return fallback
         new_images[0] += 1
+        if payer and payer.startswith("SETUP:"):
+            self._starter_spend[reel_id] = self._starter_spend.get(
+                reel_id, 0.0
+            ) + self.maker.estimate_gbp(1)
         res.asset_id = asset["id"]
         res.reason = f"made {asset['id']} and saved it to the bank for reuse" + (
             " (part of the page's one-time starter set, not charged to this reel)"
@@ -675,8 +691,12 @@ class ReelLine:
                     page_id=page_id,
                     avoid_ids=avoid,
                 )
+                # The place is only a reference that keeps the cast's world steady. A scene
+                # with nobody in it (a castless cartoon) skips it: no buy, no reference.
                 buy_place = self.maker.is_placeholder or self._starter(place)
-                if buy_place:
+                if not cast_ids:
+                    bg = Resolution(place, "none", None, reason="no cast: no place reference")
+                elif buy_place:
                     bg = self._resolve_or_make(
                         place,
                         chosen=chosen,
@@ -1383,6 +1403,13 @@ class ReelLine:
         return self.maker.spend.spent_on(reel_id)
 
     # ---- records -----------------------------------------------------------------------
+    def _spent(self, reel_id: str) -> float:
+        """What a reel has cost so far, failed attempts' calls included (never shown as £0)."""
+        try:
+            return round(self._cost(reel_id), 4)
+        except Exception:  # noqa: BLE001 - a cost lookup must never hide the real failure
+            return 0.0
+
     def _set(self, reel_id: str, **fields: Any) -> None:
         sets, params = [], []
         for key, value in fields.items():

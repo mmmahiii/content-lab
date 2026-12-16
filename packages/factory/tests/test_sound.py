@@ -228,3 +228,15 @@ def test_quiet_drawn_scenes_get_a_soft_air():
     # Cooking reels never get it.
     d2 = _design(COOK["3-ingredient dinner"], [[], [], []], music=False)
     assert not [lay for lay in d2.layers if lay.word in ("night", "wind", "birds")]
+
+
+def test_every_food_shot_names_its_dish():
+    from content_lab_factory.reels.planner import PlanContext, draft_plan, police
+
+    tpl = COOK["3-ingredient dinner"]
+    plan = draft_plan(tpl, PlanContext(seed="dish"))
+    main = plan.beats[1].shot.dish or "pea soup"
+    for i, b in enumerate(plan.beats):
+        b.shot.dish = main if i == 1 else ""
+    fixed, _ = police(plan, tpl, PlanContext(seed="dish"))
+    assert {b.shot.dish for b in fixed.beats} == {main}
