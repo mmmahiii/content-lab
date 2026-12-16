@@ -30,6 +30,7 @@ def test_gemini_busy_is_actionable_in_generation_and_settings(factory, monkeypat
     client.interactions.create.side_effect = RuntimeError(
         "503 service_unavailable at https://example.invalid/?key=private-request-data"
     )
+    client.models.get.side_effect = client.interactions.create.side_effect
     provider = GeminiImageProvider("unused", factory.config.image_model, client=client)
     monkeypatch.setattr(provider, "BUSY_WAITS_S", ())
     monkeypatch.setattr(factory.maker, "provider", provider)

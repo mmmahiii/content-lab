@@ -64,7 +64,7 @@ wins over the shell. You can also set them in the shell before `scripts/start.sh
 
 | Variable | What it turns on |
 |----------|------------------|
-| `GEMINI_API_KEY` | Real images for backgrounds, scene stills and characters (Nano Banana 2.1 through the `google-genai` SDK's Interactions API, `client.interactions.create`, 1K 9:16, about 2.7–3.9p a picture). Settings checks the key with one tiny `interactions.create` call to `gemini-3.8-flash`. Without it, free stand-in images are made and marked as placeholders. |
+| `GEMINI_API_KEY` | Real images for backgrounds, scene stills and characters (Nano Banana 2.1 through the `google-genai` SDK's Interactions API, `client.interactions.create`, 1K 9:16, about 2.7–3.9p a picture). Settings looks up the selected picture model for free. This checks access without testing image quota. Without it, free stand-in images are made and marked as placeholders. |
 | `ANTHROPIC_API_KEY` | Claude writes reel plans and reads your page (from step 2). Without it, built-in drafts are used. |
 | `CONTENT_LAB_MONTHLY_CAP_GBP` | Starting monthly cap (default £100; change it later on the control panel). |
 | `CONTENT_LAB_PER_REEL_CAP_GBP` | Starting per-reel limit (default £0.10 = 10p; change it on the control panel). A reel that would go over reuses bank pictures or stops. A page's first 3 places and 3 scenes are a one-time setup cost, shown separately. |

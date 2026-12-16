@@ -67,8 +67,6 @@ class GeminiImageProvider:
     SDK's Interactions API (``client.interactions.create``)."""
 
     name = "gemini"
-    # Free key check: a one-word answer from the current Flash text model (well under 0.01p).
-    CHECK_MODEL = "gemini-3.8-flash"
     MAX_REFERENCES = 4  # keeps a picture's input cost small and predictable
     # The SDK retries quota errors for up to an hour; a reel shouldn't wait that long.
     DEADLINE_S = 240
@@ -99,18 +97,12 @@ class GeminiImageProvider:
         return image_cost_usd(self.model, count, references=self.MAX_REFERENCES)
 
     def check(self) -> str:
-        """One tiny ``interactions.create`` call that proves the key works end to end."""
+        """Check the selected model without making an unmetered generation call."""
 
-        interaction = self.client.interactions.create(
-            model=self.CHECK_MODEL,
-            input="Reply with the single word: ok",
-            generation_config={"thinking_level": "low"},
-            store=False,
-        )
-        answer = (getattr(interaction, "output_text", None) or "").strip()
-        if not answer:
-            raise ImageProviderError("the test call came back empty")
-        return f"Gemini answered “{answer[:20]}” ({self.CHECK_MODEL}); pictures use {self.model}"
+        info = self.client.models.get(model=self.model)
+        if not getattr(info, "name", None):
+            raise ImageProviderError("No model returned")
+        return f"Gemini recognises {self.model}. Picture quota has not been checked."
 
     def generate(
         self,
