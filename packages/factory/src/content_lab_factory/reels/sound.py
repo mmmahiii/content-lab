@@ -618,7 +618,12 @@ def _master(buf: np.ndarray, out: Path, ffmpeg: str) -> Path:
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(data.tobytes())
-    filt = f"loudnorm=I={TARGET_LUFS}:TP=-1.5:LRA=11"
+    # A fast limiter first: sparse hits over a quiet bed would otherwise stop the linear
+    # loudnorm pass from reaching the target (kitchen-only reels came out ~1.5 dB quiet).
+    filt = (
+        "alimiter=limit=0.5:attack=2:release=60:level=false,"
+        f"loudnorm=I={TARGET_LUFS}:TP=-1.5:LRA=11"
+    )
     probe = subprocess.run(
         [
             ffmpeg,
