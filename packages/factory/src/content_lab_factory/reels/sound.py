@@ -135,7 +135,10 @@ def hear(
     for i, b in enumerate(beats):
         aid = b.get("asset_id")
         if out[i] is None and aid in seen and out[seen[aid]] is not None:
-            out[i] = out[seen[aid]]
+            # The same picture again in a later beat: what that beat says is happening wins
+            # (the plan wrote it for this moment), else what the picture sounds like.
+            own = clean_words(b.get("planned") or [])
+            out[i] = (own, "planned") if own else out[seen[aid]]
         if out[i] is None:
             planned = clean_words(b.get("planned") or [])
             out[i] = (planned, "planned") if planned else (hear_text(b.get("text", "")), "read")
@@ -208,6 +211,7 @@ def design(
     beat: float,
     reel_id: str,
     music_available: bool = True,
+    beat_peaks: list[list[float]] | None = None,
 ) -> Design:
     """``music_available``: a track from the bank fits. Without one there is no music at all
     (the computer-made music was judged not good enough to use)."""
@@ -294,7 +298,9 @@ def design(
                 break
     pace = beat if mode != "asmr" else 0.5
     chop_feel = rng.choice(["steady", "gallop", "rush"])
-    for (s, e), words, carry in zip(beat_spans, heard, carried, strict=True):
+    peaks_by_beat = beat_peaks or [[] for _ in beat_spans]
+    synced = False
+    for (s, e), words, carry, moves in zip(beat_spans, heard, carried, peaks_by_beat, strict=True):
         length = e - s
         if carry:
             d.layers.append(Layer(carry, max(0.0, s - 0.12), bed_db - 9, end=min(total, e + 0.08)))
@@ -303,12 +309,19 @@ def design(
             if kind == "bed":
                 # The next scene's sound leads its picture by a hair, like film.
                 d.layers.append(Layer(word, max(0.0, s - 0.12), bed_db, end=min(total, e + 0.08)))
+            elif word == "chop" and len(moves) >= 2:
+                # Real footage: the knife lands where the picture moves.
+                synced = True
+                for at in moves:
+                    g = hit_db - 5 - rng.uniform(0, 3)
+                    d.layers.append(Layer("chop", at, g, rate=rng.uniform(0.93, 1.08)))
             elif word == "chop":
                 d.layers += _chops(s + 0.1, e - 0.15, pace, chop_feel, hit_db - 5, rng)
             elif word in ("pour", "whisk"):
                 d.layers.append(Layer(word, s + 0.1, hit_db - 1, end=min(e - 0.05, s + 2.0)))
             else:
-                at = s + min(0.25, length / 3)
+                at = moves[0] if moves else s + min(0.25, length / 3)
+                synced = synced or bool(moves)
                 g = hit_db + _HIT_TRIM.get(word, 0.0)
                 d.layers.append(Layer(word, at, g, rate=rng.uniform(0.94, 1.06), duck=5.0))
                 if word in ("crunch", "cutlery") and length > 1.6 and rng.random() < 0.6:
@@ -321,6 +334,8 @@ def design(
                             duck=4.0,
                         )
                     )
+    if synced:
+        why.append("On real footage, hits land where the picture moves (the knife, the plate).")
     if chop_feel != "steady" and any("chop" in w for w in heard):
         why.append(f"Chopping played as a {chop_feel} rhythm on the beat.")
 
