@@ -43,6 +43,7 @@ from pydantic import BaseModel, Field
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
 from content_lab_factory.render.captions import Caption, _is_mine
 from content_lab_factory.render.edit import Cut
+from content_lab_factory.render.motion import is_animated
 from content_lab_factory.render.music import style_for
 from content_lab_factory.sounds import WORDS, SoundShelf, clean_words, hear_text
 from content_lab_factory.spend import SpendBlocked
@@ -199,6 +200,22 @@ def choose_style(template: Any, plan_mood: str, reel_id: str) -> str:
     return rng.choice(options)
 
 
+def _ambience_for(template: Any, rng: random.Random) -> str:
+    """A gentle outdoor bed that fits a drawn template's mood (night, morning or open air)."""
+    text = " ".join(
+        str(getattr(template, k, "") or "") for k in ("reel_type", "visual_style", "summary")
+    ).lower()
+    if any(w in text for w in ("night", "moon", "star", "dream", "sleep", "cosmic", "space")):
+        return "night"
+    if any(w in text for w in ("morning", "sunrise", "garden", "spring", "forest", "calm")):
+        return "birds"
+    if any(w in text for w in ("ocean", "sea", "beach", "wave")):
+        return "waves"
+    if any(w in text for w in ("city", "hustle", "office", "skyline", "street")):
+        return "city"
+    return rng.choice(["wind", "wind", "birds"])
+
+
 def design(
     *,
     template: Any,
@@ -340,6 +357,13 @@ def design(
         why.append("On real footage, hits land where the picture moves (the knife, the plate).")
     if chop_feel != "steady" and any("chop" in w for w in heard):
         why.append(f"Chopping played as a {chop_feel} rhythm on the beat.")
+
+    # -- a drawn world with nothing making noise still gets an air of its own --
+    quiet_world = not any(WORDS[w].kind == "bed" for words in heard for w in words)
+    if mode == "asmr" and not text_led and quiet_world and is_animated(template):
+        air = _ambience_for(template, rng)
+        d.layers.append(Layer(air, 0.0, -7.0, end=total, fade_in=0.8, fade_out=1.0))
+        why.append(f"A drawn scene with nothing making noise: soft {WORDS[air].label} under it.")
 
     # -- the edit: transitions and text --
     # Comic pages turn a page on each new beat, like flipping to the next panel.

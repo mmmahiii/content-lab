@@ -546,8 +546,32 @@ def make(name: str, seed: str) -> np.ndarray:
         if peak > 0.89:  # rare spits: tame them rather than clip
             x = np.tanh(x / 0.89) * 0.89
     else:
+        x = _small_room(x, _rng(f"room|{name}|{seed}"))
         x = x * (10 ** (-3 / 20) / (float(np.max(np.abs(x))) or 1.0))
     return x.astype(np.float32)
+
+
+def _small_room(x: np.ndarray, rng: np.random.Generator, wet: float = 0.18) -> np.ndarray:
+    """Put a dry one-shot in a small kitchen: a few early reflections and a short, dark tail.
+    Bone-dry synthetic hits are what make them sound fake; real ones always carry the room."""
+    n_ir = int(0.28 * SR)
+    t = np.arange(n_ir) / SR
+    out = np.zeros((len(x) + n_ir, 2))
+    out[: len(x)] += x
+    for c in range(2):
+        ir = rng.standard_normal(n_ir) * np.exp(-t / 0.07)
+        ir = _band(ir, 150, 5000, order=2)  # walls soak up the very top and bottom
+        for delay, gain in ((0.006, 0.5), (0.011, 0.35), (0.017, 0.25)):  # nearby surfaces
+            k = int((delay + rng.uniform(0, 0.002)) * SR)
+            ir[k] += gain
+        ir /= np.sqrt(np.sum(ir**2)) or 1.0
+        n = len(x) + n_ir
+        size = 1 << (n - 1).bit_length()
+        wet_c = np.fft.irfft(np.fft.rfft(x[:, c], size) * np.fft.rfft(ir, size), size)[:n]
+        out[:, c] += wet * wet_c
+    fade = min(int(0.05 * SR), len(out) // 4)
+    out[-fade:] *= np.linspace(1, 0, fade)[:, None]
+    return out
 
 
 def write_wav(samples: np.ndarray, out: Path) -> Path:
