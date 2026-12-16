@@ -44,7 +44,14 @@ from content_lab_factory.render.audio import fit_track
 from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.compose import Layer, compose, open_rgb
 from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
-from content_lab_factory.render.motion import effects_for, first_frame, motion_energy, peaks
+from content_lab_factory.render.motion import (
+    animation_effects,
+    effects_for,
+    first_frame,
+    is_animated,
+    motion_energy,
+    peaks,
+)
 from content_lab_factory.render.music import beat_seconds
 from content_lab_factory.render.text import TextStyle, render_text_layer
 from content_lab_factory.sounds import SoundShelf
@@ -307,7 +314,8 @@ class ReelLine:
             heard = self._hear(plan, visuals, reel_id, work)
             for visual, (words, _how) in zip(visuals, heard, strict=True):
                 if visual.clip is None:
-                    visual.visual_source = "moving_still" if effects_for(words) else "still"
+                    moving = effects_for(words) or is_animated(template)
+                    visual.visual_source = "moving_still" if moving else "still"
             cuts, captions, cut_records = self._edit(
                 plan,
                 template,
@@ -1205,6 +1213,11 @@ class ReelLine:
                     camera = "push_slow" if camera != "handheld" else camera
                     clip_pos[key] = clip_start + seconds
                 words = (heard or [[]] * len(visuals))[bi] if heard else []
+                life: list[str] = []
+                if visual.clip is None:
+                    life = effects_for(words)
+                    if is_animated(template):
+                        life = [*animation_effects(f"{key}|{bi}"), *life]
                 cuts.append(
                     Cut(
                         visual.image,
@@ -1215,7 +1228,7 @@ class ReelLine:
                         dict(visual.transform),
                         video=visual.clip,
                         video_start=clip_start,
-                        motion=tuple(effects_for(words)) if visual.clip is None else (),
+                        motion=tuple(life),
                     )
                 )
                 starts.append(t)
@@ -1231,7 +1244,7 @@ class ReelLine:
                         "text": pc.text if pc else "",
                         "kicker": pc.kicker if pc else "",
                         **({"clip_start": round(clip_start, 3)} if visual.clip else {}),
-                        **({"life": effects_for(words)} if visual.clip is None and words else {}),
+                        **({"life": life} if life else {}),
                     }
                 )
                 t += seconds
