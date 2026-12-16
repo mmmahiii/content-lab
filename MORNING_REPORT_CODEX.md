@@ -1,6 +1,6 @@
 # Overnight factory checks
 
-Interim results at 05:28 London time, 16 December 2026. [PR #72](https://github.com/mmmahiii/content-lab/pull/72) started from PR #71 at `6ae077a`.
+Interim results at 05:32 London time, 16 December 2026. [PR #72](https://github.com/mmmahiii/content-lab/pull/72) started from PR #71 at `6ae077a`.
 
 1. **Check pictures before posting.** All seven requested single videos played. I fixed two causes of wrong pictures after finding toast in a tomato recipe, lemon in pea soup and food on both comics pages.
 2. **Two of ten videos finished in the live batch.** Gemini was overloaded. All ten plans were different and the queue stayed up. All ten plans exported offline with stand-in pictures.
@@ -43,6 +43,8 @@ Successful reading took 44.3 seconds and cost 1.1984p. A hundred would take abou
 
 Before Learn, the same topic returned built-in angles. Afterwards Basil counted ten cooking examples, six of them lists. The preview and queued batch both assigned four list openings out of ten, with seven familiar shapes and three experiments overall. Pip used the 20 comics examples. Nova's angles stayed unchanged. This confirms that examples affect the plan. It tells us nothing yet about what real viewers will like.
 
+I also sent 100 new screenshots twice in overlapping uploads with simulated readers. Eyes ran exactly 100 reads and kept all 100 results. The updated version of Learn counted 50 for Basil, 50 for Pip and none for Nova. This tested duplicate handling at no cost.
+
 ## Batch and spending
 
 The topic was crispy potatoes on a budget. Ten different hooks, ten templates and ten different shot plans went through the API in 8 minutes 55 seconds. The two completed reels used different pictures and cuts. Only three of four requested list openings actually read like lists. The two completed videos were 15.0s and 10.8s. Peak combined memory was about 1.15 GiB on an 8 GiB machine. The batch used 321 seconds of CPU time, averaging 0.60 of one core.
@@ -77,6 +79,12 @@ The normal factory can charge a picture to a page when the reel has no room left
 | Nano Banana Pro, one background | 0p | 10.63p | 10.63p |
 
 I used 250 input tokens per picture and no thinking tokens. Each column is rounded separately. The mixed example tests a custom combination. I found no built-in template asking for those four new pictures together.
+
+## Automated checks
+
+I added tests that simulate the paid responses while exercising the real factory, including short video exports, sound, captions and the spending history. [Factory tests on GitHub](https://github.com/mmmahiii/content-lab/actions/runs/49723597503) passed on the first run. They now run without keys on relevant pull requests and changes to main.
+
+In a separate copy of PR #71 at `001ba57`, the 61 web tests, 50 reel template tests, web lint and both TypeScript checks passed. The optional browser render was skipped during the factory renders.
 
 ## What still needs work
 
