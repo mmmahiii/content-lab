@@ -84,7 +84,9 @@ def _bubble(f0: float, rng: np.random.Generator, gain: float = 1.0) -> np.ndarra
 def _scatter(n: int, at: np.ndarray, sounds: list[np.ndarray]) -> np.ndarray:
     out = np.zeros(n + int(0.15 * SR))
     for i, s in zip(at, sounds, strict=False):
-        out[i : i + len(s)] += s
+        m = min(len(s), len(out) - i)
+        if m > 0:
+            out[i : i + m] += s[:m]
     return out[:n]
 
 
@@ -220,6 +222,137 @@ def room(seconds: float, rng: np.random.Generator) -> np.ndarray:
     white = rng.standard_normal((n, 2))
     pinkish = np.stack([_band(white[:, c], 70, 900, order=2) for c in range(2)], axis=1)
     return _loop(pinkish * _slow_wave(n, rng, 0.2, 0.15)[:, None])
+
+
+def wind(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """Outdoor breeze: soft broadband air that swells and settles, no whistling howl."""
+
+    n = int(seconds * SR)
+
+    def channel(r: np.random.Generator) -> np.ndarray:
+        air = _band(r.standard_normal(n), 120, 1400, order=2)
+        rustle = _band(r.standard_normal(n), 2000, 7000, order=2) * 0.12
+        gust = _slow_wave(n, r, 0.12, 0.55) ** 2
+        return (air + rustle * _slow_wave(n, r, 0.5, 0.6)) * gust
+
+    return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))), 1.5)
+
+
+def waves(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """Sea on a shore: slow washes that build, break and fizz back out."""
+
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+
+    def channel(r: np.random.Generator) -> np.ndarray:
+        period = r.uniform(4.5, 6.0)
+        phase = (t / period + r.uniform(0, 1)) % 1.0
+        env = np.where(phase < 0.35, (phase / 0.35) ** 2, np.exp(-(phase - 0.35) * 4.0))
+        roar = _band(r.standard_normal(n), 150, 2500, order=2) * env
+        fizz = _band(r.standard_normal(n), 2500, 9000, order=2) * 0.35 * np.clip(env - 0.2, 0, 1)
+        return roar + fizz + _band(r.standard_normal(n), 60, 400, order=2) * 0.15
+
+    return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))), 1.5)
+
+
+def _chirp(rng: np.random.Generator) -> np.ndarray:
+    """A short songbird phrase: 2-5 quick frequency sweeps."""
+
+    parts = []
+    for _ in range(int(rng.integers(2, 6))):
+        dur = rng.uniform(0.04, 0.12)
+        k = int(dur * SR)
+        tt = np.arange(k) / SR
+        f0, f1 = rng.uniform(2500, 4500), rng.uniform(3000, 6500)
+        f = np.linspace(f0, f1, k) + 300 * np.sin(2 * np.pi * rng.uniform(20, 60) * tt)
+        tone = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.sin(np.pi * tt / dur) ** 2
+        parts += [tone, np.zeros(int(rng.uniform(0.02, 0.08) * SR))]
+    return np.concatenate(parts)
+
+
+def birds(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """Morning outside: a few distant birds over soft air."""
+
+    n = int(seconds * SR)
+
+    def channel(r: np.random.Generator) -> np.ndarray:
+        calls = [_chirp(r) * r.uniform(0.2, 0.7) for _ in range(int(seconds * 1.2))]
+        at = np.sort(r.integers(0, n, len(calls)))
+        air = _band(r.standard_normal(n), 100, 1500, order=2) * 0.08 * _slow_wave(n, r, 0.2, 0.3)
+        return _scatter(n, at, calls) * 0.5 + air
+
+    return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))))
+
+
+def night(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """A warm night outside: crickets pulsing gently, a little air."""
+
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+
+    def channel(r: np.random.Generator) -> np.ndarray:
+        out = np.zeros(n)
+        for _ in range(4):
+            f = r.uniform(4200, 5200)
+            rate = r.uniform(14, 22)  # wing pulses per second
+            gate = (np.sin(2 * np.pi * rate * t + r.uniform(0, 6)) > 0.3).astype(float)
+            chirps = np.sin(2 * np.pi * r.uniform(0.6, 1.1) * t + r.uniform(0, 6)) > 0.0
+            env = _band(gate * chirps, 0, 200, order=2)
+            out += np.sin(2 * np.pi * f * t) * env * r.uniform(0.3, 0.8)
+        return out * 0.25 + _band(r.standard_normal(n), 80, 800, order=2) * 0.06
+
+    return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))))
+
+
+def city(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """A city street from a window: low traffic rumble, passing cars, distant bustle."""
+
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+
+    def channel(r: np.random.Generator) -> np.ndarray:
+        rumble = _band(r.standard_normal(n), 40, 400, order=2) * _slow_wave(n, r, 0.15, 0.3)
+        cars = np.zeros(n)
+        for _ in range(int(seconds / 3)):
+            c, w = r.uniform(0, seconds), r.uniform(1.2, 2.5)
+            cars += np.exp(-(((t - c) / w) ** 2) * 3)
+        swish = _band(r.standard_normal(n), 300, 3000, order=2) * cars * 0.6
+        return rumble + swish + _band(r.standard_normal(n), 800, 4000, order=2) * 0.03
+
+    return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))), 1.0)
+
+
+def crowd(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """A busy cafe or room of people: an indistinct murmur of many voices."""
+
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+
+    def channel(r: np.random.Generator) -> np.ndarray:
+        out = np.zeros(n)
+        for _ in range(18):  # each 'voice': band noise under a soft syllable envelope
+            f = r.uniform(250, 900)
+            rate = r.uniform(3, 6) * (1 + 0.15 * np.sin(2 * np.pi * r.uniform(0.1, 0.3) * t))
+            syll = np.sin(np.pi * np.cumsum(rate) / SR + r.uniform(0, 6)) ** 2
+            talk = np.clip(_slow_wave(n, r, 0.35, 0.8) - 0.6, 0, 1)
+            out += _band(r.standard_normal(n), f * 0.7, f * 2.2, order=2) * syll * talk
+        return out
+
+    return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))), 1.0)
+
+
+def page_turn(rng: np.random.Generator) -> np.ndarray:
+    """A paper page turned: a soft rising swish with a crisp flick at the end."""
+
+    k = int(rng.uniform(0.35, 0.5) * SR)
+    tt = np.linspace(0, 1, k)
+    swish = _band(rng.standard_normal(k), 1500, 9000, order=2) * np.sin(np.pi * tt) ** 1.5
+    flick = np.zeros(k)
+    i = int(k * 0.8)
+    m = min(int(0.03 * SR), k - i)
+    flick[i : i + m] = rng.standard_normal(m) * np.exp(-np.linspace(0, 8, m))
+    x = swish * 0.6 + _band(flick, 2500, 10000) * 1.2
+    return _stereo(x, x)
 
 
 # ---- hits ------------------------------------------------------------------------------
@@ -379,6 +512,13 @@ RECIPES: dict[str, Recipe] = {
     "fire": Recipe("bed", lambda r: fire(BED_SECONDS, r), "Fire crackling"),
     "rain": Recipe("bed", lambda r: rain(BED_SECONDS, r), "Rain on a window"),
     "room": Recipe("bed", lambda r: room(BED_SECONDS, r), "Quiet room air"),
+    "wind": Recipe("bed", lambda r: wind(BED_SECONDS, r), "Breeze outside"),
+    "waves": Recipe("bed", lambda r: waves(BED_SECONDS, r), "Waves on a shore"),
+    "birds": Recipe("bed", lambda r: birds(BED_SECONDS, r), "Birds outside"),
+    "night": Recipe("bed", lambda r: night(BED_SECONDS, r), "Crickets at night"),
+    "city": Recipe("bed", lambda r: city(BED_SECONDS, r), "City street"),
+    "crowd": Recipe("bed", lambda r: crowd(BED_SECONDS, r), "People murmuring"),
+    "page turn": Recipe("hit", page_turn, "Page turning"),
     "chop": Recipe("hit", chop, "Knife chop on a board"),
     "crunch": Recipe("hit", crunch, "Crispy bite"),
     "clink": Recipe("hit", lambda r: clink(r, "plate"), "Plate clink"),
