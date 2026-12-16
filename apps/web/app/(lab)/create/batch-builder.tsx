@@ -30,6 +30,7 @@ import {
   type KindsResponse,
   type NpcSummary,
   type HookPlanItem,
+  type BatchPreview,
 } from '@/lib/studio';
 
 const TOPIC_IDEAS: Record<string, string[]> = {
@@ -157,6 +158,30 @@ export function BatchBuilder() {
   const cap = kindsData.data?.reel_cap_gbp ?? 0.1;
   const spend = kindsData.data?.spend;
   const left = spend ? Math.max(0, spend.cap_gbp - spend.spent_gbp) : null;
+
+  // A free preview of the batch, video by video, so you can see the spread before making it.
+  const [preview, setPreview] = useState<BatchPreview | null>(null);
+  const previewKey = JSON.stringify([pageId, count, topic, themes, chosen.map((t) => t.id), angles]);
+  useEffect(() => {
+    if (!pageId || !chosen.length) {
+      setPreview(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      sendJson<BatchPreview>('/studio/preview', 'POST', {
+        page_id: pageId,
+        count,
+        topic,
+        themes,
+        kinds: Array.from(kinds),
+        template_ids: chosen.map((x) => x.id),
+        angles,
+      })
+        .then(setPreview)
+        .catch(() => setPreview(null));
+    }, 500);
+    return () => clearTimeout(t);
+  }, [previewKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function make() {
     if (!pageId) return;
@@ -558,6 +583,31 @@ export function BatchBuilder() {
                 hard-limited to {pence(cap)}.
               </p>
             </Step>
+
+            {preview?.videos.length ? (
+              <Step n={8} title="Preview: how the batch will look" hint={`first ${Math.min(12, preview.count)} of ${preview.count}, free`}>
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {preview.videos.slice(0, 12).map((v, i) => {
+                    const ks = KIND_STYLE[v.kind as CreationKind] ?? KIND_STYLE.real;
+                    return (
+                      <div key={i} className={cn('rounded-xl border bg-gradient-to-br p-2.5', ks.ring, ks.tint)}>
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-fg-muted">
+                          <span>{ks.emoji}</span>
+                          <span className="tabular-nums">#{i + 1}</span>
+                          <span className="min-w-0 flex-1 truncate normal-case tracking-normal">{v.template}</span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-sm leading-snug">{v.angle || topic || 'no topic yet'}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 text-xs text-fg-subtle">
+                  {new Set(preview.videos.map((v) => v.template)).size} formats ·{' '}
+                  {new Set(preview.videos.map((v) => v.angle)).size} different angles
+                  {preview.themes.length ? ` · in every one: ${preview.themes.join(', ')}` : ''}
+                </p>
+              </Step>
+            ) : null}
           </div>
 
           <div className="lg:sticky lg:top-6 lg:self-start">

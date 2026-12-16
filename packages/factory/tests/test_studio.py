@@ -202,3 +202,15 @@ def test_never_rules_reach_page_dna_and_cooking_briefs(client, factory):
     ctx = PlanContext(seed="x", brief={"topic": "crispy tacos", "angle": "tacos in 5 minutes", "themes": []})
     plan = draft_plan(spec, ctx)
     assert "taco" in plan.hook
+
+
+def test_batch_preview_spreads_kinds(client, factory):
+    pip = client.get("/npcs").json()["npcs"][2]
+    out = client.post(
+        "/studio/preview",
+        json={"page_id": pip["pages"][0]["id"], "count": 6, "topic": "villain origin stories"},
+    ).json()
+    assert out["count"] == 6
+    assert {v["kind"] for v in out["videos"]} == {"text", "animation", "real"}
+    assert len({v["angle"] for v in out["videos"]}) == 6
+    assert not factory.line.queue_calls  # nothing was made

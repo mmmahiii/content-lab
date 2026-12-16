@@ -275,3 +275,11 @@ export function describeSources(src: NpcReel['visual_sources']): string | null {
     .map(([k, n]) => `${n} ${names[k] ?? k}`)
     .join(', ');
 }
+
+export interface BatchPreview {
+  videos: { template_id: string; template: string; kind: string; angle: string }[];
+  count: number;
+  templates: { id: string; count: number }[];
+  themes: string[];
+  estimate_gbp: { typical_gbp: number; most_gbp: number };
+}

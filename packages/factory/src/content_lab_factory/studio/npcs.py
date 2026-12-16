@@ -528,6 +528,7 @@ class NpcStore:
         template_ids: list[str] | None = None,
         angles: list[str] | None = None,
         npc_id: str | None = None,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
         page = self.pages.get(page_id)
         if page is None:
@@ -550,7 +551,16 @@ class NpcStore:
             chosen = self.templates_for(page_id, kind)
         if not chosen:
             raise NpcError("no templates of that kind fit this page yet")
-        ids = [t["id"] for t in chosen]
+        # Interleave kinds (text, animation, real, text, …) so a small batch still gets
+        # every kind that was asked for, not just the kind with the most formats.
+        by_kind: dict[str, list[str]] = {}
+        for t in chosen:
+            by_kind.setdefault(template_kind(self.db, t), []).append(t["id"])
+        ids = []
+        while any(by_kind.values()):
+            for lst in by_kind.values():
+                if lst:
+                    ids.append(lst.pop(0))
         scores = self.brain(npc_id)["template_scores"] if npc_id else {}
         plan = split_count(count, ids, scores)
         all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()]
@@ -562,6 +572,38 @@ class NpcStore:
                 from content_lab_factory.studio.hookdrop import next_shapes, shaped_angles
 
                 all_angles = shaped_angles(topic, next_shapes(shares, count), all_angles, seed=now_iso())
+        if dry_run:
+            # What the batch will look like, video by video, without making anything.
+            rows: list[dict[str, Any]] = []
+            offset = 0
+            for template_id, n in plan:
+                row = self.templates.require(template_id)
+                for i in range(n):
+                    rows.append(
+                        {
+                            "template_id": template_id,
+                            "template": row["name"],
+                            "kind": template_kind(self.db, row),
+                            "angle": all_angles[(offset + i) % len(all_angles)] if all_angles else "",
+                        }
+                    )
+                offset += n
+            # interleave formats so the preview shows the spread, like a feed would
+            by_t: dict[str, list[dict[str, Any]]] = {}
+            for r in rows:
+                by_t.setdefault(r["template_id"], []).append(r)
+            mixed: list[dict[str, Any]] = []
+            while any(by_t.values()):
+                for lst in by_t.values():
+                    if lst:
+                        mixed.append(lst.pop(0))
+            return {
+                "videos": mixed,
+                "count": len(mixed),
+                "templates": [{"id": t, "count": n} for t, n in plan],
+                "themes": themes,
+                "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp),
+            }
         queued: list[str] = []
         supports_brief = "brief" in inspect.signature(self.line.queue).parameters
         offset = 0

@@ -210,7 +210,7 @@ class MakeIn(BaseModel):
     themes: list[str] = Field(default_factory=list, max_length=12)
     kind: str | None = None
     kinds: list[str] = Field(default_factory=list, max_length=3)
-    template_ids: list[str] = Field(default_factory=list, max_length=30)
+    template_ids: list[str] = Field(default_factory=list, max_length=60)
     angles: list[str] = Field(default_factory=list, max_length=60)
     message_id: int | None = None
 
@@ -268,6 +268,30 @@ def npc_make(npc_id: str, body: MakeIn) -> dict[str, Any]:
 def studio_batch(body: MakeIn) -> dict[str, Any]:
     owner = _store().owner_of(body.page_id)
     return _make(body, owner["id"] if owner else None)
+
+
+@router.post("/studio/preview")
+def studio_preview(body: MakeIn) -> dict[str, Any]:
+    """The batch, video by video, before anything is made (free)."""
+
+    store = _store()
+    owner = store.owner_of(body.page_id)
+    try:
+        return store.make(
+            page_id=body.page_id,
+            count=body.count,
+            topic=body.topic,
+            themes=body.themes,
+            kind=[k for k in body.kinds if k in KINDS] or (body.kind if body.kind in KINDS else None),
+            template_ids=body.template_ids or None,
+            angles=body.angles or None,
+            npc_id=owner["id"] if owner else None,
+            dry_run=True,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"not found: {exc}") from exc
+    except (NpcError, PageError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get("/studio/kinds")
