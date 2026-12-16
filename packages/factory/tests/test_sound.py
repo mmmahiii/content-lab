@@ -216,3 +216,15 @@ def test_comic_pages_turn_a_page_per_panel():
     turns = [lay for lay in d.layers if lay.word == "page turn"]
     assert len(turns) == 2  # one per new panel, none on the first
     assert not [lay for lay in d.layers if lay.word == "whoosh"]  # the turn replaces it
+
+
+def test_quiet_drawn_scenes_get_a_soft_air():
+    tpl = COOK["3-ingredient dinner"].model_copy(
+        update={"niche": "visionary", "visual_style": "dreamy night sky illustration"}
+    )
+    d = _design(tpl, [[], [], []], music=False)
+    beds = [lay for lay in d.layers if lay.end is not None]
+    assert [b.word for b in beds] == ["night"]
+    # Cooking reels never get it.
+    d2 = _design(COOK["3-ingredient dinner"], [[], [], []], music=False)
+    assert not [lay for lay in d2.layers if lay.word in ("night", "wind", "birds")]
