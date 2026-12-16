@@ -19,12 +19,28 @@ KEYS = {
     "gemini": ("GEMINI_API_KEY", "Gemini"),
     "pexels": ("PEXELS_API_KEY", "Pexels (free stock video)"),
     "openai": ("OPENAI_API_KEY", "ChatGPT (OpenAI)"),
+    # Optional, read-only use: the account's daily cost report, for exact "money left".
+    "anthropic_admin": ("ANTHROPIC_ADMIN_KEY", "Claude admin key"),
+    "openai_admin": ("OPENAI_ADMIN_KEY", "OpenAI admin key"),
 }
 ENV_ALIASES = {
     "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
     "anthropic": ("ANTHROPIC_API_KEY",),
     "pexels": ("PEXELS_API_KEY",),
     "openai": ("OPENAI_API_KEY",),
+    "anthropic_admin": ("ANTHROPIC_ADMIN_KEY",),
+    "openai_admin": ("OPENAI_ADMIN_KEY",),
+}
+# A normal key pasted where an admin key goes: say so plainly instead of failing later.
+WRONG_KIND = {
+    "anthropic_admin": (
+        "sk-ant-api",
+        "that's a normal Claude key. The admin key starts with sk-ant-admin",
+    ),
+    "openai_admin": (
+        "sk-proj-",
+        "that's a normal OpenAI project key. Make an admin key on the Admin keys page",
+    ),
 }
 
 
@@ -61,6 +77,10 @@ class KeyStore:
             for name, value in updates.items()
             if name in KEYS and value is not None
         }
+        for name, cleaned in cleaned_updates.items():
+            wrong = WRONG_KIND.get(name)
+            if wrong and cleaned.startswith(wrong[0]):
+                raise KeyError_(wrong[1])
         with _LOCK:
             data = self.saved()
             for name, cleaned in cleaned_updates.items():

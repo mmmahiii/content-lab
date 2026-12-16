@@ -24,6 +24,7 @@ from content_lab_factory.assets.bank import AssetError
 from content_lab_factory.assets.kinds import KINDS, TAG_GROUPS
 from content_lab_factory.assets.maker import MAKEABLE
 from content_lab_factory.assets.resolve import Slot
+from content_lab_factory.billing import ADMIN_KEYS, Billing
 from content_lab_factory.factory import Factory
 from content_lab_factory.money import CURRENCIES, PROVIDERS, Money
 from content_lab_factory.money import KINDS as CREDIT_KINDS
@@ -123,9 +124,13 @@ def spend(month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$")) -> 
 # ---- money left on each AI account -----------------------------------------------------
 
 
+def _billing(f: Factory) -> Billing:
+    return Billing(f.keys.merged_env(f.base_env))
+
+
 def _money() -> Money:
     f = factory()
-    return Money(f.db, f.spend)
+    return Money(f.db, f.spend, _billing(f))
 
 
 @app.get("/money")
@@ -149,6 +154,53 @@ def add_credit(body: CreditIn) -> dict[str, Any]:
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class AdminKeysIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    anthropic_admin: str | None = Field(default=None, max_length=500)
+    openai_admin: str | None = Field(default=None, max_length=500)
+
+
+def _admin_keys_view(f: Factory) -> dict[str, Any]:
+    described = f.keys.describe(f.base_env)
+    return {
+        "keys": {
+            provider: {**described[f"{provider}_admin"], "provider": provider, "make_url": url}
+            for provider, (_var, _label, url) in ADMIN_KEYS.items()
+        }
+    }
+
+
+@app.get("/money/admin-keys")
+def get_admin_keys() -> dict[str, Any]:
+    """The optional read-only admin keys that make Claude/OpenAI "money left" exact."""
+
+    return _admin_keys_view(factory())
+
+
+@app.put("/money/admin-keys")
+def put_admin_keys(body: AdminKeysIn) -> dict[str, Any]:
+    f = factory()
+    try:
+        f.keys.save(body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    Billing.forget()
+    f.db.log_event(
+        "network", "admin_keys_changed", {k: v is not None for k, v in body.model_dump().items()}
+    )
+    return _admin_keys_view(f)
+
+
+@app.post("/money/admin-keys/check")
+async def check_admin_keys() -> dict[str, Any]:
+    """Read yesterday's bill with each admin key. Free: no model is called."""
+
+    billing = _billing(factory())
+    return {
+        provider: await run_in_threadpool(billing.check, provider) for provider in ADMIN_KEYS
+    }
 
 
 @app.delete("/credits/{entry_id}")

@@ -8,6 +8,8 @@ import { Card, Field, Notice, PageHeader, Pill, Skeleton, inputClass } from '@/c
 import { useToast } from '@/components/ui/toast';
 import { sendJson, useFactory, type Capability } from '@/lib/factory';
 
+import { MoneyKeysCard } from './money-keys';
+
 type KeyName = 'openai' | 'anthropic' | 'gemini' | 'pexels';
 
 interface KeyInfo {
@@ -335,6 +337,7 @@ export function SettingsView() {
           ))}
         </div>
       ) : null}
+      <MoneyKeysCard />
       <div className="mt-4">
         <Notice>
           <b className="text-fg">AI video (Veo Lite): off.</b> It costs about 16p a clip, more than your 10p per-reel

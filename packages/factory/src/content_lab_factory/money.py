@@ -7,8 +7,13 @@ adds each later top-up. From then on the factory knows every paid call it makes,
 
     money left = balance typed in + top-ups since − tracked spend since
 
-That is an estimate. Calls made outside Content Lab with the same key are not seen, so the
-person can type a fresh balance at any time to re-sync.
+Without more, that is an estimate: calls made outside Content Lab (Codex, scripts) with the
+same account are not seen. So for Claude and OpenAI the person can also paste an optional
+*admin* key: then the provider's own daily cost report (see ``billing.py``) replaces the
+app's guess for every finished day, which counts all spending on the account, whoever made
+it. Today's spending still comes from the app's own record until the provider's bill shows
+the day (it does once the UTC day ends). Gemini has no simple equivalent, so it stays an
+estimate and the person can type a fresh balance at any time to re-sync.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from content_lab_factory.billing import ADMIN_KEYS, Billing
 from content_lab_factory.db import Database, now_iso
 from content_lab_factory.spend import SpendGuard
 
@@ -26,6 +32,12 @@ PROVIDERS: dict[str, dict[str, str]] = {
         "label": "Claude",
         "role": "writes plans and scripts",
         "console": "https://console.anthropic.com/settings/billing",
+        "default_currency": "USD",
+    },
+    "openai": {
+        "label": "ChatGPT",
+        "role": "writes when ChatGPT is chosen",
+        "console": "https://platform.openai.com/settings/organization/billing/overview",
         "default_currency": "USD",
     },
     "gemini": {
@@ -42,7 +54,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS credits (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
-  provider TEXT NOT NULL,               -- anthropic | gemini
+  provider TEXT NOT NULL,               -- anthropic | openai | gemini
   kind TEXT NOT NULL,                   -- balance (what the console shows now) | topup
   amount REAL NOT NULL,
   currency TEXT NOT NULL,               -- GBP | USD
@@ -53,9 +65,10 @@ CREATE INDEX IF NOT EXISTS credits_provider ON credits(provider, at);
 
 
 class Money:
-    def __init__(self, db: Database, spend: SpendGuard) -> None:
+    def __init__(self, db: Database, spend: SpendGuard, billing: Billing | None = None) -> None:
         self.db = db
         self.spend = spend
+        self.billing = billing or Billing()
         for statement in SCHEMA.split(";"):
             if statement.strip():
                 db.execute(statement)
@@ -112,7 +125,96 @@ class Money:
         )
         return float(value or 0)
 
-    def account(self, provider: str) -> dict[str, Any]:
+    def _app_spend_by_day(self, provider: str, after_id: int | None, day_from: str) -> dict:
+        """The app's own tracked spend (GBP) per UTC day, from ``day_from`` on."""
+
+        sql = (
+            "SELECT at, cost_gbp FROM spend WHERE provider = ? AND status != 'blocked' AND at >= ?"
+        )
+        args: list[Any] = [provider, day_from]
+        if after_id is not None:
+            sql += " AND id > ?"
+            args.append(after_id)
+        out: dict[str, float] = defaultdict(float)
+        for row in self.db.all(sql, tuple(args)):
+            at = datetime.fromisoformat(row["at"])
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=UTC)
+            out[at.astimezone(UTC).date().isoformat()] += float(row["cost_gbp"] or 0)
+        return out
+
+    def _spent(self, provider: str, start: dict[str, Any], now: datetime) -> dict[str, Any]:
+        """Spend since ``start`` (the entry that began the count), and how sure we are.
+
+        With an admin key the provider's bill gives every finished UTC day exactly (all
+        keys, all tools). The day the balance was typed in is split by time: the share of
+        that day's outside spending after the moment of typing is counted. Today comes
+        from the app's own record until the bill shows it.
+        """
+
+        after_id = int(start["spend_after"])
+        tracked = self._spent_since(provider, after_id)
+        has_admin = provider in ADMIN_KEYS
+        base: dict[str, Any] = {
+            "spent_gbp": tracked,
+            "accuracy": "estimate",
+            "outside_gbp": None,
+            "exact_through": None,
+            "billing_checked_at": None,
+            "billing_error": None,
+            "admin_key": has_admin and self.billing.has_key(provider),
+            "admin_key_possible": has_admin,
+        }
+        if not base["admin_key"]:
+            return base
+
+        typed_at = datetime.fromisoformat(start["at"])
+        if typed_at.tzinfo is None:
+            typed_at = typed_at.replace(tzinfo=UTC)
+        typed_at = typed_at.astimezone(UTC)
+        first_day = typed_at.date()
+        today = now.astimezone(UTC).date()
+        if first_day >= today:
+            # Nothing finished yet since the balance was typed: the bill has no days to add.
+            return {**base, "accuracy": "waiting"}
+
+        report = self.billing.daily_usd(provider, first_day, today)
+        if not report["ok"]:
+            return {**base, "billing_error": report["error"]}
+
+        bill = {d: self.spend.usd_to_gbp * usd for d, usd in report["days"].items()}
+        mine_after = self._app_spend_by_day(provider, after_id, first_day.isoformat())
+        mine_all_first = self._app_spend_by_day(provider, None, first_day.isoformat()).get(
+            first_day.isoformat(), 0.0
+        )
+
+        # The first day: the app's own calls after typing, plus the outside share after it.
+        first = first_day.isoformat()
+        midnight = datetime(first_day.year, first_day.month, first_day.day, tzinfo=UTC)
+        after_share = 1 - (typed_at - midnight).total_seconds() / 86400
+        outside_first = max(bill.get(first, 0.0) - mine_all_first, 0.0) * after_share
+        spent = mine_after.get(first, 0.0) + outside_first
+        outside = outside_first
+
+        day = first_day + timedelta(days=1)
+        while day < today:
+            iso = day.isoformat()
+            billed = bill.get(iso, 0.0)
+            spent += billed
+            outside += max(billed - mine_after.get(iso, 0.0), 0.0)
+            day += timedelta(days=1)
+        spent += mine_after.get(today.isoformat(), 0.0)  # today: the app's own record
+
+        return {
+            **base,
+            "spent_gbp": spent,
+            "accuracy": "exact",
+            "outside_gbp": round(outside, 4),
+            "exact_through": (today - timedelta(days=1)).isoformat(),
+            "billing_checked_at": report.get("checked_at"),
+        }
+
+    def account(self, provider: str, *, now: datetime | None = None) -> dict[str, Any]:
         meta = PROVIDERS[provider]
         entries = self.entries(provider)
         out: dict[str, Any] = {
@@ -123,6 +225,8 @@ class Money:
             "known": bool(entries),
             "currency": entries[-1]["currency"] if entries else meta["default_currency"],
             "entries": entries,
+            "admin_key_possible": provider in ADMIN_KEYS,
+            "admin_key": provider in ADMIN_KEYS and self.billing.has_key(provider),
         }
         if not entries:
             return {
@@ -134,6 +238,11 @@ class Money:
                 "loaded": 0.0,
                 "spent": 0.0,
                 "as_of": None,
+                "accuracy": None,
+                "outside_gbp": None,
+                "exact_through": None,
+                "billing_checked_at": None,
+                "billing_error": None,
             }
         # The latest typed balance resets the count; with none, count from the first top-up.
         start = 0
@@ -142,10 +251,12 @@ class Money:
                 start = i
         counted = entries[start:]
         loaded = sum(self.to_gbp(e["amount"], e["currency"]) for e in counted)
-        spent = self._spent_since(provider, int(counted[0]["spend_after"]))
+        detail = self._spent(provider, counted[0], now or datetime.now(UTC))
+        spent = detail.pop("spent_gbp")
         left = loaded - spent
         return {
             **out,
+            **detail,
             "loaded_gbp": round(loaded, 4),
             "spent_gbp": round(spent, 4),
             "left_gbp": round(left, 4),
@@ -221,7 +332,7 @@ class Money:
             pace = running / (today - first_day + 1)
         forecast = status.spent_gbp + (pace * (days_in_month - today) if current else 0.0)
 
-        accounts = [self.account(p) for p in PROVIDERS]
+        accounts = [self.account(p, now=now) for p in PROVIDERS]
         known = [a for a in accounts if a["known"]]
         total_left = round(sum(a["left_gbp"] for a in known), 4) if known else None
         runs_out = None
@@ -248,6 +359,7 @@ class Money:
             "total_left_gbp": total_left,
             "all_accounts_known": len(known) == len(accounts),
             "runs_out_on": runs_out,
+            "all_exact": bool(known) and all(a["accuracy"] == "exact" for a in known),
             "usd_to_gbp": self.spend.usd_to_gbp,
             "daily": daily,
         }
