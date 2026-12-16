@@ -662,8 +662,11 @@ export interface CreditEntry {
   currency: Currency;
 }
 
+/** How sure a "money left" figure is: from the provider's own bill, or the app's record. */
+export type MoneyAccuracy = 'exact' | 'estimate' | 'waiting';
+
 export interface MoneyAccount {
-  provider: 'anthropic' | 'gemini';
+  provider: 'anthropic' | 'openai' | 'gemini';
   label: string;
   role: string;
   console: string;
@@ -678,12 +681,24 @@ export interface MoneyAccount {
   loaded: number;
   spent: number;
   as_of: string | null;
+  /** null until a balance is typed in */
+  accuracy: MoneyAccuracy | null;
+  /** can an optional admin key make this account exact (Claude, OpenAI: yes; Gemini: no) */
+  admin_key_possible: boolean;
+  admin_key: boolean;
+  /** GBP spent on this account by other tools since the balance was typed (exact only) */
+  outside_gbp: number | null;
+  /** last UTC day the provider's bill covers */
+  exact_through: string | null;
+  billing_checked_at: string | null;
+  billing_error: string | null;
 }
 
 export interface MoneyDay {
   day: number;
   date: string;
   anthropic: number;
+  openai: number;
   gemini: number;
   other: number;
 }
@@ -706,6 +721,8 @@ export interface MoneySummary {
   total_left_gbp: number | null;
   all_accounts_known: boolean;
   runs_out_on: string | null;
+  /** every account with a balance is read from its provider's bill */
+  all_exact: boolean;
   usd_to_gbp: number;
   daily: MoneyDay[];
 }

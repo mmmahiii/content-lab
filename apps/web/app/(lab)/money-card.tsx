@@ -1,6 +1,7 @@
 'use client';
 
-import { ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { BadgeCheck, ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 
 import { Card, CardTitle, Pill, inputClass } from '@/components/lab/ui';
@@ -16,13 +17,32 @@ import {
   type MoneySummary,
 } from '@/lib/factory';
 
-/* Series colours: validated (CVD + contrast) against the card surface #111118. They mark
-   identity only; every number stays in the text colours. */
+/* Series colours: validated (CVD + contrast, adjacent pairs in this stack order) against the
+   card surface #111118. They mark identity only; every number stays in the text colours. */
 const SERIES: Record<MoneyAccount['provider'], string> = {
   gemini: '#338ced',
   anthropic: '#e76624',
+  openai: '#00a888',
 };
-const STACK: MoneyAccount['provider'][] = ['gemini', 'anthropic'];
+const STACK: MoneyAccount['provider'][] = ['gemini', 'anthropic', 'openai'];
+const NAME: Record<MoneyAccount['provider'], string> = {
+  gemini: 'Gemini',
+  anthropic: 'Claude',
+  openai: 'ChatGPT',
+};
+/** ChatGPT shows only once it's in use (an OpenAI key, a balance or some spending). */
+const shownSeries = (data: MoneySummary) =>
+  STACK.filter(
+    (p) =>
+      p !== 'openai' ||
+      data.accounts.some((a) => a.provider === 'openai') ||
+      data.daily.some((d) => (d.openai ?? 0) > 0),
+  );
+const LEGEND: Record<MoneyAccount['provider'], string> = {
+  gemini: 'Gemini (pictures)',
+  anthropic: 'Claude (writing)',
+  openai: 'ChatGPT (writing)',
+};
 
 const dayLabel = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
@@ -112,6 +132,70 @@ function AmountForm({
   );
 }
 
+const shortDay = (iso: string) =>
+  new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+/** Says plainly whether "left" comes from the provider's own bill or the app's own record. */
+function Accuracy({ account }: { account: MoneyAccount }) {
+  if (account.accuracy === 'exact') {
+    const outside = account.outside_gbp ?? 0;
+    return (
+      <div className="mt-2 text-xs text-fg-muted">
+        <span className="mr-1.5 inline-flex align-middle">
+          <Pill tone="approved">
+            <BadgeCheck className="mr-1 h-3 w-3" /> Exact
+          </Pill>
+        </span>
+        From {account.label}&apos;s own bill up to the end of{' '}
+        {account.exact_through ? shortDay(account.exact_through) : 'yesterday'} (UTC), so other
+        tools using this account are counted
+        {outside >= 0.005 ? ` (${money(outside)} of it was spent outside Content Lab)` : ''}.
+        Anything after that counts Content Lab&apos;s own spending until the bill catches up.
+      </div>
+    );
+  }
+  if (account.accuracy === 'waiting') {
+    return (
+      <div className="mt-2 text-xs text-fg-muted">
+        <span className="mr-1.5 inline-flex align-middle">
+          <Pill tone="draft">Estimate for now</Pill>
+        </span>
+        {account.label}&apos;s bill only shows a day once it&apos;s over (midnight UTC), and can
+        take a little longer. Until then this counts Content Lab&apos;s own spending; it turns exact
+        when the bill catches up.
+      </div>
+    );
+  }
+  return (
+    <div className="mt-2 text-xs text-fg-muted">
+      <span className="mr-1.5 inline-flex align-middle">
+        <Pill tone="draft">Estimate</Pill>
+      </span>
+      {account.billing_error ? (
+        <>
+          Couldn&apos;t read {account.label}&apos;s bill: {account.billing_error}.{' '}
+        </>
+      ) : null}
+      Counts only what Content Lab spends.{' '}
+      {account.admin_key_possible ? (
+        account.admin_key ? null : (
+          <>
+            Spending by other tools isn&apos;t seen.{' '}
+            <Link href="/settings#exact-money" className="text-fg underline">
+              Make it exact (optional)
+            </Link>
+          </>
+        )
+      ) : (
+        <>
+          Google doesn&apos;t let apps read Gemini spending simply, so correct it from the billing
+          page if other tools use this key.
+        </>
+      )}
+    </div>
+  );
+}
+
 function AccountTile({ account, onChange }: { account: MoneyAccount; onChange: () => void }) {
   const notify = useToast();
   const [form, setForm] = useState<'balance' | 'topup' | null>(null);
@@ -187,6 +271,7 @@ function AccountTile({ account, onChange }: { account: MoneyAccount; onChange: (
             {money(account.loaded, account.currency)} since{' '}
             {account.as_of ? dayLabel(account.as_of.slice(0, 10)) : 'you set it'}
           </div>
+          <Accuracy account={account} />
           {form ? (
             <AmountForm
               account={account}
@@ -278,11 +363,18 @@ function MonthChart({ data }: { data: MoneySummary }) {
 
   // Running totals per account, up to today.
   const running = useMemo(() => {
-    const acc = { gemini: 0, anthropic: 0 };
+    const acc = { gemini: 0, anthropic: 0, openai: 0 };
     return data.daily.map((d) => {
       acc.gemini += d.gemini;
       acc.anthropic += d.anthropic + d.other;
-      return { ...d, gemini_total: acc.gemini, anthropic_total: acc.anthropic };
+      acc.openai += d.openai ?? 0;
+      return {
+        ...d,
+        gemini_total: acc.gemini,
+        anthropic_total: acc.anthropic,
+        openai_total: acc.openai,
+        all_total: acc.gemini + acc.anthropic + acc.openai,
+      };
     });
   }, [data.daily]);
 
@@ -317,9 +409,11 @@ function MonthChart({ data }: { data: MoneySummary }) {
     (r) => r.gemini_total,
     (r) => r.gemini_total + r.anthropic_total,
   );
-  const totalLine = shown
-    .map((r, i) => `${i ? 'L' : 'M'}${x(r.day)},${y(r.gemini_total + r.anthropic_total)}`)
-    .join(' ');
+  const openaiArea = area(
+    (r) => r.gemini_total + r.anthropic_total,
+    (r) => r.all_total,
+  );
+  const totalLine = shown.map((r, i) => `${i ? 'L' : 'M'}${x(r.day)},${y(r.all_total)}`).join(' ');
   const showForecast = data.is_current_month && today < days && data.pace_gbp_per_day > 0;
 
   const onMove = (e: PointerEvent<SVGRectElement>) => {
@@ -436,6 +530,7 @@ function MonthChart({ data }: { data: MoneySummary }) {
 
         <path d={geminiArea} fill={SERIES.gemini} fillOpacity={0.55} />
         <path d={claudeArea} fill={SERIES.anthropic} fillOpacity={0.55} />
+        <path d={openaiArea} fill={SERIES.openai} fillOpacity={0.55} />
         {shown.length ? (
           <path d={totalLine} fill="none" stroke="var(--color-fg)" strokeWidth={2} />
         ) : null}
@@ -512,25 +607,23 @@ function MonthChart({ data }: { data: MoneySummary }) {
             <>
               <div className="flex justify-between gap-4">
                 <span className="text-fg-muted">Spent so far</span>
-                <span className="font-semibold tabular-nums">
-                  {money(hovered.gemini_total + hovered.anthropic_total)}
-                </span>
+                <span className="font-semibold tabular-nums">{money(hovered.all_total)}</span>
               </div>
-              {STACK.map((p) => (
+              {shownSeries(data).map((p) => (
                 <div key={p} className="flex items-center justify-between gap-4">
                   <span className="flex items-center gap-1.5 text-fg-muted">
                     <span className="h-0.5 w-3" style={{ background: SERIES[p] }} />
-                    {p === 'gemini' ? 'Gemini' : 'Claude'}
+                    {NAME[p]}
                   </span>
-                  <span className="tabular-nums">
-                    {money(p === 'gemini' ? hovered.gemini_total : hovered.anthropic_total)}
-                  </span>
+                  <span className="tabular-nums">{money(hovered[`${p}_total` as const])}</span>
                 </div>
               ))}
               <div className="mt-1 flex justify-between gap-4 border-t border-line pt-1">
                 <span className="text-fg-muted">That day</span>
                 <span className="tabular-nums">
-                  {money(hovered.gemini + hovered.anthropic + hovered.other)}
+                  {money(
+                    hovered.gemini + hovered.anthropic + (hovered.openai ?? 0) + hovered.other,
+                  )}
                 </span>
               </div>
             </>
@@ -545,10 +638,10 @@ function Legend({ data }: { data: MoneySummary }) {
   const capOff = data.cap_gbp > Math.max(data.forecast_gbp, data.spent_gbp, 0.05) * 2.5;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-muted">
-      {STACK.map((p) => (
+      {shownSeries(data).map((p) => (
         <span key={p} className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-sm" style={{ background: SERIES[p] }} />
-          {p === 'gemini' ? 'Gemini (pictures)' : 'Claude (writing)'}
+          {LEGEND[p]}
         </span>
       ))}
       <span className="inline-flex items-center gap-1.5">
@@ -621,6 +714,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 
 export function MoneyCard({ data, onChange }: { data: MoneySummary; onChange: () => void }) {
   const [table, setTable] = useState(false);
+  const chatgpt = shownSeries(data).includes('openai');
   const capShare = data.cap_gbp ? (100 * data.forecast_gbp) / data.cap_gbp : 0;
   const runsOut = data.runs_out_on
     ? new Date(`${data.runs_out_on}T12:00:00`).toLocaleDateString('en-GB', {
@@ -630,10 +724,23 @@ export function MoneyCard({ data, onChange }: { data: MoneySummary; onChange: ()
     : null;
   return (
     <Card>
-      <CardTitle hint="Estimate · tracked from every paid call the app makes">
+      <CardTitle
+        hint={
+          data.all_exact
+            ? 'Exact · from your accounts’ own bills'
+            : 'Each account says if it’s exact or an estimate'
+        }
+      >
         Money in your AI accounts
       </CardTitle>
-      <div className="grid gap-4 lg:grid-cols-[0.8fr_1fr_1fr]">
+      <div
+        className={cn(
+          'grid gap-4 md:grid-cols-2',
+          data.accounts.length > 2
+            ? 'xl:grid-cols-[0.8fr_1fr_1fr_1fr]'
+            : 'lg:grid-cols-[0.8fr_1fr_1fr]',
+        )}
+      >
         <div className="flex flex-col justify-center rounded-2xl border border-line bg-gradient-to-br from-white/[0.06] to-transparent p-4">
           <div className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
             Total left
@@ -681,12 +788,13 @@ export function MoneyCard({ data, onChange }: { data: MoneySummary; onChange: ()
                 <th className="px-3 py-1.5 text-left font-semibold">Day</th>
                 <th className="px-3 py-1.5 text-right font-semibold">Gemini</th>
                 <th className="px-3 py-1.5 text-right font-semibold">Claude</th>
+                {chatgpt ? <th className="px-3 py-1.5 text-right font-semibold">ChatGPT</th> : null}
                 <th className="px-3 py-1.5 text-right font-semibold">Total</th>
               </tr>
             </thead>
             <tbody>
               {data.daily
-                .filter((d) => d.gemini + d.anthropic + d.other > 0)
+                .filter((d) => d.gemini + d.anthropic + (d.openai ?? 0) + d.other > 0)
                 .map((d) => (
                   <tr key={d.day} className="border-t border-line text-fg-muted">
                     <td className="px-3 py-1.5">{dayLabel(d.date)}</td>
@@ -694,8 +802,13 @@ export function MoneyCard({ data, onChange }: { data: MoneySummary; onChange: ()
                     <td className="px-3 py-1.5 text-right tabular-nums">
                       {money(d.anthropic + d.other)}
                     </td>
+                    {chatgpt ? (
+                      <td className="px-3 py-1.5 text-right tabular-nums">
+                        {money(d.openai ?? 0)}
+                      </td>
+                    ) : null}
                     <td className="px-3 py-1.5 text-right tabular-nums text-fg">
-                      {money(d.gemini + d.anthropic + d.other)}
+                      {money(d.gemini + d.anthropic + (d.openai ?? 0) + d.other)}
                     </td>
                   </tr>
                 ))}
@@ -737,14 +850,17 @@ export function MoneyCard({ data, onChange }: { data: MoneySummary; onChange: ()
               ? runsOut
                 ? 'at this month’s pace'
                 : 'no spending pace yet'
-              : 'set both balances to see this'
+              : 'set every balance to see this'
           }
         />
       </div>
       <p className="mt-3 text-xs text-fg-subtle">
-        Money left = the balance you typed in + top-ups − what the app has spent since. Neither
-        Claude nor Gemini lets the app read your real balance, so check the billing pages now and
-        then and correct it if anything else uses the same keys. Dollars are converted at $1 = £
+        Money left = the balance you typed in + top-ups − what was spent since. No provider lets an
+        app read your real balance. Accounts marked <b className="text-fg-muted">Exact</b> read the
+        spending from the provider&apos;s own bill (an optional admin key in Settings), so Codex and
+        other tools using the same account are counted. Accounts marked{' '}
+        <b className="text-fg-muted">Estimate</b> only see what Content Lab spends, so check their
+        billing pages now and then and correct the balance. Dollars are converted at $1 = £
         {data.usd_to_gbp.toFixed(2)}.
       </p>
     </Card>
