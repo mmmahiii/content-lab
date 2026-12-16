@@ -91,7 +91,9 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     assert reel["status"] == "ready" and reel["error"] is None, reel["error"]
     openai.assert_not_called()
     stock.assert_not_called()
+    # A castless opening needs no separate background purchase or reference image.
     create.assert_called_once()
+    assert [part["type"] for part in create.call_args.kwargs["input"]] == ["text"]
     assert create.call_args.kwargs["response_format"]["type"] == "image"
     assert parse.call_count == 3
     for request in parse.call_args_list:

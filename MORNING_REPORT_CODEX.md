@@ -1,12 +1,20 @@
 # Overnight factory checks
 
-Interim results at 05:32 London time, 16 December 2026. [PR #72](https://github.com/mmmahiii/content-lab/pull/72) started from PR #71 at `6ae077a`.
+Overnight results with a follow-up after 07:30 London time, 16 December 2026. [PR #72](https://github.com/mmmahiii/content-lab/pull/72) started from PR #71 at `6ae077a`.
 
 1. **Check pictures before posting.** All seven requested single videos played. I fixed two causes of wrong pictures after finding toast in a tomato recipe, lemon in pea soup and food on both comics pages.
 2. **Two of ten videos finished in the live batch.** Gemini was overloaded. All ten plans were different and the queue stayed up. All ten plans exported offline with stand-in pictures.
 3. **Eyes now works with Haiku.** After a fix, all 30 test hooks were read correctly. Learn changed the next ten openings. A hundred similar screenshots would take about 2½ minutes and cost 4p.
 4. **The estimated bill is 36.66p.** I allowed another 55.50p for failed image requests as a precaution. Even together that is about 92.16p of the £2 maximum. No live job reached 10p.
 5. **Keep Nano Banana 2 Lite selected.** A simulated Pro picture went over 10p while the reel showed £0. Nine real failed jobs also showed £0 despite 6.73p in the spending history.
+
+## Follow-up on PR #72
+
+The cloud session stopped before the planned morning handover. The local factory suite passed 154 tests. Five later checks passed separately. I stopped a stalled FFmpeg process in the wider editing suite on resumption. The extra template sweep did not run.
+
+[The failed GitHub check](https://github.com/mmmahiii/content-lab/actions/runs/49727325547/job/153184867720) caught a second picture purchase for an animation with no cast. I reproduced it on the tested merge. Claude fixed the extra purchase in `bc6e1fe`. All three kitchen formats passed offline against `07e6b63`. The test now also checks that the request contains no reference picture.
+
+The spending and picture findings below describe the original run. Claude has since changed starter limits, failed reel totals, dish tags and token recording on PR #71. No additional paid calls were made to retest those changes.
 
 ## What worked
 
