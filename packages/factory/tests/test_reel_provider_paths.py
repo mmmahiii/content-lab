@@ -1,0 +1,131 @@
+"""Real queue, edit, sound mix and QA with paid services replaced at their SDK boundaries."""
+
+from __future__ import annotations
+
+import io
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from content_lab_factory import server
+from content_lab_factory.factory import Factory
+from content_lab_factory.providers.images import GeminiImageProvider
+from content_lab_factory.reels.framing import Box, Framings
+from content_lab_factory.reels.planner import PlanContext, ReelPlan, draft_plan
+from content_lab_factory.reels.sound import Heard, PictureSounds
+from content_lab_factory.reels.spec import TemplateSpec
+
+
+@pytest.fixture
+def providers(config, monkeypatch):
+    png = io.BytesIO()
+    Image.new("RGB", (288, 512), "coral").save(png, "PNG")
+    claude, gemini = Mock(), Mock()
+    gemini.interactions.create.return_value = SimpleNamespace(
+        output_image=SimpleNamespace(data=png.getvalue()),
+        usage=SimpleNamespace(total_input_tokens=240, total_thought_tokens=60),
+    )
+    images = GeminiImageProvider("unused", config.image_model, client=gemini)
+    factory = Factory.build(config, llm_client=claude, image_provider=images)
+    monkeypatch.setattr(server, "factory", lambda: factory)
+    with TestClient(server.app) as client:
+        yield client, factory, claude.beta.messages.parse, gemini.interactions.create
+    factory.db.close()
+
+
+def _short_template(client, factory, page_id, kind):
+    templates = client.get("/studio/kinds", params={"page_id": page_id}).json()["templates"]
+    item = next(t for t in templates if t["recommended"] and t["kind"] == kind)
+    spec = TemplateSpec.model_validate(factory.templates.require(item["id"])["spec"])
+    # Keep the actual format, camera rules and sound settings. Render just the opening.
+    spec.beats = spec.beats[:1]
+    spec.beats[0].seconds = 3
+    spec.beats[0].cuts = 1
+    spec.min_seconds, spec.max_seconds = 3, 4
+    spec.niche = "cooking"
+    return spec
+
+
+@pytest.mark.parametrize("kind", ["text", "animation", "real"])
+def test_kitchen_provider_paths(providers, monkeypatch, kind):
+    client, factory, parse, create = providers
+    openai, stock = Mock(side_effect=AssertionError), Mock(side_effect=AssertionError)
+    monkeypatch.setattr(factory.writer.openai, "structured", openai)
+    monkeypatch.setattr("urllib.request.urlopen", stock)
+    view = client.put("/settings/writer", json={"provider": "openai"}).json()
+    assert not view["writer"]["openai_ready"] and view["writer"]["using"] == "anthropic"
+    assert "Claude" in view["capabilities"]["writer"]["note"]
+    assert not view["keys"]["pexels"]["set"]
+
+    pages = client.get("/pages").json()["pages"]
+    page = next(p["id"] for p in pages if p["handle"] == "@faceless.kitchen")
+    spec = _short_template(client, factory, page, kind)
+    template = factory.templates.create(name=f"Short {kind}", spec=spec)
+    plan = draft_plan(spec, PlanContext())
+    plan.hook = "  crispy potatoes. "
+    plan.beats[0].shot.camera = "invalid"
+    plan.beats[0].cuts[0].framing = "detail"
+    outputs = {
+        ReelPlan: plan,
+        Heard: Heard(pictures=[PictureSounds(sounds=["sizzle"])]),
+        Framings: Framings(boxes=[Box(x0=0.2, y0=0.3, x1=0.8, y1=0.9)]),
+    }
+
+    def reply(**kwargs):
+        return SimpleNamespace(
+            parsed_output=outputs[kwargs["output_format"]],
+            model=kwargs["model"],
+            usage=SimpleNamespace(input_tokens=1000, output_tokens=200),
+        )
+
+    parse.side_effect = reply
+    data = {"page_id": page, "template_ids": [template["id"]], "count": 1, "kind": kind}
+    response = client.post("/studio/batch", json=data)
+    assert response.status_code == 202, response.text
+    [rid] = response.json()["reel_ids"]
+    factory.line.wait_idle()
+    reel = client.get(f"/reels/{rid}").json()
+    assert reel["status"] == "ready" and reel["error"] is None, reel["error"]
+    openai.assert_not_called()
+    stock.assert_not_called()
+    create.assert_called_once()
+    assert create.call_args.kwargs["response_format"]["type"] == "image"
+    assert parse.call_count == 3
+    for request in parse.call_args_list:
+        if request.kwargs["output_format"] in (Heard, Framings):
+            assert request.kwargs["messages"][0]["content"][0]["type"] == "image"
+
+    assert reel["plan_source"] == "claude" and reel["hook"] == "crispy potatoes"
+    beat = reel["recipe"]["beats"][0]
+    assert beat["camera"] in spec.beats[0].shot.cameras
+    cut = beat["cuts"][0]
+    assert cut["text"] == reel["hook"] and cut["framed_by"] == "claude"
+    assert beat["visual_source"] == "moving_still" and "steam" in cut["life"]
+    assert ("parallax" in cut["life"]) == (kind == "animation")
+    sound = reel["recipe"]["sound"]
+    assert sound["heard_by"] == ["looked at"] and sound["sounds"]
+    assert sound["mode"].startswith("no music")
+    captions = client.get(f"/reels/{rid}/captions").text
+    assert "Caption A:" in captions and reel["plan"]["captions"][0] in captions
+    media = reel["qa"]["media"]
+    assert reel["postable"] and (media["width"], media["height"]) == (1080, 1920)
+    assert media["has_audio"] and media["mean_volume_db"] > -45
+    assert 2.9 <= media["duration"] <= 4.1
+
+    spend = client.get("/spend").json()
+    rows = spend["ledger"]
+    assert len(rows) == 4 and all(row["subject"] == rid for row in rows)
+    units = {row["purpose"]: row["units"] for row in rows}
+    assert units["make_asset"]["images"] == 1
+    for purpose in ("plan_reel", "hear_scenes", "frame_shots"):
+        assert units[purpose]["input_tokens"] == 1000 and units[purpose]["output_tokens"] == 200
+    image_usd = 0.0336 + (240 * 0.25 + 60 * 1.50) / 1e6
+    expected = (image_usd + 3 * (1000 * 0.10 + 200 * 0.50) / 1e6) * 0.79
+    assert sum(row["cost_gbp"] for row in rows) == pytest.approx(expected, abs=2e-6)
+    assert reel["cost_gbp"] == round(expected, 4)
+    assert spend["status"]["reel_cap_gbp"] == 0.10
+    assert factory.spend.would_allow(0.07, subject=rid)
+    assert not factory.spend.would_allow(0.08, subject=rid)
