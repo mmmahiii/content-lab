@@ -19,13 +19,6 @@ from content_lab_factory.reels.planner import (
 )
 from content_lab_factory.reels.spec import TemplateSpec
 
-_LINE_SHAPES = (
-    "{hint}: {topic}",
-    "{hint} (about {topic})",
-    "{hint}, no cap",
-    "ok but {hint}",
-)
-
 
 def draft_from_brief(template: TemplateSpec, ctx: PlanContext, brief: dict[str, Any]) -> ReelPlan:
     topic = str(brief.get("topic") or "this").strip().lower()
@@ -45,7 +38,10 @@ def draft_from_brief(template: TemplateSpec, ctx: PlanContext, brief: dict[str, 
         elif beat.text in ("reveal", "cta") and themes and i == len(template.beats) - 1:
             text = f"{hint} ({themes[0]})"
         else:
-            text = rng.choice(_LINE_SHAPES).format(hint=hint, topic=topic)
+            # No writer key: say what the beat is for, plainly, so the draft reads as a draft.
+            text = re.sub(r"\s*(…|\+ ?(reason|why)|\.\.\.)\s*", " ", hint).strip(" :,")
+            if i == 1 and topic not in text:
+                text = f"{text} ({topic})"
         setting = beat.shot.setting_hint or (template.visual_style[:60] or "simple backdrop")
         beats.append(
             PlannedBeat(
