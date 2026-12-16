@@ -174,12 +174,9 @@ class AssetResolver:
 
         kind = get_kind(slot.kind)
         wanted = normalize_tags(slot.tags)
-        faceless = "faceless" in wanted.get("shot", []) and slot.kind in (
-            "background",
-            "scene",
-            "clip",
-        )
-        niche = page_niche(self.bank.db, slot.page_id) if faceless else None
+        # Clips have search queries or filenames, never the generated picture brief.
+        picture = slot.kind in ("background", "scene") and "faceless" in wanted.get("shot", [])
+        niche = page_niche(self.bank.db, slot.page_id) if picture else None
         dishes = wanted.get("dish")
         rows = self.bank.list(kind=slot.kind, status="approved", page_id=slot.page_id, limit=1000)
         # Assets still waiting for approval are listed as rejected so the record is honest.

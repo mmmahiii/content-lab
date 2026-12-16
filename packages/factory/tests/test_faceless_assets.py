@@ -81,3 +81,24 @@ def test_food_and_medium_are_independent():
     drawing = build_prompt(**shot, style="2D illustrated animation")
     assert "photograph" in photo and "cooking" in photo
     assert "illustration" in drawing and "photograph" not in drawing and "cooking" in drawing
+
+
+def test_existing_clips_without_picture_briefs_remain_eligible(factory, monkeypatch):
+    page_id = factory.db.get_setting("kitchen_page_setup")
+    clip = {
+        "id": "CLIP_0001",
+        "title": "Clean counter",
+        "status": "approved",
+        "tags": KITCHEN,
+        "provenance": {"query": "clean kitchen counter"},
+    }
+
+    def list_clips(*, kind, status, **kwargs):
+        assert kind == "clip"
+        return [clip] if status == "approved" else []
+
+    monkeypatch.setattr(factory.bank, "list", list_clips)
+    slot = Slot(role="clip", kind="clip", page_id=page_id, tags=KITCHEN)
+    assert factory.resolver.resolve(slot).asset_id == clip["id"]
+    with_dish = replace(slot, tags=KITCHEN | {"dish": ["tomato"]})
+    assert factory.resolver.resolve(with_dish).decision == "none"
