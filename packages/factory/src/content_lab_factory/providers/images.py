@@ -249,10 +249,25 @@ def _interaction_image_bytes(interaction: Any) -> bytes | None:
 
 def _usage(interaction: Any) -> dict[str, int]:
     usage = getattr(interaction, "usage", None)
-    return {
+    out = {
         "input_tokens": int(getattr(usage, "total_input_tokens", 0) or 0),
         "thought_tokens": int(getattr(usage, "total_thought_tokens", 0) or 0),
     }
+    # The full breakdown goes on the spend row so the bill can be checked against the
+    # invoice (real-key QA saw output tokens beyond the ones labelled as image tokens).
+    for name in ("total_output_tokens", "total_tokens", "total_cached_tokens"):
+        value = getattr(usage, name, None)
+        if isinstance(value, int | float):
+            out[name.removeprefix("total_")] = int(value)
+    by_modality = getattr(usage, "output_tokens_by_modality", None)
+    if isinstance(by_modality, list):
+        for item in by_modality:
+            raw = getattr(item, "modality", "") or ""
+            modality = str(getattr(raw, "value", raw)).lower()
+            count = getattr(item, "tokens", None)
+            if modality and isinstance(count, int | float):
+                out[f"output_{modality}_tokens"] = int(count)
+    return out
 
 
 _KEY_COLOUR_PROMPT = (

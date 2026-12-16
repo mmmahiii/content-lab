@@ -191,7 +191,10 @@ class AssetMaker:
                 model=image.model,
                 purpose=purpose,
                 cost_usd=image.cost_usd,
-                units={"images": 1},
+                units={
+                    "images": 1,
+                    **{k: v for k, v in (image.meta or {}).items() if k.endswith("tokens")},
+                },
                 subject=subject,
                 reservation=reservation,
             )

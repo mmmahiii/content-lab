@@ -240,3 +240,25 @@ def test_every_food_shot_names_its_dish():
         b.shot.dish = main if i == 1 else ""
     fixed, _ = police(plan, tpl, PlanContext(seed="dish"))
     assert {b.shot.dish for b in fixed.beats} == {main}
+
+
+def test_hits_on_stills_land_on_the_cut_in():
+    tpl = COOK["3-ingredient dinner"]
+    spans = [(0.0, 3.0)]
+    cuts = [Cut(IMG, 1.5), Cut(IMG, 1.5, transition="punch")]
+    d = director.design(
+        template=tpl,
+        plan_mood="no music",
+        heard=[["clink"]],
+        beat_spans=spans,
+        beat_roles=["payoff"],
+        cuts=cuts,
+        cut_starts=[0.0, 1.5],
+        captions=[],
+        style="",
+        beat=0.6,
+        reel_id="cut",
+        music_available=False,
+    )
+    clinks = [lay for lay in d.layers if lay.word == "clink"]
+    assert clinks and abs(clinks[0].start - 1.5) < 1e-6
