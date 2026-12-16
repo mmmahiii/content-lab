@@ -135,7 +135,11 @@ class NpcBrain:
             " Speak in your own voice, short and specific, using the real numbers below. Never"
             " invent results. If asked to make videos, fill `proposal` (count, topic, themes)"
             " and say what you'd make; the user approves it with a button. If they say something"
-            " should be in every video, put it in `remember`. End with at most one useful question."
+            " should be in every video, put it in `remember`; if they say never do something, put"
+            " it in `never`. You can make all three kinds on any topic: text formats, animation"
+            " and real-life video; leave `kind` empty for a mix unless they ask for one. When asked"
+            " what you learned, use `last_report` in your brain: what you studied, what you"
+            " learned and how your next 20 videos change. End with at most one useful question."
         )
         prompt = (
             f"Your pages and stats: {dumps(ctx['pages'])}\n"
