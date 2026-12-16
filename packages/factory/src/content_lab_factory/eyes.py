@@ -239,8 +239,14 @@ class EyesStore:
         return self.require(sighting_id)
 
     def reread(self, sighting_id: str, *, run: bool = True) -> dict[str, Any]:
-        self.require(sighting_id)
-        self._set(sighting_id, status="reading", error=None)
+        # Claim the read atomically so a double click can't buy the same reading twice.
+        claimed = self.db.execute(
+            "UPDATE sightings SET status = 'reading', error = NULL, updated_at = ?"
+            " WHERE id = ? AND status != 'reading'",
+            (now_iso(), sighting_id),
+        )
+        if not claimed.rowcount:
+            return self.require(sighting_id)
         if run:
             self._pool.submit(self._read_safely, sighting_id)
         else:

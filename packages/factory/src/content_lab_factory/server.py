@@ -18,6 +18,7 @@ from typing import Annotated, Any
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
+from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.assets.bank import AssetError
@@ -1145,29 +1146,48 @@ def eyes_overview() -> dict[str, Any]:
     }
 
 
+def _stage_screenshots(files: list[UploadFile], folder: Path) -> list[Path]:
+    """Validate every screenshot before Eyes can queue a paid read."""
+
+    extensions = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp", "GIF": ".gif"}
+    paths = []
+    for i, upload in enumerate(files, 1):
+        suffix = Path(upload.filename or "").suffix.lower()
+        if suffix == ".heic":
+            raise HTTPException(
+                status_code=422,
+                detail="iPhone HEIC photos can't be read yet. Take a screenshot instead.",
+            )
+        path = folder / f"shot{i}"
+        with path.open("wb") as out:
+            shutil.copyfileobj(upload.file, out)
+        try:
+            with Image.open(path, formats=list(extensions)) as image:
+                extension = extensions[image.format]
+                image.verify()
+        except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"File {i} could not be read. Use PNG, JPEG, WebP or GIF. Nothing was added.",
+            ) from exc
+        paths.append(path.rename(path.with_suffix(extension)))
+    return paths
+
+
 @app.post("/eyes/screenshots", status_code=201)
 async def add_sightings(
     files: Annotated[list[UploadFile], File()],
     note: str = Form(""),
     link: str = Form(""),
 ) -> dict[str, Any]:
+    if len(files) > 20:
+        raise HTTPException(
+            status_code=422, detail="Send up to 20 screenshots at a time. Nothing was added."
+        )
     f = factory()
-    added = []
     with tempfile.TemporaryDirectory() as tmp:
-        for i, upload in enumerate(files[:20]):
-            suffix = Path(upload.filename or "shot.png").suffix.lower()[:8] or ".png"
-            if suffix not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic"):
-                raise HTTPException(status_code=422, detail="add screenshots (PNG or JPEG)")
-            path = Path(tmp) / f"shot{i}{suffix}"
-            with path.open("wb") as out:
-                shutil.copyfileobj(upload.file, out)
-            if suffix == ".heic":
-                raise HTTPException(
-                    status_code=422,
-                    detail="iPhone HEIC photos can't be read yet: take a screenshot instead",
-                )
-            added.append(f.eyes.add_screenshot(path, note=note, link=link))
-    return {"added": added}
+        paths = await run_in_threadpool(_stage_screenshots, files, Path(tmp))
+        return {"added": [f.eyes.add_screenshot(p, note=note, link=link) for p in paths]}
 
 
 class SightingFix(BaseModel):
