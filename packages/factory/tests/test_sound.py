@@ -168,7 +168,7 @@ def test_cooking_templates_already_saved_switch_to_auto(factory):
     from content_lab_factory.db import dumps
 
     factory.db.execute("UPDATE templates SET spec = ? WHERE id = ?", (dumps(spec), row["id"]))
-    factory.db.set_setting("cooking_sound_auto", False)
+    factory.db.execute("DELETE FROM settings WHERE key = ?", (f"builtin_spec:{row['id']}",))
     factory.templates.ensure_starters()
     row = next(t for t in factory.templates.list() if t["name"] == "3-ingredient dinner")
     assert row["spec"]["sound"]["mode"] == "auto"
