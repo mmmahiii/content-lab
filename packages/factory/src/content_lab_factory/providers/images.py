@@ -225,8 +225,14 @@ def _image_part(path: Path) -> dict[str, Any]:
 def _interaction_image_bytes(interaction: Any) -> bytes | None:
     image = getattr(interaction, "output_image", None)
     if image is None:
-        for step in getattr(interaction, "steps", None) or []:
-            for item in getattr(step, "content", None) or []:
+        # Match the SDK's output_image semantics. A declined request can still
+        # include reference pictures or generated pictures from an earlier turn.
+        for step in reversed(getattr(interaction, "steps", None) or []):
+            if getattr(step, "type", None) == "user_input":
+                break
+            if getattr(step, "type", None) != "model_output":
+                continue
+            for item in reversed(getattr(step, "content", None) or []):
                 if getattr(item, "type", None) == "image" and getattr(item, "data", None):
                     image = item
                     break
