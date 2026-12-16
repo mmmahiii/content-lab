@@ -214,3 +214,18 @@ def test_batch_preview_spreads_kinds(client, factory):
     assert {v["kind"] for v in out["videos"]} == {"text", "animation", "real"}
     assert len({v["angle"] for v in out["videos"]}) == 6
     assert not factory.line.queue_calls  # nothing was made
+
+
+def test_reel_brief_and_eyes_lists_screenshots_only(client, factory):
+    pip = client.get("/npcs").json()["npcs"][2]
+    client.post("/eyes/hooks", json={"text": "POV: you read the comics\nnobody tells you this about batman", "npc_id": pip["id"]})
+    made = client.post(
+        "/studio/batch", json={"page_id": pip["pages"][0]["id"], "count": 1, "topic": "villain origin stories"}
+    ).json()
+    brief = client.get(f"/studio/reels/{made['reel_ids'][0]}/brief").json()
+    assert brief["topic"] == "villain origin stories"
+    assert brief["npc"]["name"] == "Pip"
+    assert " hook: " not in brief["angle"]
+    eyes = client.get("/eyes").json()
+    assert eyes["pasted"] == 2
+    assert all(s["source"] != "pasted" for s in eyes["sightings"])
