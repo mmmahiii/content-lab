@@ -94,10 +94,9 @@ export function EyesBoard() {
       {!data && !error ? <Skeleton className="mt-6 h-64" /> : null}
       {data && data.board.sightings ? <NextReels data={data} /> : null}
       {data ? <Board data={data} /> : null}
-      {data && data.sightings.some((s) => s.source === 'pasted') ? (
+      {data?.pasted ? (
         <Notice tone="neutral">
-          Plus {data.sightings.filter((s) => s.source === 'pasted').length} pasted hooks, which
-          count on the board too. See and add more on the{' '}
+          Plus {data.pasted} pasted hooks, which count on the board too. See and add more on the{' '}
           <Link href="/learn" className="underline">
             Learning
           </Link>{' '}

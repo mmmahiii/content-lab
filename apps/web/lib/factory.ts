@@ -642,6 +642,7 @@ export interface EyesPreview {
 }
 
 export interface EyesOverview {
+  pasted?: number;
   board: TrendBoard;
   preview: EyesPreview;
   sightings: Sighting[];

@@ -275,20 +275,21 @@ class EyesStore:
             raise KeyError(sighting_id)
         return row
 
-    def list(self, limit: int = 200) -> list[dict[str, Any]]:
+    def list(self, limit: int = 200, *, exclude_source: str | None = None) -> list[dict[str, Any]]:
+        """Newest first, in one query (hook drops add hundreds of rows a day)."""
+
+        where = " WHERE source != ?" if exclude_source else ""
+        params: tuple[Any, ...] = (exclude_source, limit) if exclude_source else (limit,)
         rows = self.db.all(
-            "SELECT id FROM sightings ORDER BY created_at DESC, id DESC LIMIT ?", (limit,)
+            f"SELECT * FROM sightings{where} ORDER BY created_at DESC, id DESC LIMIT ?", params
         )
-        out = []
-        for r in rows:
-            row = self.require(r["id"])
+        for row in rows:
             row["weight"] = (
                 weight(row["reading"], created_at=row["created_at"])
                 if row["status"] == "read"
                 else 0.0
             )
-            out.append(row)
-        return out
+        return rows
 
     def path(self, sighting_id: str) -> Path | None:
         row = self.get(sighting_id)
@@ -370,7 +371,7 @@ class EyesStore:
 
     # ---- the trend board ----------------------------------------------------------------
     def board(self) -> dict[str, Any]:
-        rows = [r for r in self.list(limit=500) if r["status"] == "read"]
+        rows = [r for r in self.list(limit=2000) if r["status"] == "read"]
         active = {t["id"]: t for t in self.templates.list(status="active")}
 
         def tally(key: str, labels: dict[str, str]) -> list[dict[str, Any]]:
@@ -511,7 +512,7 @@ class EyesStore:
 
         rows = [
             r
-            for r in self.list(limit=500)
+            for r in self.list(limit=2000)
             if r["status"] == "read" and r["reading"].get("hook_text")
         ]
         rows.sort(key=lambda r: -r["weight"])

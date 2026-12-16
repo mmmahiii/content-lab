@@ -1156,7 +1156,8 @@ def eyes_overview() -> dict[str, Any]:
     return {
         "board": board,
         "preview": f.eyes.preview(board),
-        "sightings": f.eyes.list(),
+        "sightings": f.eyes.list(exclude_source="pasted"),
+        "pasted": int(f.db.scalar("SELECT COUNT(*) FROM sightings WHERE source = 'pasted'") or 0),
         "reader_ready": f.writer.enabled,
     }
 
