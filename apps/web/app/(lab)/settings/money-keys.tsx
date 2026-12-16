@@ -24,6 +24,8 @@ interface AdminKey {
 }
 
 interface AdminKeysView {
+  /** an OpenAI (ChatGPT) key exists, so its admin key is worth offering */
+  openai_ready?: boolean;
   keys: Record<Provider, AdminKey>;
 }
 
@@ -194,9 +196,16 @@ export function MoneyKeysCard() {
       </p>
       {current ? (
         <div className="grid gap-3 lg:grid-cols-2">
-          {(['anthropic', 'openai'] as const).map((p) => (
-            <AdminKeyRow key={p} info={current.keys[p]} check={checks?.[p]} onSaved={onSaved} />
-          ))}
+          {(['anthropic', 'openai'] as const)
+            .filter((p) => p !== 'openai' || current.openai_ready)
+            .map((p) => (
+              <AdminKeyRow key={p} info={current.keys[p]} check={checks?.[p]} onSaved={onSaved} />
+            ))}
+          {current.openai_ready ? null : (
+            <p className="self-center text-sm text-fg-subtle">
+              An OpenAI (ChatGPT) admin key can go here too, once you&apos;ve added an OpenAI key.
+            </p>
+          )}
         </div>
       ) : (
         <Skeleton className="h-40" />

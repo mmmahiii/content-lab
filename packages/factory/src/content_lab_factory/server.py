@@ -165,6 +165,8 @@ class AdminKeysIn(BaseModel):
 def _admin_keys_view(f: Factory) -> dict[str, Any]:
     described = f.keys.describe(f.base_env)
     return {
+        # The OpenAI admin key only matters once there's an OpenAI (ChatGPT) key.
+        "openai_ready": bool(described["openai"]["set"] or described["openai_admin"]["set"]),
         "keys": {
             provider: {**described[f"{provider}_admin"], "provider": provider, "make_url": url}
             for provider, (_var, _label, url) in ADMIN_KEYS.items()

@@ -20,7 +20,10 @@ def test_unknown_accounts_have_no_balance(factory):
     summary = Money(factory.db, factory.spend).summary()
     assert summary["total_left_gbp"] is None
     assert not summary["all_accounts_known"]
-    assert {a["provider"] for a in summary["accounts"]} == {"anthropic", "openai", "gemini"}
+    # No OpenAI key yet: ChatGPT's tile stays hidden.
+    assert {a["provider"] for a in summary["accounts"]} == {"anthropic", "gemini"}
+    shown = Money(factory.db, factory.spend, Billing({"OPENAI_API_KEY": "x" * 30})).summary()
+    assert {a["provider"] for a in shown["accounts"]} == {"anthropic", "openai", "gemini"}
     assert all(a["left_gbp"] is None for a in summary["accounts"])
     assert len(summary["daily"]) in (28, 29, 30, 31)
 
@@ -279,6 +282,7 @@ def test_admin_key_endpoints(factory, monkeypatch):
     client = TestClient(server.app)
     view = client.get("/money/admin-keys").json()
     assert set(view["keys"]) == {"anthropic", "openai"}
+    assert view["openai_ready"] is False
     assert not view["keys"]["anthropic"]["set"]
     assert view["keys"]["anthropic"]["make_url"].startswith("https://platform.claude.com/")
 

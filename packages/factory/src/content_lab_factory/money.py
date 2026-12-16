@@ -73,6 +73,21 @@ class Money:
             if statement.strip():
                 db.execute(statement)
 
+    def shown_providers(self) -> list[str]:
+        """The accounts to show. ChatGPT appears once an OpenAI key is added (or it already
+        has a balance or spending), so a person without one isn't asked for its balance."""
+
+        out = []
+        for provider in PROVIDERS:
+            if provider == "openai" and not (
+                self.billing.env.get("OPENAI_API_KEY")
+                or self.entries(provider)
+                or self.db.scalar("SELECT 1 FROM spend WHERE provider = 'openai' LIMIT 1")
+            ):
+                continue
+            out.append(provider)
+        return out
+
     # ---- currency -------------------------------------------------------------------
 
     def to_gbp(self, amount: float, currency: str) -> float:
@@ -332,7 +347,7 @@ class Money:
             pace = running / (today - first_day + 1)
         forecast = status.spent_gbp + (pace * (days_in_month - today) if current else 0.0)
 
-        accounts = [self.account(p, now=now) for p in PROVIDERS]
+        accounts = [self.account(p, now=now) for p in self.shown_providers()]
         known = [a for a in accounts if a["known"]]
         total_left = round(sum(a["left_gbp"] for a in known), 4) if known else None
         runs_out = None

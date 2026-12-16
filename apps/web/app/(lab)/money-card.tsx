@@ -30,6 +30,14 @@ const NAME: Record<MoneyAccount['provider'], string> = {
   anthropic: 'Claude',
   openai: 'ChatGPT',
 };
+/** ChatGPT shows only once it's in use (an OpenAI key, a balance or some spending). */
+const shownSeries = (data: MoneySummary) =>
+  STACK.filter(
+    (p) =>
+      p !== 'openai' ||
+      data.accounts.some((a) => a.provider === 'openai') ||
+      data.daily.some((d) => (d.openai ?? 0) > 0),
+  );
 const LEGEND: Record<MoneyAccount['provider'], string> = {
   gemini: 'Gemini (pictures)',
   anthropic: 'Claude (writing)',
@@ -600,7 +608,7 @@ function MonthChart({ data }: { data: MoneySummary }) {
                 <span className="text-fg-muted">Spent so far</span>
                 <span className="font-semibold tabular-nums">{money(hovered.all_total)}</span>
               </div>
-              {STACK.map((p) => (
+              {shownSeries(data).map((p) => (
                 <div key={p} className="flex items-center justify-between gap-4">
                   <span className="flex items-center gap-1.5 text-fg-muted">
                     <span className="h-0.5 w-3" style={{ background: SERIES[p] }} />
@@ -629,7 +637,7 @@ function Legend({ data }: { data: MoneySummary }) {
   const capOff = data.cap_gbp > Math.max(data.forecast_gbp, data.spent_gbp, 0.05) * 2.5;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-muted">
-      {STACK.map((p) => (
+      {shownSeries(data).map((p) => (
         <span key={p} className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-sm" style={{ background: SERIES[p] }} />
           {LEGEND[p]}
@@ -705,6 +713,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 
 export function MoneyCard({ data, onChange }: { data: MoneySummary; onChange: () => void }) {
   const [table, setTable] = useState(false);
+  const chatgpt = shownSeries(data).includes('openai');
   const capShare = data.cap_gbp ? (100 * data.forecast_gbp) / data.cap_gbp : 0;
   const runsOut = data.runs_out_on
     ? new Date(`${data.runs_out_on}T12:00:00`).toLocaleDateString('en-GB', {
@@ -723,7 +732,14 @@ export function MoneyCard({ data, onChange }: { data: MoneySummary; onChange: ()
       >
         Money in your AI accounts
       </CardTitle>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-[0.8fr_1fr_1fr_1fr]">
+      <div
+        className={cn(
+          'grid gap-4 md:grid-cols-2',
+          data.accounts.length > 2
+            ? 'xl:grid-cols-[0.8fr_1fr_1fr_1fr]'
+            : 'lg:grid-cols-[0.8fr_1fr_1fr]',
+        )}
+      >
         <div className="flex flex-col justify-center rounded-2xl border border-line bg-gradient-to-br from-white/[0.06] to-transparent p-4">
           <div className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
             Total left
@@ -771,7 +787,7 @@ export function MoneyCard({ data, onChange }: { data: MoneySummary; onChange: ()
                 <th className="px-3 py-1.5 text-left font-semibold">Day</th>
                 <th className="px-3 py-1.5 text-right font-semibold">Gemini</th>
                 <th className="px-3 py-1.5 text-right font-semibold">Claude</th>
-                <th className="px-3 py-1.5 text-right font-semibold">ChatGPT</th>
+                {chatgpt ? <th className="px-3 py-1.5 text-right font-semibold">ChatGPT</th> : null}
                 <th className="px-3 py-1.5 text-right font-semibold">Total</th>
               </tr>
             </thead>
@@ -785,7 +801,11 @@ export function MoneyCard({ data, onChange }: { data: MoneySummary; onChange: ()
                     <td className="px-3 py-1.5 text-right tabular-nums">
                       {money(d.anthropic + d.other)}
                     </td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{money(d.openai ?? 0)}</td>
+                    {chatgpt ? (
+                      <td className="px-3 py-1.5 text-right tabular-nums">
+                        {money(d.openai ?? 0)}
+                      </td>
+                    ) : null}
                     <td className="px-3 py-1.5 text-right tabular-nums text-fg">
                       {money(d.gemini + d.anthropic + (d.openai ?? 0) + d.other)}
                     </td>
