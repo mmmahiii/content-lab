@@ -208,3 +208,11 @@ def test_outdoor_and_comic_scenes_are_heard():
     assert "waves" in hear_text("a lone figure on the beach at sunset")
     assert "page turn" in hear_text("a comic panel of the hero")
     assert "wind" in hear_text("standing on a cliff above the clouds")
+
+
+def test_comic_pages_turn_a_page_per_panel():
+    tpl = COOK["3-ingredient dinner"].model_copy(update={"niche": "comics"})
+    d = _design(tpl, [[], [], []], music=False)
+    turns = [lay for lay in d.layers if lay.word == "page turn"]
+    assert len(turns) == 2  # one per new panel, none on the first
+    assert not [lay for lay in d.layers if lay.word == "whoosh"]  # the turn replaces it
