@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.media import sha256_file
@@ -96,8 +96,16 @@ FORMAT_LABELS = {
 }
 
 
+def _require_reading_fields(schema: dict[str, Any]) -> None:
+    # Haiku rejects the many possible combinations of optional fields. Ask for a
+    # fixed set of keys, keeping local defaults for partial readings edited by hand.
+    schema["required"] = list(schema["properties"])
+
+
 class ReelReading(BaseModel):
     """What one screenshot of a reel shows."""
+
+    model_config = ConfigDict(json_schema_extra=_require_reading_fields)
 
     is_reel: bool = Field(description="false if this isn't a screenshot of a short video post")
     page_handle: str = Field(default="", max_length=80, description="the poster's @handle if shown")
@@ -141,7 +149,8 @@ class ReelReading(BaseModel):
 
 SYSTEM = """You study screenshots of short vertical videos (Instagram Reels, TikToks) that \
 did well, for a small studio that runs pages in different niches (cooking, couples and \
-more). Read only what the screenshot shows; never guess numbers. Copy on-screen text exactly. Numbers: copy them as \
+more). Use empty strings for missing details and "other" for unknown styles or formats. \
+Read only what the screenshot shows; never guess numbers. Copy on-screen text exactly. Numbers: copy them as \
 shown (12.4K, 1.2M, 845). Choose the closest hook style and format. For closest_template, \
 pick a template only if a reel made from it would look and read like this one."""
 
