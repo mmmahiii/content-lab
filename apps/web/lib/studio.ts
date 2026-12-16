@@ -2,6 +2,8 @@
 
 /** Types for the NPCs, the batch builder (Create) and the Ears. */
 
+import { factoryFetch } from '@/lib/factory';
+
 export type CreationKind = 'text' | 'animation' | 'real';
 
 export interface NpcLook {
@@ -284,4 +286,24 @@ export interface BatchPreview {
   templates: { id: string; count: number }[];
   themes: string[];
   estimate_gbp: { typical_gbp: number; most_gbp: number };
+}
+
+/** Upload screenshots to the Eyes in groups of 20 (the most the service takes at once). */
+export async function uploadScreenshots(
+  images: File[],
+  note = '',
+  onProgress?: (done: number, total: number) => void,
+): Promise<number> {
+  let done = 0;
+  for (let i = 0; i < images.length; i += 20) {
+    const form = new FormData();
+    images
+      .slice(i, i + 20)
+      .forEach((f, j) => form.append('files', f, f.name || `pasted-${i + j}.png`));
+    form.append('note', note);
+    await factoryFetch('/eyes/screenshots', { method: 'POST', body: form });
+    done = Math.min(images.length, i + 20);
+    onProgress?.(done, images.length);
+  }
+  return done;
 }

@@ -17,6 +17,7 @@ import {
   inputClass,
 } from '@/components/lab/ui';
 import { cn } from '@/lib/cn';
+import { uploadScreenshots } from '@/lib/studio';
 import {
   FACTORY_BASE,
   factoryFetch,
@@ -270,11 +271,8 @@ function AddShots({ onAdded }: { onAdded: () => void }) {
       }
       setBusy(true);
       setProblem(null);
-      const form = new FormData();
-      images.forEach((f, i) => form.append('files', f, f.name || `pasted-${i}.png`));
-      form.append('note', note);
       try {
-        await factoryFetch('/eyes/screenshots', { method: 'POST', body: form });
+        await uploadScreenshots(images, note);
         setNote('');
         onAdded();
       } catch (err) {

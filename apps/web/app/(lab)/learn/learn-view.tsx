@@ -5,6 +5,7 @@ import {
   Eye,
   FlaskConical,
   GraduationCap,
+  ImagePlus,
   Loader2,
   Shuffle,
   Sparkles,
@@ -12,7 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { LearnReportCard } from '@/components/npc/learn-report';
 import { NpcAvatar } from '@/components/npc/avatar';
@@ -28,7 +29,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
 import { sendJson, useFactory } from '@/lib/factory';
-import type { HookDropResult, LearningResponse } from '@/lib/studio';
+import { uploadScreenshots, type HookDropResult, type LearningResponse } from '@/lib/studio';
 
 const MODE_ICON: Record<string, typeof Target> = {
   exploit: Target,
@@ -135,7 +136,7 @@ export function LearnView() {
               </Button>
             </div>
             <p className="mt-3 text-xs text-fg-subtle">
-              Got screenshots instead? Drop a whole batch on the{' '}
+              Got screenshots instead? Drop them in the box below, or on the{' '}
               <Link href="/eyes" className="underline">
                 Eyes
               </Link>{' '}
@@ -143,6 +144,8 @@ export function LearnView() {
               Snapshots of whole reels (several frames) are planned, not built yet.
             </p>
           </Card>
+
+          <ScreenshotDrop npcIds={d?.npcs.map((n) => n.id) ?? []} onDone={() => data.reload()} />
 
           {result ? (
             <Card>
@@ -313,5 +316,105 @@ export function LearnView() {
         </div>
       </div>
     </>
+  );
+}
+
+function ScreenshotDrop({ npcIds, onDone }: { npcIds: string[]; onDone: () => void }) {
+  const notify = useToast();
+  const input = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  const [progress, setProgress] = useState<[number, number] | null>(null);
+  const [added, setAdded] = useState(0);
+  const [teaching, setTeaching] = useState(false);
+
+  async function send(files: File[]) {
+    const images = files.filter((f) => f.type.startsWith('image/'));
+    if (!images.length) return;
+    setProgress([0, images.length]);
+    try {
+      const n = await uploadScreenshots(images, 'bulk drop', (d, t) => setProgress([d, t]));
+      setAdded((a) => a + n);
+      onDone();
+    } catch (err) {
+      notify((err as Error).message, 'danger');
+    } finally {
+      setProgress(null);
+    }
+  }
+
+  async function teach() {
+    setTeaching(true);
+    try {
+      for (const id of npcIds) await sendJson(`/npcs/${id}/learn`, 'POST', {});
+      notify('The NPCs learned from everything new', 'success');
+      onDone();
+    } catch (err) {
+      notify((err as Error).message, 'danger');
+    } finally {
+      setTeaching(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardTitle hint="reads hook, likes and views off each one">Screenshot drop</CardTitle>
+      <button
+        type="button"
+        onClick={() => input.current?.click()}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setOver(false);
+          send(Array.from(e.dataTransfer.files));
+        }}
+        className={`flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-4 py-6 text-sm ${over ? 'border-accent bg-accent/5' : 'border-line hover:border-line-strong'}`}
+      >
+        <ImagePlus className="h-5 w-5 text-fg-muted" />
+        {progress ? (
+          <span>
+            Uploading {progress[0]} of {progress[1]}…
+          </span>
+        ) : (
+          <span>Drop up to 100 screenshots of reels here, or click to choose</span>
+        )}
+        <span className="text-xs text-fg-subtle">
+          About 0.05p each to read with your Claude key. They&apos;re read in the background.
+        </span>
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          send(Array.from(e.target.files ?? []));
+          e.target.value = '';
+        }}
+      />
+      {added ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <span>
+            {added} screenshot{added === 1 ? '' : 's'} added. When the Eyes have read them (see{' '}
+            <Link href="/eyes" className="underline">
+              Eyes
+            </Link>
+            ), teach the NPCs:
+          </span>
+          <Button size="sm" variant="accent" onClick={teach} disabled={teaching}>
+            {teaching ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <GraduationCap className="h-4 w-4" />
+            )}
+            Learn now
+          </Button>
+        </div>
+      ) : null}
+    </Card>
   );
 }
