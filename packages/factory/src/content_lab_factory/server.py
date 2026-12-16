@@ -723,6 +723,7 @@ class KeysIn(BaseModel):
     anthropic: str | None = Field(default=None, max_length=500)
     gemini: str | None = Field(default=None, max_length=500)
     pexels: str | None = Field(default=None, max_length=500)
+    openai: str | None = Field(default=None, max_length=500)
 
 
 def _keys_view(f: Factory) -> dict[str, Any]:
@@ -730,7 +731,22 @@ def _keys_view(f: Factory) -> dict[str, Any]:
         "keys": f.keys.describe(f.base_env),
         "capabilities": f.capabilities(),
         "models": f.models(),
+        "writer": f.writer.describe(),
     }
+
+
+class ProviderIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: str = Field(pattern=r"^(openai|anthropic)$")
+
+
+@app.put("/settings/writer")
+def put_writer(body: ProviderIn) -> dict[str, Any]:
+    """Choose ChatGPT or Claude for writing and reading pictures."""
+
+    f = factory()
+    f.writer.set_preferred(body.provider)
+    return _keys_view(f)
 
 
 class ModelsIn(BaseModel):
@@ -797,10 +813,14 @@ def _check(fn: Any) -> dict[str, Any]:
 async def check_keys() -> dict[str, Any]:
     f = factory()
     out: dict[str, Any] = {}
-    if f.writer.enabled:
-        out["anthropic"] = await run_in_threadpool(_check, f.writer.check)
+    if f.writer.claude.enabled:
+        out["anthropic"] = await run_in_threadpool(_check, f.writer.claude.check)
     else:
         out["anthropic"] = {"ok": False, "message": "No Claude key yet."}
+    if f.writer.openai.enabled:
+        out["openai"] = await run_in_threadpool(_check, f.writer.openai.check)
+    else:
+        out["openai"] = {"ok": False, "message": "No OpenAI key yet."}
     checker = getattr(f.maker.provider, "check", None)
     if checker and not f.maker.is_placeholder:
         out["gemini"] = await run_in_threadpool(_check, checker)
