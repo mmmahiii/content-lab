@@ -1,0 +1,19 @@
+reel,page,kind,template,hook,requested_shape,elapsed_s,api_status,review,duration_s,width,height,video,audio,mean_dB,captions,cuts,new_images,calculated_pence,spend_table_pence,reel_card_pence,precaution_pence
+REEL_0001,Kitchen,text,Notes app recipe,"lemon toast (cheap version, do not tell the flat)",,17.14,failed,Gemini 503,,,,,,,,,0,0.1394587,0.1395,0.00,3.70
+REEL_0002,Kitchen,text,Notes app recipe,broke lemon toast (don't tell the group chat),,107.66,ready,,13.8,1080,1920,h264,aac,-18.9,3,8,2,5.5866509,5.5866,5.59,0.00
+REEL_0003,Kitchen,animation,Animated mini-story (any page),the tomato you were about to bin is dinner,,99.56,ready,Tomato opening showed toast,9.0,1080,1920,h264,aac,-19.5,3,3,1,2.8656223,2.8657,2.87,0.00
+REEL_0004,Kitchen,real,Before and after plate,"89p bag of potatoes, that's the whole roast",,86.59,ready,,10.7,1080,1920,h264,aac,-18.6,3,6,2,5.5662452,5.5662,5.57,0.00
+REEL_0005,Kitchen,text,Mum's recipe by text,mum how do u make pea soup with the frozen peas,,106.0,ready,Pea soup showed lemon and tomato / QA warning: voice,14.567,1080,1920,h264,aac,-21.1,3,6,0,0.2551226,0.2551,0.26,0.00
+REEL_0006,Visionary,animation,Then vs now: a founder's year (animated),a year building a wind lamp out of a coat hanger and a biscuit tin lid,,123.95,ready,Planned inventor absent / QA warning: hook,11.5,1080,1920,h264,aac,-19.6,3,3,2,5.5158550,5.5159,5.52,0.00
+REEL_0007,Marvel,text,Myth vs fact (comics),myth: any plastic bag keeps your comics safe,,76.53,ready,Pasta behind comics,9.967,1080,1920,h264,aac,-19.9,3,4,1,2.8523345,2.8524,2.85,0.00
+REEL_0008,DC,text,"Did you know (serif facts, comics)",the bags you bought for your comics might be what's ruining them,,89.75,ready,Food behind comics,11.667,1080,1920,h264,aac,-20.0,3,3,1,2.8441580,2.8441,2.84,0.00
+REEL_0009,Kitchen,text,Mum's recipe by text,"ranking mum's crispy potato instructions, least useful first",List / ranking,61.38,failed,Gemini 503 and QA cost guard,,,,,,,,,1,2.8545584,2.8546,0.00,3.70
+REEL_0010,Kitchen,animation,Animated explainer (any page),"3 reasons your budget potatoes go soggy, and it's not the spuds",List / ranking,38.11,failed,Gemini 503,,,,,,,,,0,0.1563726,0.1564,0.00,7.40
+REEL_0011,Kitchen,real,3-ingredient dinner,"the roast potato mistake i made for years, before vs after",Before and after,146.14,ready,,15.0,1080,1920,h264,aac,-20.4,3,10,0,0.3227071,0.3227,0.32,0.00
+REEL_0012,Kitchen,text,Notes app recipe,can 40p potatoes pass as fancy? (do not tell the guests),Question,35.15,failed,Gemini 503,,,,,,,,,0,0.1672430,0.1672,0.00,7.40
+REEL_0013,Kitchen,animation,Animated mini-story (any page),me at 11pm watching 14 min of crispy potato tutorials,How to,34.1,failed,Gemini 503 and QA cost guard,,,,,,,,,0,0.1324040,0.1324,0.00,7.40
+REEL_0014,Kitchen,real,Broke but fancy,3 things already in my fridge that make cheap spuds go crispy,List / ranking,37.12,failed,Gemini 503 and QA cost guard,,,,,,,,,0,0.1729152,0.1729,0.00,7.40
+REEL_0015,Kitchen,text,Rating viral recipes,trying the viral no oil cornflour potatoes so you don't have to,Warning / stop doing,28.09,failed,Gemini 503,,,,,,,,,0,0.1152610,0.1153,0.00,7.40
+REEL_0016,Kitchen,real,5-minute timeline,"one potato, just me, and it still gets crispy edges",List / ranking,38.1,failed,Gemini 503,,,,,,,,,0,0.1777500,0.1778,0.00,7.40
+REEL_0017,Kitchen,text,Stop buying this,hot take: £6 crispy potatoes is 89p spuds with a markup,Hot take,38.17,failed,Gemini 503 and QA cost guard,,,,,,,,,1,2.8176890,2.8177,0.00,3.70
+REEL_0018,Kitchen,real,Before and after plate,pov: the 40p potatoes you forgot about in the fridge are your dinner,POV,78.58,ready,QA warning: hook,10.8,1080,1920,h264,aac,-22.0,3,6,1,2.8571930,2.8572,2.86,0.00
