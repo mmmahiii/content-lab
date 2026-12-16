@@ -203,29 +203,48 @@ class Money:
             first_day.isoformat(), 0.0
         )
 
+        # A day the bill doesn't show yet, or shows less than the app itself spent, hasn't
+        # fully arrived (providers can lag). For those, keep the app's own record, and
+        # only call the figure exact up to the last day before the first such gap.
+        def arrived(iso: str, mine: float) -> bool:
+            return iso in bill and bill[iso] + 1e-9 >= mine
+
         # The first day: the app's own calls after typing, plus the outside share after it.
         first = first_day.isoformat()
         midnight = datetime(first_day.year, first_day.month, first_day.day, tzinfo=UTC)
         after_share = 1 - (typed_at - midnight).total_seconds() / 86400
-        outside_first = max(bill.get(first, 0.0) - mine_all_first, 0.0) * after_share
-        spent = mine_after.get(first, 0.0) + outside_first
-        outside = outside_first
+        spent = mine_after.get(first, 0.0)
+        outside = 0.0
+        exact_through: str | None = None
+        complete = arrived(first, mine_all_first)
+        if complete:
+            outside = (bill[first] - mine_all_first) * after_share
+            spent += outside
+            exact_through = first
 
         day = first_day + timedelta(days=1)
         while day < today:
             iso = day.isoformat()
-            billed = bill.get(iso, 0.0)
-            spent += billed
-            outside += max(billed - mine_after.get(iso, 0.0), 0.0)
+            mine = mine_after.get(iso, 0.0)
+            if arrived(iso, mine):
+                spent += bill[iso]
+                outside += bill[iso] - mine
+                if complete:
+                    exact_through = iso
+            else:
+                spent += mine
+                complete = False
             day += timedelta(days=1)
         spent += mine_after.get(today.isoformat(), 0.0)  # today: the app's own record
 
+        if exact_through is None:
+            return {**base, "accuracy": "waiting"}
         return {
             **base,
             "spent_gbp": spent,
             "accuracy": "exact",
             "outside_gbp": round(outside, 4),
-            "exact_through": (today - timedelta(days=1)).isoformat(),
+            "exact_through": exact_through,
             "billing_checked_at": report.get("checked_at"),
         }
 

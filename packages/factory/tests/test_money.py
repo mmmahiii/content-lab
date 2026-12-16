@@ -249,6 +249,27 @@ def test_openai_bill_in_dollars(factory):
     assert headers["Authorization"] == "Bearer " + "s" * 30
 
 
+def test_day_missing_from_the_bill_keeps_the_apps_record(factory):
+    rate = factory.spend.usd_to_gbp
+    _credit(factory, "anthropic", "2026-12-09T00:00:00+00:00", 10.0)
+    _ins(factory, "anthropic", "2026-12-10T09:00:00+00:00", 0.40)
+    _ins(factory, "anthropic", "2026-12-11T09:00:00+00:00", 2.00)  # yesterday: not billed yet
+    # The 9th is billed, the 10th is billed but short (still arriving), the 11th is missing.
+    bill = FakeBill(anthropic_cents={"2026-12-09": 100, "2026-12-10": 10})
+    money = Money(factory.db, factory.spend, Billing({"ANTHROPIC_ADMIN_KEY": "k" * 30}, bill))
+    acct = money.account("anthropic", now=datetime(2026, 12, 12, 10, tzinfo=UTC))
+    assert acct["accuracy"] == "exact"
+    assert acct["exact_through"] == "2026-12-09"
+    assert acct["spent_gbp"] == pytest.approx(1.0 * rate + 0.40 + 2.00, abs=1e-3)
+
+    # Nothing billed yet at all: not exact, and the app's own spending still counts.
+    Billing.forget()
+    empty = Money(factory.db, factory.spend, Billing({"ANTHROPIC_ADMIN_KEY": "k" * 30}, FakeBill()))
+    acct = empty.account("anthropic", now=datetime(2026, 12, 12, 10, tzinfo=UTC))
+    assert acct["accuracy"] == "waiting"
+    assert acct["spent_gbp"] == pytest.approx(2.40, abs=1e-3)
+
+
 def test_bill_failure_falls_back_to_estimate(factory):
     _credit(factory, "anthropic", "2026-12-10T12:00:00+00:00", 10.0)
     _ins(factory, "anthropic", "2026-12-11T09:00:00+00:00", 0.50)

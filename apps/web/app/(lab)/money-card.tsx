@@ -158,10 +158,11 @@ function Accuracy({ account }: { account: MoneyAccount }) {
     return (
       <div className="mt-2 text-xs text-fg-muted">
         <span className="mr-1.5 inline-flex align-middle">
-          <Pill tone="draft">Estimate today</Pill>
+          <Pill tone="draft">Estimate for now</Pill>
         </span>
-        {account.label}&apos;s bill shows each day once it&apos;s over (midnight UTC), so this turns
-        exact from tomorrow.
+        {account.label}&apos;s bill only shows a day once it&apos;s over (midnight UTC), and can
+        take a little longer. Until then this counts Content Lab&apos;s own spending; it turns exact
+        when the bill catches up.
       </div>
     );
   }
