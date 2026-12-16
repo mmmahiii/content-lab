@@ -177,6 +177,26 @@ def effects_for(heard: Sequence[str]) -> list[str]:
     return out
 
 
+# Words in a template that mean it is drawn, not filmed.
+_ANIMATED = ("anim", "cartoon", "illustrat", "drawn", "2d", "3d render", "pixar", "anime")
+ANIMATION_EFFECTS = ("parallax", "breathe", "sweep", "sparkle")
+
+
+def is_animated(template: object) -> bool:
+    """A drawn/animated template (the visionary pages, animated explainers)."""
+    niche = str(getattr(template, "niche", "") or "").lower()
+    text = " ".join(
+        str(getattr(template, k, "") or "") for k in ("reel_type", "visual_style", "summary")
+    ).lower()
+    return niche == "visionary" or any(w in text for w in _ANIMATED)
+
+
+def animation_effects(seed: str) -> list[str]:
+    """Free motion for a drawn still: always depth sway and breathing, plus one accent."""
+    rng = np.random.default_rng(int(hashlib.sha256(seed.encode()).hexdigest(), 16) % 2**32)
+    return ["parallax", "breathe", ["sweep", "sparkle"][int(rng.integers(2))]]
+
+
 class StillMotion:
     """Steam and heat shimmer over a still, drawn per frame in the reel's own pixels."""
 
@@ -216,6 +236,12 @@ class StillMotion:
         )
 
     def apply(self, frame: Image.Image, t: float) -> Image.Image:
+        if "parallax" in self.effects or "breathe" in self.effects:
+            frame = self._warp(frame, t)
+        if "sweep" in self.effects:
+            frame = self._sweep(frame, t)
+        if "sparkle" in self.effects:
+            frame = self._sparkle(frame, t)
         if "shimmer" in self.effects:
             frame = self._shimmer(frame, t)
         for mask, x, phase, speed, strength in self.wisps:
@@ -229,6 +255,91 @@ class StillMotion:
             m = mask.point(lambda v, a=alpha: int(v * a))
             frame.paste(
                 self.white.crop((0, 0) + m.size), (int(WIDTH * x) - m.width // 2 + sway, y), m
+            )
+        return frame
+
+    # ---- drawn stills: free "animation" ------------------------------------------------
+
+    def _grid(self) -> tuple[np.ndarray, np.ndarray]:
+        if not hasattr(self, "_yy"):
+            self._yy, self._xx = np.mgrid[0:HEIGHT, 0:WIDTH].astype(np.float32)
+            self._phase = float(self.rng.uniform(0, 2 * np.pi))
+        return self._yy, self._xx
+
+    def _warp(self, frame: Image.Image, t: float) -> Image.Image:
+        """Depth sway (the lower, nearer part of the picture drifts more than the far top)
+        and a slow breath around the subject, as one pixel remap."""
+        yy, xx = self._grid()
+        dx = np.zeros_like(xx)
+        dy = np.zeros_like(yy)
+        if "parallax" in self.effects:
+            depth = (yy / HEIGHT) ** 1.6  # 0 at the top (far), 1 at the bottom (near)
+            dx += 16.0 * depth * np.sin(2 * np.pi * t / 5.5 + self._phase)
+            dy += 5.0 * depth * np.sin(2 * np.pi * t / 7.0 + self._phase)
+        if "breathe" in self.effects:
+            cx, cy = WIDTH * 0.5, HEIGHT * 0.52
+            rx, ry = xx - cx, yy - cy
+            fall = np.exp(-(rx**2 / (WIDTH * 0.32) ** 2 + ry**2 / (HEIGHT * 0.24) ** 2))
+            k = 0.014 * np.sin(2 * np.pi * t / 3.2 + self._phase) * fall
+            dx -= rx * k
+            dy -= ry * k
+        sx = np.clip(np.rint(xx + dx), 0, WIDTH - 1).astype(np.int32)
+        sy = np.clip(np.rint(yy + dy), 0, HEIGHT - 1).astype(np.int32)
+        arr = np.asarray(frame)
+        return Image.fromarray(arr[sy, sx])
+
+    def _sweep(self, frame: Image.Image, t: float) -> Image.Image:
+        """A soft diagonal light sweep every few seconds."""
+        period = 3.6
+        p = ((t + 0.8) % period) / 1.4  # moves for 1.4 s, then rests
+        if p > 1:
+            return frame
+        if not hasattr(self, "_band"):
+            w = WIDTH // 4
+            ramp = np.sin(np.linspace(0, np.pi, w)) ** 2
+            band = np.tile((ramp * 255).astype(np.uint8), (HEIGHT // 4, 1))
+            self._band = Image.fromarray(band, "L").resize((w * 4 // 3, HEIGHT // 4 * 4))
+            self._band = self._band.rotate(18, expand=True, resample=Image.Resampling.BILINEAR)
+        band = self._band.point(lambda v: int(v * 0.16))
+        x = int(-band.width + (WIDTH + band.width) * p)
+        frame.paste(
+            self.white.crop((0, 0, band.width, min(band.height, HEIGHT))),
+            (x, (HEIGHT - band.height) // 2),
+            band.crop((0, 0, band.width, min(band.height, HEIGHT))),
+        )
+        return frame
+
+    def _sparkle(self, frame: Image.Image, t: float) -> Image.Image:
+        """A few soft star glints that twinkle in and out."""
+        if not hasattr(self, "_stars"):
+            r = 26
+            yy, xx = np.mgrid[-r : r + 1, -r : r + 1].astype(np.float32)
+            d = np.hypot(xx, yy)
+            star = (
+                np.exp(-d / 3.0)
+                + 0.6 * np.exp(-np.abs(xx) / 1.2 - np.abs(yy) / 9)
+                + 0.6 * np.exp(-np.abs(yy) / 1.2 - np.abs(xx) / 9)
+            )
+            self._star = Image.fromarray((np.clip(star, 0, 1) * 255).astype(np.uint8), "L")
+            self._stars = [
+                (
+                    float(self.rng.uniform(0.1, 0.9)),
+                    float(self.rng.uniform(0.12, 0.7)),
+                    float(self.rng.uniform(0, 1)),
+                    float(self.rng.uniform(0.6, 1.3)),
+                )
+                for _ in range(9)
+            ]
+        for x, y, phase, size in self._stars:
+            a = max(0.0, np.sin(2 * np.pi * (t / 2.2 + phase))) ** 3
+            if a < 0.05:
+                continue
+            s = max(8, int(self._star.width * size * (0.7 + 0.3 * a)))
+            m = self._star.resize((s, s)).point(lambda v, a=a: int(v * 0.85 * a))
+            frame.paste(
+                self.white.crop((0, 0, s, s)),
+                (int(WIDTH * x) - s // 2, int(HEIGHT * y) - s // 2),
+                m,
             )
         return frame
 

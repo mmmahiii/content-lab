@@ -181,3 +181,28 @@ def test_cooking_reel_uses_video_and_says_so(factory, tmp_path, monkeypatch):
     assert recipe["visual_sources"]["clip"] == len(recipe["beats"])
     assert any("clip_start" in c for b in recipe["beats"] for c in b["cuts"])
     assert recipe["sound"]["mode"] == "no music: real sounds only"
+
+
+def test_drawn_templates_get_free_animation():
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    from content_lab_factory.render.motion import (
+        StillMotion,
+        animation_effects,
+        is_animated,
+    )
+    from content_lab_factory.render.text import HEIGHT, WIDTH
+
+    assert is_animated(SimpleNamespace(niche="visionary", reel_type="x", visual_style=""))
+    assert is_animated(SimpleNamespace(niche="", reel_type="Animated explainer", visual_style=""))
+    assert not is_animated(SimpleNamespace(niche="cooking", reel_type="3-ingredient dinner"))
+    fx = animation_effects("a")
+    assert fx[:2] == ["parallax", "breathe"] and fx[2] in ("sweep", "sparkle")
+    img = Image.linear_gradient("L").convert("RGB").resize((WIDTH, HEIGHT))
+    life = StillMotion(["parallax", "breathe", "sweep", "sparkle"], seed="s")
+    a = life.apply(img.copy(), 0.4)
+    b = life.apply(img.copy(), 1.9)
+    assert a.size == (WIDTH, HEIGHT)
+    assert a.tobytes() != b.tobytes()  # it moves
