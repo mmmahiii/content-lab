@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
 from typing import Any
 
 from content_lab_factory.reels.planner import (
@@ -29,12 +30,14 @@ _LINE_SHAPES = (
 def draft_from_brief(template: TemplateSpec, ctx: PlanContext, brief: dict[str, Any]) -> ReelPlan:
     topic = str(brief.get("topic") or "this").strip().lower()
     angle = str(brief.get("angle") or "").strip().lower()
+    # A learned shape arrives as "Secret hook: …": the label is for the writer, not the screen.
+    angle = re.sub(r"^[\w /]{2,30} hook:\s*", "", angle)
     themes = [str(t) for t in brief.get("themes") or []]
     rng = random.Random(int(hashlib.sha256(f"{ctx.seed}|{angle}|{topic}".encode()).hexdigest(), 16))
     hook = angle or topic
     beats: list[PlannedBeat] = []
     for i, beat in enumerate(template.beats):
-        hint = (beat.text_hint or beat.role).lower()
+        hint = (beat.text_hint or beat.role).lower().replace("___", topic)
         if beat.text == "hook":
             text = hook
         elif beat.text == "none":

@@ -286,6 +286,188 @@ def _text_formats(niche: str, backdrop: str, voice_note: str, avoid: list[str]) 
     ]
 
 
+def _more_text_formats(niche: str, backdrop: str, voice_note: str, avoid: list[str]) -> list[tuple[str, TemplateSpec]]:
+    """More cheap text formats: same one-backdrop recipe, different shapes and type, so a
+    big batch on one topic doesn't look like the same video 50 times."""
+
+    def spec(**kw: Any) -> TemplateSpec:
+        kw.setdefault("niche", niche)
+        kw.setdefault("faceless", True)
+        kw.setdefault("visual_style", backdrop)
+        kw.setdefault("grade", "muted")
+        kw.setdefault("grain", 0.03)
+        kw.setdefault("avoid", avoid)
+        kw.setdefault("sound", SoundSpec(mode="auto", mood="tense cinematic", style=""))
+        kw.setdefault("min_seconds", 7)
+        kw.setdefault("max_seconds", 16)
+        return TemplateSpec(**kw)
+
+    same = "previous"
+    tag = niche or "any page"
+    items: list[tuple[str, dict[str, Any]]] = [
+        (
+            "This or that",
+            dict(
+                reel_type="This or that: four quick either-or picks",
+                summary="Four either-or choices, a beat each; viewers pick in the comments.",
+                hook_style="'this or that, ___ edition' with the hardest pick last",
+                story=["Hook: the edition.", "Four pairs, one per beat, the hardest last.", "Closer: ask for their picks."],
+                example="this or that: villain edition | joker or thanos | origin or redemption | comics or films | hero wins or villain wins",
+                beats=[
+                    _beat("hook", 2.0, "hook", "the edition", where="split backdrop"),
+                    _beat("pick1", 1.8, "line", "A or B", picture=same),
+                    _beat("pick2", 1.8, "line", "A or B", picture=same),
+                    _beat("pick3", 1.8, "line", "A or B", picture=same),
+                    _beat("pick4", 2.2, "reveal", "the hardest A or B", picture=same, cameras=["push_in"]),
+                ],
+                text=TextSpec(look="tiktok", position="center", size="l", case="lower", max_words_line=8),
+                edit=EditSpec(transitions=["punch", "cut"], caption_motion="pop"),
+                caption=CaptionSpec(cta="comment your 4 picks"),
+            ),
+        ),
+        (
+            "Red flags, green flags",
+            dict(
+                reel_type="Red flags vs green flags (two quick lists)",
+                summary="Two red flags then two green flags about the topic; the last green flag is the twist.",
+                hook_style="'red flags in ___' said like a warning",
+                story=["Hook: the topic.", "Two red flags, concrete.", "Two green flags, the last one surprising."],
+                example="red flags in a comic fan | 🚩 only watched the films | 🚩 says 'it's just for kids' | 🟢 owns one weird issue | 🟢 likes the villain more",
+                beats=[
+                    _beat("hook", 2.2, "hook", "red flags in ___", where="dark backdrop with a red glow"),
+                    _beat("red1", 2.0, "line", "🚩 red flag", picture=same),
+                    _beat("red2", 2.0, "line", "🚩 red flag", picture=same),
+                    _beat("green1", 2.0, "line", "🟢 green flag", picture=same),
+                    _beat("green2", 2.4, "reveal", "🟢 the surprising green flag", picture=same, cameras=["push_in"]),
+                ],
+                text=TextSpec(look="boxed", position="center", size="m", case="lower"),
+                edit=EditSpec(transitions=["flash", "cut"], caption_motion="pop"),
+                caption=CaptionSpec(cta="which one are you"),
+            ),
+        ),
+        (
+            "Starter pack",
+            dict(
+                reel_type="Starter pack: five items that sum someone up",
+                summary="A starter pack for a type of person in the niche, one item per beat.",
+                hook_style="'the ___ starter pack'",
+                story=["Hook: who the starter pack is for.", "Four items, each a specific in-joke.", "Last item: the one everyone recognises."],
+                example="the 'i only read the comics' starter pack | a long box | strong opinions on the 90s | 'actually in the comics…' | one signed issue | no friends who care",
+                beats=[
+                    _beat("hook", 2.0, "hook", "the ___ starter pack", where="flat lay backdrop"),
+                    _beat("item1", 1.6, "line", "item", picture=same),
+                    _beat("item2", 1.6, "line", "item", picture=same),
+                    _beat("item3", 1.6, "line", "item", picture=same),
+                    _beat("item4", 2.2, "reveal", "the item everyone recognises", picture=same, cameras=["push_in"]),
+                ],
+                text=TextSpec(look="sans", position="upper", size="m", case="lower", max_words_line=9),
+                edit=EditSpec(transitions=["cut"], caption_motion="pop"),
+                caption=CaptionSpec(cta="tag the one this is"),
+            ),
+        ),
+        (
+            "Plot twist",
+            dict(
+                reel_type="Plot twist: a calm setup, then the twist",
+                summary="Three calm lines that set up an expectation, then one line that flips it.",
+                hook_style="a normal-sounding statement that is secretly a setup",
+                story=["Hook: the setup.", "Two lines building the expectation.", "The twist: one short line."],
+                example="he trained for years | he saved the city | everyone called him a hero | he was the villain the whole time",
+                beats=[
+                    _beat("setup", 2.4, "hook", "the setup", where="calm, wide backdrop"),
+                    _beat("build1", 2.0, "line", "building the expectation", picture=same),
+                    _beat("build2", 2.0, "line", "building the expectation", picture=same),
+                    _beat("twist", 2.6, "reveal", "the twist, short", picture="new", cameras=["push_in"]),
+                ],
+                text=TextSpec(look="serif", position="center", size="l", case="lower", max_words_line=10),
+                edit=EditSpec(transitions=["cut", "flash"], caption_motion="fade"),
+                caption=CaptionSpec(cta="did you see it coming"),
+            ),
+        ),
+        (
+            "Tier list",
+            dict(
+                reel_type="Tier list: S, A, B, F in four beats",
+                summary="Puts things in the niche into S, A, B and F tiers, one tier per beat.",
+                hook_style="'___ tier list, no arguing'",
+                story=["Hook: what is being tiered.", "F tier first, then B, A, S last.", "S tier is the bold pick."],
+                example="villain tier list | F: the ones who monologue | B: the sad backstory ones | A: the ones who are right | S: the one who won",
+                beats=[
+                    _beat("hook", 2.0, "hook", "what is tiered", where="clean backdrop"),
+                    _beat("F", 1.8, "line", "F tier: …", picture=same),
+                    _beat("B", 1.8, "line", "B tier: …", picture=same),
+                    _beat("A", 1.8, "line", "A tier: …", picture=same),
+                    _beat("S", 2.4, "reveal", "S tier: the bold pick", picture=same, cameras=["push_in"]),
+                ],
+                text=TextSpec(look="boxed", position="center", size="m", case="upper", kicker=True),
+                edit=EditSpec(transitions=["punch"], caption_motion="pop"),
+                caption=CaptionSpec(cta="fix my tier list"),
+            ),
+        ),
+        (
+            "Things that just make sense",
+            dict(
+                reel_type="Things that just make sense (calm list, satisfying)",
+                summary="Four small truths fans nod along to, in a calm serif.",
+                hook_style="'things that just make sense if you love ___'",
+                story=["Hook: the audience.", "Four short, specific truths.", "Last one is the most relatable."],
+                example="things that just make sense if you read comics | the villain had a point | the artist matters more than the writer | the first issue is never the best | you'll buy it again anyway",
+                beats=[
+                    _beat("hook", 2.4, "hook", "things that just make sense", where="soft, calm backdrop"),
+                    _beat("t1", 2.0, "line", "a small truth", picture=same),
+                    _beat("t2", 2.0, "line", "a small truth", picture=same),
+                    _beat("t3", 2.0, "line", "a small truth", picture=same),
+                    _beat("t4", 2.4, "reveal", "the most relatable truth", picture=same),
+                ],
+                text=TextSpec(look="serif", position="center", size="m", case="lower"),
+                edit=EditSpec(transitions=["cut"], caption_motion="fade"),
+                sound=SoundSpec(mode="auto", mood="calm", style=""),
+                caption=CaptionSpec(cta="add one"),
+            ),
+        ),
+        (
+            "Unpopular opinions",
+            dict(
+                reel_type="Unpopular opinions (three takes, getting spicier)",
+                summary="Three unpopular opinions about the topic, each spicier than the last.",
+                hook_style="'unpopular opinions about ___ (the last one will annoy you)'",
+                story=["Hook: the topic and a warning.", "Take 1 mild, take 2 bolder, take 3 the spiciest."],
+                example="unpopular opinions about comics | the films fixed some stories | most crossovers are boring | the villain should win sometimes",
+                beats=[
+                    _beat("hook", 2.4, "hook", "unpopular opinions about ___", where="moody backdrop"),
+                    _beat("take1", 2.4, "line", "mild take", picture=same),
+                    _beat("take2", 2.4, "line", "bolder take", picture=same),
+                    _beat("take3", 2.8, "reveal", "the spiciest take", picture=same, cameras=["push_in"]),
+                ],
+                text=TextSpec(look="note", position="upper", size="m", case="lower", max_words_line=18),
+                edit=EditSpec(transitions=["cut"], caption_motion="pop", overlays=[]),
+                caption=CaptionSpec(cta="which one is wrong"),
+            ),
+        ),
+        (
+            "Timeline in 4 dates",
+            dict(
+                reel_type="A timeline in four dates (kicker shows the year)",
+                summary="Tells the story of something in the niche through four dates.",
+                hook_style="'the whole history of ___ in 15 seconds'",
+                story=["Hook: what the timeline is about.", "Four dates, one moment each.", "The last date is now, or a twist."],
+                example="the history of the joker in 15 seconds | 1940: first appears | 1988: the killing joke | 2008: the film | today: everyone's favourite villain",
+                beats=[
+                    _beat("hook", 2.0, "hook", "the whole history of ___", where="textured backdrop"),
+                    _beat("d1", 2.0, "line", "date: moment", picture=same),
+                    _beat("d2", 2.0, "line", "date: moment", picture=same),
+                    _beat("d3", 2.0, "line", "date: moment", picture=same),
+                    _beat("d4", 2.4, "reveal", "the last date", picture=same, cameras=["pull_out"]),
+                ],
+                text=TextSpec(look="sans", position="lower", size="m", case="lower", kicker=True),
+                edit=EditSpec(transitions=["cut"], caption_motion="fade"),
+                caption=CaptionSpec(cta="what date did i miss"),
+            ),
+        ),
+    ]
+    return [(f"{name} ({tag})", spec(**kw)) for name, kw in items]
+
+
 COMICS_BACKDROP = (
     "moody comic-book style backdrop with no characters, no logos and no text: halftone dots,"
     " ink textures, a rain-soaked city skyline at night or a dramatic sky, strong colour"
@@ -520,9 +702,28 @@ def demo_templates() -> list[tuple[str, TemplateSpec]]:
             "things everyone gets wrong about this topic",
             ["made-up facts", "insults"],
         ),
+        *_more_text_formats("comics", COMICS_BACKDROP, "best villain origin stories", COMICS_AVOID),
+        *_more_text_formats(
+            "",
+            "simple, clean, slightly moody backdrop that suits the topic, no people, no text,"
+            " soft gradient light, lots of empty space for words",
+            "things everyone gets wrong about this topic",
+            ["made-up facts", "insults"],
+        ),
         *visionary_templates(),
         *any_page_templates(),
     ]
+
+
+def demo_kind(name: str) -> str:
+    """The kind each studio template was written as (more reliable than guessing)."""
+
+    low = name.lower()
+    if low.startswith("real-life"):
+        return "real"
+    if "animated" in low or "(animated" in low:
+        return "animation"
+    return "text"
 
 
 def ensure_demo_templates(templates: TemplateStore, db: Database) -> list[str]:
@@ -540,5 +741,10 @@ def ensure_demo_templates(templates: TemplateStore, db: Database) -> list[str]:
             )
             made.append(row["id"])
         added.add(name)
+    by_name = {row["name"]: row["id"] for row in templates.list()}
+    for name, _spec in demo_templates():
+        tid = by_name.get(name)
+        if tid and not db.get_setting(f"template_kind:{tid}"):
+            db.set_setting(f"template_kind:{tid}", demo_kind(name))
     db.set_setting("studio_templates_added", sorted(added))
     return made
