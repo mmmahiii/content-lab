@@ -1,0 +1,310 @@
+'use client';
+
+/** Types for the NPCs, the batch builder (Create) and the Ears. */
+
+import { factoryFetch } from '@/lib/factory';
+
+export type CreationKind = 'text' | 'animation' | 'real';
+
+export interface NpcLook {
+  color: string;
+  shape: 'bean' | 'orb' | 'block' | 'ghost';
+  eyes: 'happy' | 'calm' | 'wide' | 'sleepy';
+  accessory: 'none' | 'chef_hat' | 'glasses' | 'headphones' | 'cap' | 'mask' | 'halo' | 'beanie';
+}
+
+export interface PageStats {
+  made: number;
+  waiting: number;
+  approved: number;
+  killed: number;
+  posted: number;
+  failed: number;
+  in_progress: number;
+  results: number;
+  avg_views: number | null;
+}
+
+export interface NpcPage {
+  id: string;
+  handle: string;
+  status: string;
+  dna_status: string;
+  niche: string | null;
+  about: string;
+  demo: boolean;
+  test: boolean;
+  kind: CreationKind | '';
+  kinds: Record<CreationKind, number>;
+  stats: PageStats;
+}
+
+export interface Proposal {
+  type: 'batch';
+  page_id: string | null;
+  pages: string[];
+  count: number;
+  topic: string;
+  themes: string[];
+  kind: CreationKind | '';
+  templates: { id: string; name: string; kind?: CreationKind }[];
+  kinds?: CreationKind[];
+  angles: string[];
+  status: 'proposed' | 'made';
+  reel_ids?: string[];
+}
+
+export interface NpcMessage {
+  id: number;
+  npc_id: string;
+  role: 'npc' | 'you';
+  text: string;
+  at: string;
+  meta: {
+    by?: string;
+    proposal?: Proposal;
+    reels?: string[];
+    lessons?: string[];
+    remembered?: string[];
+    link?: string;
+    batch?: boolean;
+  };
+}
+
+export interface NpcQuestion {
+  id: string;
+  q: string;
+  why: string;
+  roi: number;
+  chips: string[];
+  link?: string;
+}
+
+export interface Lesson {
+  text: string;
+  from: string;
+  at: string;
+}
+
+export interface NpcBrain {
+  answers: Record<string, string>;
+  themes: string[];
+  never: string[];
+  lessons: Lesson[];
+  template_scores: Record<string, number>;
+  last_learned_at?: string;
+  learn_count?: number;
+  last_report?: LearnReport | null;
+  hook_shares?: Record<string, number>;
+}
+
+export interface HookPlanItem {
+  id: string;
+  label: string;
+  count: number;
+  why: 'proven' | 'explore';
+}
+
+export interface LearnReport {
+  at: string;
+  studied: {
+    videos: number;
+    results: number;
+    new_hooks: number;
+    hooks_total: number;
+    eyes_new: number;
+  };
+  learned: string[];
+  next_count: number;
+  hook_plan: HookPlanItem[];
+  hook_moves: { label: string; before: number; after: number }[];
+  top_shapes: { id: string; label: string; pct: number; examples: string[] }[];
+  formats: { id: string; name: string; before: number; after: number }[];
+  formats_changed: boolean;
+  how_applied: string[];
+}
+
+export interface HookDigest {
+  total: number;
+  new: number;
+  pasted: number;
+  screenshots: number;
+  top_shapes: { id: string; label: string; pct: number; examples: string[] }[];
+  moves: { id: string; label: string; before: number; after: number }[];
+  next: { count: number; shapes: HookPlanItem[] };
+  findings: string[];
+  avg_words: number | null;
+}
+
+export interface LearningResponse {
+  npcs: {
+    id: string;
+    name: string;
+    look: NpcLook;
+    niches: string[];
+    report: LearnReport | null;
+    learn_count: number;
+  }[];
+  hooks: HookDigest;
+  cost?: { month: string; total_gbp: number; calls: number; eyes: number; hooks: number; npcs: number };
+  modes: { id: string; label: string; status: string; what: string }[];
+  shapes: { id: string; label: string }[];
+}
+
+export interface HookDropResult {
+  drop_id: string;
+  added: number;
+  duplicates: number;
+  niche: string;
+  shapes: { id: string; label: string; count: number }[];
+  read_by: 'ai' | 'rules';
+  reports: { npc_id: string; name: string; report: LearnReport }[];
+}
+
+export interface NpcReel {
+  id: string;
+  page_id: string;
+  template_id: string;
+  status: string;
+  hook: string | null;
+  cost_gbp: number;
+  error: string | null;
+  has_video: boolean;
+  visual_sources: Record<string, number> | string | null;
+  sound_why: string | string[] | null;
+  brief: { topic?: string; themes?: string[]; angle?: string; angles?: string[] } | null;
+  created_at: string;
+}
+
+export interface NpcSummary {
+  last_lesson?: string | null;
+  next_shapes?: { label: string; count: number }[];
+  id: string;
+  name: string;
+  title: string;
+  status: string;
+  look: NpcLook;
+  persona: { vibe?: string; voice?: string; goal?: string };
+  demo: boolean;
+  pages: NpcPage[];
+  questions: number;
+  last_message: NpcMessage | null;
+  lessons: number;
+  themes: string[];
+  last_learned_at: string | null;
+  making?: {
+    id: string;
+    hook: string | null;
+    status: string;
+    has_video: boolean;
+    kind: CreationKind;
+  }[];
+  watching?: { id: string; hook: string; has_file: boolean }[];
+}
+
+export interface NpcDetail extends NpcSummary {
+  brain: NpcBrain;
+  questions_list: NpcQuestion[];
+  reels: NpcReel[];
+  messages: NpcMessage[];
+}
+
+export interface KindInfo {
+  id: CreationKind;
+  label: string;
+  short: string;
+  cost: string;
+  status: 'built' | 'experimental' | 'not built';
+  typical_gbp: number;
+}
+
+export interface StudioTemplate {
+  id: string;
+  name: string;
+  summary: string;
+  kind: CreationKind;
+  niche: string;
+  fits: boolean;
+  recommended: boolean;
+  look: string;
+  beats: number;
+  seconds: [number, number];
+  example: string;
+}
+
+export interface KindsResponse {
+  kinds: KindInfo[];
+  templates: StudioTemplate[];
+  page_kind: CreationKind | null;
+  spend: { spent_gbp: number; cap_gbp: number; paused: boolean; reel_cap_gbp: number };
+  reel_cap_gbp: number;
+}
+
+export interface BatchResult {
+  reel_ids: string[];
+  templates: { id: string; count: number }[];
+  themes: string[];
+  angles: string[];
+  estimate_gbp: { typical_gbp: number; most_gbp: number };
+  brief_supported: boolean;
+}
+
+export const KIND_STYLE: Record<CreationKind, { tint: string; ring: string; emoji: string }> = {
+  text: { tint: 'from-sky-400/20 to-sky-400/0', ring: 'border-sky-300/50', emoji: 'Aa' },
+  animation: {
+    tint: 'from-violet-400/25 to-violet-400/0',
+    ring: 'border-violet-300/50',
+    emoji: '✦',
+  },
+  real: { tint: 'from-amber-400/20 to-amber-400/0', ring: 'border-amber-300/50', emoji: '▶' },
+};
+
+export const STATUS_BADGE: Record<string, { label: string; tone: string }> = {
+  built: { label: 'Works', tone: 'approved' },
+  experimental: { label: 'Experimental', tone: 'draft' },
+  'not built': { label: 'Not built yet', tone: 'neutral' },
+  partly: { label: 'Partly built', tone: 'draft' },
+};
+
+export function describeSources(src: NpcReel['visual_sources']): string | null {
+  if (!src) return null;
+  if (typeof src === 'string') return src;
+  const names: Record<string, string> = {
+    clip: 'real footage',
+    ai_video: 'AI video',
+    moving_still: 'moving stills',
+    still: 'stills',
+  };
+  return Object.entries(src)
+    .filter(([, n]) => n)
+    .map(([k, n]) => `${n} ${names[k] ?? k}`)
+    .join(', ');
+}
+
+export interface BatchPreview {
+  videos: { template_id: string; template: string; kind: string; angle: string }[];
+  count: number;
+  templates: { id: string; count: number }[];
+  themes: string[];
+  estimate_gbp: { typical_gbp: number; most_gbp: number };
+}
+
+/** Upload screenshots to the Eyes in groups of 20 (the most the service takes at once). */
+export async function uploadScreenshots(
+  images: File[],
+  note = '',
+  onProgress?: (done: number, total: number) => void,
+): Promise<number> {
+  let done = 0;
+  for (let i = 0; i < images.length; i += 20) {
+    const form = new FormData();
+    images
+      .slice(i, i + 20)
+      .forEach((f, j) => form.append('files', f, f.name || `pasted-${i + j}.png`));
+    form.append('note', note);
+    await factoryFetch('/eyes/screenshots', { method: 'POST', body: form });
+    done = Math.min(images.length, i + 20);
+    onProgress?.(done, images.length);
+  }
+  return done;
+}

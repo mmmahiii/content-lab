@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import shutil
 import tempfile
 import threading
@@ -29,10 +30,12 @@ from content_lab_factory.assets.resolve import AssetResolver, Resolution, Slot
 from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.eyes import EyesStore
-from content_lab_factory.pilot.pages import MIX
+from content_lab_factory.pilot.pages import MIX, page_niche
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels import qa
+from content_lab_factory.reels import sound as director
+from content_lab_factory.reels.clips import ClipSource, search_words
 from content_lab_factory.reels.framing import frame_cuts
 from content_lab_factory.reels.planner import Finding, PlanContext, ReelPlan, plan_reel, police
 from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
@@ -41,8 +44,17 @@ from content_lab_factory.render.audio import fit_track
 from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.compose import Layer, compose, open_rgb
 from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
-from content_lab_factory.render.music import beat_seconds, generated_music, style_for
+from content_lab_factory.render.motion import (
+    animation_effects,
+    effects_for,
+    first_frame,
+    is_animated,
+    motion_energy,
+    peaks,
+)
+from content_lab_factory.render.music import beat_seconds
 from content_lab_factory.render.text import TextStyle, render_text_layer
+from content_lab_factory.sounds import SoundShelf
 from content_lab_factory.spend import SpendBlocked
 
 REEL_STATUSES = (
@@ -79,6 +91,8 @@ class BeatVisual:
     boxes: dict[str, Any] = field(default_factory=dict)
     source_asset: str | None = None  # the single picture asset, when there is one
     cuts: list[dict[str, Any]] = field(default_factory=list)
+    clip: Path | None = None  # a real video clip for this beat (image is one of its frames)
+    visual_source: str = "still"  # clip | ai_video | moving_still | still
 
     def shared(self, how: str) -> BeatVisual:
         """The same picture again for a later beat: nothing new is resolved or paid for."""
@@ -99,6 +113,8 @@ class BeatVisual:
             transform=dict(self.transform),
             boxes=self.boxes,
             source_asset=self.source_asset,
+            clip=self.clip,
+            visual_source=self.visual_source,
         )
 
 
@@ -117,12 +133,15 @@ class ReelLine:
     ) -> None:
         self.config = config
         self.eyes = eyes
+        # Starter-set pictures bought on behalf of each reel (they count toward its job limit).
+        self._starter_spend: dict[str, float] = {}
         self.db = db
         self.bank = bank
         self.resolver = resolver
         self.maker = maker
         self.writer = writer
         self.templates = templates
+        self.shelf = SoundShelf(bank, resolver, ffmpeg=config.ffmpeg_bin)
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="reel-line")
         self._lock = threading.Lock()
 
@@ -135,12 +154,23 @@ class ReelLine:
         count: int = 1,
         for_date: str | None = None,
         run: bool = True,
+        brief: dict[str, Any] | None = None,
     ) -> list[str]:
+        """Queue ``count`` reels (at most 50). ``brief`` steers a batch: ``topic`` (str),
+        ``themes`` (recurring elements, list of str), ``kind`` ("text" | "animation" |
+        "real", informational for now) and optional ``angles`` (one per reel, cycled)."""
+
         if template_id != MIX:
             self.templates.require(template_id)
         ids = []
-        for _ in range(max(1, min(count, 12))):
+        angles = [str(a) for a in (brief or {}).get("angles") or [] if str(a).strip()]
+        for n in range(max(1, min(count, 50))):
             reel_id = self.db.next_id("REEL")
+            if brief:
+                one = {k: v for k, v in brief.items() if k != "angles"}
+                if angles:
+                    one["angle"] = angles[n % len(angles)]
+                self.db.set_setting(f"reel_brief:{reel_id}", one)
             chosen = self._next_in_mix(page_id, seed=reel_id) if template_id == MIX else template_id
             stamp = now_iso()
             self.db.execute(
@@ -154,13 +184,29 @@ class ReelLine:
                 self._pool.submit(self._run_safely, reel_id)
         return ids
 
+    def page_niche(self, page_id: str | None) -> str | None:
+        """The page's kind (see :func:`pilot.pages.page_niche`)."""
+
+        return page_niche(self.db, page_id)
+
+    def mix_templates(self, page_id: str | None) -> list[str]:
+        """Active templates that fit the page's kind (cooking, couples...): its own kind first,
+        else templates made for any kind of page."""
+
+        rows = self.templates.list(status="active")
+        niche = self.page_niche(page_id)
+        if niche:
+            own = [t for t in rows if (t["spec"] or {}).get("niche") == niche]
+            rows = own or [t for t in rows if not (t["spec"] or {}).get("niche")]
+        return sorted(t["id"] for t in rows)
+
     def _next_in_mix(self, page_id: str | None, seed: str = "") -> str:
         """Lean towards templates the eyes have evidence for (about 70% of picks); otherwise
         round-robin through every active template, so a batch still shows the whole range."""
 
-        active = sorted(t["id"] for t in self.templates.list(status="active"))
+        active = self.mix_templates(page_id)
         if not active:
-            raise ReelError("there are no active templates to make reels from")
+            raise ReelError("there are no active templates for this kind of page")
         if self.eyes is not None:
             picked = self.eyes.pick_template(active, seed=seed)
             if picked is not None:
@@ -195,13 +241,18 @@ class ReelLine:
         try:
             self.make(reel_id)
         except SpendBlocked as exc:
-            self._set(reel_id, status="failed", error=str(exc))
+            self._set(reel_id, status="failed", error=str(exc), cost_gbp=self._spent(reel_id))
             self.db.log_event(reel_id, "failed", {"error": str(exc), "reason": exc.reason})
         except ReelError as exc:
-            self._set(reel_id, status="failed", error=str(exc))
+            self._set(reel_id, status="failed", error=str(exc), cost_gbp=self._spent(reel_id))
             self.db.log_event(reel_id, "failed", {"error": str(exc)})
         except Exception as exc:  # noqa: BLE001 - recorded on the reel, never lost
-            self._set(reel_id, status="failed", error=f"{type(exc).__name__}: {exc}")
+            self._set(
+                reel_id,
+                status="failed",
+                error=f"{type(exc).__name__}: {exc}",
+                cost_gbp=self._spent(reel_id),
+            )
             self.db.log_event(
                 reel_id, "failed", {"error": str(exc), "trace": traceback.format_exc()[-1500:]}
             )
@@ -221,7 +272,7 @@ class ReelLine:
         )
         if page and page["status"] == "paused":
             raise ReelError(f"{page['handle']} is paused")
-        # A test page makes its reels in its real page's world: same couple, pictures, DNA.
+        # The old couples test page made its reels in its real page's world (couple, pictures).
         world = self.db.get_setting(f"dev_world:{page['id']}") if page else None
         if world:
             page = self.db.one("SELECT * FROM pages WHERE id = ?", (world,)) or page
@@ -237,6 +288,7 @@ class ReelLine:
                 status="failed",
                 qa={"findings": [f.as_dict() for f in findings]},
                 error="the plan broke a rule (see checks)",
+                cost_gbp=self._spent(reel_id),
             )
             self.db.log_event(
                 reel_id, "plan_rejected", {"findings": [f.as_dict() for f in findings]}
@@ -257,20 +309,46 @@ class ReelLine:
                 visuals.append(same.shared(spec.shot.picture))
                 continue
             visual = self._visual(planned, spec, template, ctx, page, reel_id, chosen, new_images)
+            if visual.clip is None and visual.source_asset:
+                self._animate(visual, planned, template, page, reel_id)
             visuals.append(visual)
             chosen += [u["asset_id"] for u in visual.used]
 
         hook_asset = self._hook_asset(plan, page, reel_id)
         with tempfile.TemporaryDirectory(prefix="reel-") as tmp:
             work = Path(tmp)
-            music_style = template.sound.style or style_for(plan.music_mood or template.sound.mood)
+            music_style = director.choose_style(template, plan.music_mood, reel_id)
             beat = beat_seconds(music_style)
+            heard = self._hear(plan, visuals, reel_id, work)
+            for visual, (words, _how) in zip(visuals, heard, strict=True):
+                if visual.clip is None:
+                    moving = effects_for(words) or is_animated(template)
+                    visual.visual_source = "moving_still" if moving else "still"
             cuts, captions, cut_records = self._edit(
-                plan, template, visuals, beat=beat, reel_id=reel_id, work=work
+                plan,
+                template,
+                visuals,
+                beat=beat,
+                reel_id=reel_id,
+                work=work,
+                heard=[w for w, _h in heard],
             )
             total = sum(c.duration for c in cuts)
             sound, music_record = self._soundtrack(
-                plan, template, page, reel_id, work, chosen, total=total, style=music_style
+                plan,
+                template,
+                page,
+                reel_id,
+                work,
+                chosen,
+                total=total,
+                style=music_style,
+                beat=beat,
+                visuals=visuals,
+                cuts=cuts,
+                captions=captions,
+                cut_records=cut_records,
+                heard=heard,
             )
             video = folder / "reel.mp4"
             render_reel(
@@ -343,6 +421,15 @@ class ReelLine:
                 role="hook",
                 decision=hook_asset["decision"],
             )
+        for used in music_record.get("sounds", []):
+            if used.get("asset_id"):
+                self.bank.record_usage(
+                    asset_id=used["asset_id"],
+                    reel_id=reel_id,
+                    page_id=reel["page_id"],
+                    role=f"sound: {used['word']}",
+                    decision="create" if used.get("decision") == "create" else "reuse",
+                )
         if music_record.get("asset_id"):
             self.bank.record_usage(
                 asset_id=music_record["asset_id"],
@@ -414,15 +501,21 @@ class ReelLine:
             ],
             bank_hooks=[h for h in bank_hooks if h],
             feed_hooks=self._feed_hooks(template, reel_id),
+            brief=dict(self.db.get_setting(f"reel_brief:{reel_id}") or {}),
             seed=reel_id,
         )
 
     def _feed_hooks(self, template: TemplateSpec, reel_id: str) -> list[str]:
         if self.eyes is None:
             return []
-        template_id = (self.get(reel_id) or {}).get("template_id") or ""
+        reel = self.get(reel_id) or {}
+        template_id = reel.get("template_id") or ""
         try:
-            return self.eyes.hooks_for(template_id)
+            return self.eyes.hooks_for(
+                template_id,
+                niche=template.niche,
+                kin=set(self.mix_templates(reel.get("page_id"))) if template.niche else None,
+            )
         except Exception:  # noqa: BLE001 - the eyes only advise; never stop a reel
             return []
 
@@ -447,7 +540,11 @@ class ReelLine:
         estimate = self.maker.estimate_gbp(1)
         if spend.would_allow(estimate, subject=reel_id):
             return reel_id
-        if self._starter(slot) and spend.would_allow(estimate):
+        # The starter set may pay for a picture the reel can't, but the job as a whole still
+        # stays inside the per-reel limit (the reel's own spend + starters bought for it).
+        starters = self._starter_spend.get(reel_id, 0.0)
+        within_job = spend.spent_on(reel_id) + starters + estimate <= spend.reel_cap_gbp + 1e-9
+        if self._starter(slot) and within_job and spend.would_allow(estimate):
             return f"SETUP:{(slot.page_id if slot else None) or 'shared'}"
         return None
 
@@ -513,6 +610,10 @@ class ReelLine:
             fallback.reason = f"could not make a new one ({exc}); {fallback.reason}"
             return fallback
         new_images[0] += 1
+        if payer and payer.startswith("SETUP:"):
+            self._starter_spend[reel_id] = self._starter_spend.get(
+                reel_id, 0.0
+            ) + self.maker.estimate_gbp(1)
         res.asset_id = asset["id"]
         res.reason = f"made {asset['id']} and saved it to the bank for reuse" + (
             " (part of the page's one-time starter set, not charged to this reel)"
@@ -536,6 +637,10 @@ class ReelLine:
         shot = planned.shot
         cast_ids = [ctx.cast[r]["id"] for r in shot.cast_roles if r in ctx.cast]
         tags = {"setting": shot.setting_tags, "mood": shot.mood_tags}
+        if template.faceless:
+            tags["shot"] = ["faceless"]
+            if getattr(shot, "dish", ""):
+                tags["dish"] = [shot.dish.strip().lower()]
         style = ", ".join(
             filter(
                 None,
@@ -552,6 +657,11 @@ class ReelLine:
         used: list[dict[str, Any]] = []
         route = spec.shot.route
         avoid = [*chosen]
+        # Video first: a real clip beats any still, and a bank or stock clip costs nothing.
+        if route == "scene_still" or template.faceless:
+            clip = self._clip_visual(planned, template, tags, description, page_id, reel_id, avoid)
+            if clip is not None:
+                return clip
 
         if route == "scene_still":
             scene_slot = Slot(
@@ -581,8 +691,12 @@ class ReelLine:
                     page_id=page_id,
                     avoid_ids=avoid,
                 )
+                # The place is only a reference that keeps the cast's world steady. A scene
+                # with nobody in it (a castless cartoon) skips it: no buy, no reference.
                 buy_place = self.maker.is_placeholder or self._starter(place)
-                if buy_place:
+                if not cast_ids:
+                    bg = Resolution(place, "none", None, reason="no cast: no place reference")
+                elif buy_place:
                     bg = self._resolve_or_make(
                         place,
                         chosen=chosen,
@@ -642,8 +756,9 @@ class ReelLine:
             Slot(
                 role="place",
                 kind="background",
-                tags={"setting": shot.setting_tags, "mood": shot.mood_tags},
-                description=shot.setting,
+                tags=tags,
+                # A food picture is about what's happening to the food, not just the room.
+                description=description if template.faceless else shot.setting,
                 page_id=page_id,
                 avoid_ids=avoid,
             ),
@@ -757,6 +872,128 @@ class ReelLine:
         )
         return {"asset_id": asset["id"], "decision": "create"}
 
+    def _clips(self) -> ClipSource:
+        return ClipSource(
+            bank=self.bank,
+            resolver=self.resolver,
+            writer=self.writer,
+            spend=self.maker.spend,
+            db=self.db,
+            env=self.config.env,
+            ffmpeg=self.config.ffmpeg_bin,
+        )
+
+    def _clip_visual(
+        self,
+        planned: Any,
+        template: TemplateSpec,
+        tags: dict[str, list[str]],
+        description: str,
+        page_id: str | None,
+        reel_id: str,
+        chosen: list[str],
+    ) -> BeatVisual | None:
+        """A real video clip for the beat, when the bank or stock footage has one."""
+
+        shot = planned.shot
+        clips = self._clips()
+        slot = Slot(
+            role="clip",
+            kind="clip",
+            tags=tags,
+            description=description,
+            page_id=page_id,
+            avoid_ids=chosen,
+        )
+        choice = clips.from_bank(slot, chosen=chosen, seed=reel_id)
+        if choice is None and template.faceless:
+            query = search_words(getattr(shot, "dish", ""), shot.action)
+            choice = clips.from_stock(
+                query=query,
+                description=description,
+                tags={k: list(v) for k, v in tags.items()},
+                page_id=page_id,
+                reel_id=reel_id,
+            )
+        if choice is None:
+            return None
+        try:
+            image = first_frame(choice.path, ffmpeg=self.config.ffmpeg_bin)
+        except Exception:  # noqa: BLE001 - an unreadable clip: use a picture instead
+            return None
+        return BeatVisual(
+            image,
+            "clip",
+            [
+                {
+                    "asset_id": choice.asset_id,
+                    "role": "clip",
+                    "decision": choice.decision.get("decision", "reuse"),
+                    "transform": {},
+                }
+            ],
+            [choice.decision],
+            self._transform(template, {}),
+            source_asset=choice.asset_id,
+            clip=choice.path,
+            visual_source=choice.source,
+        )
+
+    def _animate(
+        self,
+        visual: BeatVisual,
+        planned: Any,
+        template: TemplateSpec,
+        page: dict[str, Any] | None,
+        reel_id: str,
+    ) -> None:
+        """Turn the beat's picture into AI video, only when switched on and affordable."""
+
+        clips = self._clips()
+        if not clips.ai_video_on or not visual.source_asset:
+            return
+        picture = self.bank.file_path(visual.source_asset)
+        if picture is None:
+            return
+        asset = self.bank.require(visual.source_asset)
+        choice = clips.from_still(
+            picture=picture,
+            prompt=f"{planned.shot.action}. Natural, gentle movement, handheld phone video.",
+            tags=dict(asset.get("tags") or {}),
+            page_id=page["id"] if page else None,
+            reel_id=reel_id,
+        )
+        if choice is None:
+            return
+        visual.clip = choice.path
+        visual.visual_source = "ai_video"
+        visual.decisions.append(choice.decision)
+        visual.used.append(
+            {"asset_id": choice.asset_id, "role": "ai video", "decision": "create", "transform": {}}
+        )
+
+    def _hear(
+        self, plan: ReelPlan, visuals: list[BeatVisual], reel_id: str, work: Path
+    ) -> list[tuple[list[str], str]]:
+        return director.hear(
+            [
+                {
+                    "asset_id": visual.source_asset,
+                    "image": visual.image,
+                    "planned": planned.shot.sounds,
+                    "text": " ".join(
+                        [planned.shot.action, planned.shot.dish, planned.shot.setting]
+                        + [c.focus for c in planned.cuts]
+                    ),
+                }
+                for planned, visual in zip(plan.beats, visuals, strict=True)
+            ],
+            writer=self.writer,
+            bank=self.bank,
+            reel_id=reel_id,
+            work=work,
+        )
+
     def _soundtrack(
         self,
         plan: ReelPlan,
@@ -768,9 +1005,85 @@ class ReelLine:
         *,
         total: float,
         style: str,
+        beat: float,
+        visuals: list[BeatVisual],
+        cuts: list[Cut],
+        captions: list[Caption],
+        cut_records: list[list[dict[str, Any]]],
+        heard: list[tuple[list[str], str]],
     ) -> tuple[Path | None, dict[str, Any]]:
+        """Hear each scene, decide music or real sound, and mix (see :mod:`reels.sound`)."""
+
         if template.sound.mode == "none":
             return None, {"mode": "none"}
+        # Where each beat sits on the timeline.
+        spans: list[tuple[float, float]] = []
+        starts: list[float] = []
+        t = 0.0
+        for records in cut_records:
+            n = max(len(records), 1)
+            beat_cuts = cuts[len(starts) : len(starts) + n]
+            starts += [t + sum(c.duration for c in beat_cuts[:k]) for k in range(len(beat_cuts))]
+            length = sum(c.duration for c in beat_cuts)
+            spans.append((t, t + length))
+            t += length
+        beat_peaks: list[list[float]] = []
+        for (b0, b1), visual, records in zip(spans, visuals, cut_records, strict=True):
+            if visual.clip is None:
+                beat_peaks.append([])
+                continue
+            start = float(records[0].get("clip_start", 0.0)) if records else 0.0
+            energy = motion_energy(
+                visual.clip, duration=start + (b1 - b0), ffmpeg=self.config.ffmpeg_bin
+            )
+            energy = energy[int(start * 30) :]
+            beat_peaks.append([b0 + p for p in peaks(energy) if b0 + p < b1])
+        music_path, music = self._music(plan, template, page, reel_id, work, chosen, total)
+        design = director.design(
+            template=template,
+            plan_mood=plan.music_mood,
+            heard=[words for words, _how in heard],
+            beat_spans=spans,
+            beat_roles=[p.role for p in plan.beats],
+            cuts=cuts,
+            cut_starts=starts,
+            captions=captions,
+            style=style,
+            beat=beat,
+            reel_id=reel_id,
+            music_available=music_path is not None,
+            beat_peaks=beat_peaks,
+        )
+        if design.mode not in ("music", "music_and_sounds"):
+            music_path, music = None, {}
+        page_id = page["id"] if page else None
+        out, used = director.mix(
+            design,
+            total=total,
+            shelf=self.shelf,
+            music=music_path,
+            out=work / "sound.wav",
+            page_id=page_id,
+            reel_id=reel_id,
+            niche=template.niche,
+            ffmpeg=self.config.ffmpeg_bin,
+        )
+        record = director.describe(design, used, [how for _w, how in heard])
+        return out, {**music, **record, "sounds": used, "note": template.sound.note}
+
+    def _music(
+        self,
+        plan: ReelPlan,
+        template: TemplateSpec,
+        page: dict[str, Any] | None,
+        reel_id: str,
+        work: Path,
+        chosen: list[str],
+        total: float,
+    ) -> tuple[Path | None, dict[str, Any]]:
+        """A music track from the bank when one fits, else none. Computer-made music is never
+        used: it was judged not good enough (2026-12-15)."""
+
         mood = plan.music_mood or template.sound.mood
         res = self.resolver.resolve(
             Slot(
@@ -783,35 +1096,20 @@ class ReelLine:
             can_create=False,
             seed=reel_id,
         )
-        if res.asset_id and "weak_match" not in res.flags:
-            asset = self.bank.require(res.asset_id)
-            path = self._path(res.asset_id)
-            section = str(res.transform.get("trim") or "start")
-            out = fit_track(
-                path,
-                total,
-                work / "music.wav",
-                section=section,
-                track_length=asset["attrs"].get("duration"),
-                ffmpeg=self.config.ffmpeg_bin,
-            )
-            return out, {
-                "asset_id": res.asset_id,
-                "section": section,
-                "decision": res.as_dict(),
-                "note": template.sound.note,
-            }
-        out = generated_music(
-            style, total, work / "music.wav", seed=reel_id, ffmpeg=self.config.ffmpeg_bin
+        if not res.asset_id or "weak_match" in res.flags:
+            return None, {}
+        asset = self.bank.require(res.asset_id)
+        path = self._path(res.asset_id)
+        section = str(res.transform.get("trim") or "start")
+        out = fit_track(
+            path,
+            total,
+            work / "music.wav",
+            section=section,
+            track_length=asset["attrs"].get("duration"),
+            ffmpeg=self.config.ffmpeg_bin,
         )
-        return out, {
-            "generated": "music",
-            "style": style,
-            "bpm": round(60 / beat_seconds(style)),
-            "mood": mood,
-            "decision": res.as_dict(),
-            "note": template.sound.note,
-        }
+        return out, {"asset_id": res.asset_id, "section": section, "decision": res.as_dict()}
 
     # ---- the edit ------------------------------------------------------------------------
     def _edit(
@@ -823,6 +1121,7 @@ class ReelLine:
         beat: float,
         reel_id: str,
         work: Path,
+        heard: list[list[str]] | None = None,
     ) -> tuple[list[Cut], list[Caption], list[list[dict[str, Any]]]]:
         """Beats -> cuts on the music's beat grid, each framed and moved; text -> captions."""
 
@@ -861,6 +1160,11 @@ class ReelLine:
             if key in boxes_for:
                 continue
             pairs = list(dict.fromkeys(wanted.get(key, [])))
+            if visual.clip is not None:
+                # Video is already framed by whoever filmed it: keep the whole shot.
+                boxes_for[key] = [(0.0, 0.0, 1.0, 1.0)] * len(wanted.get(key, []))
+                sources[key] = "clip"
+                continue
             cache: dict[str, Any] = {}
             picture: Path | None = None
             if visual.source_asset:
@@ -878,6 +1182,7 @@ class ReelLine:
             boxes_for[key] = [lookup[p] for p in wanted.get(key, [])]
             sources[key] = source
         used_boxes: dict[int, int] = {}
+        clip_pos: dict[int, float] = {}  # how far into each clip the edit has got
         # 3. Cuts, cameras and transitions.
         cuts: list[Cut] = []
         records: list[list[dict[str, Any]]] = []
@@ -923,8 +1228,28 @@ class ReelLine:
                 else:
                     transition = "cut"
                 seconds = share[ci] * beat
+                clip_start = clip_pos.get(key, 0.0)
+                if visual.clip is not None:
+                    camera = "push_slow" if camera != "handheld" else camera
+                    clip_pos[key] = clip_start + seconds
+                words = (heard or [[]] * len(visuals))[bi] if heard else []
+                life: list[str] = []
+                if visual.clip is None:
+                    life = effects_for(words)
+                    if is_animated(template):
+                        life = [*animation_effects(f"{key}|{bi}"), *life]
                 cuts.append(
-                    Cut(visual.image, seconds, box, camera, transition, dict(visual.transform))
+                    Cut(
+                        visual.image,
+                        seconds,
+                        box,
+                        camera,
+                        transition,
+                        dict(visual.transform),
+                        video=visual.clip,
+                        video_start=clip_start,
+                        motion=tuple(life),
+                    )
                 )
                 starts.append(t)
                 beat_records.append(
@@ -938,6 +1263,8 @@ class ReelLine:
                         "transition": transition,
                         "text": pc.text if pc else "",
                         "kicker": pc.kicker if pc else "",
+                        **({"clip_start": round(clip_start, 3)} if visual.clip else {}),
+                        **({"life": life} if life else {}),
                     }
                 )
                 t += seconds
@@ -969,7 +1296,10 @@ class ReelLine:
             last = j + 1 == len(texted)
             captions.append(
                 Caption(
-                    text=rec["text"],
+                    # In a text thread the bubble's side already says who: drop "mum: ".
+                    text=re.sub(r"^\s*[a-z]{1,10}\s?:\s+", "", rec["text"], flags=re.IGNORECASE)
+                    if look == "chat"
+                    else rec["text"],
                     start=start,
                     end=end,
                     look=look,
@@ -1047,9 +1377,15 @@ class ReelLine:
                     "transform": visual.transform,
                     "layer_boxes": visual.boxes,
                     "cuts": visual.cuts,
+                    "visual_source": visual.visual_source,
                 }
                 for planned, visual in zip(plan.beats, visuals, strict=True)
             ],
+            "visual_sources": {
+                src: sum(1 for v in visuals if v.visual_source == src)
+                for src in ("clip", "ai_video", "moving_still", "still")
+                if any(v.visual_source == src for v in visuals)
+            },
             "hook_asset": hook,
             "sound": music,
             "made_at": now_iso(),
@@ -1067,6 +1403,13 @@ class ReelLine:
         return self.maker.spend.spent_on(reel_id)
 
     # ---- records -----------------------------------------------------------------------
+    def _spent(self, reel_id: str) -> float:
+        """What a reel has cost so far, failed attempts' calls included (never shown as £0)."""
+        try:
+            return round(self._cost(reel_id), 4)
+        except Exception:  # noqa: BLE001 - a cost lookup must never hide the real failure
+            return 0.0
+
     def _set(self, reel_id: str, **fields: Any) -> None:
         sets, params = [], []
         for key, value in fields.items():

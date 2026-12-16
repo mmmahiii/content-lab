@@ -268,7 +268,7 @@ export interface TemplateSpec {
     max_words_hook: number;
     max_words_line: number;
   };
-  sound: { mode: 'music' | 'none'; mood: string; note: string };
+  sound: { mode: 'music' | 'auto' | 'none'; mood: string; note: string };
   caption: {
     variants: number;
     length: 'one_line' | 'short' | 'medium';
@@ -480,6 +480,10 @@ export interface Page {
   pilot_start: string | null;
   /** Set on a test page: the real page whose couple, pictures and DNA it borrows. */
   test_page_of: string | null;
+  /** The development page: reels made there are for judging quality, never posted. */
+  test_page: boolean;
+  /** What kind of page this is (cooking, couples...); picks which templates fit. */
+  niche: string | null;
   created_at: string;
   updated_at: string;
   characters?: number;
@@ -638,6 +642,7 @@ export interface EyesPreview {
 }
 
 export interface EyesOverview {
+  pasted?: number;
   board: TrendBoard;
   preview: EyesPreview;
   sightings: Sighting[];

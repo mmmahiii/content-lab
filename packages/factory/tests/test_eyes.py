@@ -208,3 +208,22 @@ def test_reading_cut_off_by_a_restart_can_be_retried(config, image_file):
     again = Factory.build(config, image_provider=PlaceholderImageProvider())
     assert again.eyes.require(row["id"])["status"] == "waiting"
     again.db.close()
+
+
+def test_a_cooking_page_only_studies_cooking_reels(config, image_file):
+    f, _ = build(
+        config,
+        [
+            reading(hook_text="pov: he still asks if i've eaten", niche="couples"),
+            reading(hook_text="3 ingredients, 10 mins, no washing up", niche="cooking"),
+        ],
+    )
+    f.eyes.add_screenshot(image_file("a.png", size=(300, 600)), run=False)
+    f.eyes.add_screenshot(image_file("b.png", size=(301, 600)), run=False)
+    kitchen = next(p for p in f.pages.list() if p["test_page"])
+    kin = set(f.line.mix_templates(kitchen["id"]))
+    assert f.eyes.hooks_for("TPL_X", niche="cooking", kin=kin) == [
+        "3 ingredients, 10 mins, no washing up"
+    ]
+    assert len(f.eyes.hooks_for("TPL_X")) == 2
+    f.db.close()

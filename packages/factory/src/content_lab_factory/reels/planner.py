@@ -18,16 +18,31 @@ from pydantic import BaseModel, ConfigDict, Field
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
 from content_lab_factory.reels.spec import TemplateSpec
+from content_lab_factory.sounds import WORDS as _SOUND_WORDS
 from content_lab_factory.spend import SpendBlocked
+
+SOUND_WORDS = list(_SOUND_WORDS)
 
 
 class PlannedShot(BaseModel):
     model_config = ConfigDict(extra="forbid")
     setting: str = Field(description="The place, concretely (e.g. 'hotel suite, morning light')")
     setting_tags: list[str] = Field(description="2-4 short tags for the place, e.g. 'hotel suite'")
+    dish: str = Field(
+        default="",
+        max_length=40,
+        description="Food pages only: the dish or ingredient in the picture, 1-3 lowercase"
+        " words, the same every time it's the same food (e.g. 'jollof rice'). Else empty",
+    )
     cast_roles: list[str] = Field(description="Which template cast roles are in the shot")
     action: str = Field(description="What is happening, one sentence, filmable as a still")
     mood_tags: list[str] = Field(description="1-3 mood words")
+    sounds: list[str] = Field(
+        default_factory=list,
+        description="0-3 things you'd HEAR in this shot, from: "
+        + ", ".join(SOUND_WORDS)
+        + " ([] for a still or quiet shot)",
+    )
     camera: str = Field(description="One camera move from the beat's allowed list")
 
 
@@ -74,7 +89,10 @@ class ReelPlan(BaseModel):
     pinned_comment: str
     alt_text: str = Field(description="Accessible description of what the reel shows")
     cover_text: str = Field(description="the cover text: usually the hook itself, at most 8 words")
-    music_mood: str
+    music_mood: str = Field(
+        description="The music's mood in 1-3 words, or 'no music' when the shots' own sounds "
+        "(sizzling, chopping) should carry the reel"
+    )
     posting_note: str = Field(description="When/how to post it, one sentence")
 
 
@@ -97,6 +115,8 @@ class PlanContext:
     bank_hooks: list[str] = field(default_factory=list)
     # Real hooks that are working in the feed right now (from the eyes): shapes, not words.
     feed_hooks: list[str] = field(default_factory=list)
+    # A batch brief: {"topic": str, "themes": [str], "kind": "text"|"animation"|"real"}.
+    brief: dict[str, Any] = field(default_factory=dict)
     seed: str = ""
 
 
@@ -162,12 +182,12 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
             [
                 "Hooks doing well in the feed right now (study their shape: the length, the"
                 " opening words, the kind of question they open. NEVER copy or lightly reword"
-                " them; write new words about this page's couple): "
-                + " | ".join(ctx.feed_hooks[:5])
+                " them; write new words for this page): " + " | ".join(ctx.feed_hooks[:5])
             ]
             if ctx.feed_hooks
             else []
         ),
+        *(_brief_lines(ctx.brief) if ctx.brief else []),
         _beat_guide(template),
         (
             f"Write one reel with exactly {len(template.beats)} beats, in the template's order,"
@@ -222,6 +242,27 @@ def _beat_guide(template: TemplateSpec) -> str:
     return "\n\n".join(lines)
 
 
+def _brief_lines(brief: dict[str, Any]) -> list[str]:
+    """The batch brief, as the planner's most important instruction after the template."""
+
+    out = []
+    if brief.get("topic"):
+        out.append(
+            f"THIS REEL'S TOPIC (the person asked for it, it wins over everything except the"
+            f" template's shape): {brief['topic']}. Each reel in the batch takes a different"
+            " angle on it, so make this one specific and unlike the obvious take."
+        )
+    themes = [str(t) for t in brief.get("themes") or [] if str(t).strip()]
+    if themes:
+        out.append(
+            "Recurring elements that must appear in every reel of this batch (work them in"
+            " naturally, in the story or the shots): " + "; ".join(themes[:12])
+        )
+    if brief.get("angle"):
+        out.append(f"Angle for this reel: {brief['angle']}")
+    return out
+
+
 def plan_reel(
     template: TemplateSpec,
     ctx: PlanContext,
@@ -237,8 +278,9 @@ def plan_reel(
                 prompt=plan_prompt(template, ctx),
                 output=ReelPlan,
                 subject=subject,
-                # A reel plan is short: low effort keeps it to about 2-3p.
-                max_tokens=3500,
+                # A reel plan is short, but the model may think first: leave room so the
+                # answer is never cut off (only the tokens used are paid for).
+                max_tokens=8000,
                 effort="low",
                 estimate_input_tokens=3500,
             )
@@ -281,12 +323,59 @@ _SETTINGS = [
     ("stone balcony at golden hour", ["balcony"]),
 ]
 
+# Food pages: one dish per reel, told in the page's casual voice.
+_DISHES = [
+    (
+        "chorizo gnocchi",
+        "3 ingredients. 12 mins. tastes like a £14 date night",
+        [
+            "chorizo into a cold pan till the oil goes orange",
+            "gnocchi in, don't touch it for 4 mins",
+        ],
+        "spinach on top and done. you're welcome",
+    ),
+    (
+        "egg fried rice",
+        "turning the sad stuff left in my fridge into dinner",
+        ["cold rice, 2 eggs, half an onion", "hot pan, rice in first, eggs pushed to the side"],
+        "6 mins later: egg fried rice that slaps",
+    ),
+    (
+        "tomato pasta",
+        "the £2 pasta i make when i can't be bothered",
+        ["tin of tomatoes, garlic, a lot of butter", "cook it down while the pasta boils"],
+        "pasta water in at the end. that's the secret",
+    ),
+    (
+        "chicken traybake",
+        "tuesday traybake (do not tell the flatmates)",
+        [
+            "4 chicken thighs, paprika, whatever veg is dying",
+            "200 for 35 mins, don't open the door",
+        ],
+        "honey on top at the end. they always ask",
+    ),
+]
+
 
 def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
     rng = random.Random(
         int(hashlib.sha256(f"{ctx.seed}|{template.reel_type}".encode()).hexdigest(), 16)
     )
     recent = {_norm(h) for h in ctx.recent_hooks}
+    if template.niche == "cooking" and not (ctx.brief and (ctx.brief.get("topic") or ctx.brief.get("angle"))):
+        return _draft_cooking(template, ctx, rng, recent)
+    if ctx.brief and template.niche != "couples":
+        # A batch brief (topic, themes, angle) wins over the stock dish list, so a batch
+        # about tacos stays about tacos even without a writer key.
+        # Pages outside couples (comics, visionary, generic text) draft from the brief,
+        # never from couples lines. The studio module ships with the UI rebuild.
+        try:
+            from content_lab_factory.studio.drafts import draft_from_brief
+        except ImportError:
+            draft_from_brief = None
+        if draft_from_brief is not None:
+            return draft_from_brief(template, ctx, ctx.brief)
     hook_pool = [
         h for h in [*ctx.bank_hooks, *_SECRET_HOOKS] if _norm(h) not in recent
     ] or _SECRET_HOOKS
@@ -329,6 +418,8 @@ def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
         "#quietluxury",
         "#lovestory",
     ]
+    if template.niche == "cooking":
+        tag_pool = ["#easyrecipes", "#dinnerideas", "#homecooking", "#cheapmeals", "#foodtok"]
     rng.shuffle(tag_pool)
     page_tags = list(((ctx.page or {}).get("dna") or {}).get("hashtags") or [])
     tag_pool = list(dict.fromkeys([*page_tags, *tag_pool]))
@@ -339,15 +430,83 @@ def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
         beats=beats,
         captions=[
             f"{hook.rstrip('.…')}… {cta} 🤍",
-            f"The small things are the big things. {cta}.",
-            f"Quiet love hits different. {cta}.",
+            *(
+                [f"Saving this for tonight. {cta}.", f"Easier than it looks. {cta}."]
+                if template.niche == "cooking"
+                else [
+                    f"The small things are the big things. {cta}.",
+                    f"Quiet love hits different. {cta}.",
+                ]
+            ),
         ][: template.caption.variants],
         hashtags=tag_pool[: template.caption.hashtags_max],
         pinned_comment="Which part got you? 👀",
-        alt_text="A couple in a softly lit, elegant setting, with on-screen text telling a small story.",
+        alt_text=(
+            "Hands cooking a simple dish in a home kitchen, with on-screen text."
+            if template.niche == "cooking"
+            else "A couple in a softly lit, elegant setting, with on-screen text telling a small story."
+        ),
         cover_text=_cover_words(hook),
         music_mood=template.sound.mood,
         posting_note="Post in the evening when your audience is most active.",
+    )
+
+
+def _draft_cooking(
+    template: TemplateSpec, ctx: PlanContext, rng: random.Random, recent: set[str]
+) -> ReelPlan:
+    fresh = [d for d in _DISHES if _norm(d[1]) not in recent] or _DISHES
+    dish, hook, lines, payoff = rng.choice(fresh)
+    beats: list[PlannedBeat] = []
+    n_line = 0
+    for beat in template.beats:
+        if beat.text == "hook":
+            text = hook
+        elif beat.text == "line":
+            text = lines[n_line % len(lines)]
+            n_line += 1
+        elif beat.text in ("reveal", "cta"):
+            text = payoff
+        else:
+            text = ""
+        where = beat.shot.setting_hint or "home kitchen counter"
+        focus = beat.shot.action_hint or f"hands with the {dish}"
+        beats.append(
+            PlannedBeat(
+                role=beat.role,
+                seconds=beat.seconds,
+                text=text,
+                cuts=default_cuts(beat.cuts, text, focus),
+                shot=PlannedShot(
+                    setting=f"{where}, home kitchen, warm window light",
+                    setting_tags=["home kitchen"],
+                    dish=dish,
+                    cast_roles=[],
+                    action=f"{focus}: {dish}",
+                    mood_tags=["warm", "cosy"],
+                    camera=rng.choice(beat.shot.cameras),
+                ),
+            )
+        )
+    page_tags = list(((ctx.page or {}).get("dna") or {}).get("hashtags") or [])
+    tags = ["#easyrecipes", "#dinnerideas", "#homecooking", "#cheapmeals", "#foodtok"]
+    rng.shuffle(tags)
+    cta = template.caption.cta or "save this for later"
+    return ReelPlan(
+        concept=f"{template.reel_type}: {dish}",
+        hook=hook,
+        beats=beats,
+        captions=[
+            f"{hook} 🍳 {cta}",
+            f"saving this for tonight. {cta}",
+            f"easier than it looks. {cta}",
+        ][: template.caption.variants],
+        hashtags=list(dict.fromkeys([*page_tags, *tags]))[: template.caption.hashtags_max],
+        pinned_comment="what would you add? 👀",
+        alt_text=f"Hands making {dish} in a home kitchen, with on-screen text.",
+        cover_text=_cover_words(hook),
+        music_mood=template.sound.mood,
+        posting_note="Post around dinner time, 5-7pm.",
     )
 
 
@@ -428,13 +587,24 @@ def police(
         shot = beat["shot"]
         if shot["camera"] not in spec.shot.cameras:
             shot["camera"] = spec.shot.cameras[0]
-        if cast_roles:
-            shot["cast_roles"] = [r for r in shot["cast_roles"] if r in cast_roles]
+        # A template with no cast has no people: stray roles would add "People: hero." to
+        # picture descriptions.
+        shot["cast_roles"] = [r for r in shot["cast_roles"] if r in cast_roles]
         if spec.shot.route == "background_only":
             shot["cast_roles"] = []
         beat["text"] = _clean(beat["text"])
         beat["seconds"] = min(max(float(beat["seconds"]), 0.8), 15.0)
         _police_cuts(beat, spec)
+    # Food reels: every shot names its dish, so pictures are matched on the food, not just
+    # the kitchen and mood. A shot left blank takes the reel's main dish.
+    if template.niche == "cooking" or template.faceless:
+        dishes = [str(b["shot"].get("dish") or "").strip() for b in beats]
+        named = [d for d in dishes if d]
+        if named:
+            main = max(set(named), key=named.count)
+            for b, dish in zip(beats, dishes, strict=True):
+                if not dish:
+                    b["shot"]["dish"] = main
     # Length: scale into the template's bounds.
     total = sum(b["seconds"] for b in beats)
     target = min(max(total, template.min_seconds), template.max_seconds)

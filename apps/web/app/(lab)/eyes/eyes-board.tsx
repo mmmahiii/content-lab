@@ -17,6 +17,7 @@ import {
   inputClass,
 } from '@/components/lab/ui';
 import { cn } from '@/lib/cn';
+import { uploadScreenshots } from '@/lib/studio';
 import {
   FACTORY_BASE,
   factoryFetch,
@@ -94,7 +95,21 @@ export function EyesBoard() {
       {!data && !error ? <Skeleton className="mt-6 h-64" /> : null}
       {data && data.board.sightings ? <NextReels data={data} /> : null}
       {data ? <Board data={data} /> : null}
-      {data ? <Sightings sightings={data.sightings} onChange={reload} /> : null}
+      {data?.pasted ? (
+        <Notice tone="neutral">
+          Plus {data.pasted} pasted hooks, which count on the board too. See and add more on the{' '}
+          <Link href="/learn" className="underline">
+            Learning
+          </Link>{' '}
+          page.
+        </Notice>
+      ) : null}
+      {data ? (
+        <Sightings
+          sightings={data.sightings.filter((s) => s.source !== 'pasted')}
+          onChange={reload}
+        />
+      ) : null}
     </>
   );
 }
@@ -256,11 +271,8 @@ function AddShots({ onAdded }: { onAdded: () => void }) {
       }
       setBusy(true);
       setProblem(null);
-      const form = new FormData();
-      images.forEach((f, i) => form.append('files', f, f.name || `pasted-${i}.png`));
-      form.append('note', note);
       try {
-        await factoryFetch('/eyes/screenshots', { method: 'POST', body: form });
+        await uploadScreenshots(images, note);
         setNote('');
         onAdded();
       } catch (err) {

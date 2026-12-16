@@ -531,11 +531,20 @@ def patch_template(template_id: str, body: TemplatePatch) -> dict[str, Any]:
 # ---- reels -----------------------------------------------------------------------------
 
 
+class BriefIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    topic: str = Field(default="", max_length=300)
+    themes: list[str] = Field(default_factory=list, max_length=12)
+    kind: str = Field(default="", max_length=20)  # text | animation | real
+    angles: list[str] = Field(default_factory=list, max_length=50)
+
+
 class BatchIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     template_id: str
-    count: int = Field(default=1, ge=1, le=12)
+    count: int = Field(default=1, ge=1, le=50)
     page_id: str | None = None
+    brief: BriefIn | None = None
 
 
 @app.post("/reels/batch", status_code=202)
@@ -557,7 +566,12 @@ def make_reels(body: BatchIn) -> dict[str, Any]:
             )
         if page["status"] == "paused":
             raise HTTPException(status_code=409, detail=f"{page['handle']} is paused.")
-    ids = f.line.queue(template_id=body.template_id, page_id=body.page_id, count=body.count)
+    ids = f.line.queue(
+        template_id=body.template_id,
+        page_id=body.page_id,
+        count=body.count,
+        brief=body.brief.model_dump() if body.brief else None,
+    )
     return {"reel_ids": ids}
 
 
@@ -708,6 +722,8 @@ class KeysIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     anthropic: str | None = Field(default=None, max_length=500)
     gemini: str | None = Field(default=None, max_length=500)
+    pexels: str | None = Field(default=None, max_length=500)
+    openai: str | None = Field(default=None, max_length=500)
 
 
 def _keys_view(f: Factory) -> dict[str, Any]:
@@ -715,7 +731,22 @@ def _keys_view(f: Factory) -> dict[str, Any]:
         "keys": f.keys.describe(f.base_env),
         "capabilities": f.capabilities(),
         "models": f.models(),
+        "writer": f.writer.describe(),
     }
+
+
+class ProviderIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: str = Field(pattern=r"^(openai|anthropic)$")
+
+
+@app.put("/settings/writer")
+def put_writer(body: ProviderIn) -> dict[str, Any]:
+    """Choose ChatGPT or Claude for writing and reading pictures."""
+
+    f = factory()
+    f.writer.set_preferred(body.provider)
+    return _keys_view(f)
 
 
 class ModelsIn(BaseModel):
@@ -782,10 +813,14 @@ def _check(fn: Any) -> dict[str, Any]:
 async def check_keys() -> dict[str, Any]:
     f = factory()
     out: dict[str, Any] = {}
-    if f.writer.enabled:
-        out["anthropic"] = await run_in_threadpool(_check, f.writer.check)
+    if f.writer.claude.enabled:
+        out["anthropic"] = await run_in_threadpool(_check, f.writer.claude.check)
     else:
         out["anthropic"] = {"ok": False, "message": "No Claude key yet."}
+    if f.writer.openai.enabled:
+        out["openai"] = await run_in_threadpool(_check, f.writer.openai.check)
+    else:
+        out["openai"] = {"ok": False, "message": "No OpenAI key yet."}
     checker = getattr(f.maker.provider, "check", None)
     if checker and not f.maker.is_placeholder:
         out["gemini"] = await run_in_threadpool(_check, checker)
@@ -1121,7 +1156,8 @@ def eyes_overview() -> dict[str, Any]:
     return {
         "board": board,
         "preview": f.eyes.preview(board),
-        "sightings": f.eyes.list(),
+        "sightings": f.eyes.list(exclude_source="pasted"),
+        "pasted": int(f.db.scalar("SELECT COUNT(*) FROM sightings WHERE source = 'pasted'") or 0),
         "reader_ready": f.writer.enabled,
     }
 
@@ -1196,6 +1232,26 @@ def sighting_file(sighting_id: str) -> FileResponse:
     if path is None or not path.exists():
         raise _not_found("file")
     return FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
+
+
+def _include_studio() -> None:
+    """NPCs, the batch builder and the Ears (packages/factory studio/)."""
+
+    from content_lab_factory.studio.routes import router, setup_studio
+
+    app.include_router(router)
+
+    @app.on_event("startup")
+    def _studio_startup() -> None:
+        try:
+            setup_studio()
+        except Exception:  # noqa: BLE001 - the rest of the app still starts
+            import logging
+
+            logging.getLogger(__name__).exception("studio setup failed")
+
+
+_include_studio()
 
 
 def _mount_quick_reel() -> None:

@@ -28,7 +28,55 @@ PROFILE_FIELDS = (
 )
 
 
-TEST_HANDLE = "@couples.lab"
+TEST_HANDLE = "@faceless.kitchen"
+# The development page's identity: written by hand, so it costs nothing to set up.
+_FOOD_WORDS = ("cook", "recipe", "food", "kitchen", "dinner", "meal", "baking")
+
+
+def page_niche(db: Database, page_id: str | None) -> str | None:
+    """The page's kind: as set, else read from its Page DNA's niche line and tags only (food
+    words there mean cooking; every other page so far is a couples page). Captions, past
+    winners and the like are ignored: a couples page can mention a dinner date."""
+
+    if not page_id:
+        return None
+    niche = db.get_setting(f"page_niche:{page_id}")
+    if niche:
+        return str(niche)
+    row = db.one("SELECT dna FROM pages WHERE id = ?", (page_id,))
+    if not row:
+        return None
+    dna = row["dna"] or {}
+    about = " ".join(
+        [str(dna.get("niche") or "")] + [str(t) for t in (dna.get("niche_tags") or [])]
+    ).lower()
+    return "cooking" if any(w in about for w in _FOOD_WORDS) else "couples"
+
+
+KITCHEN_DNA: dict[str, Any] = {
+    "niche": "Faceless home cooking: cheap, quick, real dinners, shown with hands and food only",
+    "niche_tags": ["cooking", "easy recipes", "budget meals", "dinner ideas", "faceless"],
+    "audience": "UK 18-34s who cook for themselves after work and on a budget",
+    "language": "English (UK)",
+    "voice": (
+        "like a mate texting you a recipe: lowercase, short, a bit cheeky, real prices and"
+        " real times, no chef words, no 'elevate' or 'delectable'"
+    ),
+    "personas": [],
+    "visual_style": (
+        "hands and food only, never a face; warm window light, real home kitchen, overhead"
+        " and counter-height close-ups, a little mess"
+    ),
+    "sound_style": "upbeat lo-fi and playful beats, no voice",
+    "posting_rhythm": "3 a day while testing (never posted)",
+    "caption_style": "one casual line, the recipe in short steps, a question to comment on",
+    "hashtags": ["#easyrecipes", "#dinnerideas", "#cheapmeals", "#homecooking"],
+    "off_limits": ["diet talk", "weight loss", "calorie counting", "food shaming", "faces"],
+    "past_winners": "",
+    "suggested_reel_type": "3-ingredient dinners and notes-app recipes",
+    "open_questions": [],
+    "notes": "Test page for getting reel quality right. Reels made here are never posted.",
+}
 MIX = "mix"  # a page "template" that rotates through every active template
 
 
@@ -86,6 +134,8 @@ class PageStore:
                 self.db.one("SELECT handle FROM pages WHERE id = ?", (world,)) if world else None
             )
             row["test_page_of"] = source["handle"] if source else None
+            row["test_page"] = self.is_test_page(page_id)
+            row["niche"] = self.niche_of(page_id)
         return row
 
     # ---- the test page ----------------------------------------------------------------------
@@ -94,44 +144,43 @@ class PageStore:
 
         return self.db.get_setting(f"dev_world:{page_id}") if page_id else None
 
-    def ensure_test_page(self) -> dict[str, Any] | None:
-        """Once: a test page for getting reel quality right before anything is posted.
+    def niche_of(self, page_id: str | None) -> str | None:
+        return page_niche(self.db, page_id)
 
-        It borrows the first set-up page's couple, pictures and Page DNA (so testing costs
-        almost nothing), makes a mix of every template, and that real page is paused so
-        nothing more is made for posting until quality is good.
+    def is_test_page(self, page_id: str) -> bool:
+        return bool(
+            self.db.get_setting(f"test_page:{page_id}")
+            or self.db.get_setting(f"dev_world:{page_id}")
+        )
+
+    def ensure_test_page(self) -> dict[str, Any] | None:
+        """Once: the development page, a faceless cooking page in a niche of its own.
+
+        Reels made there are for getting quality right and are never posted. Its pictures show
+        hands and food only, so it needs no recurring cast, and it makes a mix of the cooking
+        templates. Pages that existed before were all couples pages; they are labelled so, and
+        the old couples test page (if any) is paused.
         """
 
-        if self.db.get_setting("test_page_setup"):
+        if self.db.get_setting("kitchen_page_setup"):
             return None
-        source = next(
-            (
-                p
-                for p in self.list()
-                if p["dna_status"] == "approved"
-                and not p["test_page_of"]
-                and any(c["status"] == "approved" for c in self.characters(p["id"]))
-            ),
-            None,
-        )
-        if source is None:
-            return None
+        for page in self.list():
+            if not self.niche_of(page["id"]):
+                self.db.set_setting(f"page_niche:{page['id']}", "couples")
+        old = self.db.get_setting("test_page_setup")
+        if old and self.get(old) and self.require(old)["status"] != "paused":
+            self.update(old, status="paused")
         handle = TEST_HANDLE
-        if self.db.one("SELECT id FROM pages WHERE handle = ?", (handle,)):
-            handle = TEST_HANDLE + "2"
-        page = self.create(handle, source["platform"], daily_target=3)
-        self.db.set_setting(f"dev_world:{page['id']}", source["id"])
-        dna = dict(source["dna"] or {})
-        dna["notes"] = (
-            f"Test page: borrows {source['handle']}'s couple, pictures and Page DNA. "
-            "Reels made here are for judging quality and are never posted."
-        )
-        self._write_dna(page["id"], dna, "approved")
+        n = 2
+        while self.db.one("SELECT id FROM pages WHERE handle = ?", (handle,)):
+            handle, n = f"{TEST_HANDLE}{n}", n + 1
+        page = self.create(handle, "instagram", daily_target=3)
+        self.db.set_setting(f"page_niche:{page['id']}", "cooking")
+        self.db.set_setting(f"test_page:{page['id']}", True)
+        self._write_dna(page["id"], dict(KITCHEN_DNA), "approved")
         self.update(page["id"], template_id=MIX)
-        if source["status"] != "paused":
-            self.update(source["id"], status="paused")
-        self.db.set_setting("test_page_setup", page["id"])
-        self.db.log_event(page["id"], "test_page_created", {"borrows": source["id"]})
+        self.db.set_setting("kitchen_page_setup", page["id"])
+        self.db.log_event(page["id"], "test_page_created", {"niche": "cooking"})
         return self.require(page["id"])
 
     def require(self, page_id: str) -> dict[str, Any]:

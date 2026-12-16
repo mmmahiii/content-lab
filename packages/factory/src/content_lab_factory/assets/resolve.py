@@ -42,6 +42,7 @@ STRONG_MATCH = 0.55
 FAIR_MATCH = 0.25
 # How much each tag group counts when matching.
 GROUP_WEIGHTS: dict[str, float] = {
+    "dish": 2.0,
     "setting": 1.5,
     "niche": 1.2,
     "style": 1.2,
@@ -201,6 +202,10 @@ class AssetResolver:
             ):
                 # Prefer real assets; placeholders only when nothing real exists.
                 cand.score -= 0.3
+            dishes = wanted.get("dish")
+            if reason is None and dishes and not set(dishes) & set(asset["tags"].get("dish", [])):
+                # On a food page a different dish is never a match, however alike the kitchen.
+                reason = "a different dish"
             if reason:
                 cand.rejected = reason
                 continue

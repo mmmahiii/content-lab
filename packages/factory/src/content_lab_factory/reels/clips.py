@@ -1,0 +1,386 @@
+"""Real video for reels: clips from the bank, free stock footage, or AI video from a still.
+
+A reel is video, not a slideshow. For every beat the line asks this module for a moving
+shot before it pays for a picture, cheapest first:
+
+1. **The bank**: a clip already saved (from stock, AI or added by hand) that matches the
+   beat's tags strongly enough. Free, and how footage gets reused across many reels.
+2. **Stock footage** from Pexels (free to use, no attribution required; credit is kept
+   anyway) when a Pexels key is saved: a few portrait results for the beat's action are
+   looked at by Claude (a fraction of a penny) and the one that really shows it is
+   downloaded, trimmed and filed in the bank for reuse.
+3. **AI video** (Veo 3.1 Lite, image-to-video from the beat's picture) only when switched on
+   in settings, and only within the reel's money limit. At about $0.05 a second it costs
+   more than a whole reel's 10p limit, so it is off by default and will usually be blocked.
+
+When none of these gives a clip, the line uses a still with life added (steam, shimmer: see
+:mod:`content_lab_factory.render.motion`), labelled honestly as a moving still.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from content_lab_factory.assets.bank import AssetBank
+from content_lab_factory.assets.resolve import STRONG_MATCH, AssetResolver, Slot
+from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
+from content_lab_factory.spend import SpendBlocked, SpendGuard
+
+PEXELS_SEARCH = "https://api.pexels.com/v1/videos/search"
+CLIP_MAX_SECONDS = 8.0
+AI_VIDEO_MODEL = "veo-3.1-lite-generate-preview"
+AI_VIDEO_USD_PER_SECOND = 0.05
+AI_VIDEO_SETTING = "ai_video_on"
+_STOP = {"a", "an", "the", "of", "in", "on", "with", "and", "into", "onto", "to", "at", "for"}
+
+
+@dataclass
+class ClipChoice:
+    path: Path
+    asset_id: str
+    source: str  # clip | ai_video
+    decision: dict[str, Any] = field(default_factory=dict)
+
+
+class Pick(BaseModel):
+    best: int = Field(description="Number of the clip that best shows the shot, or 0 if none do")
+
+
+PICK_SYSTEM = (
+    "You pick stock video for a vertical cooking or lifestyle reel. You see numbered "
+    "thumbnails, one per clip, and a description of the shot needed. Return the number of "
+    "the clip that clearly shows that action and food (close enough that a viewer would "
+    "believe it), or 0 if none do. Prefer hands-only shots with no faces."
+)
+
+
+def search_words(*texts: str, limit: int = 5) -> str:
+    words: list[str] = []
+    for text in texts:
+        for w in re.findall(r"[a-zA-Z]+", text.lower()):
+            if w not in _STOP and len(w) > 2 and w not in words:
+                words.append(w)
+    return " ".join(words[:limit])
+
+
+class ClipSource:
+    def __init__(
+        self,
+        *,
+        bank: AssetBank,
+        resolver: AssetResolver,
+        writer: ClaudeWriter,
+        spend: SpendGuard,
+        db: Any,
+        env: dict[str, str],
+        ffmpeg: str = "ffmpeg",
+    ) -> None:
+        self.bank = bank
+        self.resolver = resolver
+        self.writer = writer
+        self.spend = spend
+        self.db = db
+        self.env = env
+        self.ffmpeg = ffmpeg
+
+    # ---- 1. the bank -------------------------------------------------------------------
+    def from_bank(self, slot: Slot, *, chosen: list[str], seed: str) -> ClipChoice | None:
+        res = self.resolver.resolve(slot, chosen=chosen, seed=seed)
+        if not res.asset_id or res.decision == "none" or "weak_match" in res.flags:
+            return None
+        if not any(c.asset_id == res.asset_id and c.match >= STRONG_MATCH for c in res.candidates):
+            return None
+        path = self.bank.file_path(res.asset_id)
+        if path is None:
+            return None
+        return ClipChoice(path, res.asset_id, "clip", res.as_dict())
+
+    # ---- 2. stock footage --------------------------------------------------------------
+    @property
+    def pexels_key(self) -> str:
+        return self.env.get("PEXELS_API_KEY", "")
+
+    def from_stock(
+        self,
+        *,
+        query: str,
+        description: str,
+        tags: dict[str, list[str]],
+        page_id: str | None,
+        reel_id: str,
+    ) -> ClipChoice | None:
+        if not self.pexels_key or not query:
+            return None
+        try:
+            found = self._pexels(query)
+        except Exception:  # noqa: BLE001 - no network or a bad key: fall back quietly
+            return None
+        if not found:
+            return None
+        pick = self._pick(found, description, reel_id)
+        if pick is None:
+            return None
+        video = found[pick]
+        try:
+            asset = self._save_stock(video, query=query, tags=tags, page_id=page_id)
+        except Exception:  # noqa: BLE001
+            return None
+        path = self.bank.file_path(asset["id"])
+        if path is None:
+            return None
+        return ClipChoice(
+            path,
+            asset["id"],
+            "clip",
+            {"decision": "create", "reason": f"stock footage from Pexels for '{query}'"},
+        )
+
+    def _pexels(self, query: str) -> list[dict[str, Any]]:
+        url = (
+            PEXELS_SEARCH
+            + "?"
+            + urllib.parse.urlencode(
+                {"query": query, "orientation": "portrait", "size": "medium", "per_page": 8}
+            )
+        )
+        req = urllib.request.Request(
+            url, headers={"Authorization": self.pexels_key, "User-Agent": "content-lab"}
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        out = []
+        for v in data.get("videos", []):
+            files = [
+                f
+                for f in v.get("video_files", [])
+                if f.get("file_type") == "video/mp4" and (f.get("height") or 0) >= 960
+            ]
+            if not files or (v.get("duration") or 0) < 2:
+                continue
+            best = min(files, key=lambda f: f.get("height") or 0)
+            out.append(
+                {
+                    "id": v["id"],
+                    "url": v.get("url", ""),
+                    "image": v.get("image", ""),
+                    "duration": v.get("duration") or 0,
+                    "file": best["link"],
+                    "user": (v.get("user") or {}).get("name", ""),
+                    "user_url": (v.get("user") or {}).get("url", ""),
+                }
+            )
+        return out[:6]
+
+    def _pick(self, found: list[dict[str, Any]], description: str, reel_id: str) -> int | None:
+        if not (self.writer and self.writer.enabled):
+            return 0
+        with tempfile.TemporaryDirectory(prefix="pick-") as tmp:
+            thumbs: list[Path] = []
+            for i, v in enumerate(found):
+                if not v["image"]:
+                    continue
+                p = Path(tmp) / f"{i}.jpg"
+                try:
+                    req = urllib.request.Request(v["image"], headers={"User-Agent": "content-lab"})
+                    with urllib.request.urlopen(req, timeout=20) as resp:
+                        p.write_bytes(resp.read())
+                    thumbs.append(p)
+                except Exception:  # noqa: BLE001, S112 - a missing thumbnail just isn't shown
+                    continue
+            if not thumbs:
+                return 0
+            try:
+                answer = self.writer.structured(
+                    purpose="pick_clip",
+                    system=PICK_SYSTEM,
+                    prompt=f"Shot needed: {description}\n{len(thumbs)} clips, numbered 1-"
+                    f"{len(thumbs)} in order.",
+                    output=Pick,
+                    images=thumbs,
+                    subject=reel_id,
+                    max_tokens=400,
+                    effort="low",
+                    estimate_input_tokens=300,
+                )
+            except (WriterUnavailable, SpendBlocked):
+                return 0
+            except Exception:  # noqa: BLE001
+                return 0
+        if answer.best <= 0 or answer.best > len(thumbs):
+            return None
+        return int(thumbs[answer.best - 1].stem)
+
+    def _save_stock(
+        self,
+        video: dict[str, Any],
+        *,
+        query: str,
+        tags: dict[str, list[str]],
+        page_id: str | None,
+    ) -> dict[str, Any]:
+        with tempfile.TemporaryDirectory(prefix="clip-") as tmp:
+            raw = Path(tmp) / "raw.mp4"
+            req = urllib.request.Request(video["file"], headers={"User-Agent": "content-lab"})
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                raw.write_bytes(resp.read())
+            out = self.trim(raw, Path(tmp) / f"pexels-{video['id']}.mp4")
+            return self.bank.create(
+                kind="clip",
+                title=f"Stock: {query}"[:120],
+                file=out,
+                tags={**tags, "shot": sorted({*tags.get("shot", []), *query.split()})},
+                page_id=None,  # stock footage is useful to every page
+                rights={
+                    "source": "Pexels",
+                    "licence": "Pexels licence: free to use, no attribution required",
+                    "credit": video["user"],
+                    "credit_url": video["user_url"],
+                    "url": video["url"],
+                },
+                provenance={"provider": "pexels", "id": video["id"], "query": query},
+                attrs={"duration": min(video["duration"], CLIP_MAX_SECONDS)},
+            )
+
+    def trim(self, src: Path, out: Path) -> Path:
+        """Keep at most 8 seconds, no audio, 1080 wide at most: small and quick to cut."""
+
+        subprocess.run(
+            [
+                self.ffmpeg,
+                "-y",
+                "-v",
+                "error",
+                "-i",
+                str(src),
+                "-t",
+                f"{CLIP_MAX_SECONDS:.1f}",
+                "-an",
+                "-vf",
+                "scale='min(1080,iw)':-2",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "20",
+                "-pix_fmt",
+                "yuv420p",
+                str(out),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=300,
+        )
+        return out
+
+    # ---- 3. AI video -------------------------------------------------------------------
+    @property
+    def ai_video_on(self) -> bool:
+        return bool(self.db.get_setting(AI_VIDEO_SETTING, False)) and bool(
+            self.env.get("GEMINI_API_KEY") or self.env.get("GOOGLE_API_KEY")
+        )
+
+    def from_still(
+        self,
+        *,
+        picture: Path,
+        prompt: str,
+        tags: dict[str, list[str]],
+        page_id: str | None,
+        reel_id: str,
+        seconds: int = 4,
+    ) -> ClipChoice | None:
+        """Animate a still with Veo (image-to-video). Never runs unless switched on, and the
+        spend guard blocks it when it would pass the reel's or the month's limit."""
+
+        if not self.ai_video_on:
+            return None
+        estimate = self.spend.to_gbp(AI_VIDEO_USD_PER_SECOND * seconds)
+        try:
+            reservation = self.spend.authorize(
+                provider="gemini",
+                model=AI_VIDEO_MODEL,
+                purpose="ai_video",
+                estimate_gbp=estimate,
+                subject=reel_id,
+            )
+        except SpendBlocked:
+            return None
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(
+                api_key=self.env.get("GEMINI_API_KEY") or self.env.get("GOOGLE_API_KEY")
+            )
+            op = client.models.generate_videos(
+                model=AI_VIDEO_MODEL,
+                source=types.GenerateVideosSource(
+                    prompt=prompt,
+                    image=types.Image(image_bytes=picture.read_bytes(), mime_type="image/jpeg"),
+                ),
+                config=types.GenerateVideosConfig(
+                    aspect_ratio="9:16",
+                    duration_seconds=seconds,
+                    number_of_videos=1,
+                    negative_prompt="faces, people's heads, text, watermark",
+                ),
+            )
+            deadline = time.time() + 300
+            while not op.done and time.time() < deadline:
+                time.sleep(8)
+                op = client.operations.get(op)
+            videos = (op.response.generated_videos if op.done and op.response else None) or []
+            if not videos:
+                raise RuntimeError("no video came back")
+            with tempfile.TemporaryDirectory(prefix="veo-") as tmp:
+                raw = Path(tmp) / "veo.mp4"
+                client.files.download(file=videos[0].video)
+                videos[0].video.save(str(raw))
+                out = self.trim(raw, Path(tmp) / f"ai-{reel_id}.mp4")
+                asset = self.bank.create(
+                    kind="clip",
+                    title=f"AI video: {prompt}"[:120],
+                    file=out,
+                    tags=tags,
+                    page_id=page_id,
+                    rights={"source": "generated", "licence": "own"},
+                    provenance={"provider": "veo", "model": AI_VIDEO_MODEL, "prompt": prompt},
+                    attrs={"duration": seconds},
+                )
+            self.spend.record(
+                provider="gemini",
+                model=AI_VIDEO_MODEL,
+                purpose="ai_video",
+                cost_usd=AI_VIDEO_USD_PER_SECOND * seconds,
+                subject=reel_id,
+                reservation=reservation,
+            )
+        except Exception:  # noqa: BLE001 - any failure falls back to a moving still
+            self.spend.record(
+                provider="gemini",
+                model=AI_VIDEO_MODEL,
+                purpose="ai_video",
+                cost_usd=0.0,
+                subject=reel_id,
+                status="failed",
+                reservation=reservation,
+            )
+            return None
+        path = self.bank.file_path(asset["id"])
+        if path is None:
+            return None
+        return ClipChoice(
+            path, asset["id"], "ai_video", {"decision": "create", "reason": "AI video"}
+        )

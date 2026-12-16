@@ -213,9 +213,10 @@ def test_reel_stops_rather_than_overspend(config):
     t = f.templates.create(name="Fast POV", spec=FAST)
     [first] = f.line.queue(template_id=t["id"])
     f.line.wait_idle()
-    # The page's first few pictures are one-time setup; the reel stays inside its limit.
-    assert f.spend.spent_on(first) <= 0.03
-    assert f.spend.status().setup_gbp > 0
+    # The page's starter set never lets one job go past the per-reel limit: the reel's own
+    # spend plus starter pictures bought for it stay inside it (real-key QA found 10.6p).
+    st = f.spend.status()
+    assert f.spend.spent_on(first) + st.setup_gbp <= 0.03 + 1e-9
     # Once the starter set exists, a reel that would need more stops instead.
     f.spend.set_reel_cap(0.0)
     f.db.execute("UPDATE assets SET status = 'retired' WHERE kind IN ('scene', 'background')")
@@ -286,3 +287,18 @@ def test_stand_ins_never_guide_a_real_picture(config):
     assert scenes
     assert not any(stand_ins & set(s["provenance"].get("source_asset_ids") or []) for s in scenes)
     f.db.close()
+
+
+def test_castless_scenes_buy_no_place_and_carry_no_stray_people(factory):
+    spec = FAST.model_copy(deep=True)
+    spec.cast = []
+    for beat in spec.beats:
+        beat.shot.route = "scene_still"
+        beat.shot.cast_roles = []
+    t = factory.templates.create(name="Drawn, nobody in it", spec=spec)
+    [reel_id] = factory.line.queue(template_id=t["id"], run=False)
+    reel = factory.line.make(reel_id)
+    assert reel["status"] == "ready", reel["error"]
+    # Only scene pictures: no "place" reference was bought alongside each one.
+    assert factory.bank.list(kind="background") == []
+    assert all(not b["shot"]["cast_roles"] for b in reel["plan"]["beats"])

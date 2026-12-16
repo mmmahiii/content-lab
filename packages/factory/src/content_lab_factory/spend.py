@@ -25,6 +25,8 @@ LLM_PRICES_USD: dict[str, tuple[float, float, float, float]] = {
     "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
     "claude-fable-5-2": (8.00, 40.00, 0.20, 10.00),
+    # ChatGPT at the same price as Claude Haiku 5.5 (developers.openai.com, Dec 2026).
+    "gpt-6-luna": (0.10, 0.50, 0.01, 0.125),
 }
 # USD per generated image at about 1K resolution.
 IMAGE_PRICES_USD: dict[str, float] = {

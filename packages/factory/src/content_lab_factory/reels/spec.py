@@ -101,7 +101,11 @@ class TextSpec(BaseModel):
 
 class SoundSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    mode: Literal["music", "none"] = "music"
+    mode: Literal["music", "auto", "none"] = Field(
+        default="music",
+        description="music: always a track; auto: the sound director decides per reel (music, "
+        "or real sounds only when the scenes carry it); none: silent",
+    )
     mood: str = Field(default="soft romantic", max_length=80)
     style: Literal["", "soft", "lofi", "dreamy", "playful", "cinematic"] = Field(
         default="", description="Generated music style; empty picks one from the mood"
@@ -131,6 +135,14 @@ class TemplateSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reel_type: str = Field(min_length=2, max_length=120)
     summary: str = Field(default="", max_length=500)
+    niche: str = Field(
+        default="",
+        max_length=40,
+        description="Which kind of page this template is for (e.g. couples, cooking); empty = any",
+    )
+    faceless: bool = Field(
+        default=False, description="Pictures show hands and things only, never a face"
+    )
     hook_style: str = Field(default="", max_length=200)
     story: list[str] = Field(
         default_factory=list,

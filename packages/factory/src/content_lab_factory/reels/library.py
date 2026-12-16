@@ -1113,6 +1113,10 @@ LIBRARY: list[tuple[str, TemplateSpec]] = [
     ),
 ]
 
+# Every template above is for couples pages; tag them so a cooking page never gets one.
+LIBRARY = [
+    (name, spec.model_copy(update={"niche": spec.niche or "couples"})) for name, spec in LIBRARY
+]
 
 # The original starter, re-told the story-led way (same name and cast, new shape).
 SOFT_LUXURY_POV_V2 = dict(LIBRARY)["Quiet secret POV"].model_copy(

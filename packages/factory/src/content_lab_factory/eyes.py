@@ -106,6 +106,11 @@ class ReelReading(BaseModel):
         max_length=300,
         description="the main on-screen text, word for word (the hook). Empty if none",
     )
+    niche: str = Field(
+        default="",
+        max_length=30,
+        description="what the reel is about in one or two lowercase words: cooking, couples...",
+    )
     hook_style: HookStyle = "other"
     format: Format = "other"
     first_frame: str = Field(
@@ -135,8 +140,8 @@ class ReelReading(BaseModel):
 
 
 SYSTEM = """You study screenshots of short vertical videos (Instagram Reels, TikToks) that \
-did well, for a small studio that makes couples and relationship reels. Read only what the \
-screenshot shows; never guess numbers. Copy on-screen text exactly. Numbers: copy them as \
+did well, for a small studio that runs pages in different niches (cooking, couples and \
+more). Read only what the screenshot shows; never guess numbers. Copy on-screen text exactly. Numbers: copy them as \
 shown (12.4K, 1.2M, 845). Choose the closest hook style and format. For closest_template, \
 pick a template only if a reel made from it would look and read like this one."""
 
@@ -270,20 +275,21 @@ class EyesStore:
             raise KeyError(sighting_id)
         return row
 
-    def list(self, limit: int = 200) -> list[dict[str, Any]]:
+    def list(self, limit: int = 200, *, exclude_source: str | None = None) -> list[dict[str, Any]]:
+        """Newest first, in one query (hook drops add hundreds of rows a day)."""
+
+        where = " WHERE source != ?" if exclude_source else ""
+        params: tuple[Any, ...] = (exclude_source, limit) if exclude_source else (limit,)
         rows = self.db.all(
-            "SELECT id FROM sightings ORDER BY created_at DESC, id DESC LIMIT ?", (limit,)
+            f"SELECT * FROM sightings{where} ORDER BY created_at DESC, id DESC LIMIT ?", params
         )
-        out = []
-        for r in rows:
-            row = self.require(r["id"])
+        for row in rows:
             row["weight"] = (
                 weight(row["reading"], created_at=row["created_at"])
                 if row["status"] == "read"
                 else 0.0
             )
-            out.append(row)
-        return out
+        return rows
 
     def path(self, sighting_id: str) -> Path | None:
         row = self.get(sighting_id)
@@ -321,6 +327,7 @@ class EyesStore:
             return
         templates = [
             f"{t['id']}: {t['spec'].get('reel_type') or t['name']}"
+            + (f" ({t['spec']['niche']} pages)" if t["spec"].get("niche") else "")
             for t in self.templates.list(status="active")
         ]
         prompt = (
@@ -337,7 +344,7 @@ class EyesStore:
                 output=ReelReading,
                 images=[path],
                 subject=sighting_id,
-                max_tokens=1200,
+                max_tokens=3000,
                 effort="low",
                 estimate_input_tokens=900,
                 model=READER_MODEL,
@@ -364,7 +371,7 @@ class EyesStore:
 
     # ---- the trend board ----------------------------------------------------------------
     def board(self) -> dict[str, Any]:
-        rows = [r for r in self.list(limit=500) if r["status"] == "read"]
+        rows = [r for r in self.list(limit=2000) if r["status"] == "read"]
         active = {t["id"]: t for t in self.templates.list(status="active")}
 
         def tally(key: str, labels: dict[str, str]) -> list[dict[str, Any]]:
@@ -491,19 +498,33 @@ class EyesStore:
         return scored[-1][0]
 
     def hooks_for(
-        self, template_id: str, template_hook_style: str = "", limit: int = 5
+        self,
+        template_id: str,
+        template_hook_style: str = "",
+        limit: int = 5,
+        *,
+        niche: str = "",
+        kin: set[str] | None = None,
     ) -> list[str]:
         """Real hooks that are working, closest first: this template's matches, then the
-        strongest overall."""
+        strongest overall. With a niche, only reels from that niche (or matched to one of
+        its templates, `kin`) count, so a cooking page never studies couples hooks."""
 
         rows = [
             r
-            for r in self.list(limit=500)
+            for r in self.list(limit=2000)
             if r["status"] == "read" and r["reading"].get("hook_text")
         ]
         rows.sort(key=lambda r: -r["weight"])
         mine = [r for r in rows if r["reading"].get("closest_template") == template_id]
         rest = [r for r in rows if r not in mine]
+        if niche:
+            rest = [
+                r
+                for r in rest
+                if niche in (r["reading"].get("niche") or "").lower()
+                or r["reading"].get("closest_template") in (kin or set())
+            ]
         out: list[str] = []
         for r in [*mine, *rest]:
             hook = r["reading"]["hook_text"].strip()

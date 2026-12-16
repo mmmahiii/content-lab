@@ -83,14 +83,39 @@ def _set_up_page(factory, image_file):
     return page
 
 
-def test_test_page_borrows_the_world_and_pauses_the_real_page(factory, image_file):
-    real = _set_up_page(factory, image_file)
-    test = factory.pages.ensure_test_page()
-    assert test["handle"] == "@couples.lab" and test["test_page_of"] == "@lovedripworld"
+def test_the_test_page_is_a_faceless_cooking_page(factory):
+    test = next(p for p in factory.pages.list() if p["test_page"])
+    assert test["handle"] == "@faceless.kitchen" and test["niche"] == "cooking"
     assert test["dna_status"] == "approved" and test["template_id"] == "mix"
-    assert len(factory.pages.characters(test["id"])) == 2
-    assert factory.pages.require(real["id"])["status"] == "paused"
     assert factory.pages.ensure_test_page() is None  # only ever once
+    # No cast needed: the day's reels can be queued straight away, all cooking templates.
+    ids = factory.pilot.fill(test["id"], run=False)
+    assert len(ids) == 3
+    for reel_id in ids:
+        spec = factory.templates.spec(factory.line.require(reel_id)["template_id"])
+        assert spec.niche == "cooking" and spec.faceless
+
+
+def test_existing_pages_become_couples_and_the_old_test_page_pauses(factory, image_file):
+    real = _set_up_page(factory, image_file)
+    old = factory.pages.create("@couples.lab")
+    factory.db.set_setting("dev_world:" + old["id"], real["id"])
+    factory.db.set_setting("test_page_setup", old["id"])
+    factory.db.set_setting("kitchen_page_setup", None)
+    kitchen = factory.pages.ensure_test_page()
+    assert kitchen["handle"] == "@faceless.kitchen2"
+    assert factory.pages.require(old["id"])["status"] == "paused"
+    assert factory.pages.niche_of(real["id"]) == "couples"
+    assert factory.line.mix_templates(kitchen["id"]) != factory.line.mix_templates(real["id"])
+
+
+def test_faceless_pictures_ask_for_hands_and_food_only():
+    from content_lab_factory.assets.maker import build_prompt
+
+    prompt = build_prompt(
+        kind="background", description="pasta in a pan", tags={"shot": ["faceless"]}
+    )
+    assert "never a face" in prompt
 
 
 def test_mix_rotates_through_every_template(factory):
@@ -115,7 +140,9 @@ def test_library_template_makes_a_multi_cut_reel(factory):
     assert len(cuts) == sum(b.cuts for b in spec.beats)
     # "then" re-cuts the hook's picture: nothing new is resolved for it.
     assert beats[1]["parts"] == [] and beats[1]["decisions"][0]["decision"] == "reuse"
-    assert reel["recipe"]["sound"]["generated"] == "music"
+    # No computer-made music: without a bank track the reel uses real sounds only.
+    assert reel["recipe"]["sound"]["mode"] == "no music: real sounds only"
+    assert "generated" not in reel["recipe"]["sound"]
     assert 4 - 0.5 <= reel["qa"]["media"]["duration"] <= 7 + 0.5
 
 
@@ -139,3 +166,25 @@ def test_mirrored_picture_mirrors_its_framing():
     mirrored = render_cut_frame(flipped, Cut(img, 1, left, "locked", transform={"mirror": True}), 0)
     assert plain.convert("L").getextrema()[1] == 255
     assert mirrored.convert("L").getpixel((540, 960)) == plain.convert("L").getpixel((540, 960))
+
+
+def test_new_pages_get_a_niche_from_their_dna(factory):
+    couples = factory.pages.create("@newcouple")
+    factory.pages._write_dna(couples["id"], {"niche": "soft luxury couples"}, "approved")
+    food = factory.pages.create("@cheapdinners")
+    factory.pages._write_dna(food["id"], {"niche": "budget recipes"}, "approved")
+    assert factory.line.page_niche(couples["id"]) == "couples"
+    assert factory.line.page_niche(food["id"]) == "cooking"
+    for tid in factory.line.mix_templates(couples["id"]):
+        assert factory.templates.spec(tid).niche == "couples"
+
+
+def test_the_built_in_drafter_writes_cooking_for_cooking_templates(factory):
+    from content_lab_factory.reels.cooking import COOKING_LIBRARY
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+
+    spec = dict(COOKING_LIBRARY)["3-ingredient dinner"]
+    plan = draft_plan(spec, PlanContext(seed="x"))
+    dishes = {b.shot.dish for b in plan.beats}
+    assert len(dishes) == 1 and "" not in dishes
+    assert " he " not in f" {plan.hook.lower()}" and not any(b.shot.cast_roles for b in plan.beats)

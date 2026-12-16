@@ -45,7 +45,15 @@ def build_prompt(
 ) -> str:
     tag_words = "; ".join(f"{group}: {', '.join(values)}" for group, values in tags.items())
     lines: list[str] = []
-    if kind == "background":
+    faceless = "faceless" in (tags.get("shot") or [])
+    if kind == "background" and faceless:
+        lines.append(f"A faceless close-up for a short cooking video: {description or tag_words}.")
+        lines.append(
+            "Hands and forearms may appear; never a face or a head. The food is the hero:"
+            " appetising, real, a little messy, natural light, shot from above or close at"
+            " counter height."
+        )
+    elif kind == "background":
         lines.append(f"An empty place with no people in it: {description or tag_words}.")
         lines.append("Leave calm space in the middle and lower third where people could stand.")
     elif kind == "scene":
@@ -183,7 +191,10 @@ class AssetMaker:
                 model=image.model,
                 purpose=purpose,
                 cost_usd=image.cost_usd,
-                units={"images": 1},
+                units={
+                    "images": 1,
+                    **{k: v for k, v in (image.meta or {}).items() if k.endswith("tokens")},
+                },
                 subject=subject,
                 reservation=reservation,
             )

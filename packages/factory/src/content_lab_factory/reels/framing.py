@@ -89,7 +89,7 @@ def frame_cuts(
                 output=Framings,
                 images=[picture],
                 subject=subject,
-                max_tokens=600,
+                max_tokens=1500 + 150 * len(missing),
                 effort="low",
                 estimate_input_tokens=300,
             )
@@ -105,6 +105,8 @@ def frame_cuts(
                 fresh[_key(*wanted[i])] = [round(v, 4) for v in (x0, y0, x1, y1)]
             source = "claude"
         except (WriterUnavailable, SpendBlocked):
+            pass
+        except Exception:  # noqa: BLE001, S110 - a cut-off or odd answer falls back to the rule of thumb
             pass
     out = [b or heuristic_box(*wanted[i]) for i, b in enumerate(boxes)]
     return out, fresh, source

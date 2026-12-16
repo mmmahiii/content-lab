@@ -60,7 +60,10 @@ class Pilot:
             raise PageError(f"{page['handle']} is paused")
         if page["dna_status"] != "approved":
             raise PageError("approve the Page DNA before making reels for this page")
-        if not [c for c in self.pages.characters(page_id) if c["status"] == "approved"]:
+        needs_cast = self.pages.niche_of(page_id) != "cooking"  # faceless pages have no cast
+        if needs_cast and not [
+            c for c in self.pages.characters(page_id) if c["status"] == "approved"
+        ]:
             raise PageError("approve the recurring couple before making reels for this page")
         day = day or self.today()
         live = [r for r in self.day(page_id, day) if r["status"] in LIVE]

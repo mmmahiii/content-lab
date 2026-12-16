@@ -19,6 +19,8 @@ import { PostedDialog, ResultsDialog } from '@/components/lab/pilot-dialogs';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle, Notice, PageHeader, Pill, Skeleton } from '@/components/lab/ui';
 import { useToast } from '@/components/ui/toast';
+import { NpcAvatar } from '@/components/npc/avatar';
+import type { NpcLook } from '@/lib/studio';
 import {
   FACTORY_BASE,
   REEL_STATUS_LABELS,
@@ -389,6 +391,10 @@ export function ReelDetailView({ id }: { id: string }) {
             </Card>
           ) : null}
 
+          {data.recipe?.sound?.why ? <SoundCard sound={data.recipe.sound as ReelSound} /> : null}
+
+          <BatchCard id={data.id} />
+
           <Card>
             <CardTitle>History</CardTitle>
             <ul className="space-y-1.5 text-sm">
@@ -454,6 +460,101 @@ function PostedCard({ reel }: { reel: ReelDetail }) {
       ) : (
         <p className="text-sm text-fg-muted">No numbers yet. Add them 48 hours after posting.</p>
       )}
+    </Card>
+  );
+}
+
+type ReelSound = {
+  mode?: string;
+  why?: string[];
+  sounds?: { word: string; asset_id?: string; decision: string }[];
+};
+
+/** Why the reel sounds the way it does, and which bank sounds it used. */
+function SoundCard({ sound }: { sound: ReelSound }) {
+  const used = (sound.sounds ?? []).filter((s) => s.asset_id);
+  return (
+    <Card>
+      <CardTitle hint={sound.mode}>Sound</CardTitle>
+      <ul className="list-disc space-y-1 pl-5 text-sm text-fg-muted">
+        {(sound.why ?? []).map((line, i) => (
+          <li key={i}>{line}</li>
+        ))}
+      </ul>
+      {used.length ? (
+        <p className="mt-3 text-xs text-fg-subtle">
+          From the bank:{' '}
+          {used.map((s, i) => (
+            <span key={`${s.asset_id}-${i}`}>
+              {i ? ', ' : ''}
+              <Link href={`/assets/${s.asset_id}`} className="font-mono hover:underline">
+                {s.asset_id}
+              </Link>{' '}
+              ({s.word}
+              {s.decision === 'create' ? ', new' : ''})
+            </span>
+          ))}
+        </p>
+      ) : null}
+    </Card>
+  );
+}
+
+interface ReelBrief {
+  brief: Record<string, unknown> | null;
+  topic: string;
+  themes: string[];
+  kind: string;
+  angle: string;
+  hook_shape: string;
+  npc: { id: string; name: string; look: NpcLook } | null;
+}
+
+/** Which batch this reel came from: the NPC, the topic, its angle and hook shape. */
+function BatchCard({ id }: { id: string }) {
+  const { data } = useFactory<ReelBrief>(`/studio/reels/${id}/brief`);
+  if (!data || (!data.brief && !data.npc)) return null;
+  return (
+    <Card>
+      <CardTitle>From a batch</CardTitle>
+      {data.npc ? (
+        <Link
+          href={`/npcs/${data.npc.id}`}
+          className="mb-3 flex items-center gap-2 hover:underline"
+        >
+          <NpcAvatar look={data.npc.look} size={32} />
+          <span className="text-sm font-semibold">Made by {data.npc.name}</span>
+        </Link>
+      ) : null}
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+        {data.topic ? (
+          <>
+            <dt className="text-fg-subtle">Topic</dt>
+            <dd>{data.topic}</dd>
+          </>
+        ) : null}
+        {data.angle ? (
+          <>
+            <dt className="text-fg-subtle">Angle</dt>
+            <dd>{data.angle}</dd>
+          </>
+        ) : null}
+        {data.hook_shape ? (
+          <>
+            <dt className="text-fg-subtle">Hook shape</dt>
+            <dd>
+              {data.hook_shape}{' '}
+              <span className="text-xs text-fg-subtle">(learned from your hooks)</span>
+            </dd>
+          </>
+        ) : null}
+        {data.themes.length ? (
+          <>
+            <dt className="text-fg-subtle">In every one</dt>
+            <dd>{data.themes.join(', ')}</dd>
+          </>
+        ) : null}
+      </dl>
     </Card>
   );
 }

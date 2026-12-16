@@ -17,8 +17,15 @@ from typing import Any
 KEYS = {
     "anthropic": ("ANTHROPIC_API_KEY", "Claude"),
     "gemini": ("GEMINI_API_KEY", "Gemini"),
+    "pexels": ("PEXELS_API_KEY", "Pexels (free stock video)"),
+    "openai": ("OPENAI_API_KEY", "ChatGPT (OpenAI)"),
 }
-ENV_ALIASES = {"gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "anthropic": ("ANTHROPIC_API_KEY",)}
+ENV_ALIASES = {
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "pexels": ("PEXELS_API_KEY",),
+    "openai": ("OPENAI_API_KEY",),
+}
 
 
 _LOCK = threading.Lock()  # one save at a time, so two cards saved together keep both keys

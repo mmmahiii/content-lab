@@ -21,8 +21,10 @@ from content_lab_factory.pilot.pages import PageStore
 from content_lab_factory.pilot.schedule import Pilot
 from content_lab_factory.providers.images import ImageProvider, build_image_provider
 from content_lab_factory.providers.llm import ClaudeWriter
+from content_lab_factory.providers.openai_llm import OpenAIWriter, RoutedWriter
 from content_lab_factory.reels.line import ReelLine
 from content_lab_factory.reels.templates import TemplateStore
+from content_lab_factory.sounds import ensure_pack
 from content_lab_factory.spend import SpendGuard
 
 
@@ -34,7 +36,7 @@ class Factory:
     bank: AssetBank
     resolver: AssetResolver
     maker: AssetMaker
-    writer: ClaudeWriter
+    writer: RoutedWriter
     templates: TemplateStore
     line: ReelLine
     pages: PageStore
@@ -78,15 +80,25 @@ class Factory:
         bank = AssetBank(
             db, config.files_dir, ffmpeg_bin=config.ffmpeg_bin, ffprobe_bin=config.ffprobe_bin
         )
+        ensure_pack(bank, db)
         provider = image_provider or build_image_provider(config)
         resolver = AssetResolver(bank)
         maker = AssetMaker(db=db, bank=bank, provider=provider, spend=spend)
-        writer = ClaudeWriter(
+        claude = ClaudeWriter(
             spend=spend,
             model=config.llm_model,
             enabled=config.has_anthropic,
             client=llm_client,
             api_key=config.env.get("ANTHROPIC_API_KEY") or None,
+        )
+        # Claude writes by default; ChatGPT once an OpenAI key is added and chosen (Settings).
+        writer = RoutedWriter(
+            claude,
+            OpenAIWriter(
+                spend=spend,
+                api_key=None if llm_client is not None else (config.env.get("OPENAI_API_KEY") or None),
+            ),
+            db,
         )
         templates = TemplateStore(db)
         templates.ensure_starters()
@@ -130,6 +142,7 @@ class Factory:
         self.config = replace(self.config, env=env)
         self.line.config = self.config
         self.writer.use_key(env.get("ANTHROPIC_API_KEY") or None, enabled=self.config.has_anthropic)
+        self.writer.use_openai_key(env.get("OPENAI_API_KEY") or None)
         if not self.image_provider_fixed:
             self.maker.provider = build_image_provider(self.config)
         _share_claude_key_with_quick_reel(env.get("ANTHROPIC_API_KEY"))
@@ -176,15 +189,26 @@ class Factory:
                 ),
             },
             "writer": {
-                "model": self.config.llm_model,
+                "model": self.writer.model,
                 "real": self.writer.enabled,
-                "note": (
-                    f"Claude ({self.config.llm_model}) writes plans and reads your page."
-                    if self.writer.enabled
-                    else "No Claude key yet (add one in Settings): built-in drafts are used for plans and hooks."
-                ),
+                "provider": self.writer.active_name,
+                "preferred": self.writer.preferred,
+                "note": _writer_note(self.writer),
             },
         }
+
+
+def _writer_note(writer: RoutedWriter) -> str:
+    if not writer.enabled:
+        return (
+            "No ChatGPT or Claude key yet (add one in Settings): built-in drafts are used for"
+            " plans and hooks."
+        )
+    name = "ChatGPT" if writer.active_name == "openai" else "Claude"
+    note = f"{name} ({writer.model}) writes plans, reads pictures and talks for the NPCs."
+    if writer.preferred == "openai" and writer.active_name != "openai":
+        note += " ChatGPT is chosen, but there's no OpenAI key yet, so Claude is used."
+    return note
 
 
 def _share_claude_key_with_quick_reel(key: str | None) -> None:

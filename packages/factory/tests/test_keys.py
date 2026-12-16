@@ -74,10 +74,10 @@ def test_check_reports_in_plain_words(fresh):
     def refuse():
         raise RuntimeError("Error code: 401 - invalid x-api-key")
 
-    fresh.writer.check = refuse
+    fresh.writer.claude.check = refuse
     out = client.post("/settings/keys/check").json()
     assert out["anthropic"]["ok"] is False and "refused" in out["anthropic"]["message"]
-    fresh.writer.check = lambda: "Claude Opus 5.5"
+    fresh.writer.claude.check = lambda: "Claude Opus 5.5"
     assert client.post("/settings/keys/check").json()["anthropic"]["ok"] is True
 
 

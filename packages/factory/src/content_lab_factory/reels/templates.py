@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
+from content_lab_factory.reels.cooking import COOKING_LIBRARY
 from content_lab_factory.reels.library import LIBRARY, SOFT_LUXURY_POV_V2
 from content_lab_factory.reels.spec import (
     SOFT_LUXURY_POV,
@@ -66,11 +67,32 @@ class TemplateStore:
             self.update(
                 first["id"], spec=SOFT_LUXURY_POV_V2, description=SOFT_LUXURY_POV_V2.summary
             )
+        if not self.db.get_setting("niche_tagged"):
+            # Everything made before pages had a kind was for the couples pages.
+            for row in self.list():
+                spec = dict(row["spec"] or {})
+                if not spec.get("niche"):
+                    spec["niche"] = "couples"
+                    self.db.execute(
+                        "UPDATE templates SET spec = ? WHERE id = ?", (dumps(spec), row["id"])
+                    )
+            self.db.set_setting("niche_tagged", True)
+        if not self.db.get_setting("cooking_sound_auto"):
+            # Cooking reels let the sound director choose music or real kitchen sound.
+            for row in self.list():
+                spec = dict(row["spec"] or {})
+                sound = dict(spec.get("sound") or {})
+                if spec.get("niche") == "cooking" and sound.get("mode", "music") == "music":
+                    spec["sound"] = {**sound, "mode": "auto"}
+                    self.db.execute(
+                        "UPDATE templates SET spec = ? WHERE id = ?", (dumps(spec), row["id"])
+                    )
+            self.db.set_setting("cooking_sound_auto", True)
         added = set(self.db.get_setting("library_templates_added", []) or [])
         names = {row["name"] for row in self.list()}
         if STARTER_NAME in names:
             added.add("Quiet secret POV")
-        for name, spec in LIBRARY:
+        for name, spec in [*LIBRARY, *COOKING_LIBRARY]:
             if name in added:
                 continue
             if name not in names:

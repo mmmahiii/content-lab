@@ -18,8 +18,8 @@
   --color-signal: #7cf2c4;
   --color-danger: #ff6b6b;
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    sans-serif;
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-display: 'Montserrat Reel', ui-sans-serif, system-ui, sans-serif;
 
   --radius-card: 1.25rem;
@@ -73,5 +73,134 @@
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
     }
+  }
+}
+
+/* NPC characters: gentle idle motion (disabled by reduced-motion above). */
+@layer utilities {
+  .npc-breathe {
+    animation: npc-breathe 3.2s ease-in-out infinite;
+    transform-origin: 50% 100%;
+  }
+  .npc-think {
+    animation: npc-think 1.1s ease-in-out infinite;
+    transform-origin: 50% 100%;
+  }
+  .npc-halo {
+    animation: npc-halo 2.6s ease-in-out infinite;
+  }
+  @keyframes npc-breathe {
+    0%,
+    100% {
+      transform: translateY(0) scale(1, 1);
+    }
+    50% {
+      transform: translateY(-3px) scale(1.02, 0.98);
+    }
+  }
+  @keyframes npc-think {
+    0%,
+    100% {
+      transform: rotate(-3deg);
+    }
+    50% {
+      transform: rotate(3deg) translateY(-2px);
+    }
+  }
+  @keyframes npc-halo {
+    0%,
+    100% {
+      transform: translateY(0);
+      opacity: 0.8;
+    }
+    50% {
+      transform: translateY(-2px);
+      opacity: 1;
+    }
+  }
+}
+
+/* The NPC hive: vertical hexagonal prisms that rise when hovered. */
+@property --hex-h {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 14px;
+}
+@layer components {
+  .hex-scene {
+    perspective: 1100px;
+    perspective-origin: 50% 0%;
+  }
+  .hex-plane {
+    position: relative;
+    transform-style: preserve-3d;
+    transform: rotateX(50deg);
+  }
+  .hex-prism {
+    position: absolute;
+    transform-style: preserve-3d;
+    --hex-h: 14px;
+    transition: --hex-h 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .hex-prism:hover,
+  .hex-prism:focus-visible {
+    --hex-h: 34px;
+  }
+  .hex-prism.is-npc {
+    --hex-h: 26px;
+  }
+  .hex-prism.is-npc:hover {
+    --hex-h: 46px;
+  }
+  .hex-prism.is-slot {
+    --hex-h: 4px;
+  }
+  .hex-prism.is-slot:hover {
+    --hex-h: 10px;
+  }
+  /* Prisms grow out of the floor when the page opens, one after another. */
+  .hex-prism {
+    animation: hex-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: var(--hex-delay, 0ms);
+  }
+  .hex-prism.is-making-live .hex-top {
+    animation: hex-pulse 1.6s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hex-prism,
+    .hex-prism.is-making-live .hex-top {
+      animation: none;
+    }
+  }
+  .hex-side {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    backface-visibility: hidden;
+  }
+  .hex-top {
+    position: absolute;
+    inset: 0;
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    transform: translateZ(var(--hex-h));
+  }
+  .hex-stand {
+    position: absolute;
+    left: 50%;
+    bottom: 50%;
+    transform-origin: 50% 100%;
+    transform: translateX(-50%) translateZ(var(--hex-h)) rotateX(-50deg);
+    pointer-events: none;
+  }
+}
+
+@keyframes hex-rise {
+  from {
+    --hex-h: 0px;
+  }
+}
+@keyframes hex-pulse {
+  50% {
+    filter: brightness(1.35);
   }
 }

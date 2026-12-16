@@ -25,12 +25,17 @@ const TABS = [
 type TabKey = (typeof TABS)[number]['key'];
 
 function SetupSteps({ page, go }: { page: PageDetail; go: (tab: TabKey) => void }) {
+  const faceless = page.niche === 'cooking';
   const steps: { label: string; done: boolean; tab: TabKey }[] = [
-    { label: 'Share some posts', done: page.sources.length > 0, tab: 'dna' },
+    {
+      label: 'Share some posts',
+      done: page.sources.length > 0 || page.test_page,
+      tab: 'dna',
+    },
     { label: 'Approve the Page DNA', done: page.dna_status === 'approved', tab: 'dna' },
     {
       label: 'Approve the couple',
-      done: page.characters.some((c) => c.status === 'approved'),
+      done: faceless || page.characters.some((c) => c.status === 'approved'),
       tab: 'cast',
     },
   ];
@@ -71,7 +76,9 @@ export function PageDetailView({ id }: { id: string }) {
   const notify = useToast();
   const { data, error, reload } = useFactory<PageDetail>(`/pages/${id}`);
   const ready =
-    data && data.dna_status === 'approved' && data.characters.some((c) => c.status === 'approved');
+    data &&
+    data.dna_status === 'approved' &&
+    (data.niche === 'cooking' || data.characters.some((c) => c.status === 'approved'));
   const tab = (params.get('tab') as TabKey | null) ?? (ready ? 'today' : 'dna');
   const go = (next: TabKey) => router.replace(`/pages/${id}?tab=${next}`, { scroll: false });
 
@@ -105,7 +112,7 @@ export function PageDetailView({ id }: { id: string }) {
             ) : (
               <Pill tone="approved">Active</Pill>
             )}
-            {data.test_page_of ? <Pill tone="neutral">Test page</Pill> : null}
+            {data.test_page ? <Pill tone="neutral">Test page</Pill> : null}
             <span>{data.dna?.niche || 'Instagram'}</span>
           </span>
         }
@@ -131,12 +138,19 @@ export function PageDetailView({ id }: { id: string }) {
           </Notice>
         </div>
       ) : null}
-      {data.test_page_of ? (
+      {data.test_page && data.niche === 'cooking' ? (
         <div className="mb-4">
           <Notice tone="accent">
-            Test page. It borrows {data.test_page_of}&apos;s couple, pictures and Page DNA, and
-            makes a mix of every template, so you can judge reel quality cheaply. Nothing made here
-            is meant for posting.
+            Test page. A faceless cooking page (hands and food only, no cast) that makes a mix of
+            the cooking templates, so you can judge reel quality cheaply. Nothing made here is meant
+            for posting.
+          </Notice>
+        </div>
+      ) : data.test_page_of ? (
+        <div className="mb-4">
+          <Notice tone="accent">
+            Old test page. It borrows {data.test_page_of}&apos;s couple, pictures and Page DNA. The
+            faceless cooking page has taken over as the test page.
           </Notice>
         </div>
       ) : null}
