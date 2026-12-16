@@ -18,8 +18,8 @@
   --color-signal: #7cf2c4;
   --color-danger: #ff6b6b;
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    sans-serif;
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-display: 'Montserrat Reel', ui-sans-serif, system-ui, sans-serif;
 
   --radius-card: 1.25rem;
@@ -158,6 +158,20 @@
   .hex-prism.is-slot:hover {
     --hex-h: 10px;
   }
+  /* Prisms grow out of the floor when the page opens, one after another. */
+  .hex-prism {
+    animation: hex-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: var(--hex-delay, 0ms);
+  }
+  .hex-prism.is-making-live .hex-top {
+    animation: hex-pulse 1.6s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hex-prism,
+    .hex-prism.is-making-live .hex-top {
+      animation: none;
+    }
+  }
   .hex-side {
     position: absolute;
     left: 50%;
@@ -177,5 +191,17 @@
     transform-origin: 50% 100%;
     transform: translateX(-50%) translateZ(var(--hex-h)) rotateX(-50deg);
     pointer-events: none;
+  }
+}
+
+@keyframes hex-rise {
+  from {
+    --hex-h: 0px;
+    opacity: 0;
+  }
+}
+@keyframes hex-pulse {
+  50% {
+    filter: brightness(1.35);
   }
 }

@@ -44,6 +44,8 @@ function Prism({
   top,
   stand,
   label,
+  delay = 0,
+  live = false,
 }: {
   x: number;
   y: number;
@@ -53,6 +55,8 @@ function Prism({
   top: ReactNode;
   stand?: ReactNode;
   label: string;
+  delay?: number;
+  live?: boolean;
 }) {
   const sides = Array.from({ length: 6 }, (_, i) => {
     const theta = i * 60; // edge midpoints of a pointy-top hexagon
@@ -87,8 +91,14 @@ function Prism({
       {stand ? <div className="hex-stand">{stand}</div> : null}
     </>
   );
-  const style: CSSProperties = { left: x - W / 2, top: y - R, width: W, height: 2 * R };
-  const cls = `hex-prism is-${kind} outline-none`;
+  const style = {
+    left: x - W / 2,
+    top: y - R,
+    width: W,
+    height: 2 * R,
+    '--hex-delay': `${delay}ms`,
+  } as CSSProperties;
+  const cls = `hex-prism is-${kind} ${live ? 'is-making-live' : ''} outline-none`;
   return href ? (
     <Link href={href} className={cls} style={style} aria-label={label} title={label}>
       {body}
@@ -132,6 +142,8 @@ function Flower({ npc }: { npc: NpcSummary }) {
             x={x}
             y={y}
             kind="making"
+            delay={120 + i * 70}
+            live={['queued', 'planning', 'rendering'].includes(r.status)}
             color={c}
             href={`/reels/${r.id}`}
             label={`Making: ${r.hook ?? r.id}`}
@@ -175,6 +187,7 @@ function Flower({ npc }: { npc: NpcSummary }) {
             x={x}
             y={y}
             kind="watching"
+            delay={120 + i * 70}
             color="#67e8f9"
             href="/eyes"
             label={`Watching: ${s.hook || s.id}`}
@@ -212,6 +225,7 @@ function Flower({ npc }: { npc: NpcSummary }) {
             x={x}
             y={y}
             kind="slot"
+            delay={120 + i * 70}
             color="#ffffff"
             href={`/create?npc=${npc.id}`}
             label={`Make videos with ${npc.name}`}

@@ -161,7 +161,14 @@ export function BatchBuilder() {
 
   // A free preview of the batch, video by video, so you can see the spread before making it.
   const [preview, setPreview] = useState<BatchPreview | null>(null);
-  const previewKey = JSON.stringify([pageId, count, topic, themes, chosen.map((t) => t.id), angles]);
+  const previewKey = JSON.stringify([
+    pageId,
+    count,
+    topic,
+    themes,
+    chosen.map((t) => t.id),
+    angles,
+  ]);
   useEffect(() => {
     if (!pageId || !chosen.length) {
       setPreview(null);
@@ -585,18 +592,33 @@ export function BatchBuilder() {
             </Step>
 
             {preview?.videos.length ? (
-              <Step n={8} title="Preview: how the batch will look" hint={`first ${Math.min(12, preview.count)} of ${preview.count}, free`}>
+              <Step
+                n={8}
+                title="Preview: how the batch will look"
+                hint={`first ${Math.min(12, preview.count)} of ${preview.count}, free`}
+              >
                 <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                   {preview.videos.slice(0, 12).map((v, i) => {
                     const ks = KIND_STYLE[v.kind as CreationKind] ?? KIND_STYLE.real;
                     return (
-                      <div key={i} className={cn('rounded-xl border bg-gradient-to-br p-2.5', ks.ring, ks.tint)}>
+                      <div
+                        key={i}
+                        className={cn(
+                          'rounded-xl border bg-gradient-to-br p-2.5',
+                          ks.ring,
+                          ks.tint,
+                        )}
+                      >
                         <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-fg-muted">
                           <span>{ks.emoji}</span>
                           <span className="tabular-nums">#{i + 1}</span>
-                          <span className="min-w-0 flex-1 truncate normal-case tracking-normal">{v.template}</span>
+                          <span className="min-w-0 flex-1 truncate normal-case tracking-normal">
+                            {v.template}
+                          </span>
                         </div>
-                        <p className="mt-1 line-clamp-2 text-sm leading-snug">{v.angle || topic || 'no topic yet'}</p>
+                        <p className="mt-1 line-clamp-2 text-sm leading-snug">
+                          {v.angle || topic || 'no topic yet'}
+                        </p>
                       </div>
                     );
                   })}
