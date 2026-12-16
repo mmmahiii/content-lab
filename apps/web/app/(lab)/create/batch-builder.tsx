@@ -1,11 +1,22 @@
 'use client';
 
-import { Check, Clapperboard, Loader2, Plus, RefreshCw, Shuffle, Sparkles, X } from 'lucide-react';
+import {
+  Check,
+  Clapperboard,
+  GraduationCap,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Shuffle,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
 import { NpcAvatar } from '@/components/npc/avatar';
+import { HookPlanBar } from '@/components/npc/learn-report';
 import { Card, Notice, Pill, Skeleton, inputClass } from '@/components/lab/ui';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
@@ -18,14 +29,37 @@ import {
   type CreationKind,
   type KindsResponse,
   type NpcSummary,
+  type HookPlanItem,
 } from '@/lib/studio';
 
 const TOPIC_IDEAS: Record<string, string[]> = {
-  cooking: ['crispy chipotle beef tacos', 'one-pan dinners under £3', 'creamy sauces that save boring food', 'things to do with leftover rice'],
-  comics: ['villain origin stories', 'the most overpowered heroes', 'costume changes nobody noticed', 'the worst movie adaptations'],
-  visionary: ['the quiet years before success', 'habits of people who build things', 'saying no to good ideas', 'starting with nothing'],
+  cooking: [
+    'crispy chipotle beef tacos',
+    'one-pan dinners under £3',
+    'creamy sauces that save boring food',
+    'things to do with leftover rice',
+  ],
+  comics: [
+    'villain origin stories',
+    'the most overpowered heroes',
+    'costume changes nobody noticed',
+    'the worst movie adaptations',
+  ],
+  visionary: [
+    'the quiet years before success',
+    'habits of people who build things',
+    'saying no to good ideas',
+    'starting with nothing',
+  ],
 };
-const THEME_IDEAS = ['same opening line every time', 'end on a question', 'a recurring character', 'one colour in every shot', 'a running joke', 'always show the price'];
+const THEME_IDEAS = [
+  'same opening line every time',
+  'end on a question',
+  'a recurring character',
+  'one colour in every shot',
+  'a running joke',
+  'always show the price',
+];
 const PRESETS = [5, 20, 50, 100];
 
 export function BatchBuilder() {
@@ -35,14 +69,25 @@ export function BatchBuilder() {
   const [npcId, setNpcId] = useState<string | null>(params.get('npc'));
   const npc = npcs.data?.npcs.find((n) => n.id === npcId) ?? null;
   const [pageId, setPageId] = useState<string | null>(null);
-  const kinds = useFactory<KindsResponse>(pageId ? `/studio/kinds?page_id=${pageId}` : '/studio/kinds');
-  const [kind, setKind] = useState<CreationKind | 'mix' | null>(null);
+  const kindsData = useFactory<KindsResponse>(
+    pageId ? `/studio/kinds?page_id=${pageId}` : '/studio/kinds',
+  );
+  const [kinds, setKinds] = useState<Set<CreationKind>>(new Set(['text', 'animation', 'real']));
+  const toggleKind = (k: CreationKind) => {
+    const next = new Set(kinds);
+    if (next.has(k) && next.size > 1) next.delete(k);
+    else next.add(k);
+    setKinds(next);
+  };
   const [topic, setTopic] = useState(params.get('topic') ?? '');
-  const [themes, setThemes] = useState<string[]>(params.get('themes')?.split('|').filter(Boolean) ?? []);
+  const [themes, setThemes] = useState<string[]>(
+    params.get('themes')?.split('|').filter(Boolean) ?? [],
+  );
   const [theme, setTheme] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
   const [angles, setAngles] = useState<string[]>([]);
+  const [hookPlan, setHookPlan] = useState<{ plan: HookPlanItem[]; npc: string } | null>(null);
   const [angle, setAngle] = useState('');
   const [count, setCount] = useState(Number(params.get('count')) || 20);
   const [busy, setBusy] = useState(false);
@@ -54,30 +99,39 @@ export function BatchBuilder() {
     if (!npcId) setNpcId(npcs.data.npcs[0].id);
   }, [npcs.data, npcId]);
   useEffect(() => {
-    if (npc && (!pageId || !npc.pages.some((p) => p.id === pageId))) setPageId(npc.pages[0]?.id ?? null);
+    if (npc && (!pageId || !npc.pages.some((p) => p.id === pageId)))
+      setPageId(npc.pages[0]?.id ?? null);
   }, [npc, pageId]);
   const page = npc?.pages.find((p) => p.id === pageId) ?? null;
-  // Default the kind to the page's kind; NPC's standing themes start in the list.
-  useEffect(() => {
-    if (page) setKind((page.kind || 'mix') as CreationKind | 'mix');
-  }, [page?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (npc) setThemes((t) => Array.from(new Set([...t, ...npc.themes])));
   }, [npc?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const templates = useMemo(() => {
-    const all = kinds.data?.templates ?? [];
-    return all.filter((t) => (kind === 'mix' || !kind || t.kind === kind) && (showAll || t.fits));
-  }, [kinds.data, kind, showAll]);
+    const all = kindsData.data?.templates ?? [];
+    return all.filter((t) => kinds.has(t.kind) && (showAll || t.recommended));
+  }, [kindsData.data, kinds, showAll]);
   useEffect(() => {
-    setPicked(new Set(templates.filter((t) => t.fits).map((t) => t.id)));
+    setPicked(new Set(templates.filter((t) => t.recommended).map((t) => t.id)));
   }, [templates]);
 
   async function suggestAngles() {
     if (!topic.trim()) return;
     try {
-      const out = await sendJson<{ angles: string[] }>('/studio/angles', 'POST', { topic, count: Math.max(count, 12), page_id: pageId });
+      const out = await sendJson<{
+        angles: string[];
+        by: string;
+        hook_plan?: HookPlanItem[];
+        npc?: string;
+      }>('/studio/angles', 'POST', {
+        topic,
+        count: Math.max(count, 12),
+        page_id: pageId,
+      });
       setAngles(out.angles);
+      setHookPlan(
+        out.by === 'learned' && out.hook_plan ? { plan: out.hook_plan, npc: out.npc ?? '' } : null,
+      );
     } catch (err) {
       notify((err as Error).message, 'danger');
     }
@@ -90,14 +144,14 @@ export function BatchBuilder() {
   }, [topic]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const chosen = templates.filter((t) => picked.has(t.id));
-  const kindInfo = useMemo(() => kinds.data?.kinds ?? [], [kinds.data]);
+  const kindInfo = useMemo(() => kindsData.data?.kinds ?? [], [kindsData.data]);
   const typicalEach = useMemo(() => {
     if (!chosen.length) return 0.03;
     const costs = chosen.map((t) => kindInfo.find((k) => k.id === t.kind)?.typical_gbp ?? 0.06);
     return costs.reduce((a, b) => a + b, 0) / costs.length;
   }, [chosen, kindInfo]);
-  const cap = kinds.data?.reel_cap_gbp ?? 0.1;
-  const spend = kinds.data?.spend;
+  const cap = kindsData.data?.reel_cap_gbp ?? 0.1;
+  const spend = kindsData.data?.spend;
   const left = spend ? Math.max(0, spend.cap_gbp - spend.spent_gbp) : null;
 
   async function make() {
@@ -109,7 +163,7 @@ export function BatchBuilder() {
         count,
         topic,
         themes,
-        kind: kind === 'mix' ? null : kind,
+        kinds: Array.from(kinds),
         template_ids: chosen.map((t) => t.id),
         angles,
       });
@@ -128,8 +182,8 @@ export function BatchBuilder() {
         {npc ? <NpcAvatar look={npc.look} size={110} mood="happy" className="mx-auto" /> : null}
         <h1 className="mt-3 text-2xl font-bold">{done.reel_ids.length} videos on the way</h1>
         <p className="mt-2 text-sm text-fg-muted">
-          {npc ? `${npc.name} is` : 'The factory is'} making them one at a time so your computer stays
-          responsive. Typical cost {pence(done.estimate_gbp.typical_gbp)}, never more than{' '}
+          {npc ? `${npc.name} is` : 'The factory is'} making them one at a time so your computer
+          stays responsive. Typical cost {pence(done.estimate_gbp.typical_gbp)}, never more than{' '}
           {pence(done.estimate_gbp.most_gbp)}. They land in Reels as each one finishes.
         </p>
         <p className="mt-2 text-xs text-fg-subtle">
@@ -179,13 +233,17 @@ export function BatchBuilder() {
                     onClick={() => setNpcId(n.id)}
                     className={cn(
                       'flex items-center gap-2 rounded-2xl border px-3 py-2 text-left',
-                      n.id === npcId ? 'border-fg bg-white/8' : 'border-line hover:border-line-strong',
+                      n.id === npcId
+                        ? 'border-fg bg-white/8'
+                        : 'border-line hover:border-line-strong',
                     )}
                   >
                     <NpcAvatar look={n.look} size={40} />
                     <span>
                       <span className="block text-sm font-semibold">{n.name}</span>
-                      <span className="block text-[11px] text-fg-subtle">{n.pages.map((p) => p.handle).join(', ')}</span>
+                      <span className="block text-[11px] text-fg-subtle">
+                        {n.pages.map((p) => p.handle).join(', ')}
+                      </span>
                     </span>
                   </button>
                 ))}
@@ -202,19 +260,34 @@ export function BatchBuilder() {
               ) : null}
             </Step>
 
-            <Step n={2} title="What kind of video?">
+            <Step
+              n={2}
+              title="What kinds of video?"
+              hint="pick one, two or all three: same topic, every style"
+            >
               <div className="grid gap-3 sm:grid-cols-3">
                 {kindInfo.map((k) => (
                   <button
                     key={k.id}
                     type="button"
-                    onClick={() => setKind(k.id)}
+                    onClick={() => toggleKind(k.id)}
+                    aria-pressed={kinds.has(k.id)}
                     className={cn(
                       'group relative overflow-hidden rounded-2xl border bg-gradient-to-b p-4 text-left transition-colors',
                       KIND_STYLE[k.id].tint,
-                      kind === k.id ? `${KIND_STYLE[k.id].ring} ring-2 ring-white/30` : 'border-line hover:border-line-strong',
+                      kinds.has(k.id)
+                        ? `${KIND_STYLE[k.id].ring} ring-2 ring-white/30`
+                        : 'border-line opacity-55 hover:opacity-90',
                     )}
                   >
+                    <span
+                      className={cn(
+                        'absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-md border',
+                        kinds.has(k.id) ? 'border-fg bg-fg text-ink' : 'border-line-strong',
+                      )}
+                    >
+                      {kinds.has(k.id) ? <Check className="h-3.5 w-3.5" /> : null}
+                    </span>
                     <KindPreview kind={k.id} />
                     <div className="mt-3 flex items-center justify-between gap-2">
                       <span className="font-bold">{k.label}</span>
@@ -226,11 +299,21 @@ export function BatchBuilder() {
                 ))}
               </div>
               <div className="mt-2 flex items-center gap-3 text-xs text-fg-subtle">
-                <Chip on={kind === 'mix'} onClick={() => setKind('mix')}>
-                  <Shuffle className="h-3 w-3" /> Mix of all kinds
+                <Chip
+                  on={kinds.size === 3}
+                  onClick={() => setKinds(new Set(['text', 'animation', 'real']))}
+                >
+                  <Shuffle className="h-3 w-3" /> All three
                 </Chip>
-                {kind === 'real' ? <span>Moving footage is new: without a stock-footage key it uses moving pictures.</span> : null}
-                {kind === 'animation' ? <span>Today: cartoon-style pictures with camera moves. True character animation is not built yet.</span> : null}
+                <span>
+                  {npc ? `${npc.name} can make all three about the same topic. ` : ''}
+                  {kinds.has('real')
+                    ? 'Real-life uses bank clips, free Pexels footage (add the key in Settings) or moving pictures. '
+                    : ''}
+                  {kinds.has('animation')
+                    ? 'Animation is cartoon-style pictures with camera moves for now.'
+                    : ''}
+                </span>
               </div>
             </Step>
 
@@ -242,7 +325,13 @@ export function BatchBuilder() {
                 className={cn(inputClass, 'text-base')}
               />
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {(TOPIC_IDEAS[page?.niche ?? ''] ?? ['the thing everyone gets wrong', 'beginner mistakes', 'underrated picks']).map((t) => (
+                {(
+                  TOPIC_IDEAS[page?.niche ?? ''] ?? [
+                    'the thing everyone gets wrong',
+                    'beginner mistakes',
+                    'underrated picks',
+                  ]
+                ).map((t) => (
                   <Chip key={t} on={topic === t} onClick={() => setTopic(t)}>
                     {t}
                   </Chip>
@@ -250,13 +339,26 @@ export function BatchBuilder() {
               </div>
             </Step>
 
-            <Step n={4} title="Put these in every video" hint="optional: recurring themes, phrases, characters, colours">
+            <Step
+              n={4}
+              title="Put these in every video"
+              hint="optional: recurring themes, phrases, characters, colours"
+            >
               <div className="flex flex-wrap items-center gap-1.5">
                 {themes.map((t) => (
-                  <span key={t} className="inline-flex items-center gap-1 rounded-full border border-signal/40 bg-signal/10 px-2.5 py-1 text-xs text-signal">
+                  <span
+                    key={t}
+                    className="inline-flex items-center gap-1 rounded-full border border-signal/40 bg-signal/10 px-2.5 py-1 text-xs text-signal"
+                  >
                     {t}
-                    {npc?.themes.includes(t) ? <span className="text-signal/60">· {npc.name}&apos;s brain</span> : null}
-                    <button type="button" onClick={() => setThemes(themes.filter((x) => x !== t))} aria-label={`Remove ${t}`}>
+                    {npc?.themes.includes(t) ? (
+                      <span className="text-signal/60">· {npc.name}&apos;s brain</span>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setThemes(themes.filter((x) => x !== t))}
+                      aria-label={`Remove ${t}`}
+                    >
                       <X className="h-3 w-3" />
                     </button>
                   </span>
@@ -269,7 +371,12 @@ export function BatchBuilder() {
                     setTheme('');
                   }}
                 >
-                  <input value={theme} onChange={(e) => setTheme(e.target.value)} placeholder="Type one and press Enter" className={cn(inputClass, 'min-w-48 py-1.5')} />
+                  <input
+                    value={theme}
+                    onChange={(e) => setTheme(e.target.value)}
+                    placeholder="Type one and press Enter"
+                    className={cn(inputClass, 'min-w-48 py-1.5')}
+                  />
                 </form>
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -290,68 +397,121 @@ export function BatchBuilder() {
                 </button>
               }
             >
-              {!kinds.data ? <Skeleton className="h-32" /> : null}
-              {kinds.data && !templates.length ? (
-                <Notice>No formats of this kind fit this page yet. Try “Show formats made for other pages too”, or another kind.</Notice>
+              {!kindsData.data ? <Skeleton className="h-32" /> : null}
+              {kindsData.data && !templates.length ? (
+                <Notice>
+                  No formats of this kind fit this page yet. Try “Show formats made for other pages
+                  too”, or another kind.
+                </Notice>
               ) : null}
-              <div className="grid gap-2 sm:grid-cols-2">
-                {templates.map((t) => {
-                  const on = picked.has(t.id);
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        const next = new Set(picked);
-                        if (on) next.delete(t.id);
-                        else next.add(t.id);
-                        setPicked(next);
-                      }}
-                      className={cn('rounded-2xl border p-3 text-left transition-colors', on ? 'border-fg/70 bg-white/6' : 'border-line opacity-70 hover:opacity-100')}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-sm font-semibold leading-snug">{t.name}</span>
-                        <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-md border', on ? 'border-fg bg-fg text-ink' : 'border-line-strong')}>
-                          {on ? <Check className="h-3.5 w-3.5" /> : null}
-                        </span>
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-xs text-fg-muted">{t.summary}</p>
-                      <div className="mt-1.5 flex flex-wrap gap-1 text-[10px] text-fg-subtle">
-                        <span className={cn('rounded-full border px-1.5', KIND_STYLE[t.kind].ring)}>{t.kind === 'real' ? 'real-life' : t.kind}</span>
-                        <span>{t.beats} beats</span>
-                        <span>
-                          {t.seconds[0]}-{t.seconds[1]}s
-                        </span>
-                        {t.niche ? <span>for {t.niche} pages</span> : <span>any page</span>}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              {(['text', 'animation', 'real'] as const)
+                .filter((k) => templates.some((t) => t.kind === k))
+                .map((k) => (
+                  <div key={k} className="mb-3">
+                    <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
+                      {{ text: 'Text formats', animation: 'Animation', real: 'Real-life video' }[k]}
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {templates
+                        .filter((t) => t.kind === k)
+                        .map((t) => {
+                          const on = picked.has(t.id);
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => {
+                                const next = new Set(picked);
+                                if (on) next.delete(t.id);
+                                else next.add(t.id);
+                                setPicked(next);
+                              }}
+                              className={cn(
+                                'rounded-2xl border p-3 text-left transition-colors',
+                                on
+                                  ? 'border-fg/70 bg-white/6'
+                                  : 'border-line opacity-70 hover:opacity-100',
+                              )}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-sm font-semibold leading-snug">{t.name}</span>
+                                <span
+                                  className={cn(
+                                    'flex h-5 w-5 shrink-0 items-center justify-center rounded-md border',
+                                    on ? 'border-fg bg-fg text-ink' : 'border-line-strong',
+                                  )}
+                                >
+                                  {on ? <Check className="h-3.5 w-3.5" /> : null}
+                                </span>
+                              </div>
+                              <p className="mt-1 line-clamp-2 text-xs text-fg-muted">{t.summary}</p>
+                              <div className="mt-1.5 flex flex-wrap gap-1 text-[10px] text-fg-subtle">
+                                <span
+                                  className={cn(
+                                    'rounded-full border px-1.5',
+                                    KIND_STYLE[t.kind].ring,
+                                  )}
+                                >
+                                  {t.kind === 'real' ? 'real-life' : t.kind}
+                                </span>
+                                <span>{t.beats} beats</span>
+                                <span>
+                                  {t.seconds[0]}-{t.seconds[1]}s
+                                </span>
+                                {t.niche ? <span>for {t.niche} pages</span> : <span>any page</span>}
+                              </div>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                ))}
             </Step>
 
             <Step
               n={6}
               title="Angles, so no two videos feel the same"
               hint={
-                <button type="button" onClick={suggestAngles} className="inline-flex items-center gap-1 underline">
+                <button
+                  type="button"
+                  onClick={suggestAngles}
+                  className="inline-flex items-center gap-1 underline"
+                >
                   <RefreshCw className="h-3 w-3" /> new ideas
                 </button>
               }
             >
+              {hookPlan ? (
+                <div className="mb-3 rounded-xl border border-accent/30 bg-accent/5 p-3">
+                  <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-accent">
+                    <GraduationCap className="h-3.5 w-3.5" /> Learned: how{' '}
+                    {hookPlan.npc || 'the NPC'} will open these videos
+                  </div>
+                  <HookPlanBar plan={hookPlan.plan} />
+                </div>
+              ) : null}
               {angles.length ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {angles.map((a) => (
-                    <span key={a} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs">
+                  {angles.map((a, i) => (
+                    <span
+                      key={`${a}-${i}`}
+                      className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs"
+                    >
                       {a}
-                      <button type="button" onClick={() => setAngles(angles.filter((x) => x !== a))} aria-label={`Remove ${a}`}>
+                      <button
+                        type="button"
+                        onClick={() => setAngles(angles.filter((x) => x !== a))}
+                        aria-label={`Remove ${a}`}
+                      >
                         <X className="h-3 w-3 text-fg-subtle" />
                       </button>
                     </span>
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-fg-muted">Type a topic and angle ideas appear here. Each video gets a different one.</p>
+                <p className="text-sm text-fg-muted">
+                  Type a topic and angle ideas appear here. Each video gets a different one.
+                </p>
               )}
               <form
                 className="mt-2"
@@ -361,13 +521,25 @@ export function BatchBuilder() {
                   setAngle('');
                 }}
               >
-                <input value={angle} onChange={(e) => setAngle(e.target.value)} placeholder="Add your own angle and press Enter" className={cn(inputClass, 'py-1.5')} />
+                <input
+                  value={angle}
+                  onChange={(e) => setAngle(e.target.value)}
+                  placeholder="Add your own angle and press Enter"
+                  className={cn(inputClass, 'py-1.5')}
+                />
               </form>
             </Step>
 
             <Step n={7} title="How many?">
               <div className="flex flex-wrap items-center gap-3">
-                <input type="range" min={1} max={100} value={count} onChange={(e) => setCount(Number(e.target.value))} className="w-56 accent-[var(--color-accent)]" />
+                <input
+                  type="range"
+                  min={1}
+                  max={100}
+                  value={count}
+                  onChange={(e) => setCount(Number(e.target.value))}
+                  className="w-56 accent-[var(--color-accent)]"
+                />
                 <span className="w-12 text-2xl font-bold tabular-nums">{count}</span>
                 {PRESETS.map((p) => (
                   <Chip key={p} on={count === p} onClick={() => setCount(p)}>
@@ -376,8 +548,10 @@ export function BatchBuilder() {
                 ))}
               </div>
               <p className="mt-2 text-xs text-fg-subtle">
-                They&apos;re made one at a time (about a minute each on your computer), so a batch of {count} takes roughly{' '}
-                {count < 60 ? `${count} minutes` : `${Math.round(count / 60)} hours`}. Each reel is hard-limited to {pence(cap)}.
+                They&apos;re made one at a time (about a minute each on your computer), so a batch
+                of {count} takes roughly{' '}
+                {count < 60 ? `${count} minutes` : `${Math.round(count / 60)} hours`}. Each reel is
+                hard-limited to {pence(cap)}.
               </p>
             </Step>
           </div>
@@ -385,7 +559,9 @@ export function BatchBuilder() {
           <div className="lg:sticky lg:top-6 lg:self-start">
             <Card className="space-y-4">
               <div className="flex items-center gap-3">
-                {npc ? <NpcAvatar look={npc.look} size={56} mood={busy ? 'thinking' : 'idle'} /> : null}
+                {npc ? (
+                  <NpcAvatar look={npc.look} size={56} mood={busy ? 'thinking' : 'idle'} />
+                ) : null}
                 <div className="text-sm">
                   <div className="font-semibold">{npc?.name ?? 'The factory'} will make</div>
                   <div className="text-fg-muted">{page?.handle ?? 'pick a page'}</div>
@@ -393,16 +569,26 @@ export function BatchBuilder() {
               </div>
               <p className="text-sm leading-relaxed">
                 <b className="text-lg">{count}</b>{' '}
-                {kind && kind !== 'mix' ? { text: 'text-format', animation: 'animated', real: 'real-life' }[kind] : 'mixed'} videos
+                {kinds.size === 3
+                  ? 'mixed (text, animated and real-life)'
+                  : Array.from(kinds)
+                      .map(
+                        (k) =>
+                          ({ text: 'text-format', animation: 'animated', real: 'real-life' })[k],
+                      )
+                      .join(' + ')}{' '}
+                videos
                 {topic ? (
                   <>
-                    {' '}about <b>{topic}</b>
+                    {' '}
+                    about <b>{topic}</b>
                   </>
                 ) : null}
                 , spread over <b>{chosen.length}</b> format{chosen.length === 1 ? '' : 's'}
                 {angles.length ? (
                   <>
-                    {' '}and <b>{angles.length}</b> angles
+                    {' '}
+                    and <b>{angles.length}</b> angles
                   </>
                 ) : null}
                 .
@@ -415,7 +601,9 @@ export function BatchBuilder() {
               <div className="rounded-2xl border border-line p-3 text-sm">
                 <div className="flex justify-between">
                   <span className="text-fg-muted">Typical cost</span>
-                  <b className="tabular-nums">{pence(Math.min(count * typicalEach, count * cap))}</b>
+                  <b className="tabular-nums">
+                    {pence(Math.min(count * typicalEach, count * cap))}
+                  </b>
                 </div>
                 <div className="flex justify-between text-xs text-fg-subtle">
                   <span>Never more than</span>
@@ -428,7 +616,9 @@ export function BatchBuilder() {
                   </div>
                 ) : null}
               </div>
-              {spend?.paused ? <Notice tone="danger">Everything is paused (control panel).</Notice> : null}
+              {spend?.paused ? (
+                <Notice tone="danger">Everything is paused (control panel).</Notice>
+              ) : null}
               <Button
                 variant="accent"
                 size="lg"
@@ -436,10 +626,16 @@ export function BatchBuilder() {
                 onClick={make}
                 disabled={busy || !pageId || !topic.trim() || !chosen.length || spend?.paused}
               >
-                {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Clapperboard className="h-5 w-5" />}
+                {busy ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Clapperboard className="h-5 w-5" />
+                )}
                 Make {count} videos
               </Button>
-              {!topic.trim() ? <p className="text-center text-xs text-fg-subtle">Add a topic to start.</p> : null}
+              {!topic.trim() ? (
+                <p className="text-center text-xs text-fg-subtle">Add a topic to start.</p>
+              ) : null}
               <p className="text-center text-[11px] text-fg-subtle">
                 <Sparkles className="mr-1 inline h-3 w-3" />
                 Or just tell the NPC in chat: “make 20 videos about…”
@@ -452,12 +648,24 @@ export function BatchBuilder() {
   );
 }
 
-function Step({ n, title, hint, children }: { n: number; title: string; hint?: React.ReactNode; children: React.ReactNode }) {
+function Step({
+  n,
+  title,
+  hint,
+  children,
+}: {
+  n: number;
+  title: string;
+  hint?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <Card>
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 className="flex items-center gap-2 font-semibold">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-xs font-bold">{n}</span>
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-xs font-bold">
+            {n}
+          </span>
           {title}
         </h2>
         {hint ? <span className="text-xs text-fg-subtle">{hint}</span> : null}
@@ -467,14 +675,24 @@ function Step({ n, title, hint, children }: { n: number; title: string; hint?: R
   );
 }
 
-function Chip({ on, onClick, children }: { on?: boolean; onClick: () => void; children: React.ReactNode }) {
+function Chip({
+  on,
+  onClick,
+  children,
+}: {
+  on?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
         'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium',
-        on ? 'border-fg bg-fg text-ink' : 'border-line text-fg-muted hover:border-line-strong hover:text-fg',
+        on
+          ? 'border-fg bg-fg text-ink'
+          : 'border-line text-fg-muted hover:border-line-strong hover:text-fg',
       )}
     >
       {children}
@@ -499,7 +717,9 @@ function KindPreview({ kind }: { kind: CreationKind }) {
           <div className="absolute left-1/2 top-2 h-2 w-2 -translate-x-1/2 rounded-full bg-amber-200 shadow-[0_0_14px_6px_rgba(253,230,138,0.4)]" />
           <div className="absolute left-1/2 top-9 h-7 w-7 -translate-x-1/2 rounded-full border-2 border-black/70 bg-[#f6dcc4]" />
           <div className="absolute left-1/2 top-[3.6rem] h-8 w-5 -translate-x-1/2 rounded-t-lg border-2 border-black/70 bg-blue-600" />
-          <div className="absolute inset-x-1 bottom-2 text-center text-[7px] font-black text-white">fall asleep</div>
+          <div className="absolute inset-x-1 bottom-2 text-center text-[7px] font-black text-white">
+            fall asleep
+          </div>
         </div>
       ) : null}
       {kind === 'real' ? (
@@ -507,7 +727,9 @@ function KindPreview({ kind }: { kind: CreationKind }) {
           <div className="absolute left-1/2 top-1/2 h-10 w-10 -translate-x-1/2 -translate-y-1/3 rounded-full border-[3px] border-[#1d2a6b] bg-white">
             <div className="absolute inset-1.5 rounded-full bg-[#c9772f]" />
           </div>
-          <div className="absolute inset-x-0 top-3 text-center font-serif text-[7px] italic text-black/70">how to make</div>
+          <div className="absolute inset-x-0 top-3 text-center font-serif text-[7px] italic text-black/70">
+            how to make
+          </div>
         </div>
       ) : null}
     </div>

@@ -7,6 +7,7 @@ import {
   Clapperboard,
   Film,
   Gauge,
+  GraduationCap,
   Heart,
   LayoutTemplate,
   Map as MapIcon,
@@ -35,6 +36,7 @@ const GROUPS: { title?: string; items: Item[] }[] = [
     items: [
       { href: '/eyes', label: 'Eyes', icon: Eye },
       { href: '/ears', label: 'Ears', icon: Ear },
+      { href: '/learn', label: 'Learning', icon: GraduationCap, badge: 'new' },
     ],
   },
   {

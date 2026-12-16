@@ -19,7 +19,7 @@ from collections import Counter
 from typing import Any
 
 from content_lab_factory.db import Database, dumps, now_iso
-from content_lab_factory.pilot.pages import MIX, KITCHEN_DNA, PageError, PageStore
+from content_lab_factory.pilot.pages import KITCHEN_DNA, MIX, PageError, PageStore
 from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.studio.formats import KINDS, template_kind
 
@@ -319,6 +319,7 @@ class NpcStore:
             "demo": bool(self.db.get_setting(f"demo_page:{page_id}")),
             "test": bool(page.get("test_page")),
             "kind": self.db.get_setting(f"page_kind:{page_id}") or "",
+            "kinds": self.kinds_for(page_id),
             "stats": self.page_stats(page_id),
         }
 
@@ -470,17 +471,29 @@ class NpcStore:
         return brain
 
     # ---- making videos ---------------------------------------------------------------------
-    def templates_for(self, page_id: str | None, kind: str | None) -> list[dict[str, Any]]:
+    def templates_for(
+        self, page_id: str | None, kind: str | list[str] | None
+    ) -> list[dict[str, Any]]:
+        """Formats for a page, for one kind, several kinds, or all three (None).
+
+        Per kind: the page's own-niche formats of that kind, else the ones made for any page,
+        so every NPC can make text, animation and real-life reels about the same topic."""
+
         niche = self.pages.niche_of(page_id) if page_id else None
         rows = [t for t in self.templates.list(status="active")]
         for t in rows:
             t["kind"] = template_kind(self.db, t)
-        if kind in KINDS:
-            rows = [t for t in rows if t["kind"] == kind]
-        if niche:
-            own = [t for t in rows if (t["spec"] or {}).get("niche") == niche]
-            rows = own or [t for t in rows if not (t["spec"] or {}).get("niche")] or rows
-        return rows
+        wanted = [kind] if isinstance(kind, str) else list(kind or KINDS)
+        wanted = [k for k in wanted if k in KINDS] or list(KINDS)
+        out: list[dict[str, Any]] = []
+        for k in wanted:
+            of_kind = [t for t in rows if t["kind"] == k]
+            own = [t for t in of_kind if (t["spec"] or {}).get("niche") == niche] if niche else []
+            out += own or [t for t in of_kind if not (t["spec"] or {}).get("niche")]
+        return out
+
+    def kinds_for(self, page_id: str) -> dict[str, int]:
+        return {k: len(self.templates_for(page_id, k)) for k in KINDS}
 
     def make(
         self,
@@ -489,7 +502,7 @@ class NpcStore:
         count: int,
         topic: str,
         themes: list[str] | None = None,
-        kind: str | None = None,
+        kind: str | list[str] | None = None,
         template_ids: list[str] | None = None,
         angles: list[str] | None = None,
         npc_id: str | None = None,
@@ -518,9 +531,15 @@ class NpcStore:
         ids = [t["id"] for t in chosen]
         scores = self.brain(npc_id)["template_scores"] if npc_id else {}
         plan = split_count(count, ids, scores)
-        all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()] or suggest_angles(
-            topic, count, self.pages.niche_of(page_id)
-        )
+        all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()]
+        if not all_angles:
+            all_angles = suggest_angles(topic, count, self.pages.niche_of(page_id))
+            shares = self.brain(npc_id).get("hook_shares") if npc_id else None
+            if shares and topic:
+                # learned hook shapes: each video opens with one (see hookdrop.next_shapes)
+                from content_lab_factory.studio.hookdrop import next_shapes, shaped_angles
+
+                all_angles = shaped_angles(topic, next_shapes(shares, count), all_angles, seed=now_iso())
         queued: list[str] = []
         supports_brief = "brief" in inspect.signature(self.line.queue).parameters
         offset = 0
@@ -531,7 +550,7 @@ class NpcStore:
                 brief = {
                     "topic": topic,
                     "themes": themes,
-                    "kind": kind or template_kind(self.db, self.templates.require(template_id)),
+                    "kind": template_kind(self.db, self.templates.require(template_id)),
                     "angles": mine,
                 }
                 if supports_brief:
@@ -670,7 +689,7 @@ class NpcStore:
         self.db.set_setting(f"page_kind:{page_id}", kind)
         self.db.set_setting(f"demo_page:{page_id}", True)
         self.db.set_setting(f"test_page:{page_id}", True)
-        self.pages._write_dna(page_id, dna | {"_source": "written by hand for the NPC demo"}, "approved")  # noqa: SLF001
+        self.pages._write_dna(page_id, dna | {"_source": "written by hand for the NPC demo"}, "approved")
         self.pages.update(page_id, template_id=MIX)
         return page_id
 
@@ -687,7 +706,7 @@ class NpcStore:
         if not about:
             raise NpcError("tell me what the page is about first")
         kind = _kind_from_answer(answers.get("kind", ""))
-        niche = "cooking" if re.search(r"cook|recipe|food|kitchen|meal", about, re.I) else _slug(about)
+        niche = "cooking" if re.search(r"cook|recipe|food|kitchen|meal", about, re.IGNORECASE) else _slug(about)
         page = self.pages.create(handle, "instagram", daily_target=_int(answers.get("volume"), 3))
         page_id = page["id"]
         self.db.set_setting(f"page_niche:{page_id}", niche)
@@ -711,7 +730,7 @@ class NpcStore:
             "open_questions": [] if let_ai_decide else ["Mahi wants to confirm formats before mass runs."],
             "_source": "from the NPC setup interview",
         }
-        self.pages._write_dna(page_id, dna, "approved")  # noqa: SLF001
+        self.pages._write_dna(page_id, dna, "approved")
         self.pages.update(page_id, template_id=MIX)
         brain = {
             "answers": {k: v for k, v in answers.items() if v},

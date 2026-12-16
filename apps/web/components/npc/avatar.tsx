@@ -65,7 +65,9 @@ export function NpcAvatar({
           <path d="M18 56 C18 30 34 20 50 20 C66 20 82 30 82 56 L82 88 L74 82 L66 88 L58 82 L50 88 L42 82 L34 88 L26 82 L18 88 Z" />
         );
       default:
-        return <path d="M50 18 C72 18 84 34 84 56 C84 78 70 92 50 92 C30 92 16 78 16 56 C16 34 28 18 50 18 Z" />;
+        return (
+          <path d="M50 18 C72 18 84 34 84 56 C84 78 70 92 50 92 C30 92 16 78 16 56 C16 34 28 18 50 18 Z" />
+        );
     }
   })();
 
@@ -95,7 +97,13 @@ export function NpcAvatar({
     return (
       <g transform={`translate(${glance} 0)`}>
         <ellipse cx={x} cy={eyeY} rx={r} ry={r * open} fill="#fff" />
-        <ellipse cx={x + glance * 0.25} cy={eyeY + 0.5} rx={r * 0.55} ry={r * 0.55 * open} fill="#16121f" />
+        <ellipse
+          cx={x + glance * 0.25}
+          cy={eyeY + 0.5}
+          rx={r * 0.55}
+          ry={r * 0.55 * open}
+          fill="#16121f"
+        />
       </g>
     );
   };
@@ -142,7 +150,13 @@ export function NpcAvatar({
         {mouthH > 0 ? (
           <ellipse cx="50" cy="66" rx="6" ry={mouthH / 2} fill="#16121f" />
         ) : (
-          <path d="M44 65 Q50 70 56 65" stroke="#16121f" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+          <path
+            d="M44 65 Q50 70 56 65"
+            stroke="#16121f"
+            strokeWidth="2.6"
+            fill="none"
+            strokeLinecap="round"
+          />
         )}
         <Accessory kind={look.accessory} dark={dark} />
       </svg>

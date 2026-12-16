@@ -33,6 +33,7 @@ export interface NpcPage {
   demo: boolean;
   test: boolean;
   kind: CreationKind | '';
+  kinds: Record<CreationKind, number>;
   stats: PageStats;
 }
 
@@ -44,7 +45,8 @@ export interface Proposal {
   topic: string;
   themes: string[];
   kind: CreationKind | '';
-  templates: { id: string; name: string }[];
+  templates: { id: string; name: string; kind?: CreationKind }[];
+  kinds?: CreationKind[];
   angles: string[];
   status: 'proposed' | 'made';
   reel_ids?: string[];
@@ -90,6 +92,70 @@ export interface NpcBrain {
   template_scores: Record<string, number>;
   last_learned_at?: string;
   learn_count?: number;
+  last_report?: LearnReport | null;
+  hook_shares?: Record<string, number>;
+}
+
+export interface HookPlanItem {
+  id: string;
+  label: string;
+  count: number;
+  why: 'proven' | 'explore';
+}
+
+export interface LearnReport {
+  at: string;
+  studied: {
+    videos: number;
+    results: number;
+    new_hooks: number;
+    hooks_total: number;
+    eyes_new: number;
+  };
+  learned: string[];
+  next_count: number;
+  hook_plan: HookPlanItem[];
+  hook_moves: { label: string; before: number; after: number }[];
+  top_shapes: { id: string; label: string; pct: number; examples: string[] }[];
+  formats: { id: string; name: string; before: number; after: number }[];
+  formats_changed: boolean;
+  how_applied: string[];
+}
+
+export interface HookDigest {
+  total: number;
+  new: number;
+  pasted: number;
+  screenshots: number;
+  top_shapes: { id: string; label: string; pct: number; examples: string[] }[];
+  moves: { id: string; label: string; before: number; after: number }[];
+  next: { count: number; shapes: HookPlanItem[] };
+  findings: string[];
+  avg_words: number | null;
+}
+
+export interface LearningResponse {
+  npcs: {
+    id: string;
+    name: string;
+    look: NpcLook;
+    niches: string[];
+    report: LearnReport | null;
+    learn_count: number;
+  }[];
+  hooks: HookDigest;
+  modes: { id: string; label: string; status: string; what: string }[];
+  shapes: { id: string; label: string }[];
+}
+
+export interface HookDropResult {
+  drop_id: string;
+  added: number;
+  duplicates: number;
+  niche: string;
+  shapes: { id: string; label: string; count: number }[];
+  read_by: 'ai' | 'rules';
+  reports: { npc_id: string; name: string; report: LearnReport }[];
 }
 
 export interface NpcReel {
@@ -121,6 +187,14 @@ export interface NpcSummary {
   lessons: number;
   themes: string[];
   last_learned_at: string | null;
+  making?: {
+    id: string;
+    hook: string | null;
+    status: string;
+    has_video: boolean;
+    kind: CreationKind;
+  }[];
+  watching?: { id: string; hook: string; has_file: boolean }[];
 }
 
 export interface NpcDetail extends NpcSummary {
@@ -146,6 +220,7 @@ export interface StudioTemplate {
   kind: CreationKind;
   niche: string;
   fits: boolean;
+  recommended: boolean;
   look: string;
   beats: number;
   seconds: [number, number];
@@ -171,7 +246,11 @@ export interface BatchResult {
 
 export const KIND_STYLE: Record<CreationKind, { tint: string; ring: string; emoji: string }> = {
   text: { tint: 'from-sky-400/20 to-sky-400/0', ring: 'border-sky-300/50', emoji: 'Aa' },
-  animation: { tint: 'from-violet-400/25 to-violet-400/0', ring: 'border-violet-300/50', emoji: '✦' },
+  animation: {
+    tint: 'from-violet-400/25 to-violet-400/0',
+    ring: 'border-violet-300/50',
+    emoji: '✦',
+  },
   real: { tint: 'from-amber-400/20 to-amber-400/0', ring: 'border-amber-300/50', emoji: '▶' },
 };
 

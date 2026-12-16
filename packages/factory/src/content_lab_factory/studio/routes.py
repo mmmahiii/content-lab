@@ -11,6 +11,8 @@ from content_lab_factory.pilot.pages import PageError
 from content_lab_factory.spend import SpendBlocked
 from content_lab_factory.studio.chat import NpcBrain
 from content_lab_factory.studio.formats import KINDS, ensure_demo_templates, template_kind
+from content_lab_factory.studio.hookdrop import SHAPES as HOOK_SHAPES
+from content_lab_factory.studio.hookdrop import HookDrop, next_shapes, shaped_angles
 from content_lab_factory.studio.npcs import (
     ACCESSORIES,
     EYES,
@@ -65,9 +67,40 @@ def _npc_or_404(npc_id: str) -> dict[str, Any]:
     return npc
 
 
+def _watching(store: NpcStore, niches: set[str], limit: int = 2) -> list[dict[str, Any]]:
+    """What an NPC is "watching": the latest reels the Eyes read in its niche (else any)."""
+
+    import json
+
+    rows = store.db.all(
+        "SELECT id, file, reading, status FROM sightings WHERE status = 'read'"
+        " ORDER BY created_at DESC LIMIT 60"
+    )
+    def niche_of(r: dict[str, Any]) -> str:
+        reading = r["reading"] if isinstance(r["reading"], dict) else json.loads(r["reading"] or "{}")
+        r["_reading"] = reading
+        return str(reading.get("niche") or "").lower()
+
+    mine = [r for r in rows if any(n and n in niche_of(r) for n in niches)]
+    picked = (mine or rows)[:limit]
+    return [
+        {
+            "id": r["id"],
+            "hook": (r.get("_reading") or {}).get("hook_text") or "",
+            "has_file": bool(r.get("file")),
+        }
+        for r in picked
+    ]
+
+
 def _summary(npc: dict[str, Any]) -> dict[str, Any]:
     store = _store()
     pages = [p for p in (store.page_card(pid) for pid in npc["page_ids"]) if p]
+    reels = store.recent_reels(npc["page_ids"], limit=3)
+    kinds = {}
+    for r in reels:
+        row = store.templates.get(r["template_id"])
+        kinds[r["id"]] = template_kind(store.db, row) if row else "real"
     last = store.messages(npc["id"], limit=1)
     brain = store.brain(npc["id"])
     return {
@@ -78,6 +111,17 @@ def _summary(npc: dict[str, Any]) -> dict[str, Any]:
         "lessons": len(brain["lessons"]),
         "themes": brain["themes"],
         "last_learned_at": brain.get("last_learned_at"),
+        "making": [
+            {
+                "id": r["id"],
+                "hook": r["hook"],
+                "status": r["status"],
+                "has_video": r["has_video"],
+                "kind": kinds.get(r["id"], "real"),
+            }
+            for r in reels
+        ],
+        "watching": _watching(store, {str(p["niche"] or "") for p in pages}),
     }
 
 
@@ -165,6 +209,7 @@ class MakeIn(BaseModel):
     topic: str = Field(default="", max_length=200)
     themes: list[str] = Field(default_factory=list, max_length=12)
     kind: str | None = None
+    kinds: list[str] = Field(default_factory=list, max_length=3)
     template_ids: list[str] = Field(default_factory=list, max_length=30)
     angles: list[str] = Field(default_factory=list, max_length=60)
     message_id: int | None = None
@@ -178,7 +223,7 @@ def _make(body: MakeIn, npc_id: str | None) -> dict[str, Any]:
             count=body.count,
             topic=body.topic,
             themes=body.themes,
-            kind=body.kind if body.kind in KINDS else None,
+            kind=[k for k in body.kinds if k in KINDS] or (body.kind if body.kind in KINDS else None),
             template_ids=body.template_ids or None,
             angles=body.angles or None,
             npc_id=npc_id,
@@ -230,6 +275,7 @@ def kinds(page_id: str | None = None) -> dict[str, Any]:
     store = _store()
     f_templates = store.templates.list(status="active")
     niche = store.pages.niche_of(page_id) if page_id else None
+    recommended = {t["id"] for t in store.templates_for(page_id, None)} if page_id else set()
     out = []
     for t in f_templates:
         spec = t["spec"] or {}
@@ -242,6 +288,7 @@ def kinds(page_id: str | None = None) -> dict[str, Any]:
                 "kind": template_kind(store.db, t),
                 "niche": t_niche,
                 "fits": (not niche) or t_niche in ("", niche),
+                "recommended": t["id"] in recommended,
                 "look": (spec.get("text") or {}).get("look", ""),
                 "beats": len(spec.get("beats") or []),
                 "seconds": [spec.get("min_seconds"), spec.get("max_seconds")],
@@ -265,8 +312,20 @@ class AnglesIn(BaseModel):
 
 @router.post("/studio/angles")
 def angles(body: AnglesIn) -> dict[str, Any]:
-    niche = _store().pages.niche_of(body.page_id) if body.page_id else None
-    return {"angles": suggest_angles(body.topic, body.count, niche), "by": "built-in"}
+    store = _store()
+    niche = store.pages.niche_of(body.page_id) if body.page_id else None
+    base = suggest_angles(body.topic, body.count, niche)
+    owner = store.owner_of(body.page_id) if body.page_id else None
+    shares = store.brain(owner["id"]).get("hook_shares") if owner else None
+    if shares:
+        plan = next_shapes(shares, body.count)
+        return {
+            "angles": shaped_angles(body.topic, plan, base, seed=body.topic),
+            "by": "learned",
+            "hook_plan": plan,
+            "npc": owner["name"],
+        }
+    return {"angles": base, "by": "built-in"}
 
 
 @router.get("/setup/next")
@@ -337,3 +396,83 @@ def ears() -> dict[str, Any]:
         "tracks": [{"id": t["id"], "title": t["title"]} for t in tracks],
         "decisions": decisions,
     }
+
+
+# ---- learning at volume: hook drops ---------------------------------------------------------
+class HooksIn(BaseModel):
+    text: str = Field(max_length=200_000)
+    niche: str = Field(default="", max_length=40)
+    npc_id: str | None = None
+    learn: bool = True
+
+
+def _npc_niches(store: NpcStore, npc: dict[str, Any]) -> list[str]:
+    return [n for n in (store.pages.niche_of(p) for p in npc["page_ids"]) if n]
+
+
+@router.post("/eyes/hooks")
+def drop_hooks(body: HooksIn) -> dict[str, Any]:
+    """Paste a pile of hooks (one per line). Free: they are sorted by shape straight away,
+    and the NPCs they're for learn from them at once."""
+
+    store, brain = studio()
+    from content_lab_factory import server
+
+    niche = body.niche.strip().lower()
+    if body.npc_id and not niche:
+        npc = _npc_or_404(body.npc_id)
+        niches = _npc_niches(store, npc)
+        niche = niches[0] if niches else ""
+    result = HookDrop(store.db, server.factory().writer).drop(body.text, niche=niche)
+    if not result["added"]:
+        result["reports"] = []
+        return result
+    reports = []
+    if body.learn:
+        for npc in store.list():
+            if body.npc_id and npc["id"] != body.npc_id:
+                continue
+            mine = _npc_niches(store, npc)
+            if niche and not body.npc_id and not any(niche in m or m in niche for m in mine):
+                continue
+            out = brain.learn(npc["id"])
+            reports.append({"npc_id": npc["id"], "name": npc["name"], "report": out["report"]})
+    result["reports"] = reports
+    return result
+
+
+@router.get("/studio/learning")
+def learning(npc_id: str | None = None) -> dict[str, Any]:
+    """Hook stats plus each NPC's latest "what i learned, what changes" report."""
+
+    store = _store()
+    npcs = [_npc_or_404(npc_id)] if npc_id else store.list()
+    out = []
+    for npc in npcs:
+        b = store.brain(npc["id"])
+        out.append(
+            {
+                "id": npc["id"],
+                "name": npc["name"],
+                "look": npc["look"],
+                "niches": _npc_niches(store, npc),
+                "report": b.get("last_report"),
+                "learn_count": b.get("learn_count", 0),
+            }
+        )
+    drop = HookDrop(store.db)
+    return {
+        "npcs": out,
+        "hooks": drop.digest(None),
+        "modes": MODES,
+        "shapes": [{"id": k, "label": v["label"]} for k, v in HOOK_SHAPES.items()],
+    }
+
+
+MODES = [
+    {"id": "exploit", "label": "Exploit", "status": "works", "what": "About 70% of videos copy the shapes and formats that are proven to work (from your approvals, results and the Eyes)."},
+    {"id": "explore", "label": "Explore", "status": "works", "what": "About 30% try shapes and formats that aren't proven yet, so the page doesn't get stuck."},
+    {"id": "mutation", "label": "Mutation", "status": "not built", "what": "Take a winning video and make small changes (new hook, new ending, new colour) to find an even better version."},
+    {"id": "chaos", "label": "Chaos", "status": "not built", "what": "A small slice of deliberately weird videos: odd formats and mash-ups no one is making yet, to find the next big shape."},
+    {"id": "remix", "label": "Remix across NPCs", "status": "not built", "what": "NPCs swap what works: a hook shape winning on the cooking page gets tried on the Marvel page."},
+]

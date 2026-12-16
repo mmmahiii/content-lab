@@ -119,3 +119,63 @@
     }
   }
 }
+
+/* The NPC hive: vertical hexagonal prisms that rise when hovered. */
+@property --hex-h {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 14px;
+}
+@layer components {
+  .hex-scene {
+    perspective: 1100px;
+    perspective-origin: 50% 0%;
+  }
+  .hex-plane {
+    position: relative;
+    transform-style: preserve-3d;
+    transform: rotateX(50deg);
+  }
+  .hex-prism {
+    position: absolute;
+    transform-style: preserve-3d;
+    --hex-h: 14px;
+    transition: --hex-h 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .hex-prism:hover,
+  .hex-prism:focus-visible {
+    --hex-h: 34px;
+  }
+  .hex-prism.is-npc {
+    --hex-h: 26px;
+  }
+  .hex-prism.is-npc:hover {
+    --hex-h: 46px;
+  }
+  .hex-prism.is-slot {
+    --hex-h: 4px;
+  }
+  .hex-prism.is-slot:hover {
+    --hex-h: 10px;
+  }
+  .hex-side {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    backface-visibility: hidden;
+  }
+  .hex-top {
+    position: absolute;
+    inset: 0;
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    transform: translateZ(var(--hex-h));
+  }
+  .hex-stand {
+    position: absolute;
+    left: 50%;
+    bottom: 50%;
+    transform-origin: 50% 100%;
+    transform: translateX(-50%) translateZ(var(--hex-h)) rotateX(-50deg);
+    pointer-events: none;
+  }
+}

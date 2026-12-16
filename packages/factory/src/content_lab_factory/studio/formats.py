@@ -394,6 +394,117 @@ def visionary_templates() -> list[tuple[str, TemplateSpec]]:
     ]
 
 
+GENERIC_CARTOON = (
+    "2D illustrated animation still, simple cartoon characters with round heads and dot eyes,"
+    " thick dark outlines, flat colour, one warm light source, cinematic, fits the topic"
+)
+GENERIC_REAL = (
+    "real-life looking vertical video frame, natural light, close-ups of hands and objects,"
+    " no faces, shallow depth of field, fits the topic"
+)
+
+
+def any_page_templates() -> list[tuple[str, TemplateSpec]]:
+    """Animation and real-life formats any page can use, so one NPC can make every kind of
+    reel about the same topic."""
+
+    def spec(**kw: Any) -> TemplateSpec:
+        kw.setdefault("niche", "")
+        kw.setdefault("faceless", True)
+        kw.setdefault("grain", 0.02)
+        kw.setdefault("avoid", ["made-up facts", "real people"])
+        kw.setdefault("sound", SoundSpec(mode="auto", mood="warm upbeat", style=""))
+        kw.setdefault("min_seconds", 8)
+        kw.setdefault("max_seconds", 15)
+        return TemplateSpec(**kw)
+
+    return [
+        (
+            "Animated explainer (any page)",
+            spec(
+                reel_type="Animated explainer: a cartoon character shows one surprising thing about the topic",
+                summary="A simple cartoon character explains one surprising thing in four scenes.",
+                hook_style="'nobody tells you this about ___' or a surprising number",
+                story=["Hook: the surprising claim.", "Two scenes that show why.", "Payoff: what to do with it."],
+                example="nobody tells you this about cast iron | it's basically non-stick once seasoned | that's why your eggs keep sticking | heat it first, then oil",
+                visual_style=GENERIC_CARTOON,
+                grade="film",
+                beats=[
+                    _beat("hook", 2.6, "hook", "surprising claim", where="simple cartoon room, one lamp", action="cartoon character looking surprised", cameras=["push_slow"]),
+                    _beat("why 1", 2.4, "line", "first reason", where="cartoon close-up of the object", action="the object glows slightly", cameras=["push_in"]),
+                    _beat("why 2", 2.4, "line", "second reason", picture="previous", cameras=["pan_right"]),
+                    _beat("payoff", 2.6, "reveal", "what to do", picture="first", cameras=["pull_out"]),
+                ],
+                text=TextSpec(look="tiktok", position="lower", size="l", case="lower"),
+                edit=EditSpec(transitions=["cut", "whip"], caption_motion="words"),
+                caption=CaptionSpec(cta="follow for more like this"),
+            ),
+        ),
+        (
+            "Animated mini-story (any page)",
+            spec(
+                reel_type="Animated mini-story: a cartoon character lives a tiny moment about the topic",
+                summary="A three-scene cartoon story with a twist ending about the topic.",
+                hook_style="a relatable situation, said in first person",
+                story=["Setup: a relatable moment.", "The turn.", "The twist or punchline."],
+                example="me at 11pm promising i'll cook tomorrow | tomorrow me opening the fridge | ordering the same takeaway again",
+                visual_style=GENERIC_CARTOON,
+                grade="warm",
+                beats=[
+                    _beat("setup", 3.0, "hook", "relatable moment", where="cartoon bedroom at night", action="cartoon character in bed with a phone", cameras=["push_slow"]),
+                    _beat("turn", 3.0, "line", "the turn", where="cartoon kitchen", action="cartoon character staring into the fridge", cameras=["push_in"]),
+                    _beat("twist", 3.0, "reveal", "punchline", picture="previous", cameras=["pull_out"]),
+                ],
+                text=TextSpec(look="tiktok", position="lower", size="l", case="lower"),
+                edit=EditSpec(transitions=["cut"], caption_motion="pop"),
+                caption=CaptionSpec(cta="tag someone who does this"),
+            ),
+        ),
+        (
+            "Real-life steps (any page)",
+            spec(
+                reel_type="Real-life steps: hands show how to do it in three moving shots",
+                summary="Real-looking footage of hands doing three steps, ending on the result.",
+                hook_style="the result first, then 'here's how'",
+                story=["Hook: the result.", "Steps 1-3, exact.", "Closer: the result again with a brag."],
+                example="this took 4 minutes | 1. ___ | 2. ___ | 3. ___ | and it looks like this",
+                visual_style=GENERIC_REAL,
+                grade="warm",
+                beats=[
+                    _beat("hook", 2.4, "hook", "the result", where="the finished result, close", action="hands presenting the result", cameras=["push_in"]),
+                    _beat("step 1", 2.2, "line", "step 1", where="work surface", action="hands doing the first step", cameras=["handheld"]),
+                    _beat("step 2", 2.2, "line", "step 2", picture="previous", cameras=["push_in"]),
+                    _beat("step 3", 2.2, "line", "step 3", picture="previous", cameras=["handheld"]),
+                    _beat("closer", 2.2, "reveal", "brag", picture="first", cameras=["pull_out"]),
+                ],
+                text=TextSpec(look="tiktok", position="center", size="m", case="lower", kicker=True),
+                edit=EditSpec(transitions=["punch", "cut"], caption_motion="pop"),
+                caption=CaptionSpec(cta="save this for later"),
+            ),
+        ),
+        (
+            "Real-life before and after (any page)",
+            spec(
+                reel_type="Real-life before and after, filmed-looking, one change in the middle",
+                summary="Before, the one change, after: three real-looking shots.",
+                hook_style="'before vs after one small change'",
+                story=["Before: the problem, specific.", "The one change.", "After: the result."],
+                example="before: soggy, sad, beige | the change: a screaming hot pan | after: crispy edges everywhere",
+                visual_style=GENERIC_REAL,
+                grade="warm",
+                beats=[
+                    _beat("before", 2.8, "hook", "before", where="the problem, close", action="hands showing the problem", cameras=["push_slow"]),
+                    _beat("change", 2.8, "line", "the change", where="work surface", action="hands making the change", cameras=["handheld"]),
+                    _beat("after", 3.0, "reveal", "after", where="the result, close", action="hands showing the result", cameras=["push_in"]),
+                ],
+                text=TextSpec(look="boxed", position="upper", size="m", case="lower"),
+                edit=EditSpec(transitions=["whip", "cut"], caption_motion="pop"),
+                caption=CaptionSpec(cta="try it and tell me"),
+            ),
+        ),
+    ]
+
+
 def demo_templates() -> list[tuple[str, TemplateSpec]]:
     return [
         *_text_formats(
@@ -410,6 +521,7 @@ def demo_templates() -> list[tuple[str, TemplateSpec]]:
             ["made-up facts", "insults"],
         ),
         *visionary_templates(),
+        *any_page_templates(),
     ]
 
 

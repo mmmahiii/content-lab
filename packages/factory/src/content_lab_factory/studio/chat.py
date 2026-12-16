@@ -14,18 +14,19 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from content_lab_factory.db import dumps, now_iso
-from content_lab_factory.studio.npcs import NpcStore, _merge, _split, suggest_angles
+from content_lab_factory.studio.hookdrop import HookDrop
+from content_lab_factory.studio.npcs import NpcStore, _merge, _split, split_count, suggest_angles
 
 CHAT_MODEL = "claude-haiku-5-5"
 
 _MAKE = re.compile(
     r"\b(?:make|create|generate|do|give me|produce|need|want)\b.*?\b(\d{1,3})\b\s*(?:more\s+)?"
     r"(?:videos?|reels?|vids?|posts?|ones?)?(?:\s+(?:about|on|of|for)\s+(?P<topic>.+))?",
-    re.I,
+    re.IGNORECASE,
 )
 _THEMES = re.compile(
     r"\b(?:always|every (?:video|reel|one)|each (?:video|reel|one)|include|with|featuring|keep)\b\s+(?P<t>.+)$",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -171,8 +172,7 @@ class NpcBrain:
 
     def _proposal(self, npc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         page_id = npc["page_ids"][0] if npc["page_ids"] else None
-        page_kind = self.store.db.get_setting(f"page_kind:{page_id}") if page_id else None
-        kind = p.get("kind") or page_kind or ""
+        kind = p.get("kind") or ""  # empty: every kind (text, animation, real-life)
         themes = _merge(p.get("themes") or [], self.store.brain(npc["id"])["themes"])
         templates = self.store.templates_for(page_id, kind or None) if page_id else []
         return {
@@ -183,7 +183,8 @@ class NpcBrain:
             "topic": p.get("topic") or "",
             "themes": themes,
             "kind": kind,
-            "templates": [{"id": t["id"], "name": t["name"]} for t in templates[:8]],
+            "templates": [{"id": t["id"], "name": t["name"], "kind": t["kind"]} for t in templates[:12]],
+            "kinds": sorted({t["kind"] for t in templates}),
             "angles": suggest_angles(
                 p.get("topic") or "", p["count"], self.store.pages.niche_of(page_id) if page_id else None
             )[:6],
@@ -213,14 +214,14 @@ class NpcBrain:
                 " same. tap Make them when you're happy, or change anything first.",
                 meta,
             )
-        rem = re.search(r"\b(?:always|every (?:video|reel)|remember to|from now on)\b\s*(?:include|add|have|use|put|mention)?\s*(?P<t>.+)", text, re.I)
+        rem = re.search(r"\b(?:always|every (?:video|reel)|remember to|from now on)\b\s*(?:include|add|have|use|put|mention)?\s*(?P<t>.+)", text, re.IGNORECASE)
         if rem:
             items = _split(rem.group("t"))
             brain["themes"] = _merge(brain["themes"], items)
             self.store.save_brain(npc["id"], brain)
             meta["remembered"] = items
             return (f"got it. from now on every video gets: {', '.join(items)}.", meta)
-        never = re.search(r"\b(?:never|don't ever|stop)\b\s*(?P<t>.+)", text, re.I)
+        never = re.search(r"\b(?:never|don't ever|stop)\b\s*(?P<t>.+)", text, re.IGNORECASE)
         if never and "?" not in text:
             items = _split(never.group("t"))
             brain["never"] = _merge(brain["never"], items)
@@ -338,9 +339,15 @@ class NpcBrain:
         if reasons:
             reason, n = reasons.most_common(1)[0]
             lessons.append(f"the most common reason you kill my videos is “{reason}” ({n}x). i'll be stricter on it.")
-        seen_new = int(db.scalar("SELECT COUNT(*) FROM sightings WHERE status = 'read' AND updated_at > ?", (since,)) or 0)
+        seen_new = int(db.scalar("SELECT COUNT(*) FROM sightings WHERE status = 'read' AND source != 'pasted' AND updated_at > ?", (since,)) or 0)
         if seen_new and self.eyes is not None:
             lessons.append(f"the eyes saw {seen_new} new reels; their hook shapes now feed my next scripts.")
+        # Hooks at volume: what the pile of hooks says, and how the next videos will open.
+        niches = [n for n in (self.store.pages.niche_of(p) for p in npc["page_ids"]) if n]
+        drop = HookDrop(db)
+        hooks = drop.digest(niches, since=since if since != "1970" else None)
+        if hooks["total"]:
+            lessons = hooks["findings"][:3] + lessons
         question = ""
         if getattr(self.writer, "enabled", False) and (new or results or seen_new):
             try:
@@ -376,6 +383,10 @@ class NpcBrain:
                 "nothing new to learn from yet. approve or kill a few videos, or type in results, and press Learn again."
             ] if not new else [f"looked at {len(new)} new videos; not enough approvals or results yet to change anything."]
         stamp = now_iso()
+        before_scores = brain.get("template_scores") or {}
+        report = self._report(npc, brain, before_scores, scores, hooks, lessons, new, results, seen_new, stamp)
+        brain["hook_shares"] = hooks.get("shares") or brain.get("hook_shares") or {}
+        brain["last_report"] = report
         brain["template_scores"] = scores
         brain["lessons"] = brain["lessons"] + [{"text": t, "from": "learn", "at": stamp} for t in lessons]
         brain["last_learned_at"] = stamp
@@ -387,4 +398,58 @@ class NpcBrain:
         if not quiet:
             self.store.say(npc_id, "npc", summary, {"lessons": lessons, "by": "learn"})
         db.log_event(npc_id, "npc_learned", {"lessons": lessons, "scores": scores})
-        return {"summary": summary, "lessons": lessons, "scores": scores, "new_reels": len(new)}
+        return {"summary": summary, "lessons": lessons, "scores": scores, "new_reels": len(new), "report": report}
+
+    def _report(
+        self,
+        npc: dict[str, Any],
+        brain: dict[str, Any],
+        before: dict[str, float],
+        after: dict[str, float],
+        hooks: dict[str, Any],
+        lessons: list[str],
+        new: list[dict[str, Any]],
+        results: list[dict[str, Any]],
+        seen_new: int,
+        stamp: str,
+    ) -> dict[str, Any]:
+        """The "what i learned, and what changes" card: plain facts, before and after."""
+
+        names = {t["id"]: t["name"] for t in self.store.templates.list()}
+        formats: list[dict[str, Any]] = []
+        page = (npc["page_ids"] or [None])[0]
+        if page:
+            ids = [t["id"] for t in self.store.templates_for(page, None)]
+            was = dict(split_count(20, ids, before))
+            now = dict(split_count(20, ids, after))
+            for tid in ids:
+                if was.get(tid, 0) or now.get(tid, 0):
+                    formats.append({"id": tid, "name": names.get(tid, tid), "before": was.get(tid, 0), "after": now.get(tid, 0)})
+            formats.sort(key=lambda f: -(f["after"]))
+        prev = brain.get("hook_shares") or {}
+        shapes = hooks["next"]["shapes"] if hooks["total"] else []
+        return {
+            "at": stamp,
+            "studied": {
+                "videos": len(new),
+                "results": len(results),
+                "new_hooks": hooks.get("new", 0),
+                "hooks_total": hooks.get("total", 0),
+                "eyes_new": seen_new,
+            },
+            "learned": lessons[:6],
+            "next_count": 20,
+            "hook_plan": shapes,
+            "hook_moves": [
+                {"label": m["label"], "before": prev.get(m["id"], m["before"]), "after": m["after"]}
+                for m in hooks.get("moves", [])
+            ],
+            "top_shapes": hooks.get("top_shapes", []),
+            "formats": formats,
+            "formats_changed": any(f["before"] != f["after"] for f in formats),
+            "how_applied": [
+                "each new video gets one hook shape from the plan above as its angle",
+                "the script writer is shown real hooks of that shape as examples (never copied)",
+                "formats you approve or that get views get a bigger share of each batch",
+            ],
+        }

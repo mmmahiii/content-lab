@@ -118,3 +118,68 @@ def test_helpers():
     assert len(suggest_angles("tacos", 30)) == 16
     assert "tacos, ranked worst to best" in suggest_angles("tacos", 30, "comics")
     assert kind_of({"text": {"look": "note"}, "reel_type": "x"}) == "text"
+
+
+def test_one_npc_makes_every_kind(client, factory):
+    basil = client.get("/npcs").json()["npcs"][0]
+    page = basil["pages"][0]
+    assert all(n > 0 for n in page["kinds"].values()), page["kinds"]
+    made = client.post(
+        f"/npcs/{basil['id']}/make",
+        json={"page_id": page["id"], "count": 12, "topic": "crispy tacos"},
+    ).json()
+    from content_lab_factory.studio.formats import template_kind
+
+    kinds = {template_kind(factory.db, factory.templates.require(t["id"])) for t in made["templates"]}
+    assert kinds == {"text", "animation", "real"}
+
+
+HOOKS = """1. nobody tells you this about the joker
+- POV: you finally read the comics
+Stop doing this with your batman figures
+Top 5 villains ranked worst to best
+Why does nobody talk about Darkseid?
+unpopular opinion: superman is boring
+what they don't want you to know about thanos | 1.2M likes
+how to start reading marvel in 2026
+Nobody tells you this about the joker
+@somepage
+12.4K
+"""
+
+
+def test_hook_drop_learns_and_changes_next_videos(client, factory):
+    from content_lab_factory.studio.hookdrop import next_shapes, shape_of, split_hooks
+
+    assert shape_of("POV: you burnt the rice") == "pov"
+    assert shape_of("nobody tells you this about pasta") == "secret"
+    assert shape_of("Why is my bread flat?") == "question"
+    lines = split_hooks(HOOKS)
+    assert len(lines) == 8  # duplicates, handles and bare numbers dropped
+    assert lines[6] == "what they don't want you to know about thanos"
+    plan = next_shapes({"secret": 50, "pov": 50}, 20)
+    assert sum(p["count"] for p in plan) == 20
+    assert sum(p["count"] for p in plan if p["why"] == "proven") == 14
+
+    pip = client.get("/npcs").json()["npcs"][2]
+    out = client.post("/eyes/hooks", json={"text": HOOKS, "npc_id": pip["id"]}).json()
+    assert out["added"] == 8 and out["niche"] == "comics"
+    assert out["read_by"] == "rules"
+    report = out["reports"][0]["report"]
+    assert report["studied"]["new_hooks"] == 8
+    assert sum(p["count"] for p in report["hook_plan"]) == 20
+    assert report["learned"] and "secret" in report["learned"][0].lower()
+    # pasting the same pile again adds nothing
+    again = client.post("/eyes/hooks", json={"text": HOOKS, "npc_id": pip["id"]}).json()
+    assert again["added"] == 0
+    # hooks reach the Eyes path the script writer reads
+    assert "how to start reading marvel in 2026" in factory.eyes.hooks_for("x", niche="comics", limit=20)
+    # and the next batch opens with learned hook shapes
+    angles = client.post(
+        "/studio/angles", json={"topic": "villain origin stories", "count": 10, "page_id": pip["pages"][0]["id"]}
+    ).json()
+    assert angles["by"] == "learned" and len(angles["angles"]) == 10
+    assert any("hook:" in a for a in angles["angles"])
+    learning = client.get("/studio/learning").json()
+    assert learning["hooks"]["pasted"] == 8
+    assert {m["id"] for m in learning["modes"]} >= {"chaos", "mutation", "explore", "exploit"}

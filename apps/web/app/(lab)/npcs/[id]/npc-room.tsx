@@ -18,6 +18,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 import { NpcAvatar } from '@/components/npc/avatar';
+import { LearnReportCard } from '@/components/npc/learn-report';
 import { Card, CardTitle, Notice, Pill, Skeleton, inputClass } from '@/components/lab/ui';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
@@ -103,7 +104,10 @@ export function NpcRoom({ id }: { id: string }) {
 
   return (
     <>
-      <Link href="/" className="mb-4 inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg">
+      <Link
+        href="/"
+        className="mb-4 inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg"
+      >
         <ArrowLeft className="h-4 w-4" /> All NPCs
       </Link>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -111,7 +115,9 @@ export function NpcRoom({ id }: { id: string }) {
         <Card className="flex min-h-[78vh] flex-col overflow-hidden p-0">
           <div
             className="relative flex flex-wrap items-center gap-4 border-b border-line p-5"
-            style={{ background: `radial-gradient(70% 140% at 10% 0%, ${n.look.color}40, transparent)` }}
+            style={{
+              background: `radial-gradient(70% 140% at 10% 0%, ${n.look.color}40, transparent)`,
+            }}
           >
             <NpcAvatar look={n.look} size={112} mood={mood} />
             <div className="min-w-0 flex-1">
@@ -120,10 +126,16 @@ export function NpcRoom({ id }: { id: string }) {
                 {n.demo ? <Pill>Demo</Pill> : null}
               </div>
               <p className="text-sm text-fg-muted">{n.title}</p>
-              {n.persona.vibe ? <p className="mt-1 text-xs text-fg-subtle">“{n.persona.vibe}”</p> : null}
+              {n.persona.vibe ? (
+                <p className="mt-1 text-xs text-fg-subtle">“{n.persona.vibe}”</p>
+              ) : null}
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {n.pages.map((p) => (
-                  <Link key={p.id} href={`/pages/${p.id}`} className="rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold hover:border-line-strong">
+                  <Link
+                    key={p.id}
+                    href={`/pages/${p.id}`}
+                    className="rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold hover:border-line-strong"
+                  >
                     {p.handle}
                   </Link>
                 ))}
@@ -131,7 +143,11 @@ export function NpcRoom({ id }: { id: string }) {
             </div>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="accent" onClick={learn} disabled={learning}>
-                {learning ? <Loader2 className="h-4 w-4 animate-spin" /> : <GraduationCap className="h-4 w-4" />}
+                {learning ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <GraduationCap className="h-4 w-4" />
+                )}
                 Learn
               </Button>
               <Button asChild size="sm">
@@ -142,7 +158,11 @@ export function NpcRoom({ id }: { id: string }) {
             </div>
           </div>
 
-          <div ref={scroller} className="flex-1 space-y-3 overflow-y-auto p-5" style={{ maxHeight: '58vh' }}>
+          <div
+            ref={scroller}
+            className="flex-1 space-y-3 overflow-y-auto p-5"
+            style={{ maxHeight: '58vh' }}
+          >
             {messages.map((m) => (
               <Bubble key={`${m.id}-${m.at}`} m={m} npc={n} onMade={() => npc.reload()} />
             ))}
@@ -193,7 +213,13 @@ export function NpcRoom({ id }: { id: string }) {
                 placeholder={`Talk to ${n.name}: “make 30 videos about cheap pasta, always end on the price”`}
                 className={cn(inputClass, 'min-h-11 resize-none')}
               />
-              <Button type="submit" variant="primary" size="icon" disabled={!text.trim() || sending} aria-label="Send">
+              <Button
+                type="submit"
+                variant="primary"
+                size="icon"
+                disabled={!text.trim() || sending}
+                aria-label="Send"
+              >
                 <Send className="h-4 w-4" />
               </Button>
             </form>
@@ -203,19 +229,41 @@ export function NpcRoom({ id }: { id: string }) {
         {/* Right: questions, brain, videos, senses */}
         <div className="space-y-4">
           <Questions npc={n} onDone={() => npc.reload()} />
+          <ReportCard npc={n} />
           <BrainCard npc={n} onSaved={() => npc.reload()} />
           <Card>
-            <CardTitle hint={<Link href="/reels" className="hover:text-fg">All reels</Link>}>Latest videos</CardTitle>
+            <CardTitle
+              hint={
+                <Link href="/reels" className="hover:text-fg">
+                  All reels
+                </Link>
+              }
+            >
+              Latest videos
+            </CardTitle>
             {n.reels.length ? (
               <div className="grid grid-cols-3 gap-2">
                 {n.reels.slice(0, 9).map((r) => (
-                  <Link key={r.id} href={`/reels/${r.id}`} className="group relative aspect-[9/16] overflow-hidden rounded-xl bg-white/5" title={r.hook ?? r.id}>
+                  <Link
+                    key={r.id}
+                    href={`/reels/${r.id}`}
+                    className="group relative aspect-[9/16] overflow-hidden rounded-xl bg-white/5"
+                    title={r.hook ?? r.id}
+                  >
                     {r.has_video ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={`${FACTORY_BASE}/reels/${r.id}/cover`} alt="" className="h-full w-full object-cover transition-transform group-hover:scale-105" />
+                      <img
+                        src={`${FACTORY_BASE}/reels/${r.id}/cover`}
+                        alt=""
+                        className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                      />
                     ) : (
                       <div className="flex h-full items-center justify-center p-1 text-center text-[10px] text-fg-subtle">
-                        {['queued', 'planning', 'rendering'].includes(r.status) ? <Loader2 className="h-4 w-4 animate-spin" /> : r.status}
+                        {['queued', 'planning', 'rendering'].includes(r.status) ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          r.status
+                        )}
                       </div>
                     )}
                     <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 p-1 text-[9px] leading-tight text-white/90 line-clamp-2">
@@ -228,18 +276,28 @@ export function NpcRoom({ id }: { id: string }) {
               <p className="text-sm text-fg-muted">Nothing yet. Ask {n.name} to make some.</p>
             )}
             {n.reels[0] && describeSources(n.reels[0].visual_sources) ? (
-              <p className="mt-2 text-[11px] text-fg-subtle">Latest made from: {describeSources(n.reels[0].visual_sources)}</p>
+              <p className="mt-2 text-[11px] text-fg-subtle">
+                Latest made from: {describeSources(n.reels[0].visual_sources)}
+              </p>
             ) : null}
           </Card>
           <Card>
             <CardTitle>Senses</CardTitle>
             <div className="space-y-2 text-sm">
-              <Link href="/eyes" className="flex items-center gap-2 rounded-xl border border-line p-2.5 hover:border-line-strong">
-                <Eye className="h-4 w-4 text-fg-muted" /> <span className="flex-1">Eyes: what&apos;s winning in the feed</span>
+              <Link
+                href="/eyes"
+                className="flex items-center gap-2 rounded-xl border border-line p-2.5 hover:border-line-strong"
+              >
+                <Eye className="h-4 w-4 text-fg-muted" />{' '}
+                <span className="flex-1">Eyes: what&apos;s winning in the feed</span>
                 <Pill tone="approved">Works</Pill>
               </Link>
-              <Link href="/ears" className="flex items-center gap-2 rounded-xl border border-line p-2.5 hover:border-line-strong">
-                <Ear className="h-4 w-4 text-fg-muted" /> <span className="flex-1">Ears: sound for each scene</span>
+              <Link
+                href="/ears"
+                className="flex items-center gap-2 rounded-xl border border-line p-2.5 hover:border-line-strong"
+              >
+                <Ear className="h-4 w-4 text-fg-muted" />{' '}
+                <span className="flex-1">Ears: sound for each scene</span>
                 <Pill tone="draft">Partly built</Pill>
               </Link>
               <div className="flex items-center gap-2 rounded-xl border border-dashed border-line p-2.5 text-fg-subtle">
@@ -268,11 +326,17 @@ function Bubble({ m, npc, onMade }: { m: NpcMessage; npc: NpcDetail; onMade: () 
         >
           {m.text}
         </div>
-        {m.meta.proposal ? <ProposalCard p={m.meta.proposal} npc={npc} messageId={m.id} onMade={onMade} /> : null}
+        {m.meta.proposal ? (
+          <ProposalCard p={m.meta.proposal} npc={npc} messageId={m.id} onMade={onMade} />
+        ) : null}
         {m.meta.reels?.length ? (
           <div className="flex gap-1.5 overflow-x-auto">
             {m.meta.reels.map((r) => (
-              <Link key={r} href={`/reels/${r}`} className="shrink-0 rounded-lg border border-line px-2 py-1 font-mono text-[11px] text-fg-muted hover:text-fg">
+              <Link
+                key={r}
+                href={`/reels/${r}`}
+                className="shrink-0 rounded-lg border border-line px-2 py-1 font-mono text-[11px] text-fg-muted hover:text-fg"
+              >
                 {r}
               </Link>
             ))}
@@ -290,7 +354,9 @@ function Bubble({ m, npc, onMade }: { m: NpcMessage; npc: NpcDetail; onMade: () 
         {m.meta.remembered?.length ? (
           <div className="flex flex-wrap gap-1">
             {m.meta.remembered.map((t) => (
-              <Pill key={t} tone="approved">Every video: {t}</Pill>
+              <Pill key={t} tone="approved">
+                Every video: {t}
+              </Pill>
             ))}
           </div>
         ) : null}
@@ -303,7 +369,17 @@ function Bubble({ m, npc, onMade }: { m: NpcMessage; npc: NpcDetail; onMade: () 
   );
 }
 
-function ProposalCard({ p, npc, messageId, onMade }: { p: Proposal; npc: NpcDetail; messageId: number; onMade: () => void }) {
+function ProposalCard({
+  p,
+  npc,
+  messageId,
+  onMade,
+}: {
+  p: Proposal;
+  npc: NpcDetail;
+  messageId: number;
+  onMade: () => void;
+}) {
   const notify = useToast();
   const [count, setCount] = useState(p.count);
   const [topic, setTopic] = useState(p.topic);
@@ -336,27 +412,61 @@ function ProposalCard({ p, npc, messageId, onMade }: { p: Proposal; npc: NpcDeta
   return (
     <div className="rounded-2xl border border-line-strong bg-ink-sunken p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">Batch plan</span>
-        {made ? <Pill tone="approved">Started · {p.reel_ids?.length ?? count} videos</Pill> : <Pill tone="draft">Waiting for your OK</Pill>}
+        <span className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
+          Batch plan
+        </span>
+        {made ? (
+          <Pill tone="approved">Started · {p.reel_ids?.length ?? count} videos</Pill>
+        ) : (
+          <Pill tone="draft">Waiting for your OK</Pill>
+        )}
       </div>
       <div className="space-y-3 text-sm">
         <div className="flex items-center gap-3">
           <span className="w-16 text-fg-subtle">How many</span>
-          <button type="button" disabled={made} onClick={() => setCount(Math.max(1, count - 5))} className="rounded-full border border-line p-1"><Minus className="h-3 w-3" /></button>
+          <button
+            type="button"
+            disabled={made}
+            onClick={() => setCount(Math.max(1, count - 5))}
+            className="rounded-full border border-line p-1"
+          >
+            <Minus className="h-3 w-3" />
+          </button>
           <span className="w-8 text-center text-lg font-bold tabular-nums">{count}</span>
-          <button type="button" disabled={made} onClick={() => setCount(Math.min(100, count + 5))} className="rounded-full border border-line p-1"><Plus className="h-3 w-3" /></button>
-          <span className="ml-auto text-xs text-fg-subtle">about {pence(count * 0.03)}, never more than {pence(count * 0.1)}</span>
+          <button
+            type="button"
+            disabled={made}
+            onClick={() => setCount(Math.min(100, count + 5))}
+            className="rounded-full border border-line p-1"
+          >
+            <Plus className="h-3 w-3" />
+          </button>
+          <span className="ml-auto text-xs text-fg-subtle">
+            about {pence(count * 0.03)}, never more than {pence(count * 0.1)}
+          </span>
         </div>
         <label className="flex items-center gap-3">
           <span className="w-16 text-fg-subtle">About</span>
-          <input disabled={made} value={topic} onChange={(e) => setTopic(e.target.value)} className={cn(inputClass, 'py-1.5')} />
+          <input
+            disabled={made}
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            className={cn(inputClass, 'py-1.5')}
+          />
         </label>
         {npc.pages.length > 1 ? (
           <label className="flex items-center gap-3">
             <span className="w-16 text-fg-subtle">Page</span>
-            <select disabled={made} value={pageId} onChange={(e) => setPageId(e.target.value)} className={cn(inputClass, 'py-1.5')}>
+            <select
+              disabled={made}
+              value={pageId}
+              onChange={(e) => setPageId(e.target.value)}
+              className={cn(inputClass, 'py-1.5')}
+            >
               {npc.pages.map((pg) => (
-                <option key={pg.id} value={pg.id}>{pg.handle}</option>
+                <option key={pg.id} value={pg.id}>
+                  {pg.handle}
+                </option>
               ))}
             </select>
           </label>
@@ -365,10 +475,19 @@ function ProposalCard({ p, npc, messageId, onMade }: { p: Proposal; npc: NpcDeta
           <span className="w-16 pt-1 text-fg-subtle">In every one</span>
           <div className="flex flex-1 flex-wrap items-center gap-1.5">
             {themes.map((t) => (
-              <span key={t} className="inline-flex items-center gap-1 rounded-full border border-signal/40 bg-signal/10 px-2 py-0.5 text-xs text-signal">
+              <span
+                key={t}
+                className="inline-flex items-center gap-1 rounded-full border border-signal/40 bg-signal/10 px-2 py-0.5 text-xs text-signal"
+              >
                 {t}
                 {!made ? (
-                  <button type="button" onClick={() => setThemes(themes.filter((x) => x !== t))} aria-label={`Remove ${t}`}><X className="h-3 w-3" /></button>
+                  <button
+                    type="button"
+                    onClick={() => setThemes(themes.filter((x) => x !== t))}
+                    aria-label={`Remove ${t}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
                 ) : null}
               </span>
             ))}
@@ -389,18 +508,35 @@ function ProposalCard({ p, npc, messageId, onMade }: { p: Proposal; npc: NpcDeta
             ) : null}
           </div>
         </div>
-        {p.templates.length ? (
-          <p className="text-xs text-fg-subtle">Spread over: {p.templates.map((t) => t.name).join(', ')}</p>
+        {p.kinds?.length ? (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="w-16 text-fg-subtle">Kinds</span>
+            {p.kinds.map((k) => (
+              <span key={k} className="rounded-full border border-line px-2 py-0.5">
+                {{ text: 'Text formats', animation: 'Animation', real: 'Real-life video' }[k]}
+              </span>
+            ))}
+          </div>
         ) : null}
-        {p.angles.length ? <p className="text-xs text-fg-subtle">Angles like: {p.angles.slice(0, 3).join(' · ')}…</p> : null}
+        {p.templates.length ? (
+          <p className="text-xs text-fg-subtle">
+            Spread over {p.templates.length} formats: {p.templates.map((t) => t.name).join(', ')}
+          </p>
+        ) : null}
+        {p.angles.length ? (
+          <p className="text-xs text-fg-subtle">Angles like: {p.angles.slice(0, 3).join(' · ')}…</p>
+        ) : null}
       </div>
       {!made ? (
         <div className="mt-3 flex gap-2">
           <Button size="sm" variant="accent" onClick={make} disabled={busy || !topic.trim()}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Make them
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}{' '}
+            Make them
           </Button>
           <Button asChild size="sm" variant="ghost">
-            <Link href={`/create?npc=${npc.id}&topic=${encodeURIComponent(topic)}&count=${count}&themes=${encodeURIComponent(themes.join('|'))}`}>
+            <Link
+              href={`/create?npc=${npc.id}&topic=${encodeURIComponent(topic)}&count=${count}&themes=${encodeURIComponent(themes.join('|'))}`}
+            >
               Open in the builder
             </Link>
           </Button>
@@ -440,7 +576,12 @@ function Questions({ npc, onDone }: { npc: NpcDetail; onDone: () => void }) {
                   {q.chips.length ? (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {q.chips.map((c) => (
-                        <button key={c} type="button" onClick={() => answer(q, c)} className="rounded-full border border-line px-2.5 py-1 text-xs hover:border-line-strong">
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => answer(q, c)}
+                          className="rounded-full border border-line px-2.5 py-1 text-xs hover:border-line-strong"
+                        >
                           {c}
                         </button>
                       ))}
@@ -459,18 +600,51 @@ function Questions({ npc, onDone }: { npc: NpcDetail; onDone: () => void }) {
                       placeholder="Your answer"
                       className={cn(inputClass, 'py-1.5 text-xs')}
                     />
-                    <Button type="submit" size="sm" variant="primary">Save</Button>
+                    <Button type="submit" size="sm" variant="primary">
+                      Save
+                    </Button>
                   </form>
                 </>
               )}
-              <button type="button" onClick={() => answer(q, '')} className="mt-1.5 text-[11px] text-fg-subtle hover:text-fg">
+              <button
+                type="button"
+                onClick={() => answer(q, '')}
+                className="mt-1.5 text-[11px] text-fg-subtle hover:text-fg"
+              >
                 Skip, you decide
               </button>
             </div>
           ))}
         </div>
       ) : (
-        <p className="text-sm text-fg-muted">No questions right now. It&apos;ll ask when it learns something new.</p>
+        <p className="text-sm text-fg-muted">
+          No questions right now. It&apos;ll ask when it learns something new.
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function ReportCard({ npc }: { npc: NpcDetail }) {
+  const r = npc.brain.last_report;
+  return (
+    <Card>
+      <CardTitle
+        hint={
+          <Link href="/learn" className="underline">
+            feed me hooks
+          </Link>
+        }
+      >
+        What I learned → what changes
+      </CardTitle>
+      {r ? (
+        <LearnReportCard report={r} compact />
+      ) : (
+        <p className="text-xs text-fg-subtle">
+          Nothing yet. Paste a pile of hooks on the Learning page, or approve and kill a few videos,
+          then press Learn.
+        </p>
       )}
     </Card>
   );
@@ -490,13 +664,24 @@ function BrainCard({ npc, onSaved }: { npc: NpcDetail; onSaved: () => void }) {
   }
   return (
     <Card>
-      <CardTitle hint={b.last_learned_at ? `learned ${timeAgo(b.last_learned_at)}` : 'never learned yet'}>Brain</CardTitle>
+      <CardTitle
+        hint={b.last_learned_at ? `learned ${timeAgo(b.last_learned_at)}` : 'never learned yet'}
+      >
+        Brain
+      </CardTitle>
       <div className="mb-1 text-xs font-semibold text-fg-muted">In every video</div>
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
         {b.themes.map((t) => (
-          <span key={t} className="inline-flex items-center gap-1 rounded-full border border-signal/40 bg-signal/10 px-2 py-0.5 text-xs text-signal">
+          <span
+            key={t}
+            className="inline-flex items-center gap-1 rounded-full border border-signal/40 bg-signal/10 px-2 py-0.5 text-xs text-signal"
+          >
             {t}
-            <button type="button" onClick={() => saveThemes(b.themes.filter((x) => x !== t))} aria-label={`Remove ${t}`}>
+            <button
+              type="button"
+              onClick={() => saveThemes(b.themes.filter((x) => x !== t))}
+              aria-label={`Remove ${t}`}
+            >
               <X className="h-3 w-3" />
             </button>
           </span>
@@ -524,15 +709,20 @@ function BrainCard({ npc, onSaved }: { npc: NpcDetail; onSaved: () => void }) {
       <div className="mb-1 text-xs font-semibold text-fg-muted">Lessons</div>
       {b.lessons.length ? (
         <ul className="max-h-48 space-y-1.5 overflow-y-auto text-xs text-fg-muted">
-          {[...b.lessons].reverse().slice(0, 8).map((l, i) => (
-            <li key={`${l.at}-${i}`} className="flex gap-1.5">
-              <GraduationCap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
-              <span>{l.text}</span>
-            </li>
-          ))}
+          {[...b.lessons]
+            .reverse()
+            .slice(0, 8)
+            .map((l, i) => (
+              <li key={`${l.at}-${i}`} className="flex gap-1.5">
+                <GraduationCap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                <span>{l.text}</span>
+              </li>
+            ))}
         </ul>
       ) : (
-        <p className="text-xs text-fg-subtle">Press Learn after you approve, kill or add results.</p>
+        <p className="text-xs text-fg-subtle">
+          Press Learn after you approve, kill or add results.
+        </p>
       )}
     </Card>
   );

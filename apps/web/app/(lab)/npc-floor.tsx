@@ -14,12 +14,17 @@ import {
 import Link from 'next/link';
 
 import { NpcAvatar } from '@/components/npc/avatar';
+import { NpcHive } from '@/components/npc/hive';
 import { Card, Notice, Pill, Skeleton } from '@/components/lab/ui';
 import { Button } from '@/components/ui/button';
 import { gbp, timeAgo, useFactory, type Overview } from '@/lib/factory';
 import { KIND_STYLE, type NpcSummary } from '@/lib/studio';
 
-const KIND_LABEL = { text: 'Text formats', animation: 'Animation', real: 'Real-life video' } as const;
+const KIND_LABEL = {
+  text: 'Text formats',
+  animation: 'Animation',
+  real: 'Real-life video',
+} as const;
 
 export function NpcFloor() {
   const npcs = useFactory<{ npcs: NpcSummary[] }>('/npcs', 6000);
@@ -63,22 +68,45 @@ export function NpcFloor() {
       </header>
 
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Spent this month" value={spend ? `${gbp(spend.spent_gbp)} / ${gbp(spend.cap_gbp, 0)}` : '…'} href="/control" />
-        <Stat label="Waiting for you" value={String(waiting)} href="/reels?status=ready" tone={waiting ? 'accent' : undefined} />
+        <Stat
+          label="Spent this month"
+          value={spend ? `${gbp(spend.spent_gbp)} / ${gbp(spend.cap_gbp, 0)}` : '…'}
+          href="/control"
+        />
+        <Stat
+          label="Waiting for you"
+          value={String(waiting)}
+          href="/reels?status=ready"
+          tone={waiting ? 'accent' : undefined}
+        />
         <Stat label="Being made now" value={String(working)} href="/reels" />
-        <Stat label="Per-reel limit" value={spend ? `${Math.round(spend.reel_cap_gbp * 100)}p` : '…'} href="/control" />
+        <Stat
+          label="Per-reel limit"
+          value={spend ? `${Math.round(spend.reel_cap_gbp * 100)}p` : '…'}
+          href="/control"
+        />
       </div>
       {spend?.paused ? (
         <div className="mb-6">
           <Notice tone="danger">
-            <PauseCircle className="mr-1 inline h-4 w-4" /> Everything is paused. Nothing new is made
-            until you resume on the <Link className="underline" href="/control">control panel</Link>.
+            <PauseCircle className="mr-1 inline h-4 w-4" /> Everything is paused. Nothing new is
+            made until you resume on the{' '}
+            <Link className="underline" href="/control">
+              control panel
+            </Link>
+            .
           </Notice>
         </div>
       ) : null}
 
       {npcs.error && !npcs.data ? <Notice tone="danger">{npcs.error}</Notice> : null}
       {!npcs.data && !npcs.error ? <Skeleton className="h-80" /> : null}
+
+      {npcs.data?.npcs.length ? (
+        <div className="mb-6">
+          <NpcHive npcs={npcs.data.npcs} />
+        </div>
+      ) : null}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {(npcs.data?.npcs ?? []).map((npc) => (
@@ -133,12 +161,28 @@ export function NpcFloor() {
   );
 }
 
-function Stat({ label, value, href, tone }: { label: string; value: string; href: string; tone?: 'accent' }) {
+function Stat({
+  label,
+  value,
+  href,
+  tone,
+}: {
+  label: string;
+  value: string;
+  href: string;
+  tone?: 'accent';
+}) {
   return (
     <Link href={href} className="group">
       <Card className="p-4 transition-colors group-hover:border-line-strong">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">{label}</div>
-        <div className={`mt-1 text-xl font-bold tabular-nums ${tone === 'accent' ? 'text-accent' : ''}`}>{value}</div>
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
+          {label}
+        </div>
+        <div
+          className={`mt-1 text-xl font-bold tabular-nums ${tone === 'accent' ? 'text-accent' : ''}`}
+        >
+          {value}
+        </div>
       </Card>
     </Link>
   );
@@ -166,7 +210,9 @@ function Sense({
       <Pill>Not built yet</Pill>
     );
   const body = (
-    <Card className={`h-full p-4 ${href ? 'transition-colors hover:border-line-strong' : 'opacity-60'}`}>
+    <Card
+      className={`h-full p-4 ${href ? 'transition-colors hover:border-line-strong' : 'opacity-60'}`}
+    >
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-2 font-semibold">
           <Icon className="h-4 w-4 text-fg-muted" /> {title}
@@ -194,7 +240,9 @@ function NpcCard({ npc }: { npc: NpcSummary }) {
     <Card className="relative flex flex-col overflow-hidden p-0">
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-36 opacity-40"
-        style={{ background: `radial-gradient(80% 100% at 30% 0%, ${npc.look.color}55, transparent)` }}
+        style={{
+          background: `radial-gradient(80% 100% at 30% 0%, ${npc.look.color}55, transparent)`,
+        }}
       />
       <div className="relative flex items-start gap-4 p-5 pb-3">
         <Link href={`/npcs/${npc.id}`} aria-label={`Talk to ${npc.name}`}>
@@ -213,17 +261,29 @@ function NpcCard({ npc }: { npc: NpcSummary }) {
               <Link
                 key={p.id}
                 href={`/pages/${p.id}`}
-                className={`inline-flex items-center gap-1 rounded-full border bg-gradient-to-b px-2 py-0.5 text-[11px] font-semibold ${
-                  p.kind ? `${KIND_STYLE[p.kind].ring} ${KIND_STYLE[p.kind].tint}` : 'border-line'
-                }`}
+                className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold hover:border-line-strong"
                 title={p.about}
               >
                 {p.handle}
-                {p.kind ? <span className="text-fg-subtle">· {KIND_LABEL[p.kind]}</span> : null}
               </Link>
             ))}
           </div>
         </div>
+      </div>
+      <div className="relative mx-5 mb-3 flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span className="text-fg-subtle">Makes:</span>
+        {(['text', 'animation', 'real'] as const).map((k) => {
+          const n = npc.pages.reduce((m, p) => m + (p.kinds?.[k] ?? 0), 0);
+          return (
+            <span
+              key={k}
+              className={`rounded-full border bg-gradient-to-b px-2 py-0.5 font-semibold ${n ? `${KIND_STYLE[k].ring} ${KIND_STYLE[k].tint}` : 'border-line text-fg-subtle line-through'}`}
+              title={`${n} formats`}
+            >
+              {KIND_LABEL[k]}
+            </span>
+          );
+        })}
       </div>
       {last ? (
         <div className="relative mx-5 mb-3 rounded-2xl rounded-tl-sm border border-line bg-white/5 px-3 py-2 text-sm text-fg-muted">
@@ -242,7 +302,9 @@ function NpcCard({ npc }: { npc: NpcSummary }) {
         ].map(([label, n]) => (
           <div key={label as string} className="bg-ink-raised py-2.5">
             <div className="text-lg font-bold tabular-nums">{n}</div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">{label}</div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
+              {label}
+            </div>
           </div>
         ))}
       </div>
@@ -251,7 +313,9 @@ function NpcCard({ npc }: { npc: NpcSummary }) {
           <Link href={`/npcs/${npc.id}`}>
             <MessageCircle className="h-4 w-4" /> Talk
             {npc.questions ? (
-              <span className="ml-1 rounded-full bg-accent px-1.5 text-[11px] text-accent-ink">{npc.questions}</span>
+              <span className="ml-1 rounded-full bg-accent px-1.5 text-[11px] text-accent-ink">
+                {npc.questions}
+              </span>
             ) : null}
           </Link>
         </Button>
@@ -261,7 +325,10 @@ function NpcCard({ npc }: { npc: NpcSummary }) {
           </Link>
         </Button>
         {npc.themes.length ? (
-          <span className="ml-auto truncate text-[11px] text-fg-subtle" title={npc.themes.join(', ')}>
+          <span
+            className="ml-auto truncate text-[11px] text-fg-subtle"
+            title={npc.themes.join(', ')}
+          >
             Always: {npc.themes.slice(0, 2).join(', ')}
           </span>
         ) : null}

@@ -9,7 +9,13 @@ import hashlib
 import random
 from typing import Any
 
-from content_lab_factory.reels.planner import PlanContext, PlannedBeat, PlannedShot, ReelPlan, default_cuts
+from content_lab_factory.reels.planner import (
+    PlanContext,
+    PlannedBeat,
+    PlannedShot,
+    ReelPlan,
+    default_cuts,
+)
 from content_lab_factory.reels.spec import TemplateSpec
 
 _LINE_SHAPES = (
