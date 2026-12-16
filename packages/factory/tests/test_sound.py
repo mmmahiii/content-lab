@@ -199,3 +199,12 @@ def test_no_bank_music_means_no_music_at_all():
         for i in range(10):
             d = _design(tpl, [["sizzle"], []], reel_id=f"r{i}", music=False)
             assert d.mode == "asmr" and not d.drops and d.music_in == 0
+
+
+def test_outdoor_and_comic_scenes_are_heard():
+    from content_lab_factory.sounds import hear_text
+
+    assert "city" in hear_text("gotham skyline, a figure above the traffic")
+    assert "waves" in hear_text("a lone figure on the beach at sunset")
+    assert "page turn" in hear_text("a comic panel of the hero")
+    assert "wind" in hear_text("standing on a cliff above the clouds")

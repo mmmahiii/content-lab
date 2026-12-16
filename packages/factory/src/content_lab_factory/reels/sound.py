@@ -69,7 +69,9 @@ LISTEN_SYSTEM = (
     + ", ".join(f"'{w.name}' ({w.label})" for w in WORDS.values())
     + ". Only sounds that clearly fit what is happening in the picture: a finished plate on a "
     "table is 'clink' at most; a pan with food cooking is 'sizzle'; a knife on a board with "
-    "food is 'chop'. Give [] for a still scene with nothing making a sound."
+    "food is 'chop'; a figure on a cliff at sunset is 'wind'; a skyline at night is 'city' "
+    "or 'night'; a comic panel or open book can be 'page turn'. Give [] for a still scene "
+    "with nothing making a sound."
 )
 
 
@@ -182,7 +184,7 @@ _NEIGHBOURS = {
     "cinematic": ["cinematic", "soft"],
 }
 # One-shots are peak-levelled; these bring each to a natural level against the beds.
-_HIT_TRIM = {"clink": -9.0, "cutlery": -11.0, "crunch": -3.0, "egg crack": -6.0}
+_HIT_TRIM = {"clink": -9.0, "cutlery": -11.0, "crunch": -3.0, "egg crack": -6.0, "page turn": -7.0}
 _NO_MUSIC_WORDS = ("no music", "asmr", "no track", "silent", "natural sound")
 
 
