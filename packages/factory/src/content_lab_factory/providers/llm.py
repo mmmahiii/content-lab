@@ -14,6 +14,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.spend import SpendGuard, llm_cost_usd
 
 T = TypeVar("T", bound=BaseModel)
@@ -138,7 +139,7 @@ class ClaudeWriter:
                 status="failed",
                 reservation=reservation,
             )
-            raise WriterUnavailable(f"Claude call failed: {exc}") from exc
+            raise WriterUnavailable(provider_message("Claude", exc)) from None
         usage = getattr(response, "usage", None)
         tokens = {
             "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),

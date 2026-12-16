@@ -22,6 +22,7 @@ from typing import Any, Protocol
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.spend import image_cost_usd
 
 
@@ -142,7 +143,7 @@ class GeminiImageProvider:
                     aspect_ratio=aspect_ratio,
                     transparent=False,
                 )
-            raise ImageProviderError(f"image model failed: {exc}") from exc
+            raise ImageProviderError(provider_message("Gemini", exc)) from None
         data = _interaction_image_bytes(interaction)
         if data is None:
             raise ImageProviderError("image model returned no image (it may have declined)")

@@ -28,6 +28,7 @@ from content_lab_factory.factory import Factory
 from content_lab_factory.money import CURRENCIES, PROVIDERS, Money
 from content_lab_factory.money import KINDS as CREDIT_KINDS
 from content_lab_factory.pilot.pages import MIX, PageError
+from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.reels.imports import ImportError_, import_video
 from content_lab_factory.reels.line import ReelError
@@ -784,29 +785,11 @@ def put_keys(body: KeysIn) -> dict[str, Any]:
     return _keys_view(f)
 
 
-def _check(fn: Any) -> dict[str, Any]:
+def _check(service: str, fn: Any) -> dict[str, Any]:
     try:
         return {"ok": True, "message": f"Works: {fn()}"}
-    except Exception as exc:  # noqa: BLE001 - every failure is reported in plain words
-        text = str(exc)
-        lower = text.lower()
-        if "429" in lower or "resource_exhausted" in lower or "quota" in lower:
-            message = (
-                "The key works, but it has no quota left. Picture models need billing turned on"
-                " for the key's project in AI Studio."
-            )
-        elif any(
-            w in lower
-            for w in ("401", "403", "api_key_invalid", "authentication", "permission", "api key")
-        ):
-            message = (
-                "The key was refused. Check it was copied in full, and that billing is set up."
-            )
-        elif "404" in lower or "not found" in lower:
-            message = "The key works but can't use the model this app needs."
-        else:
-            message = "Couldn't reach the service. Check the internet connection and try again."
-        return {"ok": False, "message": message, "detail": text[:300]}
+    except Exception as exc:  # noqa: BLE001 - never expose provider request details
+        return {"ok": False, "message": provider_message(service, exc)}
 
 
 @app.post("/settings/keys/check")
@@ -814,16 +797,16 @@ async def check_keys() -> dict[str, Any]:
     f = factory()
     out: dict[str, Any] = {}
     if f.writer.claude.enabled:
-        out["anthropic"] = await run_in_threadpool(_check, f.writer.claude.check)
+        out["anthropic"] = await run_in_threadpool(_check, "Claude", f.writer.claude.check)
     else:
         out["anthropic"] = {"ok": False, "message": "No Claude key yet."}
     if f.writer.openai.enabled:
-        out["openai"] = await run_in_threadpool(_check, f.writer.openai.check)
+        out["openai"] = await run_in_threadpool(_check, "ChatGPT", f.writer.openai.check)
     else:
         out["openai"] = {"ok": False, "message": "No OpenAI key yet."}
     checker = getattr(f.maker.provider, "check", None)
     if checker and not f.maker.is_placeholder:
-        out["gemini"] = await run_in_threadpool(_check, checker)
+        out["gemini"] = await run_in_threadpool(_check, "Gemini", checker)
     else:
         out["gemini"] = {"ok": False, "message": "No Gemini key yet."}
     return out
