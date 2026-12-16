@@ -291,7 +291,7 @@ function Flower({ npc }: { npc: NpcSummary }) {
 
 export function NpcHive({ npcs }: { npcs: NpcSummary[] }) {
   return (
-    <div className="rounded-card border border-line bg-[radial-gradient(120%_80%_at_50%_0%,rgba(255,225,53,0.06),transparent_60%)] p-4 pb-5">
+    <div className="overflow-hidden rounded-card border border-line bg-[radial-gradient(120%_80%_at_50%_0%,rgba(255,225,53,0.06),transparent_60%)] p-4 pb-5">
       <div className="flex flex-wrap items-start justify-center gap-x-6 gap-y-4">
         {npcs.map((npc) => (
           <Flower key={npc.id} npc={npc} />

@@ -68,13 +68,13 @@ def _npc_or_404(npc_id: str) -> dict[str, Any]:
 
 
 def _watching(store: NpcStore, niches: set[str], limit: int = 2) -> list[dict[str, Any]]:
-    """What an NPC is "watching": the latest reels the Eyes read in its niche (else any)."""
+    """What an NPC is "watching": the latest reels the Eyes read in its niche."""
 
     import json
 
     rows = store.db.all(
         "SELECT id, file, reading, status FROM sightings WHERE status = 'read'"
-        " ORDER BY created_at DESC LIMIT 60"
+        " ORDER BY created_at DESC LIMIT 300"
     )
     def niche_of(r: dict[str, Any]) -> str:
         reading = r["reading"] if isinstance(r["reading"], dict) else json.loads(r["reading"] or "{}")
@@ -82,7 +82,9 @@ def _watching(store: NpcStore, niches: set[str], limit: int = 2) -> list[dict[st
         return str(reading.get("niche") or "").lower()
 
     mine = [r for r in rows if any(n and n in niche_of(r) for n in niches)]
-    picked = (mine or rows)[:limit]
+    loose = [r for r in rows if not niche_of(r)]  # no topic known: fits anyone
+    # screenshots before pasted hooks, own topic before topic-less; never another NPC's topic
+    picked = sorted(mine, key=lambda r: not r.get("file"))[:limit] or loose[:limit]
     return [
         {
             "id": r["id"],

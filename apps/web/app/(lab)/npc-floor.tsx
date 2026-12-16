@@ -129,7 +129,7 @@ export function NpcFloor() {
       <h2 className="mb-3 mt-10 text-sm font-semibold uppercase tracking-wider text-fg-subtle">
         What the NPCs are plugged into
       </h2>
-      <div className="grid gap-3 md:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Sense
           icon={Eye}
           title="Eyes"
@@ -146,10 +146,10 @@ export function NpcFloor() {
         />
         <Sense
           icon={Brain}
-          title="Learn"
-          href="/npcs"
-          status="partly"
-          text="Each NPC studies your approvals, kills, results and the Eyes, and keeps lessons."
+          title="Learning"
+          href="/learn"
+          status="built"
+          text="Paste ~100 hooks at a time; each NPC learns at once and shows what changes in its next 20 videos."
         />
         <Sense
           icon={Users}
@@ -214,7 +214,7 @@ function Sense({
     <Card
       className={`h-full p-4 ${href ? 'transition-colors hover:border-line-strong' : 'opacity-60'}`}
     >
-      <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-2 font-semibold">
           <Icon className="h-4 w-4 text-fg-muted" /> {title}
         </span>
