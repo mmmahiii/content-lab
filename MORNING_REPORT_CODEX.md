@@ -1,12 +1,12 @@
 # Overnight factory checks
 
-Interim results at 05:26 London time, 16 December 2026. [PR #72](https://github.com/mmmahiii/content-lab/pull/72) started from PR #71 at `6ae077a`.
+Interim results at 05:28 London time, 16 December 2026. [PR #72](https://github.com/mmmahiii/content-lab/pull/72) started from PR #71 at `6ae077a`.
 
 1. **Check pictures before posting.** All seven requested single videos played. I fixed two causes of wrong pictures after finding toast in a tomato recipe, lemon in pea soup and food on both comics pages.
 2. **Two of ten videos finished in the live batch.** Gemini was overloaded. All ten plans were different and the queue stayed up. All ten plans exported offline with stand-in pictures.
 3. **Eyes now works with Haiku.** After a fix, all 30 test hooks were read correctly. Learn changed the next ten openings. A hundred similar screenshots would take about 2½ minutes and cost 4p.
-4. **The estimated bill is 36.66p.** I allowed another 55.50p for failed image requests as a precaution. Even together that is about 92.16p of the £2 maximum. No job reached 10p.
-5. **Failed jobs can look free.** Nine failed reels showed £0 even though the spending history recorded 6.73p of work on them.
+4. **The estimated bill is 36.66p.** I allowed another 55.50p for failed image requests as a precaution. Even together that is about 92.16p of the £2 maximum. No live job reached 10p.
+5. **Keep Nano Banana 2 Lite selected.** A simulated Pro picture went over 10p while the reel showed £0. Nine real failed jobs also showed £0 despite 6.73p in the spending history.
 
 ## What worked
 
@@ -65,13 +65,26 @@ These are small samples. They include reels that used the wrong pictures and exc
 
 I priced a new picture at $0.0336 plus $0.25 per million input tokens and $1.50 per million labelled thinking or extra text tokens. Haiku cost $0.10 per million input and $0.50 per million output tokens. No cache charges were reported. Free model lookups were separate.
 
+### Can the 10p limit be trusted?
+
+The normal factory can charge a picture to a page when the reel has no room left. I tested this on fresh pages with simulated replies and a 10p limit. No money changed hands in these checks. The figures cover pictures alone.
+
+| Model and pictures requested | Charged to reel | Charged to page | Combined |
+| --- | ---: | ---: | ---: |
+| Nano Banana 2 Lite, four backgrounds | 7.98p | 0p | 7.98p, fourth stopped |
+| Nano Banana 2 Lite, three backgrounds and a scene | 7.98p | 2.66p | 10.64p |
+| Nano Banana 2, two backgrounds | 5.30p | 5.30p | 10.61p |
+| Nano Banana Pro, one background | 0p | 10.63p | 10.63p |
+
+I used 250 input tokens per picture and no thinking tokens. Each column is rounded separately. The mixed example tests a custom combination. I found no built-in template asking for those four new pictures together.
+
 ## What still needs work
 
 Gemini can be too busy to supply a whole batch. The spending history is more reliable than the £0 shown on failed videos. Videos already made keep their original pictures. When I reopened the test library with the latest PR #71, it also kept four older animation templates that drop the main character.
 
 ## What Mahi should do
 
-Review every opening picture and caption before posting. Keep batches small until Gemini is reliable and the starter image allowance is fixed. Avoid the older Nova templates for now. There is no need to add OpenAI or Pexels keys for these checks.
+Keep **Claude Haiku** and **Nano Banana 2 Lite** selected. Wait for the starter image fix before running unattended batches. For now, make one reel at a time, check its pictures and captions before posting and avoid the older Nova templates. There is no need to add OpenAI or Pexels keys for these checks.
 
 For a free key check on Windows, open PowerShell in the Content Lab folder and run `.venv/Scripts/python.exe scripts/smoke_real_keys.py`. On Mac or Linux use `.venv/bin/python scripts/smoke_real_keys.py`. Both lookups passed here. They confirm model access without checking image quota or buying anything.
 
@@ -79,7 +92,7 @@ For a free key check on Windows, open PowerShell in the Content Lab folder and r
 
 - Gemini returned 5,310 more output tokens than it labelled as image tokens across 12 pictures, with zero labelled thinking tokens. Check the invoice before treating these as billable. They would add 0.63p at the text rate. Save the token breakdown with spend entries, which currently store just the picture count and price.
 - Include the calls made before a failure in the reel's cost. The eight unfinished batch jobs cost 6.5942p and the original kitchen failure cost 0.1395p. Their reels all said £0. Separate Eyes and Learn charges from reel spend.
-- Keep starter pictures inside the job limit. The starter rule can move costs to a page once the reel runs out of room. Four new images alone cost at least 10.62p. The QA run prevented this.
+- In `ReelLine._paid_by`, include starter pictures in the 10p job check even if the page pays. The separate QA guard counted both. The table above reproduces the gap by calling `_resolve_or_make` on a new page with distinct dish tags and mocked Gemini responses.
 - Populate the dish for every shot showing food. The first tomato shot and all five pea soup shots had no dish. The scorer matched the kitchen and mood instead.
 - Nova lost the inventor building a lamp. PR #71 at `001ba57` changed the new cartoon templates. On a copy of the live test library, `ensure_demo_templates` still skipped the existing ones. Nine beats in TPL_052 through TPL_055 kept `background_only` instead of `scene_still`. Update unchanged built-in copies on upgrade and preserve personal edits.
 - The original Learn reports credited each NPC with all 30 screenshots. I checked the same 30 readings against `001ba57` offline, with fresh NPC memories. Basil correctly counted 10, Nova 0 and Pip 20. This part is fixed on PR #71.
