@@ -319,6 +319,7 @@ def design(
     chop_feel = rng.choice(["steady", "gallop", "rush"])
     peaks_by_beat = beat_peaks or [[] for _ in beat_spans]
     synced = False
+    on_cut = False
     for (s, e), words, carry, moves in zip(beat_spans, heard, carried, peaks_by_beat, strict=True):
         length = e - s
         if carry:
@@ -339,8 +340,17 @@ def design(
             elif word in ("pour", "whisk"):
                 d.layers.append(Layer(word, s + 0.1, hit_db - 1, end=min(e - 0.05, s + 2.0)))
             else:
-                at = moves[0] if moves else s + min(0.25, length / 3)
-                synced = synced or bool(moves)
+                # Footage: the first visible movement. A still: the punch-in to a closer
+                # framing inside the beat is the moment the eye lands, so the hit goes there.
+                inner = [c for c in cut_starts if s + 0.2 < c < e - 0.25]
+                if moves:
+                    at = moves[0]
+                    synced = True
+                elif inner:
+                    at = inner[0]
+                    on_cut = True
+                else:
+                    at = s + min(0.25, length / 3)
                 g = hit_db + _HIT_TRIM.get(word, 0.0)
                 d.layers.append(Layer(word, at, g, rate=rng.uniform(0.94, 1.06), duck=5.0))
                 if word in ("crunch", "cutlery") and length > 1.6 and rng.random() < 0.6:
@@ -355,6 +365,8 @@ def design(
                     )
     if synced:
         why.append("On real footage, hits land where the picture moves (the knife, the plate).")
+    if on_cut:
+        why.append("On stills, each hit lands on the cut in to a closer shot.")
     if chop_feel != "steady" and any("chop" in w for w in heard):
         why.append(f"Chopping played as a {chop_feel} rhythm on the beat.")
 

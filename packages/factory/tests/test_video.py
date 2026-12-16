@@ -206,3 +206,24 @@ def test_drawn_templates_get_free_animation():
     b = life.apply(img.copy(), 1.9)
     assert a.size == (WIDTH, HEIGHT)
     assert a.tobytes() != b.tobytes()  # it moves
+
+
+def test_picture_spend_keeps_the_token_breakdown():
+    from types import SimpleNamespace
+
+    from content_lab_factory.providers.images import _usage
+
+    usage = SimpleNamespace(
+        total_input_tokens=300,
+        total_thought_tokens=0,
+        total_output_tokens=1730,
+        total_tokens=2030,
+        output_tokens_by_modality=[
+            SimpleNamespace(modality=SimpleNamespace(value="IMAGE"), tokens=1290),
+            SimpleNamespace(modality="text", tokens=440),
+        ],
+    )
+    got = _usage(SimpleNamespace(usage=usage))
+    assert got["output_tokens"] == 1730 and got["tokens"] == 2030
+    assert got["output_image_tokens"] == 1290 and got["output_text_tokens"] == 440
+    assert _usage(SimpleNamespace()) == {"input_tokens": 0, "thought_tokens": 0}
