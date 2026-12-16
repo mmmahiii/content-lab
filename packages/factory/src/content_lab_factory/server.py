@@ -1198,6 +1198,26 @@ def sighting_file(sighting_id: str) -> FileResponse:
     return FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
 
 
+def _include_studio() -> None:
+    """NPCs, the batch builder and the Ears (packages/factory studio/)."""
+
+    from content_lab_factory.studio.routes import router, setup_studio
+
+    app.include_router(router)
+
+    @app.on_event("startup")
+    def _studio_startup() -> None:
+        try:
+            setup_studio()
+        except Exception:  # noqa: BLE001 - the rest of the app still starts
+            import logging
+
+            logging.getLogger(__name__).exception("studio setup failed")
+
+
+_include_studio()
+
+
 def _mount_quick_reel() -> None:
     try:
         from content_lab_quick_reel.server import app as quick_reel_app
