@@ -229,7 +229,7 @@ export function NpcRoom({ id }: { id: string }) {
         {/* Right: questions, brain, videos, senses */}
         <div className="space-y-4">
           <Questions npc={n} onDone={() => npc.reload()} />
-          <ReportCard npc={n} />
+          <ReportCard npc={n} onLearned={() => npc.reload()} />
           <BrainCard npc={n} onSaved={() => npc.reload()} />
           <Card>
             <CardTitle
@@ -625,19 +625,64 @@ function Questions({ npc, onDone }: { npc: NpcDetail; onDone: () => void }) {
   );
 }
 
-function ReportCard({ npc }: { npc: NpcDetail }) {
+function ReportCard({ npc, onLearned }: { npc: NpcDetail; onLearned: () => void }) {
   const r = npc.brain.last_report;
+  const notify = useToast();
+  const [open, setOpen] = useState(false);
+  const [hooks, setHooks] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function feed() {
+    setBusy(true);
+    try {
+      const out = await sendJson<{ added: number; duplicates: number }>('/eyes/hooks', 'POST', {
+        text: hooks,
+        npc_id: npc.id,
+      });
+      notify(
+        out.added ? `${npc.name} learned from ${out.added} hooks` : 'Already had all of those',
+        'success',
+      );
+      setHooks('');
+      setOpen(false);
+      onLearned();
+    } catch (err) {
+      notify((err as Error).message, 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <Card>
       <CardTitle
         hint={
-          <Link href="/learn" className="underline">
-            feed me hooks
-          </Link>
+          <button type="button" onClick={() => setOpen(!open)} className="underline">
+            {open ? 'close' : 'feed me hooks'}
+          </button>
         }
       >
         What I learned → what changes
       </CardTitle>
+      {open ? (
+        <div className="mb-4">
+          <textarea
+            value={hooks}
+            onChange={(e) => setHooks(e.target.value)}
+            rows={5}
+            placeholder={`Paste hooks for ${npc.name}, one per line`}
+            className={cn(inputClass, 'text-xs')}
+          />
+          <div className="mt-2 flex justify-end">
+            <Button size="sm" variant="accent" onClick={feed} disabled={busy || !hooks.trim()}>
+              {busy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <GraduationCap className="h-4 w-4" />
+              )}
+              Learn from these
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {r ? (
         <LearnReportCard report={r} compact />
       ) : (
