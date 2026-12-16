@@ -91,7 +91,7 @@ class Factory:
             client=llm_client,
             api_key=config.env.get("ANTHROPIC_API_KEY") or None,
         )
-        # ChatGPT is the default writer when it has a key; Claude otherwise (Settings).
+        # Claude writes by default; ChatGPT once an OpenAI key is added and chosen (Settings).
         writer = RoutedWriter(
             claude,
             OpenAIWriter(

@@ -45,7 +45,8 @@ const HELP: Record<KeyName, { what: string; where: string; url: string; steps: s
     what: 'ChatGPT (GPT-6 Luna, the same price as Claude Haiku) writes the plans, reads pictures and talks for the NPCs when ChatGPT is chosen below.',
     where: 'OpenAI platform',
     url: 'https://platform.openai.com/api-keys',
-    steps: 'Sign in, choose “Create new secret key”, copy it (it starts with sk-) and paste it here. Add a little credit under Billing.',
+    steps:
+      'Sign in, choose “Create new secret key”, copy it (it starts with sk-) and paste it here. Add a little credit under Billing.',
   },
   pexels: {
     what: 'Free stock video. With it, real-life reels use real moving footage (cooking hands, pans, streets) instead of moving pictures. It costs nothing.',
@@ -187,7 +188,11 @@ function KeyCard({
           spellCheck={false}
           className={inputClass}
           value={value}
-          placeholder={{ anthropic: 'sk-ant-…', gemini: 'AIza…', openai: 'sk-…', pexels: 'Your Pexels key' }[name]}
+          placeholder={
+            { anthropic: 'sk-ant-…', gemini: 'AIza…', openai: 'sk-…', pexels: 'Your Pexels key' }[
+              name
+            ]
+          }
           onChange={(e) => setValue(e.target.value)}
         />
       </Field>
@@ -246,8 +251,8 @@ function WriterChoice({ view, onSaved }: { view: KeysView; onSaved: (v: KeysView
     <Card className="lg:col-span-2">
       <h2 className="text-lg font-bold">Which AI writes and reads?</h2>
       <p className="mb-3 text-sm text-fg-muted">
-        Used for reel plans, hooks, reading screenshots in Eyes, Page DNA and NPC chat. Both options cost the same
-        (about a tenth of a penny per plan). Pictures always come from Gemini.
+        Used for reel plans, hooks, reading screenshots in Eyes, Page DNA and NPC chat. Both options
+        cost the same (about a tenth of a penny per plan). Pictures always come from Gemini.
       </p>
       <div className="grid gap-2 sm:grid-cols-2">
         {(
@@ -260,20 +265,29 @@ function WriterChoice({ view, onSaved }: { view: KeysView; onSaved: (v: KeysView
             key={id}
             type="button"
             onClick={() => choose(id)}
-            className={`rounded-2xl border p-4 text-left ${w.preferred === id ? 'border-fg bg-white/8' : 'border-line hover:border-line-strong'}`}
+            disabled={!ready && w.preferred !== id}
+            className={`rounded-2xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-60 ${w.preferred === id ? 'border-fg bg-white/8' : 'border-line hover:border-line-strong'}`}
           >
             <div className="flex items-center justify-between">
               <span className="font-bold">{label}</span>
               {w.preferred === id ? <Pill tone="approved">Chosen</Pill> : null}
             </div>
             <div className="text-xs text-fg-subtle">{model}</div>
-            <div className="mt-1 text-xs text-fg-muted">{ready ? 'Key saved' : 'No key yet'}</div>
+            <div className="mt-1 text-xs text-fg-muted">
+              {ready
+                ? 'Key saved'
+                : id === 'openai'
+                  ? 'Available once you add an OpenAI key below (optional)'
+                  : 'No key yet'}
+            </div>
           </button>
         ))}
       </div>
       {fallback ? (
         <p className="mt-3 text-sm text-accent">
-          ChatGPT is chosen but there&apos;s no OpenAI key yet, so {w.claude_ready ? 'Claude is used for now' : 'built-in drafts are used'}. Paste an OpenAI key below.
+          ChatGPT is chosen but there&apos;s no OpenAI key yet, so{' '}
+          {w.claude_ready ? 'Claude is used for now' : 'built-in drafts are used'}. Paste an OpenAI
+          key below.
         </p>
       ) : null}
     </Card>
@@ -323,22 +337,25 @@ export function SettingsView() {
       {current ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <WriterChoice view={current} onSaved={onSaved} />
-          {(['openai', 'anthropic', 'gemini', 'pexels'] as const).filter((name) => current.keys[name]).map((name) => (
-            <KeyCard
-              key={name}
-              name={name}
-              info={current.keys[name] as KeyInfo}
-              check={checks?.[name]}
-              models={current.models?.[name]}
-              onSaved={onSaved}
-            />
-          ))}
+          {(['openai', 'anthropic', 'gemini', 'pexels'] as const)
+            .filter((name) => current.keys[name])
+            .map((name) => (
+              <KeyCard
+                key={name}
+                name={name}
+                info={current.keys[name] as KeyInfo}
+                check={checks?.[name]}
+                models={current.models?.[name]}
+                onSaved={onSaved}
+              />
+            ))}
         </div>
       ) : null}
       <div className="mt-4">
         <Notice>
-          <b className="text-fg">AI video (Veo Lite): off.</b> It costs about 16p a clip, more than your 10p per-reel
-          limit, so real-life reels use bank clips, free Pexels footage or moving pictures instead.
+          <b className="text-fg">AI video (Veo Lite): off.</b> It costs about 16p a clip, more than
+          your 10p per-reel limit, so real-life reels use bank clips, free Pexels footage or moving
+          pictures instead.
         </Notice>
       </div>
       <p className="mt-4 text-xs text-fg-subtle">

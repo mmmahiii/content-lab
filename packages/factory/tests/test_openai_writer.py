@@ -25,11 +25,12 @@ class FakeResponses:
         )
 
 
-def test_chatgpt_is_default_and_falls_back_to_claude(factory):
+def test_claude_is_default_chatgpt_ready_once_chosen(factory):
     w = factory.writer
     assert isinstance(w, RoutedWriter)
-    assert w.preferred == "openai"
-    assert w.active_name == "anthropic"  # no OpenAI key: Claude (or nothing)
+    assert w.preferred == "anthropic"
+    w.set_preferred("openai")
+    assert w.active_name == "anthropic"  # ChatGPT chosen but no OpenAI key: Claude (or nothing)
     fake = SimpleNamespace(responses=FakeResponses())
     w.openai = OpenAIWriter(spend=factory.spend, client=fake)
     assert w.active_name == "openai"
@@ -51,7 +52,7 @@ def test_settings_writer_route(factory, monkeypatch):
     monkeypatch.setattr(server, "factory", lambda: factory)
     client = TestClient(server.app)
     view = client.get("/settings/keys").json()
-    assert view["writer"]["preferred"] == "openai"
-    assert "openai" in view["keys"]
-    view = client.put("/settings/writer", json={"provider": "anthropic"}).json()
     assert view["writer"]["preferred"] == "anthropic"
+    assert "openai" in view["keys"]
+    view = client.put("/settings/writer", json={"provider": "openai"}).json()
+    assert view["writer"]["preferred"] == "openai"
