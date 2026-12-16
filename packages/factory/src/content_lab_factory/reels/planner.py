@@ -363,9 +363,11 @@ def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
         int(hashlib.sha256(f"{ctx.seed}|{template.reel_type}".encode()).hexdigest(), 16)
     )
     recent = {_norm(h) for h in ctx.recent_hooks}
-    if template.niche == "cooking":
+    if template.niche == "cooking" and not (ctx.brief and (ctx.brief.get("topic") or ctx.brief.get("angle"))):
         return _draft_cooking(template, ctx, rng, recent)
     if ctx.brief and template.niche != "couples":
+        # A batch brief (topic, themes, angle) wins over the stock dish list, so a batch
+        # about tacos stays about tacos even without a writer key.
         # Pages outside couples (comics, visionary, generic text) draft from the brief,
         # never from couples lines. The studio module ships with the UI rebuild.
         try:

@@ -183,3 +183,22 @@ def test_hook_drop_learns_and_changes_next_videos(client, factory):
     learning = client.get("/studio/learning").json()
     assert learning["hooks"]["pasted"] == 8
     assert {m["id"] for m in learning["modes"]} >= {"chaos", "mutation", "explore", "exploit"}
+
+
+def test_never_rules_reach_page_dna_and_cooking_briefs(client, factory):
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+
+    basil = client.get("/npcs").json()["npcs"][0]
+    page_id = basil["pages"][0]["id"]
+    client.patch(f"/npcs/{basil['id']}", json={"never": ["faces", "pineapple"]})
+    assert "pineapple" in factory.pages.get(page_id)["dna"]["off_limits"]
+    client.patch(f"/npcs/{basil['id']}", json={"never": ["faces"]})
+    assert "pineapple" not in factory.pages.get(page_id)["dna"]["off_limits"]
+
+    cooking = next(t for t in factory.templates.list() if (t["spec"] or {}).get("niche") == "cooking")
+    from content_lab_factory.reels.spec import TemplateSpec
+
+    spec = TemplateSpec.model_validate(cooking["spec"])
+    ctx = PlanContext(seed="x", brief={"topic": "crispy tacos", "angle": "tacos in 5 minutes", "themes": []})
+    plan = draft_plan(spec, ctx)
+    assert "taco" in plan.hook

@@ -103,8 +103,12 @@ export function BatchBuilder() {
       setPageId(npc.pages[0]?.id ?? null);
   }, [npc, pageId]);
   const page = npc?.pages.find((p) => p.id === pageId) ?? null;
+  // The NPC's standing themes come and go with the NPC; themes you typed stay.
+  const [npcDefaults, setNpcDefaults] = useState<string[]>([]);
   useEffect(() => {
-    if (npc) setThemes((t) => Array.from(new Set([...t, ...npc.themes])));
+    const next = npc?.themes ?? [];
+    setThemes((t) => Array.from(new Set([...t.filter((x) => !npcDefaults.includes(x)), ...next])));
+    setNpcDefaults(next);
   }, [npc?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const templates = useMemo(() => {

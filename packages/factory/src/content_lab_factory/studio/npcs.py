@@ -264,7 +264,29 @@ class NpcStore:
 
     def save_brain(self, npc_id: str, brain: dict[str, Any]) -> None:
         brain["lessons"] = brain.get("lessons", [])[-40:]
+        self._sync_never(npc_id, brain)
         self.update(npc_id, brain=brain)
+
+    def _sync_never(self, npc_id: str, brain: dict[str, Any]) -> None:
+        """The NPC's "never" list is written into each of its pages' off-limits, which the
+        planner and the reel checker read, so a never-rule really reaches the videos."""
+
+        never = [t for t in brain.get("never", []) if t.strip()]
+        before = list(brain.get("_synced_never", []))
+        if never == before:
+            return
+        gone = {t.lower() for t in before} - {t.lower() for t in never}
+        npc = self.require(npc_id)
+        for page_id in npc["page_ids"]:
+            page = self.pages.get(page_id)
+            if not page or not isinstance(page.get("dna"), dict):
+                continue
+            dna = dict(page["dna"])
+            current = [w for w in dna.get("off_limits") or [] if w.lower() not in gone]
+            seen = {w.lower() for w in current}
+            dna["off_limits"] = (current + [t for t in never if t.lower() not in seen])[:40]
+            self.pages._write_dna(page_id, dna, page.get("dna_status") or "approved")
+        brain["_synced_never"] = never
 
     # ---- messages ------------------------------------------------------------------------
     def messages(self, npc_id: str, limit: int = 80) -> list[dict[str, Any]]:
