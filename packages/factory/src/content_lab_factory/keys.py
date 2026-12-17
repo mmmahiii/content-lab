@@ -18,6 +18,7 @@ KEYS = {
     "anthropic": ("ANTHROPIC_API_KEY", "Claude"),
     "gemini": ("GEMINI_API_KEY", "Gemini"),
     "pexels": ("PEXELS_API_KEY", "Pexels (free stock video)"),
+    "pixabay": ("PIXABAY_API_KEY", "Pixabay (free stock video)"),
     "openai": ("OPENAI_API_KEY", "ChatGPT (OpenAI)"),
     # Optional, read-only use: the account's daily cost report, for exact "money left".
     "anthropic_admin": ("ANTHROPIC_ADMIN_KEY", "Claude admin key"),
@@ -27,6 +28,7 @@ ENV_ALIASES = {
     "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
     "anthropic": ("ANTHROPIC_API_KEY",),
     "pexels": ("PEXELS_API_KEY",),
+    "pixabay": ("PIXABAY_API_KEY",),
     "openai": ("OPENAI_API_KEY",),
     "anthropic_admin": ("ANTHROPIC_ADMIN_KEY",),
     "openai_admin": ("OPENAI_ADMIN_KEY",),

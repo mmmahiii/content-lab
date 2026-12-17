@@ -227,3 +227,73 @@ def test_picture_spend_keeps_the_token_breakdown():
     assert got["output_tokens"] == 1730 and got["tokens"] == 2030
     assert got["output_image_tokens"] == 1290 and got["output_text_tokens"] == 440
     assert _usage(SimpleNamespace()) == {"input_tokens": 0, "thought_tokens": 0}
+
+
+def test_pixabay_stock_when_pexels_has_no_key(factory, tmp_path, monkeypatch):
+    raw = _clip(tmp_path / "stock.mp4")
+    payload = {
+        "hits": [
+            {  # wide: comes second
+                "id": 1,
+                "pageURL": "https://pixabay.com/videos/wide-1/",
+                "duration": 12,
+                "user": "wideguy",
+                "user_id": 5,
+                "videos": {
+                    "medium": {
+                        "url": "https://x/wide.mp4",
+                        "width": 1280,
+                        "height": 720,
+                        "thumbnail": "",
+                    },
+                },
+            },
+            {  # upright: first choice
+                "id": 2,
+                "pageURL": "https://pixabay.com/videos/tall-2/",
+                "duration": 8,
+                "user": "Bea",
+                "user_id": 9,
+                "videos": {
+                    "large": {"url": "", "width": 0, "height": 0, "size": 0},
+                    "medium": {
+                        "url": "https://x/tall.mp4",
+                        "width": 720,
+                        "height": 1280,
+                        "thumbnail": "",
+                    },
+                    "tiny": {"url": "https://x/tiny.mp4", "width": 360, "height": 640},
+                },
+            },
+        ]
+    }
+    calls = []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=0):
+        url = req.full_url
+        calls.append(url)
+        assert url.startswith(("https://pixabay.com/api/videos/", "https://x/tall.mp4"))
+        return Resp(json.dumps(payload).encode() if "pixabay.com/api" in url else raw.read_bytes())
+
+    monkeypatch.setattr(clips_mod.urllib.request, "urlopen", fake_urlopen)
+    src = factory.line._clips()
+    src.env = {"PIXABAY_API_KEY": "p" * 30}
+    assert src.stock_sources() == ["pixabay"]
+    choice = src.from_stock(
+        query="garlic chopping", description="d", tags={}, page_id=None, reel_id="r"
+    )
+    assert choice is not None
+    asset = factory.bank.require(choice.asset_id)
+    assert asset["rights"]["source"] == "Pixabay" and asset["rights"]["credit"] == "Bea"
+    assert "no attribution" in asset["rights"]["licence"]
+    # The same search inside 24 hours is answered from memory (Pixabay's caching rule).
+    searches = sum("pixabay.com/api" in c for c in calls)
+    src.from_stock(query="garlic chopping", description="d", tags={}, page_id=None, reel_id="r2")
+    assert sum("pixabay.com/api" in c for c in calls) == searches
