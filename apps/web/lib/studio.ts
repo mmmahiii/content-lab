@@ -146,7 +146,14 @@ export interface LearningResponse {
     learn_count: number;
   }[];
   hooks: HookDigest;
-  cost?: { month: string; total_gbp: number; calls: number; eyes: number; hooks: number; npcs: number };
+  cost?: {
+    month: string;
+    total_gbp: number;
+    calls: number;
+    eyes: number;
+    hooks: number;
+    npcs: number;
+  };
   modes: { id: string; label: string; status: string; what: string }[];
   shapes: { id: string; label: string }[];
 }
@@ -159,6 +166,8 @@ export interface HookDropResult {
   shapes: { id: string; label: string; count: number }[];
   read_by: 'ai' | 'rules';
   reports: { npc_id: string; name: string; report: LearnReport }[];
+  /** screenshots pasted with the hooks and read before learning */
+  screenshots?: number;
 }
 
 export interface NpcReel {
@@ -294,7 +303,8 @@ export async function uploadScreenshots(
   images: File[],
   note = '',
   onProgress?: (done: number, total: number) => void,
-): Promise<number> {
+): Promise<string[]> {
+  const ids: string[] = [];
   let done = 0;
   for (let i = 0; i < images.length; i += 20) {
     const form = new FormData();
@@ -302,9 +312,13 @@ export async function uploadScreenshots(
       .slice(i, i + 20)
       .forEach((f, j) => form.append('files', f, f.name || `pasted-${i + j}.png`));
     form.append('note', note);
-    await factoryFetch('/eyes/screenshots', { method: 'POST', body: form });
+    const out = await factoryFetch<{ added: { id: string }[] }>('/eyes/screenshots', {
+      method: 'POST',
+      body: form,
+    });
+    ids.push(...(out?.added ?? []).map((s) => s.id));
     done = Math.min(images.length, i + 20);
     onProgress?.(done, images.length);
   }
-  return done;
+  return ids;
 }
