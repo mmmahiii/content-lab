@@ -35,6 +35,7 @@ import {
   type HookDropResult,
   type LearnReport,
   type LearningResponse,
+  type UploadedShot,
 } from '@/lib/studio';
 
 const MODE_ICON: Record<string, typeof Target> = {
@@ -315,8 +316,12 @@ function DropBox({
     [text],
   );
 
+  const busyRef = useRef(false);
+  busyRef.current = busy;
   const addImages = useCallback(
     (files: File[]) => {
+      // While a batch is being sent, new screenshots would be lost when it finishes.
+      if (busyRef.current) return false;
       const images = files.filter((f) => f.type.startsWith('image/'));
       if (!images.length) return false;
       setShots((prev) => {
@@ -363,23 +368,32 @@ function DropBox({
       return prev.filter((s) => s.key !== key);
     });
 
-  async function waitForReading(ids: string[]) {
-    const pending = new Set(ids);
+  /* Waits until every screenshot has finished reading. A repeat of an old screenshot comes
+     back from the upload already read, so only the ones still reading are polled. Returns how
+     many were read, and the first problem with any that couldn't be (no key, cap reached…). */
+  async function waitForReading(shots: UploadedShot[]) {
+    const final = new Map(shots.filter((s) => s.status !== 'reading').map((s) => [s.id, s]));
     const started = Date.now();
     // About a second or two per screenshot; give up waiting after 10 minutes (they keep
     // being read in the background, and the NPCs pick them up on their next Learn).
-    while (pending.size && Date.now() - started < 10 * 60 * 1000) {
+    while (final.size < shots.length && Date.now() - started < 10 * 60 * 1000) {
+      setStage({ kind: 'reading', done: final.size, total: shots.length });
       await new Promise((r) => setTimeout(r, 2000));
       const eyes = await factoryFetch<{ sightings: Sighting[] }>('/eyes');
       for (const s of eyes.sightings)
-        if (pending.has(s.id) && s.status !== 'reading') pending.delete(s.id);
-      setStage({ kind: 'reading', done: ids.length - pending.size, total: ids.length });
+        if (s.status !== 'reading' && shots.some((x) => x.id === s.id)) final.set(s.id, s);
     }
-    return pending.size === 0;
+    const done = [...final.values()];
+    return {
+      read: done.filter((s) => s.status === 'read' || s.status === 'not_a_reel').length,
+      stillReading: shots.length - done.length,
+      problem: done.find((s) => s.status === 'waiting' || s.status === 'failed')?.error ?? null,
+    };
   }
 
   async function feed() {
     const npcId = who || null;
+    let screenshotsRead = 0;
     let out: HookDropResult = {
       drop_id: '',
       added: 0,
@@ -404,17 +418,25 @@ function DropBox({
       if (shots.length) {
         const files = shots.map((s) => s.file);
         setStage({ kind: 'upload', done: 0, total: files.length });
-        const ids = await uploadScreenshots(files, 'pasted on Learning', (d, t) =>
+        const sent = shots;
+        const uploaded = await uploadScreenshots(files, 'pasted on Learning', (d, t) =>
           setStage({ kind: 'upload', done: d, total: t }),
         );
-        shots.forEach((s) => URL.revokeObjectURL(s.url));
-        setShots([]);
-        setStage({ kind: 'reading', done: 0, total: ids.length });
-        const allRead = await waitForReading(ids);
-        if (!allRead)
+        sent.forEach((s) => URL.revokeObjectURL(s.url));
+        setShots((prev) => prev.filter((s) => !sent.includes(s)));
+        const { read, stillReading, problem } = await waitForReading(uploaded);
+        if (problem) {
+          const skipped = uploaded.length - read - stillReading;
+          notify(
+            `${skipped} screenshot${skipped === 1 ? '' : 's'} couldn't be read: ${problem} You can read ${skipped === 1 ? 'it' : 'them'} again on the Eyes page.`,
+            'danger',
+          );
+        }
+        if (stillReading)
           notify(
             'Some screenshots are still being read; the NPCs will pick them up on their next Learn.',
           );
+        screenshotsRead = read;
         setStage({ kind: 'learning' });
         const targets = npcId ? npcs.filter((n) => n.id === npcId) : npcs;
         const reports: HookDropResult['reports'] = [];
@@ -426,7 +448,7 @@ function DropBox({
           );
           reports.push({ npc_id: n.id, name: n.name, report: learned.report });
         }
-        out = { ...out, screenshots: ids.length, reports };
+        out = { ...out, screenshots: screenshotsRead, reports };
       }
       onLearned(out);
     } catch (err) {

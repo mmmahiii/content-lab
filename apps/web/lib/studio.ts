@@ -299,12 +299,19 @@ export interface BatchPreview {
 }
 
 /** Upload screenshots to the Eyes in groups of 20 (the most the service takes at once). */
+/** A screenshot as the Eyes stored it: a repeat of an earlier one comes back already read. */
+export interface UploadedShot {
+  id: string;
+  status: string;
+  error: string | null;
+}
+
 export async function uploadScreenshots(
   images: File[],
   note = '',
   onProgress?: (done: number, total: number) => void,
-): Promise<string[]> {
-  const ids: string[] = [];
+): Promise<UploadedShot[]> {
+  const ids: UploadedShot[] = [];
   let done = 0;
   for (let i = 0; i < images.length; i += 20) {
     const form = new FormData();
@@ -312,11 +319,11 @@ export async function uploadScreenshots(
       .slice(i, i + 20)
       .forEach((f, j) => form.append('files', f, f.name || `pasted-${i + j}.png`));
     form.append('note', note);
-    const out = await factoryFetch<{ added: { id: string }[] }>('/eyes/screenshots', {
+    const out = await factoryFetch<{ added: UploadedShot[] }>('/eyes/screenshots', {
       method: 'POST',
       body: form,
     });
-    ids.push(...(out?.added ?? []).map((s) => s.id));
+    ids.push(...(out?.added ?? []).map(({ id, status, error }) => ({ id, status, error })));
     done = Math.min(images.length, i + 20);
     onProgress?.(done, images.length);
   }
