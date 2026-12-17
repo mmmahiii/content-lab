@@ -412,8 +412,8 @@ class NpcStore:
                     }
                 )
         killed = self.db.all(
-            "SELECT id, plan FROM reels WHERE status = 'killed' AND page_id IN (%s)"
-            " ORDER BY updated_at DESC LIMIT 5" % ",".join("?" for _ in npc["page_ids"] or [""]),
+            "SELECT id, plan FROM reels WHERE status = 'killed' AND page_id IN ({})"
+            " ORDER BY updated_at DESC LIMIT 5".format(",".join("?" for _ in npc["page_ids"] or [""])),
             tuple(npc["page_ids"] or [""]),
         )
         for row in killed:

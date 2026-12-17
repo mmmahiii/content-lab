@@ -736,22 +736,11 @@ def demo_kind(name: str) -> str:
 def ensure_demo_templates(templates: TemplateStore, db: Database) -> list[str]:
     """Add the NPC demo pages' templates once each (matched by name)."""
 
-    added = set(db.get_setting("studio_templates_added", []) or [])
-    names = {row["name"] for row in templates.list()}
-    made: list[str] = []
-    for name, spec in demo_templates():
-        if name in added:
-            continue
-        if name not in names:
-            row = templates.create(
-                name=name, spec=spec, description=spec.summary, status="active", source="library"
-            )
-            made.append(row["id"])
-        added.add(name)
+    library = dict(demo_templates())
+    made = templates.ensure_builtins(library, "studio_templates_added")
     by_name = {row["name"]: row["id"] for row in templates.list()}
-    for name, _spec in demo_templates():
+    for name in library:
         tid = by_name.get(name)
         if tid and not db.get_setting(f"template_kind:{tid}"):
             db.set_setting(f"template_kind:{tid}", demo_kind(name))
-    db.set_setting("studio_templates_added", sorted(added))
     return made

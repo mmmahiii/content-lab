@@ -28,8 +28,10 @@ def test_starter_and_library_templates_are_seeded(factory):
 
 
 def test_untouched_old_starter_is_upgraded(factory):
+    factory.db.execute("DELETE FROM settings WHERE key = 'builtin_spec:TPL_001'")
     factory.db.execute(
-        "UPDATE templates SET spec = ? WHERE id = 'TPL_001'", (dumps(SOFT_LUXURY_POV.model_dump()),)
+        "UPDATE templates SET spec = ?, description = ? WHERE id = 'TPL_001'",
+        (dumps(SOFT_LUXURY_POV.model_dump()), SOFT_LUXURY_POV.summary),
     )
     factory.templates.ensure_starters()
     row = factory.templates.require("TPL_001")
