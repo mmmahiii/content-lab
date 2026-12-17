@@ -259,11 +259,9 @@ export function NpcRoom({ id }: { id: string }) {
                       />
                     ) : (
                       <div className="flex h-full items-center justify-center p-1 text-center text-[10px] text-fg-subtle">
-                        {['queued', 'planning', 'rendering'].includes(r.status) ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          r.status
-                        )}
+                        {['queued', 'planning', 'rendering'].includes(r.status)
+                          ? (r.error ?? <Loader2 className="h-4 w-4 animate-spin" />)
+                          : r.status}
                       </div>
                     )}
                     <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 p-1 text-[9px] leading-tight text-white/90 line-clamp-2">

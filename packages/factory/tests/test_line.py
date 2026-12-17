@@ -302,3 +302,55 @@ def test_castless_scenes_buy_no_place_and_carry_no_stray_people(factory):
     # Only scene pictures: no "place" reference was bought alongside each one.
     assert factory.bank.list(kind="background") == []
     assert all(not b["shot"]["cast_roles"] for b in reel["plan"]["beats"])
+
+
+def test_ten_reels_finish_after_eight_wait_for_gemini(factory, monkeypatch):
+    from unittest.mock import Mock
+
+    from content_lab_factory.providers.images import GeminiImageProvider
+    from content_lab_factory.reels import line
+
+    # Keep the real queue, planning, asset resolution, spending and packaging.
+    # Skip encoding and media inspection, covered by test_make_reel_end_to_end.
+    monkeypatch.setattr(
+        line, "render_reel", lambda cuts, captions, path, **kw: path.write_bytes(b"mock video")
+    )
+    monkeypatch.setattr(line.qa, "check_media", lambda *a, **kw: ([], {}))
+    monkeypatch.setattr(factory.line, "_soundtrack", lambda *a, **kw: (None, {}))
+    # The offline planner comes with six hooks. Give it enough for ten distinct scripts.
+    for hook in ("A rainy commute", "Our secret garden", "Half a croissant", "Dinner for two"):
+        factory.bank.create(kind="hook", title=hook, text=hook)
+    delayed = []
+    original = factory.maker.provider
+    client = Mock()
+    client.interactions.create.side_effect = RuntimeError("429 resource_exhausted")
+    busy = GeminiImageProvider("unused", factory.config.image_model, client=client)
+    busy.BUSY_WAITS_S = (0, 0)
+    factory.maker.provider = busy
+
+    def delay(reel_id):
+        delayed.append(reel_id)
+        if len(delayed) == 8:
+            factory.maker.provider = original
+
+    monkeypatch.setattr(factory.line, "_retry_later", delay)
+    ids = factory.line.queue(template_id=_template(factory)["id"], count=10)
+    factory.line.wait_idle()
+    assert delayed == ids[:8]
+    assert len({factory.line.require(i)["plan"]["hook"] for i in ids}) == 10
+    assert client.interactions.create.call_count >= 8 * 3
+    assert factory.spend.reserved_gbp() == 0
+    for reel_id in delayed:
+        row = factory.line.require(reel_id)
+        assert row["status"] == "queued" and row["error"] == "Gemini busy, retrying"
+    for i in ids[8:]:
+        assert factory.line.require(i)["status"] == "ready", factory.line.require(i)["error"]
+
+    monkeypatch.setattr(line, "plan_reel", Mock(side_effect=AssertionError("bought another plan")))
+    for reel_id in delayed:
+        factory.line._pool.submit(factory.line._retry_if_waiting, reel_id)
+    factory.line.wait_idle()
+    for reel_id in ids:
+        row = factory.line.require(reel_id)
+        assert row["status"] == "ready", (row["error"], row["qa"])
+        assert row["error"] is None and row["package_dir"]

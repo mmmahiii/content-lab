@@ -297,3 +297,25 @@ def test_pixabay_stock_when_pexels_has_no_key(factory, tmp_path, monkeypatch):
     searches = sum("pixabay.com/api" in c for c in calls)
     src.from_stock(query="garlic chopping", description="d", tags={}, page_id=None, reel_id="r2")
     assert sum("pixabay.com/api" in c for c in calls) == searches
+
+
+def test_busy_veo_retries_then_keeps_still(factory, image_file, monkeypatch):
+    from unittest.mock import Mock
+
+    from google import genai
+
+    src = factory.line._clips()
+    factory.db.set_setting("ai_video_on", True)
+    factory.spend.set_reel_cap(1.0)
+    monkeypatch.setattr(src, "env", {"GEMINI_API_KEY": "unused"})
+    client = Mock()
+    error = RuntimeError("busy")
+    error.code = 503
+    client.models.generate_videos.side_effect = error
+    monkeypatch.setattr(genai, "Client", lambda **kw: client)
+    monkeypatch.setattr(clips_mod.time, "sleep", lambda seconds: None)
+    assert (
+        src.from_still(picture=image_file(), prompt="x", tags={}, page_id=None, reel_id="r") is None
+    )
+    assert client.models.generate_videos.call_count == 4
+    assert factory.spend.reserved_gbp() == 0

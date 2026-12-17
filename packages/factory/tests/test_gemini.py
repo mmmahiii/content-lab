@@ -171,3 +171,51 @@ def test_other_errors_are_not_repeated():
     with pytest.raises(ImageProviderError):
         _provider(fake).generate("a cafe")
     assert len(fake.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "message", ["429", "503", "overloaded", "rate limit", "RESOURCE_EXHAUSTED"]
+)
+def test_busy_signals_retry_with_capped_jitter(message, monkeypatch):
+    from content_lab_factory.providers import gemini
+
+    sleep = Mock()
+    monkeypatch.setattr(gemini.time, "sleep", sleep)
+    call = Mock(side_effect=[RuntimeError(message)] * 3 + ["done"])
+    assert gemini.request(call) == "done"
+    waits = [args.args[0] for args in sleep.call_args_list]
+    assert len(waits) == 3
+    assert 1 <= waits[0] <= 2 and 2.5 <= waits[1] <= 5 and 5 <= waits[2] <= 10
+
+
+def test_gemini_shares_two_slots_across_callers():
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from content_lab_factory.providers import gemini
+
+    lock = threading.Lock()
+    both_running = threading.Event()
+    release = threading.Event()
+    active = peak = 0
+
+    def call():
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+            if active == 2:
+                both_running.set()
+        release.wait(timeout=10)
+        with lock:
+            active -= 1
+
+    with ThreadPoolExecutor(max_workers=6) as callers:
+        jobs = [callers.submit(gemini.request, call) for _ in range(6)]
+        try:
+            assert both_running.wait(timeout=10)
+        finally:
+            release.set()
+        for job in jobs:
+            job.result()
+    assert peak == 2
