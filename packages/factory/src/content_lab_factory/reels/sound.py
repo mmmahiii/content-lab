@@ -887,6 +887,23 @@ def _shows_picture(scene: dict[str, Any]) -> bool:
     return any(la.get("kind") == "media" for la in scene.get("layers") or [])
 
 
+def _wordwall_rows(text: str, row_chars: int = 11) -> list[str]:
+    """The rows WordWall.tsx sets a line in (1-3 words, short words kept together)."""
+
+    rows: list[str] = []
+    cur: list[str] = []
+    for w in text.split():
+        nxt = " ".join([*cur, w])
+        if cur and (len(nxt) > row_chars or len(cur) >= 3):
+            rows.append(" ".join(cur))
+            cur = [w]
+        else:
+            cur.append(w)
+    if cur:
+        rows.append(" ".join(cur))
+    return rows
+
+
 def _scene_events(scene: dict[str, Any], start: float, mode: str) -> list[Layer]:
     """What the scene's own pieces sound like as they appear, in time order."""
 
@@ -948,11 +965,17 @@ def _scene_events(scene: dict[str, Any], start: float, mode: str) -> list[Layer]
             stickers += 1
             out.append(Layer("pop-small-in", at0 + 0.12, -16.0 + soft))
         elif kind == "wordwall":
-            every = float(la.get("interval") or 0.22)
             style = str(la.get("style") or "slam")
+            rows = _wordwall_rows(str(la.get("text") or ""), int(la.get("row_chars") or 11))
+            if style == "flash" and rows:
+                # WordWall.tsx: one chunk at a time, spread over the scene unless told otherwise.
+                span = max(0.25, (seconds - float(la.get("delay") or 0) - 0.3) / len(rows))
+                given = float(la.get("interval") or 0)
+                every = given if given > 0.25 else span
+            else:
+                every = float(la.get("interval") or 0.22)
             word = "impact-light-firm" if style == "slam" else "pop-small-in"
-            n = min(len(str(la.get("text") or "").split()), 6)
-            for i in range(n):
+            for i in range(min(len(rows), 6)):  # one hit as each row lands or lights
                 out.append(Layer(word, at0 + i * max(every, 0.18), -16.0 + soft))
         elif kind == "character":
             for act in la.get("actions") or []:

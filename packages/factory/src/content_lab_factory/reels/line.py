@@ -1376,6 +1376,11 @@ class ReelLine:
         state = self._sound_state.get(reel_id)
         if not state or base is None:
             return base
+        classic = state.get("classic")
+        if classic and Path(classic).exists():
+            # An earlier designed render replaced the first mix; put it back so a classic
+            # fallback on this attempt gets its own sound, not the last design's.
+            shutil.copyfile(classic, base)
         try:
             scored = director.score_design(state["design"], design_doc, state["total"])
             out, used = director.mix(
@@ -1404,6 +1409,10 @@ class ReelLine:
         if "scored" not in state or base is None:
             return
         out, scored, used = state["scored"]
+        if not state.get("classic"):
+            classic = base.with_name(base.stem + "-classic" + base.suffix)
+            shutil.copyfile(base, classic)
+            state["classic"] = classic
         shutil.copyfile(out, base)  # a later sound-only redo muxes the same sound
         record = state["record"]
         record.update(director.describe(scored, used, state["heard_by"]))

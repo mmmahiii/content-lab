@@ -313,3 +313,14 @@ def test_designed_reels_are_scored_to_their_own_scenes():
     assert any(w == "crowd" for w, _ in words)  # the cafe murmurs
     assert ("message in", 2.03) in words and any(w == "message out" for w, _ in words)
     assert any("Scored to the design" in w for w in scored.why)
+
+
+def test_word_wall_sounds_follow_the_rows_the_renderer_shows():
+    from content_lab_factory.reels.sound import _scene_events
+
+    scene = {
+        "seconds": 4.0,
+        "layers": [{"kind": "wordwall", "text": "ONE TWO THREE FOUR", "style": "flash"}],
+    }
+    hits = [round(e.start, 2) for e in _scene_events(scene, 0.0, "asmr")]
+    assert hits == [0.0, 1.85]  # two rows ("ONE TWO", "THREE FOUR"), flashed across the scene
