@@ -230,10 +230,11 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
           {/* neck + head */}
           <rect x={-16} y={278} width={32} height={44} fill={skin} />
           <g transform={`translate(0 ${200 + pose.nod}) rotate(${pose.head})`}>
-            {style === 'long' || style === 'bob' ? hairShape(style, hair) : null}
+            {style === 'long' || style === 'bob' || style === 'afro' ? hairShape(style, hair) : null}
             <ellipse cx={0} cy={0} rx={66} ry={78} fill={skin} stroke={ink} strokeWidth={6} />
             <ellipse cx={-66} cy={8} rx={10} ry={16} fill={skin} />
-            {style !== 'long' && style !== 'bob' && hairShape(style, hair)}
+            {style !== 'long' && style !== 'bob' && style !== 'afro' && hairShape(style, hair)}
+            {style === 'afro' ? <path d="M-62 -24 Q-60 -90 0 -92 Q60 -90 62 -24 Q30 -50 0 -52 Q-30 -50 -62 -24Z" fill={hair} /> : null}
             {style === 'long' || style === 'bob' ? <path d="M-60 -30 Q-50 -80 0 -82 Q50 -80 60 -30 Q20 -56 -60 -30Z" fill={hair} /> : null}
             {/* brows */}
             <path d={`M10 ${-34 - pose.brow * 8} l30 ${-pose.brow * 3 + (pose.brow < 0 ? 6 : 0)}`} stroke={ink} strokeWidth={6} strokeLinecap="round" />

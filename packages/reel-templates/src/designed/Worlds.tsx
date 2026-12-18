@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import { rng } from './motion';
+import { ROOMS } from './Rooms';
 import { FRAME_H as H, FRAME_W as W } from './schema';
 
 type WorldProps = { t: number; c: string[]; seed: string; speed: number };
@@ -531,6 +532,7 @@ export const WORLDS: Record<string, React.FC<WorldProps>> = {
   geometric: Geometric,
   fire: Fire,
   snowfield: Snowfield,
+  ...ROOMS,
 };
 
 /* ---------------------------------------------------------------- particles & atmosphere */

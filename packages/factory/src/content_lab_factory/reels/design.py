@@ -195,6 +195,13 @@ WORLDS = [
     "geometric",
     "fire",
     "snowfield",
+    # places for characters to act in (floor at y=1500)
+    "kitchen",
+    "bedroom",
+    "office",
+    "cafe",
+    "stage",
+    "park",
 ]
 PATTERNS = [
     "dots",
@@ -626,7 +633,10 @@ def _catalogue() -> str:
             f"SHADOWS: {', '.join(SHADOWS)} (shadow_color); stroke + stroke_width for outlines",
             f"EMPHASIS STYLES: {', '.join(EMPHASIS)} (emphasis: list of words; emphasis_color; emphasis_font for 'font')",
             f"SHAPES: {', '.join(SHAPES)} (draw: true draws strokes on; fill)",
-            f"ANIMATED WORLDS (background kind 'world'): {', '.join(WORLDS)} (colors = palette, speed)",
+            (
+                f"ANIMATED WORLDS (background kind 'world'): {', '.join(WORLDS)} (colors = palette, speed;"
+                " kitchen/bedroom/office/cafe/stage/park are places for characters, floor at y 1500)"
+            ),
             f"PATTERNS (background kind 'pattern'): {', '.join(PATTERNS)}",
             f"GRADIENT styles: {', '.join(GRADIENTS)}",
             f"ATMOSPHERE: {', '.join(ATMOSPHERES)} (intensity 0-1, color)",
@@ -862,6 +872,8 @@ def procedural_design(
         layout = rng.choice(["top", "left", "giant", "card", "lower", "framed", "split-words"])
         if kind == "animation":
             bg: dict[str, Any] = {"kind": "world", "world": rng.choice(WORLDS), "colors": pal}
+            if rng.random() < 0.5:
+                bg["world"] = rng.choice(["kitchen", "bedroom", "office", "cafe", "stage", "park"])
         elif kind == "real" or (layout == "framed" and s.get("has_media")):
             bg = {"kind": "media", "media": s["media"], "move": rng.choice(MOVES[1:]), "dim": 0.15}
         else:
