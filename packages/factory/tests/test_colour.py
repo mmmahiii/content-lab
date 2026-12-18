@@ -174,3 +174,14 @@ def test_words_never_sit_on_a_drawn_person() -> None:
     lifted = text["y"] < 800 - 80
     assert lifted or text.get("plate") == "box"
     assert notes or text.get("plate") == "box"
+
+
+def test_lifted_words_avoid_other_figures_and_media_stays_behind() -> None:
+    words = {"kind": "text", "text": "egg white", "x": 80, "y": 900, "w": 900, "size": 80}
+    low = {"kind": "character", "x": 100, "y": 800, "w": 420, "h": 820}
+    high = {"kind": "character", "x": 560, "y": 300, "w": 420, "h": 400}
+    picture = {"kind": "media", "media": 0, "x": 0, "y": 760, "w": 1080, "h": 640}
+    layers = [words, picture, low, high]
+    colour.declutter(layers, [], 0)
+    assert words["plate"] == "box" and words["y"] == 900
+    assert layers.index(picture) < layers.index(low) < layers.index(words)

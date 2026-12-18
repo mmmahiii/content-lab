@@ -351,34 +351,46 @@ _FIGURES = ("character", "animal")
 
 
 def _depth(la: dict[str, Any]) -> int:
-    """Draw order: decorations at the back, then people and pets, then everything else."""
+    """Draw order: decorations at the back, everything else as the designer placed it."""
 
-    return 0 if _decoration(la) else 1 if la.get("kind") in _FIGURES else 2
+    return 0 if _decoration(la) else 1
 
 
 def _clear_figures(layers: list[dict[str, Any]], notes: list[str], index: int) -> None:
-    """Words never sit on a drawn person or pet: lift them above it, or give them a plate."""
+    """Words never sit on a drawn person or pet: lift them above it, or give them a plate,
+    and draw them in front of it."""
 
-    figures = [b for la in layers if la.get("kind") in _FIGURES and (b := box(la))]
+    figures = [(la, b) for la in layers if la.get("kind") in _FIGURES and (b := box(la))]
     if not figures:
         return
-    for la in layers:
+    for la in list(layers):
         if la.get("kind") not in ("text", "wordwall"):
             continue
         b = box(la)
-        if b is None or not any(_overlap(b, f, pad=0) for f in figures):
+        if b is None:
+            continue
+        under = [f for f, fb in figures if _overlap(b, fb, pad=0)]
+        if not under:
             continue
         others = [o for x in layers if x is not la and x.get("kind") in TEXTY and (o := box(x))]
         h = b[3] - b[1]
-        top = min(f[1] for f in figures if _overlap(b, f, pad=0))
+        top = min(fb[1] for _, fb in figures if _overlap(b, fb, pad=0))
         y = top - h - 40
         moved = (b[0], y, b[2], y + h)
-        if y >= 160 and not any(_overlap(moved, o) for o in others):
+        clear = not any(_overlap(moved, o) for o in others) and not any(
+            _overlap(moved, fb, pad=0) for _, fb in figures
+        )
+        if y >= 160 and clear:
             la["y"] = round(y)
             notes.append(f"scene {index}: lifted words off a drawn figure")
         elif la["kind"] == "text" and la.get("plate", "none") in ("none", "underline"):
             la["plate"] = "box"
             la.pop("plate_color", None)
+        # Draw the words in front of every figure they touched.
+        last = max(layers.index(f) for f in under)
+        if layers.index(la) < last:
+            layers.remove(la)
+            layers.insert(last, la)  # the figure moved up one when the words left
 
 
 def _fix_text(la: dict[str, Any], backs: list[str] | None, palette: list[str]) -> None:
