@@ -157,6 +157,8 @@ class ReelLine:
     ) -> None:
         self.config = config
         self.eyes = eyes
+        # Per reel being made: the sound design, so a designed render can re-score it.
+        self._sound_state: dict[str, dict[str, Any]] = {}
         self.db = db
         self.bank = bank
         self.resolver = resolver
@@ -564,6 +566,7 @@ class ReelLine:
             reel, template_row, template, plan, source, visuals, hook_asset, music_record
         )
         recipe["design"] = design_record
+        self._sound_state.pop(reel_id, None)
         (folder / "recipe.json").write_text(
             json.dumps(recipe, indent=2, ensure_ascii=False), encoding="utf-8"
         )
@@ -1360,7 +1363,70 @@ class ReelLine:
             ffmpeg=self.config.ffmpeg_bin,
         )
         record = director.describe(design, used, [how for _w, how in heard])
-        return out, {**music, **record, "sounds": used, "note": template.sound.note}
+        result = {**music, **record, "sounds": used, "note": template.sound.note}
+        # Kept so a designed render can re-score the sound to its own scenes.
+        self._sound_state[reel_id] = {
+            "design": design,
+            "total": total,
+            "music": music_path,
+            "page_id": page_id,
+            "niche": template.niche,
+            "heard_by": [how for _w, how in heard],
+            "work": work,
+            "record": result,
+        }
+        return out, result
+
+    def _score_sound(
+        self, reel_id: str, design_doc: dict[str, Any], base: Path | None
+    ) -> Path | None:
+        """The sound re-scored to the art director's scenes; the first mix if that fails."""
+
+        state = self._sound_state.get(reel_id)
+        if not state or base is None:
+            return base
+        classic = state.get("classic")
+        if classic and Path(classic).exists():
+            # An earlier designed render replaced the first mix; put it back so a classic
+            # fallback on this attempt gets its own sound, not the last design's.
+            shutil.copyfile(classic, base)
+        try:
+            scored = director.score_design(state["design"], design_doc, state["total"])
+            out, used = director.mix(
+                scored,
+                total=state["total"],
+                shelf=self.shelf,
+                music=state["music"],
+                out=Path(state["work"]) / "sound-designed.wav",
+                page_id=state["page_id"],
+                reel_id=reel_id,
+                niche=state["niche"],
+                ffmpeg=self.config.ffmpeg_bin,
+            )
+        except Exception as exc:  # noqa: BLE001 - the first mix still fits the reel
+            self.db.log_event(reel_id, "sound_score_failed", {"error": str(exc)[:400]})
+            return base
+        if out is None:
+            return base
+        state["scored"] = (out, scored, used)
+        return out
+
+    def _keep_scored_sound(self, reel_id: str, base: Path | None) -> None:
+        """The designed render used the re-scored sound: make it the reel's sound."""
+
+        state = self._sound_state.get(reel_id) or {}
+        if "scored" not in state or base is None:
+            return
+        out, scored, used = state["scored"]
+        if not state.get("classic"):
+            classic = base.with_name(base.stem + "-classic" + base.suffix)
+            shutil.copyfile(base, classic)
+            state["classic"] = classic
+        shutil.copyfile(out, base)  # a later sound-only redo muxes the same sound
+        record = state["record"]
+        record.update(director.describe(scored, used, state["heard_by"]))
+        record["sounds"] = used
+        record["scored_to_design"] = True
 
     def _music(
         self,
@@ -1740,7 +1806,7 @@ class ReelLine:
                 media=media,
                 handle=str((page or {}).get("handle") or ""),
             )
-            sound, _ = mix.result()
+            base_sound, _ = mix.result()
             # The same mix future serves both attempts. Compare everything the browser
             # actually sees, including the bytes behind each referenced filename.
             digest = hashlib.sha256(dumps(props).encode())
@@ -1752,6 +1818,7 @@ class ReelLine:
             if key == previous:
                 shutil.rmtree(plates, ignore_errors=True)
                 return {"unchanged": True}
+            sound = self._score_sound(reel_id, design, base_sound)
             # One browser render at a time. Other reels can plan, fetch, mix,
             # prepare plates and check their finished movies meanwhile.
             with self._browser:
@@ -1759,6 +1826,7 @@ class ReelLine:
                     props, plates, video, audio=sound, ffmpeg=self.config.ffmpeg_bin
                 )
             shutil.rmtree(plates, ignore_errors=True)
+            self._keep_scored_sound(reel_id, base_sound)
             record.update(rendered=True, render_ms=timing.get("ms"), render_key=key)
         except (DesignedRenderError, OSError, ValueError, KeyError, TypeError) as exc:
             record.update(rendered=False, why=f"fell back to the classic render: {exc}"[:600])
