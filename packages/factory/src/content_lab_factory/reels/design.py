@@ -1499,7 +1499,9 @@ def _police_scene(
     _no_collisions(layers, seconds)
     if index == 0:
         _hook_visible(layers, spec["lines"][0] if spec["lines"] else "")
-    busy = bg_out["kind"] in ("media", "split", "world", "pattern")
+    busy = bg_out["kind"] in ("media", "split", "world", "pattern") and (
+        bg_out.get("world") not in PLACES
+    )
     for layer in layers:
         if layer["kind"] == "text" and layer.get("plate") in ("speech", "thought", "shout"):
             layer["shadow"] = "none"
@@ -2054,6 +2056,19 @@ def _hook_visible(layers: list[dict[str, Any]], hook: str) -> None:
             layer["effect"] = "none"
 
 
+# Drawn rooms and places for characters: flat walls and floors, text needs no edge there.
+PLACES = [
+    "kitchen",
+    "bedroom",
+    "office",
+    "cafe",
+    "stage",
+    "park",
+    "street",
+    "classroom",
+    "gym",
+    "beach",
+]
 # Drawn places whose main surface is the second palette colour (a wall), not the first.
 _WALL_FIRST = {"kitchen", "office", "park"}
 # Worlds drawn in lines and specks: text crossing them stays readable whatever its colour.
@@ -2130,7 +2145,7 @@ def _contrast(layers: list[dict[str, Any]], bg: dict[str, Any], palette: list[st
     by_lum = sorted((c for c in palette if _lum(c) is not None), key=lambda c: _lum(c) or 0)
     dark = by_lum[0] if by_lum and (_lum(by_lum[0]) or 0) < 0.2 else "#111111"
     light = by_lum[-1] if by_lum and (_lum(by_lum[-1]) or 0) > 0.6 else "#ffffff"
-    if bg["kind"] == "world" and bg.get("world") not in _THIN_WORLDS:
+    if bg["kind"] == "world" and bg.get("world") not in _THIN_WORLDS | set(PLACES):
         _world_clash(layers, colours, back, [dark, light, *palette])
     for la in layers:
         plain_text = la["kind"] == "text" and la.get("plate", "none") in ("none", "underline")
@@ -2218,7 +2233,8 @@ def _readable(layer: dict[str, Any], palette: list[str]) -> None:
             layer["stroke_width"] = max(3.0, layer["size"] * 0.04)
         return
     layer["shadow"] = "soft"
-    layer["stroke"] = "#000000"
+    # The edge is the opposite of the letters: dark ink gets a light edge, light ink a dark one.
+    layer["stroke"] = "#ffffff" if (_lum(layer.get("color")) or 1) < 0.35 else "#000000"
     layer["stroke_width"] = max(3.0, layer["size"] * 0.05)
 
 

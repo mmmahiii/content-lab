@@ -45,17 +45,39 @@ export function fitText(layer: TextLayer): Fitted {
     const width = layer.w - padX * size * 2;
     const lines: string[] = [];
     let widest = 0;
-    for (const para of text.split('\n')) {
+    const wrap = (words: string[], w: number): string[] => {
+      const out: string[] = [];
       let cur = '';
-      for (const word of para.split(/\s+/).filter(Boolean)) {
+      for (const word of words) {
         const trial = cur ? `${cur} ${word}` : word;
-        if (!cur || measure(trial, font, tracking, size) <= width) cur = trial;
+        if (!cur || measure(trial, font, tracking, size) <= w) cur = trial;
         else {
-          lines.push(cur);
+          out.push(cur);
           cur = word;
         }
       }
-      if (cur) lines.push(cur);
+      if (cur) out.push(cur);
+      return out;
+    };
+    for (const para of text.split('\n')) {
+      const words = para.split(/\s+/).filter(Boolean);
+      let best = wrap(words, width);
+      // Balance the lines: the narrowest width that still needs no more lines, so a
+      // last line is never a lonely word.
+      if (best.length > 1) {
+        let lo = width * 0.4;
+        let hi = width;
+        for (let k = 0; k < 10; k++) {
+          const mid = (lo + hi) / 2;
+          const trial = wrap(words, mid);
+          if (trial.length <= best.length && trial.every((l) => measure(l, font, tracking, size) <= width)) {
+            hi = mid;
+          } else lo = mid;
+        }
+        const tight = wrap(words, hi);
+        if (tight.length <= best.length) best = tight;
+      }
+      lines.push(...best);
     }
     for (const line of lines) widest = Math.max(widest, measure(line, font, tracking, size));
     const h = lines.length * size * lh;
