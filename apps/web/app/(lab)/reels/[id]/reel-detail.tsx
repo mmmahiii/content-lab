@@ -67,6 +67,7 @@ function describeReelEvent(event: ActivityEvent): string {
     case 'queued':
       return 'Queued';
     case 'made':
+      if (d.status === 'needs_look') return 'Needs a look after one automatic redo';
       return d.status === 'failed'
         ? 'Made, but failed a check'
         : `Made for ${pence(Number(d.cost_gbp ?? 0))}`;
@@ -180,7 +181,7 @@ export function ReelDetailView({ id }: { id: string }) {
                   </Button>
                 </>
               ) : null}
-              {data.status === 'failed' ? (
+              {data.status === 'failed' || data.status === 'needs_look' ? (
                 <Button size="sm" variant="ghost" onClick={() => setStatus('killed')}>
                   <X className="h-4 w-4" /> Kill
                 </Button>
@@ -219,8 +220,8 @@ export function ReelDetailView({ id }: { id: string }) {
       {busy ? (
         <Notice tone="accent">
           <span className="inline-flex items-center gap-2">
-            <Loader2 className="h-4 w-4 animate-spin" /> {REEL_STATUS_LABELS[data.status]}… this
-            page updates by itself.
+            <Loader2 className="h-4 w-4 animate-spin" />{' '}
+            {data.error ?? REEL_STATUS_LABELS[data.status]}… this page updates by itself.
           </span>
         </Notice>
       ) : null}

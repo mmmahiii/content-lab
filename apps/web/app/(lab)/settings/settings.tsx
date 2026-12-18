@@ -1,13 +1,15 @@
 'use client';
 
-import { CheckCircle2, ExternalLink, KeyRound, Loader2, XCircle } from 'lucide-react';
-import { useState } from 'react';
+import { CheckCircle2, ChevronDown, Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Card, Field, Notice, PageHeader, Pill, Skeleton, inputClass } from '@/components/lab/ui';
+import { Field, Notice, PageHeader, Skeleton, inputClass } from '@/components/lab/ui';
 import { useToast } from '@/components/ui/toast';
 import { sendJson, useFactory, type Capability } from '@/lib/factory';
 
+import { InstagramWatchlist } from './instagram-watchlist';
+import { KeyRow, Section, type KeyCheck } from './key-row';
 import { MoneyKeysCard } from './money-keys';
 
 type KeyName = 'openai' | 'anthropic' | 'gemini' | 'pexels' | 'pixabay';
@@ -40,7 +42,7 @@ interface KeysView {
   models?: Partial<Record<KeyName, { current: string; options: ModelOption[] }>>;
 }
 
-type CheckResult = Partial<Record<KeyName, { ok: boolean; message: string; detail?: string }>>;
+type CheckResult = Partial<Record<KeyName, KeyCheck>>;
 
 const HELP: Record<KeyName, { what: string; where: string; url: string; steps: string }> = {
   openai: {
@@ -125,126 +127,26 @@ function ModelPicker({
   );
 }
 
-function KeyCard({
-  name,
-  info,
-  check,
-  models,
-  onSaved,
-}: {
-  name: KeyName;
-  info: KeyInfo;
-  check?: { ok: boolean; message: string; detail?: string };
-  models?: { current: string; options: ModelOption[] };
-  onSaved: (view: KeysView) => void;
-}) {
-  const notify = useToast();
-  const [value, setValue] = useState('');
-  const [busy, setBusy] = useState(false);
-  const help = HELP[name];
+const PURPOSE: Record<KeyName, string> = {
+  anthropic: 'Writes the hooks, captions and reel plans, reads screenshots and talks for the NPCs.',
+  openai: 'Can do the writing instead of Claude, at the same price. Optional.',
+  gemini: 'Makes the pictures and scenes. Without it, grey stand-ins are used.',
+  pixabay: 'Free real stock video, so real-life reels use moving footage. Costs nothing.',
+  pexels: 'Free stock video too, but Pexels has paused new keys. Use Pixabay instead.',
+};
 
-  const save = async (next: string) => {
-    setBusy(true);
-    try {
-      const view = await sendJson<KeysView>('/settings/keys', 'PUT', { [name]: next });
-      setValue('');
-      onSaved(view);
-      notify(next ? `${info.label} key saved` : `${info.label} key removed`, 'success');
-    } catch (err) {
-      notify((err as Error).message, 'danger');
-    } finally {
-      setBusy(false);
-    }
-  };
+const PLACEHOLDER: Record<KeyName, string> = {
+  anthropic: 'sk-ant-…',
+  gemini: 'AIza…',
+  openai: 'sk-…',
+  pexels: 'Your Pexels key',
+  pixabay: 'Your Pixabay key',
+};
 
-  return (
-    <Card>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-lg font-bold">
-          <KeyRound className="h-4 w-4 text-fg-subtle" /> {info.label}
-        </h2>
-        {info.set ? (
-          <Pill tone="approved">
-            Key {info.hint}{' '}
-            {info.source === 'environment' ? '(from the computer’s settings)' : 'saved'}
-          </Pill>
-        ) : (
-          <Pill tone="draft">No key yet</Pill>
-        )}
-      </div>
-      <p className="mb-3 text-sm text-fg-muted">{help.what}</p>
-      <p className="mb-4 text-sm text-fg-muted">
-        Get one from{' '}
-        <a
-          href={help.url}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-0.5 text-fg underline"
-        >
-          {help.where} <ExternalLink className="h-3 w-3" />
-        </a>
-        . {help.steps}
-      </p>
-      {models ? (
-        <div className="mb-4">
-          <ModelPicker name={name} models={models} onSaved={onSaved} />
-        </div>
-      ) : null}
-      <Field label={info.set ? 'Replace the key' : 'Paste the key'}>
-        <input
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          className={inputClass}
-          value={value}
-          placeholder={
-            {
-              anthropic: 'sk-ant-…',
-              gemini: 'AIza…',
-              openai: 'sk-…',
-              pexels: 'Your Pexels key',
-              pixabay: 'Your Pixabay key',
-            }[name]
-          }
-          onChange={(e) => setValue(e.target.value)}
-        />
-      </Field>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        {check ? (
-          <span
-            className={`inline-flex items-center gap-1.5 text-sm ${check.ok ? 'text-signal' : 'text-danger'}`}
-          >
-            {check.ok ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
-            <span>
-              {check.message}
-              {check.detail ? (
-                <span className="mt-1 block break-all text-xs text-fg-subtle">
-                  What the service said: {check.detail}
-                </span>
-              ) : null}
-            </span>
-          </span>
-        ) : (
-          <span />
-        )}
-        <div className="flex gap-2">
-          {info.source === 'saved' ? (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => save('')}>
-              Remove
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            variant="accent"
-            disabled={busy || !value.trim()}
-            onClick={() => save(value)}
-          >
-            Save
-          </Button>
-        </div>
-      </div>
-    </Card>
-  );
+function modelLine(models?: { current: string; options: ModelOption[] }) {
+  const m = models?.options.find((o) => o.id === models.current);
+  if (!m) return undefined;
+  return `${m.label} · about ${m.pence < 0.1 ? 'less than 0.1' : m.pence.toFixed(1)}p ${m.per}`;
 }
 
 function WriterChoice({ view, onSaved }: { view: KeysView; onSaved: (v: KeysView) => void }) {
@@ -252,6 +154,7 @@ function WriterChoice({ view, onSaved }: { view: KeysView; onSaved: (v: KeysView
   const w = view.writer;
   if (!w) return null;
   const choose = async (provider: 'openai' | 'anthropic') => {
+    if (provider === w.preferred) return;
     try {
       onSaved(await sendJson<KeysView>('/settings/writer', 'PUT', { provider }));
       notify(provider === 'openai' ? 'ChatGPT chosen' : 'Claude chosen', 'success');
@@ -261,58 +164,59 @@ function WriterChoice({ view, onSaved }: { view: KeysView; onSaved: (v: KeysView
   };
   const fallback = w.preferred === 'openai' && w.using !== 'openai';
   return (
-    <Card className="lg:col-span-2">
-      <h2 className="text-lg font-bold">Which AI writes and reads?</h2>
-      <p className="mb-3 text-sm text-fg-muted">
-        Used for reel plans, hooks, reading screenshots in Eyes, Page DNA and NPC chat. Both options
-        cost the same (about a tenth of a penny per plan). Pictures always come from Gemini.
-      </p>
-      <div className="grid gap-2 sm:grid-cols-2">
+    <section className="flex flex-col gap-3 rounded-card border border-line bg-ink-raised p-5 sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1">
+        <h2 className="font-semibold">Which AI does the writing?</h2>
+        <p className="text-sm text-fg-muted">
+          Same price either way. Pictures always come from Gemini.
+        </p>
+      </div>
+      <div className="inline-flex rounded-full border border-line bg-ink-sunken p-1">
         {(
           [
-            ['openai', 'ChatGPT', w.openai_model, w.openai_ready],
-            ['anthropic', 'Claude', w.claude_model, w.claude_ready],
+            ['anthropic', 'Claude', w.claude_ready],
+            ['openai', 'ChatGPT', w.openai_ready],
           ] as const
-        ).map(([id, label, model, ready]) => (
+        ).map(([id, label, ready]) => (
           <button
             key={id}
             type="button"
             onClick={() => choose(id)}
             disabled={!ready && w.preferred !== id}
-            className={`rounded-2xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-60 ${w.preferred === id ? 'border-fg bg-white/8' : 'border-line hover:border-line-strong'}`}
+            title={!ready ? `Add a ${label} key below first` : undefined}
+            className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${w.preferred === id ? 'bg-fg text-ink' : 'text-fg-muted hover:text-fg'}`}
           >
-            <div className="flex items-center justify-between">
-              <span className="font-bold">{label}</span>
-              {w.preferred === id ? <Pill tone="approved">Chosen</Pill> : null}
-            </div>
-            <div className="text-xs text-fg-subtle">{model}</div>
-            <div className="mt-1 text-xs text-fg-muted">
-              {ready
-                ? 'Key saved'
-                : id === 'openai'
-                  ? 'Available once you add an OpenAI key below (optional)'
-                  : 'No key yet'}
-            </div>
+            {label}
           </button>
         ))}
       </div>
       {fallback ? (
-        <p className="mt-3 text-sm text-accent">
-          ChatGPT is chosen but there&apos;s no OpenAI key yet, so{' '}
-          {w.claude_ready ? 'Claude is used for now' : 'built-in drafts are used'}. Paste an OpenAI
-          key below.
+        <p className="text-sm text-accent sm:basis-full">
+          ChatGPT is chosen but has no key yet, so{' '}
+          {w.claude_ready ? 'Claude is used for now' : 'built-in drafts are used'}.
         </p>
       ) : null}
-    </Card>
+    </section>
   );
 }
 
 export function SettingsView() {
+  const notify = useToast();
   const { data, error, reload } = useFactory<KeysView>('/settings/keys');
   const [view, setView] = useState<KeysView | null>(null);
   const [checks, setChecks] = useState<CheckResult | null>(null);
   const [checking, setChecking] = useState(false);
+  const [busy, setBusy] = useState(false);
   const current = view ?? data;
+  const more = useRef<HTMLDetailsElement>(null);
+  const loaded = Boolean(current);
+
+  // The control panel links to /settings#exact-money: open "More" so it can be seen.
+  useEffect(() => {
+    if (!loaded || window.location.hash !== '#exact-money' || !more.current) return;
+    more.current.open = true;
+    document.getElementById('exact-money')?.scrollIntoView({ block: 'start' });
+  }, [loaded]);
 
   const runCheck = async () => {
     setChecking(true);
@@ -328,12 +232,58 @@ export function SettingsView() {
     reload();
     void runCheck();
   };
+  const saveKey = async (name: KeyName, value: string) => {
+    setBusy(true);
+    try {
+      onSaved(await sendJson<KeysView>('/settings/keys', 'PUT', { [name]: value }));
+      const label = current?.keys[name]?.label ?? 'The';
+      notify(value ? `${label} key saved` : `${label} key removed`, 'success');
+      return true;
+    } catch (err) {
+      notify((err as Error).message, 'danger');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const row = (name: KeyName) => {
+    const info = current?.keys[name];
+    if (!info) return null;
+    const models = current?.models?.[name];
+    return (
+      <KeyRow
+        key={name}
+        name={info.label.replace(/ \((free stock video|OpenAI)\)$/, '')}
+        purpose={PURPOSE[name]}
+        set={info.set}
+        hint={info.hint}
+        fromComputer={info.source === 'environment'}
+        summary={info.set ? modelLine(models) : undefined}
+        check={checks?.[name]}
+        help={HELP[name]}
+        placeholder={PLACEHOLDER[name]}
+        extra={models ? <ModelPicker name={name} models={models} onSaved={onSaved} /> : undefined}
+        canRemove={info.source === 'saved'}
+        busy={busy}
+        onSave={(v) => saveKey(name, v)}
+        onRemove={() => void saveKey(name, '')}
+      />
+    );
+  };
+
+  const writer = current?.writer?.preferred ?? 'anthropic';
+  const otherWriter: KeyName = writer === 'openai' ? 'anthropic' : 'openai';
+  const needed: KeyName[] = [writer, 'gemini'];
+  const optional: KeyName[] = [otherWriter, 'pixabay'];
+  if (current?.keys.pexels?.set) optional.push('pexels');
+  const missing = needed.filter((n) => current?.keys[n] && !current.keys[n]?.set).length;
 
   return (
-    <>
+    <div className="max-w-3xl">
       <PageHeader
         title="Settings"
-        subtitle="Choose ChatGPT or Claude, and paste your keys here. They are kept in a private file on this computer and are never shown again in full. Everything they cost counts towards the monthly cap on the control panel."
+        subtitle="Your keys and which AI to use. Keys stay in a private file on this computer and are never shown again in full."
         actions={
           <Button size="sm" variant="glass" onClick={runCheck} disabled={checking || !current}>
             {checking ? (
@@ -348,33 +298,45 @@ export function SettingsView() {
       {error && !current ? <Notice tone="danger">{error}</Notice> : null}
       {!current && !error ? <Skeleton className="h-64" /> : null}
       {current ? (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-4">
           <WriterChoice view={current} onSaved={onSaved} />
-          {(['openai', 'anthropic', 'gemini', 'pixabay', 'pexels'] as const)
-            .filter((name) => current.keys[name])
-            .map((name) => (
-              <KeyCard
-                key={name}
-                name={name}
-                info={current.keys[name] as KeyInfo}
-                check={checks?.[name]}
-                models={current.models?.[name]}
-                onSaved={onSaved}
-              />
-            ))}
+          <Section title="Needed" hint={missing ? `${missing} still to add` : 'all set'}>
+            {needed.map(row)}
+          </Section>
+          <Section title="Optional" hint="free extras">
+            {optional.map(row)}
+          </Section>
+          <InstagramWatchlist />
+          <details ref={more} className="group rounded-card border border-line bg-ink-raised">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+              <span>
+                <span className="text-sm font-semibold uppercase tracking-wider text-fg-subtle">
+                  More
+                </span>
+                <span className="ml-2 text-xs text-fg-subtle">
+                  exact money left, other video sources
+                </span>
+              </span>
+              <ChevronDown className="h-4 w-4 text-fg-subtle transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="space-y-4 border-t border-line px-5 pb-5 pt-4">
+              <MoneyKeysCard />
+              {current.keys.pexels && !current.keys.pexels.set ? (
+                <div className="divide-y divide-line">{row('pexels')}</div>
+              ) : null}
+              <p className="text-sm text-fg-muted">
+                <b className="text-fg">AI video (Veo Lite) is off.</b> It costs about 16p a clip,
+                more than your 10p per-reel limit, so real-life reels use bank clips, free stock
+                footage or moving pictures instead.
+              </p>
+            </div>
+          </details>
+          <p className="text-xs text-fg-subtle">
+            Checking the keys makes a free call to each service; it costs nothing. Everything the
+            keys spend counts towards the monthly cap on the control panel.
+          </p>
         </div>
       ) : null}
-      <MoneyKeysCard />
-      <div className="mt-4">
-        <Notice>
-          <b className="text-fg">AI video (Veo Lite): off.</b> It costs about 16p a clip, more than
-          your 10p per-reel limit, so real-life reels use bank clips, free Pixabay or Pexels footage
-          or moving pictures instead.
-        </Notice>
-      </div>
-      <p className="mt-4 text-xs text-fg-subtle">
-        Checking a key makes a free call to see that it works; it costs nothing.
-      </p>
-    </>
+    </div>
   );
 }

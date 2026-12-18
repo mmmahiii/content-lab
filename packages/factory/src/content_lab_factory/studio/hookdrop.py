@@ -6,8 +6,7 @@ already read, free), sorted into a hook shape by a free rule-of-thumb reader. Th
 says, in plain words, what the pile taught and how it changes the next videos:
 
 * which hook shapes are winning now, and how that moved since the last drop;
-* how the next 20 videos will open (about 70% proven shapes, 30% other shapes, so the page
-  keeps exploring);
+* how the next 20 videos will open (at most 40% per shape and at least 30% exploring);
 * the real hooks the script writer will be shown as shape examples (never copied word for word).
 
 The shapes reach the videos as angles: each video in a batch gets one ("Secret: what nobody
@@ -26,7 +25,8 @@ from pydantic import BaseModel, Field
 
 from content_lab_factory.db import Database, dumps, now_iso
 
-EXPLOIT_SHARE = 0.7  # same split as the Eyes: mostly what works, some exploring
+MAX_SHAPE_PERCENT = 40
+MIN_EXPLORE_PERCENT = 30
 MAX_LINES = 500
 
 # Hook shapes: the Eyes' own hook styles plus two that hook piles are full of.
@@ -255,6 +255,7 @@ class HookDrop:
             "new": len(new),
             "pasted": sum(1 for r in all_rows if r["source"] == "pasted"),
             "screenshots": sum(1 for r in all_rows if r["source"] == "screenshot"),
+            "watchlist": sum(1 for r in all_rows if r["source"] == "watchlist"),
             "top_shapes": top,
             "moves": moves[:5],
             "next": {"count": next_count, "shapes": plan},
@@ -265,25 +266,29 @@ class HookDrop:
 
 
 def next_shapes(shares: dict[str, int], count: int) -> list[dict[str, Any]]:
-    """How the next `count` videos open: ~70% split over the proven shapes by share, ~30%
-    spread over shapes the pile hasn't proven, so the page keeps exploring."""
+    """Keep the observed shares intact and limit how often we act on them."""
 
     if count <= 0:
         return []
-    proven = {s: p for s, p in shares.items() if s != "other" and p > 0}
-    if not proven:
-        explore = [s for s in SHAPES if s != "other"]
-        return [
-            {"id": s, "label": SHAPES[s]["label"], "count": n, "why": "explore"}
-            for s, n in _spread(count, {s: 1 for s in explore}).items()
-            if n
-        ]
-    exploit_n = round(count * EXPLOIT_SHARE) if len(proven) < len(SHAPES) - 1 else count
-    plan = _spread(exploit_n, proven)
-    others = {s: 1 for s in SHAPES if s not in proven and s != "other"}
-    explore = _spread(count - exploit_n, others) if others else {}
-    out = [{"id": s, "label": SHAPES[s]["label"], "count": n, "why": "proven"} for s, n in plan.items() if n]
-    out += [{"id": s, "label": SHAPES[s]["label"], "count": n, "why": "explore"} for s, n in explore.items() if n]
+    # Round to the nearest whole reel, with at least one slot for tiny batches.
+    cap = max(1, (count * MAX_SHAPE_PERCENT + 50) // 100)
+    known = {s: shares[s] for s in SHAPES if s != "other" and shares.get(s, 0) > 0}
+    # Even a well-studied page needs room for experiments. Reserve the least
+    # represented shapes when there aren't enough unseen ones to spread the batch.
+    ranked = sorted(known, key=known.get, reverse=True)
+    available = [s for s in SHAPES if s != "other"]
+    proven = {s: known[s] for s in ranked[: len(available) - 3]}
+    others = {s: 1 for s in available if s not in proven}
+    familiar = count * (100 - MIN_EXPLORE_PERCENT) // 100
+    plan = {s: min(cap, n) for s, n in _spread(familiar, proven).items()}
+    # Give any overflow to experiments rather than over-weighting a rare example.
+    explore = _spread(count - sum(plan.values()), others)
+    out = [
+        {"id": s, "label": SHAPES[s]["label"], "count": n, "why": why}
+        for why, allocation in (("proven", plan), ("explore", explore))
+        for s, n in allocation.items()
+        if n
+    ]
     return sorted(out, key=lambda x: (x["why"] != "proven", -x["count"]))
 
 

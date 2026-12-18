@@ -31,10 +31,11 @@ from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.eyes import EyesStore
 from content_lab_factory.pilot.pages import MIX, page_niche
-from content_lab_factory.providers.images import ImageProviderError
+from content_lab_factory.providers import gemini
+from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels import design as art
-from content_lab_factory.reels import qa
+from content_lab_factory.reels import frame_check, qa
 from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.clips import ClipSource, search_words
 from content_lab_factory.reels.framing import frame_cuts
@@ -71,6 +72,7 @@ REEL_STATUSES = (
     "rendering",
     "ready",
     "failed",
+    "needs_look",
     "approved",
     "killed",
     "posted",
@@ -152,6 +154,7 @@ class ReelLine:
         self.shelf = SoundShelf(bank, resolver, ffmpeg=config.ffmpeg_bin)
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="reel-line")
         self._lock = threading.Lock()
+        self._busy_tries: dict[str, int] = {}
 
     # ---- queue ---------------------------------------------------------------------------
     def queue(
@@ -245,9 +248,39 @@ class ReelLine:
                 self._pool.submit(self._run_safely, reel_id)
         return ids
 
+    # Minutes to wait before each new try of a reel Gemini was too busy for. The last
+    # wait repeats, so a long outage costs a free try every 15 minutes, not every minute.
+    BUSY_REQUEUE_MIN = (1, 2, 5, 10, 15)
+
+    def _retry_later(self, reel_id: str) -> None:
+        # Leave the single assembly worker free for the rest of the batch.
+        # On restart resume_interrupted picks up the persisted queued row.
+        tries = self._busy_tries.get(reel_id, 0)
+        self._busy_tries[reel_id] = tries + 1
+        minutes = self.BUSY_REQUEUE_MIN[min(tries, len(self.BUSY_REQUEUE_MIN) - 1)]
+        timer = threading.Timer(
+            minutes * 60, self._pool.submit, args=(self._retry_if_waiting, reel_id)
+        )
+        timer.daemon = True
+        timer.start()
+
+    def _retry_if_waiting(self, reel_id: str) -> None:
+        row = self.get(reel_id)
+        if row and row["status"] == "queued" and row["error"] == gemini.RETRY_MESSAGE:
+            self._run_safely(reel_id)
+
     def _run_safely(self, reel_id: str) -> None:
+        token = gemini.retry_notice.set(lambda message: self._set(reel_id, error=message))
+        requeued = False
         try:
             self.make(reel_id)
+        except ImageBusy:
+            requeued = True
+            self._set(
+                reel_id, status="queued", error=gemini.RETRY_MESSAGE, cost_gbp=self._spent(reel_id)
+            )
+            self.db.log_event(reel_id, "queued", {"reason": gemini.RETRY_MESSAGE})
+            self._retry_later(reel_id)
         except SpendBlocked as exc:
             self._set(reel_id, status="failed", error=str(exc), cost_gbp=self._spent(reel_id))
             self.db.log_event(reel_id, "failed", {"error": str(exc), "reason": exc.reason})
@@ -264,6 +297,10 @@ class ReelLine:
             self.db.log_event(
                 reel_id, "failed", {"error": str(exc), "trace": traceback.format_exc()[-1500:]}
             )
+        finally:
+            gemini.retry_notice.reset(token)
+            if not requeued:
+                self._busy_tries.pop(reel_id, None)
 
     def wait_idle(self) -> None:
         self._pool.submit(lambda: None).result()
@@ -285,9 +322,15 @@ class ReelLine:
         if world:
             page = self.db.one("SELECT * FROM pages WHERE id = ?", (world,)) or page
 
-        self._set(reel_id, status="planning")
+        self._set(reel_id, status="planning", error=None)
         ctx = self._context(template, page, reel_id)
-        plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
+        if reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]:
+            # A picture retry should not buy a second script.
+            saved = dict(reel["plan"])
+            source = saved.pop("source")
+            plan = ReelPlan.model_validate(saved)
+        else:
+            plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
         plan, findings = police(plan, template, ctx)
         self._set(reel_id, plan=plan.model_dump() | {"source": source})
         if any(f.severity == "blocker" for f in findings):
@@ -359,19 +402,85 @@ class ReelLine:
                 heard=heard,
             )
             video = folder / "reel.mp4"
-            design_record = self._designed(
-                plan, template, page, reel_id, ctx, visuals, cuts, cut_records, folder, video, sound
-            )
-            if not design_record.get("rendered"):
-                render_reel(
-                    cuts,
-                    CaptionTrack(captions),
-                    video,
-                    audio=sound,
-                    overlays=template.edit.overlays,
-                    grain=template.grain,
-                    ffmpeg=self.config.ffmpeg_bin,
+            recent = [
+                (row["qa"] or {}).get("frames", {}).get("signature", [])
+                for row in self.db.all(
+                    "SELECT qa FROM reels WHERE page_id IS ? AND id != ? "
+                    "AND status IN ('ready','posted','approved') ORDER BY created_at DESC LIMIT 4",
+                    (reel["page_id"], reel_id),
                 )
+            ]
+            attempts = []
+            original_cuts = cuts
+            media_findings: list[Finding] = []
+            for attempt in range(2):
+                candidate = work / "redo.mp4" if attempt else video
+                try:
+                    track = CaptionTrack(captions)
+                    # Designed first; a redo designs again from the fixed cuts and captions.
+                    design_record = self._designed(
+                        plan,
+                        template,
+                        page,
+                        reel_id,
+                        ctx,
+                        visuals,
+                        cuts,
+                        cut_records,
+                        folder,
+                        candidate,
+                        sound,
+                    )
+                    if not design_record.get("rendered"):
+                        render_reel(
+                            cuts,
+                            track,
+                            candidate,
+                            audio=sound,
+                            overlays=template.edit.overlays,
+                            grain=template.grain,
+                            ffmpeg=self.config.ffmpeg_bin,
+                        )
+                    if attempt:
+                        shutil.copyfile(candidate, video)
+                except Exception:
+                    if not attempt:
+                        raise
+                    cuts = original_cuts
+                    failure = Finding("redo", "blocker", "Could not render the automatic redo")
+                    media_findings.append(failure)
+                    attempts.append([failure.as_dict()])
+                    break
+                if attempt:
+                    for record, cut in zip(
+                        (c for group in cut_records for c in group), cuts, strict=True
+                    ):
+                        record.update(transition=cut.transition, box=list(cut.box))
+                        if cut.video is None:
+                            record.pop("clip_start", None)
+                media_findings, media_info = qa.check_media(
+                    video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
+                )
+                checks, frame_report = frame_check.inspect(
+                    video,
+                    work / f"frames-{attempt}",
+                    total,
+                    track,
+                    plan,
+                    recent,
+                    self.writer,
+                    reel_id,
+                    self.config.ffmpeg_bin,
+                    budget=self.maker.spend.reel_left_gbp(reel_id)
+                    - self._starter_spend.get(reel_id, 0),
+                )
+                media_findings.extend(checks)
+                problems = [f for f in media_findings if f.severity == "blocker"]
+                attempts.append([f.as_dict() for f in problems])
+                if not problems or attempt:
+                    break
+                cuts, captions = frame_check.redo(cuts, captions, plan, problems)
+                self.db.log_event(reel_id, "auto_redo", {"problems": attempts[0]})
             if not (
                 design_record.get("rendered")
                 and first_frame_jpeg(video, folder / "cover.jpg", ffmpeg=self.config.ffmpeg_bin)
@@ -379,10 +488,10 @@ class ReelLine:
                 self._cover(cuts[0], plan.cover_text, template, folder / "cover.jpg")
         for visual, records in zip(visuals, cut_records, strict=True):
             visual.cuts = records
+            if visual.clip and not any("clip_start" in r for r in records):
+                visual.clip = None
+                visual.visual_source = "still"
 
-        media_findings, media_info = qa.check_media(
-            video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
-        )
         placeholders = sorted(
             {
                 u["asset_id"]
@@ -411,6 +520,7 @@ class ReelLine:
         report = {
             "findings": [f.as_dict() for f in findings],
             "media": media_info,
+            "frames": {**frame_report, "attempts": attempts},
             "postable": not blockers and not placeholders,
         }
         recipe["qa"] = report
@@ -456,9 +566,10 @@ class ReelLine:
                 decision="reuse",
                 transform={"trim": music_record.get("section")},
             )
+        status = "needs_look" if problems else "failed" if blockers else "ready"
         self._set(
             reel_id,
-            status="failed" if blockers else "ready",
+            status=status,
             recipe={k: v for k, v in recipe.items() if k != "qa"},
             qa=report,
             package_dir=str(folder.relative_to(self.config.files_dir)),
@@ -468,7 +579,7 @@ class ReelLine:
         self.db.log_event(
             reel_id,
             "made",
-            {"status": "failed" if blockers else "ready", "cost_gbp": recipe["cost_gbp"]},
+            {"status": status, "cost_gbp": recipe["cost_gbp"]},
         )
         return self.require(reel_id)
 
@@ -496,9 +607,10 @@ class ReelLine:
                 for value in asset["tags"].get("setting", []):
                     settings[value] = settings.get(value, 0) + 1
         own = (self.get(reel_id) or {}).get("page_id")
+        # A queued retry already has a script. Keep its hook reserved.
         recent = self.db.all(
             "SELECT plan FROM reels WHERE (page_id IS ? OR page_id IS ?) AND id != ?"
-            " AND status NOT IN ('queued','planning') ORDER BY created_at DESC LIMIT 40",
+            " AND plan != '{}' ORDER BY created_at DESC LIMIT 40",
             (page["id"] if page else None, own, reel_id),
         )
         bank_hooks = [
@@ -624,6 +736,8 @@ class ReelLine:
                 seed=reel_id,
                 any_match=slot.kind in ANY_MATCH_KINDS,
             )
+            if isinstance(exc, ImageBusy) and not fallback.asset_id:
+                fallback.flags.append("gemini_busy")
             fallback.reason = f"could not make a new one ({exc}); {fallback.reason}"
             return fallback
         new_images[0] += 1
@@ -680,6 +794,7 @@ class ReelLine:
             if clip is not None:
                 return clip
 
+        scene_busy = False
         if route == "scene_still":
             scene_slot = Slot(
                 role="scene",
@@ -767,6 +882,7 @@ class ReelLine:
                     self._transform(template, res.transform),
                     source_asset=res.asset_id,
                 )
+            scene_busy = "gemini_busy" in res.flags
             route = "composite" if cast_ids else "background_only"
 
         bg = self._resolve_or_make(
@@ -786,6 +902,8 @@ class ReelLine:
         )
         decisions.append(bg.as_dict())
         if not bg.asset_id:
+            if scene_busy or "gemini_busy" in bg.flags:
+                raise ImageBusy(gemini.RETRY_MESSAGE)
             why = self._why_no_new_pictures(reel_id) or bg.reason
             raise ReelError(f"no place available for the {planned.role} beat: {why}")
         used.append(
@@ -1586,7 +1704,7 @@ class ReelLine:
         if status == "approved" and (reel["status"] == "failed" or blocked):
             raise ReelError("a reel that failed its checks can't be approved")
         if status == "ready" and blocked:
-            status = "failed"  # undoing a kill puts a failed reel back as failed
+            status = "needs_look" if (reel.get("qa") or {}).get("frames") else "failed"
         self._set(reel_id, status=status)
         self.db.log_event(reel_id, status, {"note": note} if note else {})
         return self.require(reel_id)

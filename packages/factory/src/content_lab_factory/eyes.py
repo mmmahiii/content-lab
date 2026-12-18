@@ -40,6 +40,8 @@ MIN_EVIDENCE = 3
 
 
 HookStyle = Literal[
+    "warning",
+    "how_to",
     "pov",
     "secret",
     "confession",
@@ -68,6 +70,8 @@ Format = Literal[
 ]
 
 HOOK_STYLE_LABELS = {
+    "warning": "Warning",
+    "how_to": "How to",
     "pov": "POV",
     "secret": "Secret",
     "confession": "Confession",
@@ -248,7 +252,7 @@ class EyesStore:
         # Claim the read atomically so a double click can't buy the same reading twice.
         claimed = self.db.execute(
             "UPDATE sightings SET status = 'reading', error = NULL, updated_at = ?"
-            " WHERE id = ? AND status != 'reading'",
+            " WHERE id = ? AND file IS NOT NULL AND status != 'reading'",
             (now_iso(), sighting_id),
         )
         if not claimed.rowcount:

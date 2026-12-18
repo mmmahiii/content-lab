@@ -12,9 +12,7 @@ import hashlib
 import io
 import math
 import random
-import time
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,12 +20,17 @@ from typing import Any, Protocol
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from content_lab_factory.providers import gemini
 from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.spend import image_cost_usd
 
 
 class ImageProviderError(RuntimeError):
     maybe_charged = False
+
+
+class ImageBusy(ImageProviderError):
+    """Gemini declined every attempt because it was busy."""
 
 
 class ImageTimedOut(ImageProviderError):
@@ -71,7 +74,7 @@ class GeminiImageProvider:
     # The SDK retries quota errors for up to an hour; a reel shouldn't wait that long.
     DEADLINE_S = 240
     # Google is often briefly overloaded: wait this long between tries on a busy error.
-    BUSY_WAITS_S = (5, 15, 40)
+    BUSY_WAITS_S = gemini.BUSY_WAITS_S
 
     def __init__(self, api_key: str, model: str, client: Any | None = None) -> None:
         self.model = model
@@ -86,7 +89,7 @@ class GeminiImageProvider:
             # Fail within a few minutes instead of retrying quota errors for ever.
             self._client = genai.Client(
                 api_key=self._api_key,
-                http_options={"timeout": 180_000, "retry_options": {"attempts": 2}},
+                http_options={"timeout": 180_000, "retry_options": {"attempts": 1}},
             )
         return self._client
 
@@ -124,9 +127,11 @@ class GeminiImageProvider:
             response_format["background"] = "transparent"
         try:
             interaction = self._create(content, response_format)
-        except ImageTimedOut:
+        except (ImageTimedOut, ImageBusy):
             raise
         except Exception as exc:  # the SDK raises several unrelated error types
+            if gemini.is_busy(exc):
+                raise ImageBusy(provider_message("Gemini", exc)) from None
             if transparent and "background" in str(exc).lower():
                 # Model without transparency support: ask for a flat key colour instead.
                 return self.generate(
@@ -162,51 +167,25 @@ class GeminiImageProvider:
     def _create(self, content: list[dict[str, Any]], response_format: dict[str, Any]) -> Any:
         """The picture call, waiting out a busy service."""
 
-        for wait in (*self.BUSY_WAITS_S, None):
-            try:
-                return _with_deadline(
-                    lambda: self.client.interactions.create(
-                        model=self.model,
-                        input=content,
-                        response_format=response_format,
-                        store=False,
-                        timeout=120,
-                    ),
-                    self.DEADLINE_S,
-                )
-            except Exception as exc:
-                if wait is None or not _is_busy(exc):
-                    raise
-            time.sleep(wait)
-        raise AssertionError("unreachable")
-
-
-def _is_busy(exc: Exception) -> bool:
-    """A passing overload upstream: nothing was made or billed, and trying again can work.
-    A timeout is not one, since that picture may still be billed."""
-
-    if isinstance(exc, ImageTimedOut):
-        return False
-    text = str(exc).lower()
-    return (
-        getattr(exc, "status_code", None) in (500, 502, 503)
-        or "service_unavailable" in text
-        or "high demand" in text
-        or "client has been closed" in text
-    )
-
-
-def _with_deadline(call: Any, seconds: float) -> Any:
-    pool = ThreadPoolExecutor(max_workers=1)
-    try:
-        return pool.submit(call).result(timeout=seconds)
-    except FutureTimeout as exc:
-        raise ImageTimedOut(
-            f"no picture after {int(seconds)}s: usually the key has no picture quota"
-            " (turn on billing in AI Studio)"
-        ) from exc
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
+        try:
+            return gemini.request(
+                lambda: self.client.interactions.create(
+                    model=self.model,
+                    input=content,
+                    response_format=response_format,
+                    store=False,
+                    timeout=120,
+                ),
+                waits=self.BUSY_WAITS_S,
+                deadline=self.DEADLINE_S,
+            )
+        except gemini.SlotsBusy as exc:
+            raise ImageBusy(str(exc)) from None
+        except FutureTimeout as exc:
+            raise ImageTimedOut(
+                f"no picture after {int(self.DEADLINE_S)}s: usually the key has no picture quota"
+                " (turn on billing in AI Studio)"
+            ) from exc
 
 
 def _image_part(path: Path) -> dict[str, Any]:

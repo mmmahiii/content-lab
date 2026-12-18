@@ -444,6 +444,15 @@ def _npc_niches(store: NpcStore, npc: dict[str, Any]) -> list[str]:
     return [n for n in (store.pages.niche_of(p) for p in npc["page_ids"]) if n]
 
 
+def learn_watchlist(niches: set[str]) -> None:
+    """Refresh the same learning reports as screenshots, with no paid model calls."""
+    store, brain = studio()
+    local = NpcBrain(store, None, eyes=brain.eyes, bank=brain.bank)
+    for npc in store.list():
+        if any(n in topic for n in _npc_niches(store, npc) for topic in niches):
+            local.learn(npc["id"], quiet=True)
+
+
 @router.post("/eyes/hooks")
 def drop_hooks(body: HooksIn) -> dict[str, Any]:
     """Paste a pile of hooks (one per line). Free: they are sorted by shape straight away,
@@ -534,8 +543,8 @@ def _learning_cost(store: NpcStore) -> dict[str, Any]:
 
 
 MODES = [
-    {"id": "exploit", "label": "Exploit", "status": "works", "what": "About 70% of videos copy the shapes and formats that are proven to work (from your approvals, results and the Eyes)."},
-    {"id": "explore", "label": "Explore", "status": "works", "what": "About 30% try shapes and formats that aren't proven yet, so the page doesn't get stuck."},
+    {"id": "exploit", "label": "Exploit", "status": "works", "what": "Up to 70% of openings use shapes you often share. Any one shape gets at most 8 of the next 20 videos."},
+    {"id": "explore", "label": "Explore", "status": "works", "what": "At least 6 of every 20 openings try new or less common shapes. If one shape dominates your examples, more slots go to experiments."},
     {"id": "mutation", "label": "Mutation", "status": "not built", "what": "Take a winning video and make small changes (new hook, new ending, new colour) to find an even better version."},
     {"id": "chaos", "label": "Chaos", "status": "not built", "what": "A small slice of deliberately weird videos: odd formats and mash-ups no one is making yet, to find the next big shape."},
     {"id": "remix", "label": "Remix across NPCs", "status": "not built", "what": "NPCs swap what works: a hook shape winning on the cooking page gets tried on the Marvel page."},

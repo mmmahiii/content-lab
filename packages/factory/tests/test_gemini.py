@@ -171,3 +171,89 @@ def test_other_errors_are_not_repeated():
     with pytest.raises(ImageProviderError):
         _provider(fake).generate("a cafe")
     assert len(fake.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "message", ["429", "503", "overloaded", "rate limit", "RESOURCE_EXHAUSTED"]
+)
+def test_busy_signals_retry_with_capped_jitter(message, monkeypatch):
+    from content_lab_factory.providers import gemini
+
+    sleep = Mock()
+    monkeypatch.setattr(gemini.time, "sleep", sleep)
+    call = Mock(side_effect=[RuntimeError(message)] * 3 + ["done"])
+    assert gemini.request(call) == "done"
+    waits = [args.args[0] for args in sleep.call_args_list]
+    assert len(waits) == 3
+    assert 1 <= waits[0] <= 2 and 2.5 <= waits[1] <= 5 and 5 <= waits[2] <= 10
+
+
+def test_gemini_shares_two_slots_across_callers():
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from content_lab_factory.providers import gemini
+
+    lock = threading.Lock()
+    both_running = threading.Event()
+    release = threading.Event()
+    active = peak = 0
+
+    def call():
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+            if active == 2:
+                both_running.set()
+        release.wait(timeout=10)
+        with lock:
+            active -= 1
+
+    with ThreadPoolExecutor(max_workers=6) as callers:
+        jobs = [callers.submit(gemini.request, call) for _ in range(6)]
+        try:
+            assert both_running.wait(timeout=10)
+        finally:
+            release.set()
+        for job in jobs:
+            job.result()
+    assert peak == 2
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "429 RESOURCE_EXHAUSTED quota exceeded for metric free_tier_requests, limit: 0",
+        "429 RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel",
+    ],
+)
+def test_lasting_quota_limits_are_not_waited_out(message):
+    from content_lab_factory.providers import gemini
+
+    # No picture quota at all (billing off) or a used-up daily quota: retrying won't help,
+    # so the reel should say so instead of waiting as "busy" for ever.
+    assert not gemini.is_busy(RuntimeError(message))
+    assert gemini.is_busy(RuntimeError("429 RESOURCE_EXHAUSTED requests per minute"))
+
+
+def test_request_that_never_got_a_slot_is_busy_not_charged(monkeypatch):
+    import threading
+
+    from content_lab_factory.providers import gemini
+    from content_lab_factory.providers.images import ImageBusy
+
+    release = threading.Event()
+    blockers = [gemini._pool.submit(release.wait, 10) for _ in range(2)]
+    fake = Mock()
+    provider = _provider(fake)
+    monkeypatch.setattr(provider, "DEADLINE_S", 0.2)
+    try:
+        with pytest.raises(ImageBusy) as caught:
+            provider.generate("a cafe")
+    finally:
+        release.set()
+        for b in blockers:
+            b.result()
+    assert not caught.value.maybe_charged
+    assert fake.create.call_count == 0

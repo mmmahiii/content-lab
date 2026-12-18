@@ -49,6 +49,8 @@ const HOOK_STYLES: Record<string, string> = {
   confession: 'Confession',
   list: 'List',
   before_after: 'Before and after',
+  warning: 'Warning',
+  how_to: 'How to',
   question: 'Question',
   relatable: 'Relatable moment',
   hot_take: 'Hot take',
@@ -76,7 +78,7 @@ export function EyesBoard() {
     <>
       <PageHeader
         title="Eyes"
-        subtitle="When a reel stops you while you scroll, screenshot it and paste it here. Claude reads the hook, the format and the numbers, and the reel maker leans towards what's working. Nothing here touches Instagram."
+        subtitle="Paste screenshots here or add professional Instagram pages to your watchlist in Settings. Standout openings feed into Learning."
       />
       {error ? <Notice tone="danger">{error}</Notice> : null}
       {data && !data.reader_ready ? (
@@ -495,19 +497,23 @@ function Sightings({ sightings, onChange }: { sightings: Sighting[]; onChange: (
           ].filter(Boolean);
           return (
             <Card key={s.id} className="flex gap-4 p-4">
-              <a
-                href={`${FACTORY_BASE}/eyes/sightings/${s.id}/file`}
-                target="_blank"
-                rel="noreferrer"
-                className="shrink-0"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={`${FACTORY_BASE}/eyes/sightings/${s.id}/file`}
-                  alt={r.hook_text ? `Screenshot: ${r.hook_text}` : 'Reel screenshot'}
-                  className="h-40 w-[90px] rounded-xl border border-line object-cover"
-                />
-              </a>
+              {s.source === 'watchlist' ? (
+                <span className="text-xs text-fg-subtle">Watchlist</span>
+              ) : (
+                <a
+                  href={`${FACTORY_BASE}/eyes/sightings/${s.id}/file`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`${FACTORY_BASE}/eyes/sightings/${s.id}/file`}
+                    alt={r.hook_text ? `Screenshot: ${r.hook_text}` : 'Reel screenshot'}
+                    className="h-40 w-[90px] rounded-xl border border-line object-cover"
+                  />
+                </a>
+              )}
               <div className="min-w-0 flex-1">
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs text-fg-subtle">
                   <span>
@@ -547,7 +553,7 @@ function Sightings({ sightings, onChange }: { sightings: Sighting[]; onChange: (
                       Fix
                     </Button>
                   ) : null}
-                  {s.status !== 'reading' ? (
+                  {s.status !== 'reading' && s.source !== 'watchlist' ? (
                     <Button
                       size="sm"
                       variant="ghost"

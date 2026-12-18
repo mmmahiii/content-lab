@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 
 from content_lab_factory.assets.bank import AssetBank
 from content_lab_factory.assets.resolve import STRONG_MATCH, AssetResolver, Slot
+from content_lab_factory.providers import gemini
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
 from content_lab_factory.spend import SpendBlocked, SpendGuard
 
@@ -408,31 +409,34 @@ class ClipSource:
             from google.genai import types
 
             client = genai.Client(
-                api_key=self.env.get("GEMINI_API_KEY") or self.env.get("GOOGLE_API_KEY")
+                api_key=self.env.get("GEMINI_API_KEY") or self.env.get("GOOGLE_API_KEY"),
+                http_options={"retry_options": {"attempts": 1}},
             )
-            op = client.models.generate_videos(
-                model=AI_VIDEO_MODEL,
-                source=types.GenerateVideosSource(
-                    prompt=prompt,
-                    image=types.Image(image_bytes=picture.read_bytes(), mime_type="image/jpeg"),
-                ),
-                config=types.GenerateVideosConfig(
-                    aspect_ratio="9:16",
-                    duration_seconds=seconds,
-                    number_of_videos=1,
-                    negative_prompt="faces, people's heads, text, watermark",
-                ),
+            op = gemini.request(
+                lambda: client.models.generate_videos(
+                    model=AI_VIDEO_MODEL,
+                    source=types.GenerateVideosSource(
+                        prompt=prompt,
+                        image=types.Image(image_bytes=picture.read_bytes(), mime_type="image/jpeg"),
+                    ),
+                    config=types.GenerateVideosConfig(
+                        aspect_ratio="9:16",
+                        duration_seconds=seconds,
+                        number_of_videos=1,
+                        negative_prompt="faces, people's heads, text, watermark",
+                    ),
+                )
             )
             deadline = time.time() + 300
             while not op.done and time.time() < deadline:
                 time.sleep(8)
-                op = client.operations.get(op)
+                op = gemini.request(lambda current=op: client.operations.get(current))
             videos = (op.response.generated_videos if op.done and op.response else None) or []
             if not videos:
                 raise RuntimeError("no video came back")
             with tempfile.TemporaryDirectory(prefix="veo-") as tmp:
                 raw = Path(tmp) / "veo.mp4"
-                client.files.download(file=videos[0].video)
+                gemini.request(lambda: client.files.download(file=videos[0].video))
                 videos[0].video.save(str(raw))
                 out = self.trim(raw, Path(tmp) / f"ai-{reel_id}.mp4")
                 asset = self.bank.create(

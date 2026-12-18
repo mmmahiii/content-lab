@@ -26,6 +26,7 @@ const FILTERS: { value: string; label: string }[] = [
   { value: 'ready', label: 'To review' },
   { value: 'approved', label: 'Approved' },
   { value: 'posted', label: 'Posted' },
+  { value: 'needs_look', label: 'Needs a look' },
   { value: 'failed', label: 'Failed checks' },
   { value: 'killed', label: 'Killed' },
 ];
@@ -51,7 +52,7 @@ export function ReelCard({ reel }: { reel: ReelSummary }) {
               ) : (
                 <AlertTriangle className="h-6 w-6" />
               )}
-              {busy ? REEL_STATUS_LABELS[reel.status] : (reel.error ?? 'No video')}
+              {reel.error ?? (busy ? REEL_STATUS_LABELS[reel.status] : 'No video')}
             </div>
           )}
           <div className="absolute left-2 top-2 rounded-full bg-ink/80 backdrop-blur">
@@ -63,6 +64,7 @@ export function ReelCard({ reel }: { reel: ReelSummary }) {
             <span className="font-mono">{reel.id}</span>
             <span>{timeAgo(reel.created_at)}</span>
           </div>
+          {reel.status === 'needs_look' && <p className="text-xs text-amber-600">{reel.error}</p>}
           <p className="line-clamp-2 text-sm font-semibold leading-snug">{reel.hook ?? '…'}</p>
           <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-fg-muted">
             <span className="tabular-nums">{pence(reel.cost_gbp)}</span>

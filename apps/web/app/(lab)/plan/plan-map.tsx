@@ -74,7 +74,7 @@ const PLAN: Section[] = [
     stage: 'Plan stages 4 and 7 (slim versions pulled forward)',
     parts: [
       { name: 'Eyes: read screenshots of winning reels', status: 'works', what: 'Hook shapes and format picks feed the planner (never copied words).', where: '/eyes' },
-      { name: 'Eyes: official Instagram watchlist of niche pages', status: 'not built', what: 'Needs a Meta developer app and a creator account.' },
+      { name: 'Eyes: official Instagram watchlist of niche pages', status: 'works', what: 'Add professional pages in Settings to learn from their standout reels daily. Needs a Meta app and token.', where: '/settings' },
       { name: 'First-frame analyser (does the still stop the scroll?)', status: 'not built', what: 'Plan stage 4.' },
       { name: 'Hook-to-asset matching (first frame objects vs your bank)', status: 'not built', what: '"black frying pan, 91% match, reuse with transform".' },
       { name: 'Ears: sound decided by what is on screen', status: 'works', what: 'Sizzles, pings, typing, room tone; music only from your tracks.', where: '/ears' },
