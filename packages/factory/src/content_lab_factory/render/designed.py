@@ -39,6 +39,8 @@ def node_binary() -> str | None:
 
 
 def available() -> bool:
+    if os.environ.get("CONTENT_LAB_DESIGNED") == "0":
+        return False
     return (
         RENDERER.exists()
         and node_binary() is not None

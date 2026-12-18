@@ -729,6 +729,21 @@ _SEED_PALETTES = {
     "lime, cobalt and white": ["#1e3aff", "#0b1a7a", "#c8ff3d", "#ffffff"],
 }
 
+_LOUD = {
+    "press-start",
+    "bungee",
+    "monoton",
+    "rubik-mono",
+    "climate-crisis",
+    "ultra",
+    "shrikhand",
+    "bangers",
+    "permanent-marker",
+    "silkscreen",
+    "sixtyfour",
+    "major-mono",
+}
+
 _FONT_PAIRS = [
     ("anton", "inter"),
     ("bebas", "dm-sans"),
@@ -855,7 +870,8 @@ def procedural_design(
                 "y": y,
                 "w": w,
                 "max_h": 520,
-                "font": display if li == 0 else body,
+                # Loud display faces only carry short lines; long ones get the reading face.
+                "font": display if li == 0 and (len(words) <= 6 or display not in _LOUD) else body,
                 "size": size if li == 0 else size * 0.7,
                 "color": dark if plate in ("box", "tape") else light,
                 "plate": plate,
