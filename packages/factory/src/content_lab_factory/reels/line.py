@@ -1443,23 +1443,22 @@ class ReelLine:
                 wanted.setdefault(id(visual.image), []).append((c.framing, c.focus))
         boxes_for: dict[int, list[tuple[float, float, float, float]]] = {}
         sources: dict[int, str] = {}
-        for visual in visuals:
+
+        def frame_picture(
+            visual: BeatVisual,
+        ) -> tuple[list[tuple[float, float, float, float]], str]:
             key = id(visual.image)
-            if key in boxes_for:
-                continue
             pairs = list(dict.fromkeys(wanted.get(key, [])))
             if visual.clip is not None:
                 # Video is already framed by whoever filmed it: keep the whole shot.
-                boxes_for[key] = [(0.0, 0.0, 1.0, 1.0)] * len(wanted.get(key, []))
-                sources[key] = "clip"
-                continue
+                return [(0.0, 0.0, 1.0, 1.0)] * len(wanted.get(key, [])), "clip"
             cache: dict[str, Any] = {}
             picture: Path | None = None
             if visual.source_asset:
                 cache = dict(self.bank.require(visual.source_asset)["attrs"].get("framing") or {})
                 picture = self.bank.file_path(visual.source_asset)
             else:
-                picture = work / f"frame-{len(boxes_for)}.jpg"
+                picture = work / f"frame-{key}.jpg"
                 visual.image.convert("RGB").save(picture, "JPEG", quality=88)
             boxes, fresh, source = frame_cuts(
                 pairs, picture=picture, cache=cache, writer=self.writer, subject=reel_id
@@ -1470,8 +1469,12 @@ class ReelLine:
                     latest = self.bank.require(visual.source_asset)["attrs"].get("framing") or {}
                     self.bank.update(visual.source_asset, attrs={"framing": {**latest, **fresh}})
             lookup = dict(zip(pairs, boxes, strict=True))
-            boxes_for[key] = [lookup[p] for p in wanted.get(key, [])]
-            sources[key] = source
+            return [lookup[p] for p in wanted.get(key, [])], source
+
+        unique = {id(v.image): v for v in visuals}
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="framing") as pool:
+            for key, result in zip(unique, pool.map(frame_picture, unique.values()), strict=True):
+                boxes_for[key], sources[key] = result
         used_boxes: dict[int, int] = {}
         clip_pos: dict[int, float] = {}  # how far into each clip the edit has got
         # Only the motion effects need the result of listening to the pictures.
