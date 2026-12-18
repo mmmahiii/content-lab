@@ -1,0 +1,286 @@
+import React from 'react';
+import { combine, enter, exit, idle, lifecycle, toStyle } from './motion';
+import type { CharacterLayer } from './schema';
+
+/**
+ * A drawn, animated person. Everything is code: the body is a jointed SVG figure whose limbs,
+ * head, eyes and mouth are driven by time, so the character really moves (blinks, talks,
+ * waves, walks, jumps, shrugs, laughs...). The designer choreographs it with a list of
+ * actions over the scene and picks a look (skin, hair, clothes, accessory, expression).
+ */
+
+type Pose = {
+  bob: number; // body vertical offset
+  lean: number; // body rotation (deg)
+  armL: number; // shoulder angles (deg, 0 = down, positive = forward/up)
+  armR: number;
+  foreL: number; // elbow bend
+  foreR: number;
+  legL: number;
+  legR: number;
+  head: number; // head tilt
+  nod: number; // head vertical
+  mouth: number; // 0 closed .. 1 open
+  eyes: number; // 1 open .. 0 shut
+  brow: number; // -1 angry .. 1 raised
+  smile: number; // -1 frown .. 1 grin
+  x: number; // travel across the frame
+  scaleY: number; // squash / stretch
+};
+
+const REST: Pose = { bob: 0, lean: 0, armL: 8, armR: -8, foreL: 6, foreR: -6, legL: 0, legR: 0, head: 0, nod: 0, mouth: 0, eyes: 1, brow: 0, smile: 0.3, x: 0, scaleY: 1 };
+
+const EXPRESSIONS: Record<string, Partial<Pose>> = {
+  neutral: { smile: 0.1, brow: 0 },
+  happy: { smile: 0.9, brow: 0.3 },
+  sad: { smile: -0.7, brow: 0.5, head: -6 },
+  surprised: { smile: 0, brow: 1, mouth: 0.8 },
+  angry: { smile: -0.5, brow: -1 },
+  smug: { smile: 0.6, brow: -0.3, head: 6 },
+  tired: { smile: -0.2, eyes: 0.45, brow: 0.2 },
+  love: { smile: 1, brow: 0.6 },
+};
+
+const s = Math.sin;
+
+/** Pose for one action at local time u (seconds since the action began). */
+function act(action: string, u: number): Partial<Pose> {
+  switch (action) {
+    case 'talk':
+      return { mouth: 0.25 + 0.6 * Math.abs(s(u * 13) * s(u * 5.3)), head: 2 * s(u * 3), armR: -10 + 14 * Math.max(0, s(u * 2.4)), foreR: -30 };
+    case 'wave':
+      return { armR: -160, foreR: -20 + 28 * s(u * 12), smile: 0.9, head: -4 };
+    case 'walk':
+      return { legL: 26 * s(u * 8), legR: -26 * s(u * 8), armL: -22 * s(u * 8), armR: 22 * s(u * 8), bob: -8 * Math.abs(s(u * 8)), x: u * 140 };
+    case 'run':
+      return { legL: 45 * s(u * 13), legR: -45 * s(u * 13), armL: -50 * s(u * 13), armR: 50 * s(u * 13), foreL: 60, foreR: -60, bob: -16 * Math.abs(s(u * 13)), lean: 10, x: u * 380 };
+    case 'jump': {
+      const k = (u % 0.9) / 0.9;
+      const air = Math.max(0, s(k * Math.PI));
+      return { bob: -160 * air, scaleY: k < 0.12 ? 0.9 : 1.04, armL: 150 * air, armR: -150 * air, legL: 18 * air, legR: -18 * air, smile: 1 };
+    }
+    case 'nod':
+      return { nod: 10 * Math.max(0, s(u * 9)), smile: 0.5 };
+    case 'shake-head':
+      return { head: 10 * s(u * 12), smile: -0.4 };
+    case 'shrug': {
+      const k = Math.min(1, u / 0.3);
+      return { armL: 50 * k, armR: -50 * k, foreL: -95 * k, foreR: 95 * k, bob: -10 * k, head: 8 * k, brow: 0.8, smile: -0.1 };
+    }
+    case 'point':
+      return { armR: -95, foreR: 0, head: -5, brow: 0.4 };
+    case 'laugh':
+      return { bob: -6 * Math.abs(s(u * 14)), mouth: 0.6 + 0.3 * Math.abs(s(u * 14)), eyes: 0.15, smile: 1, lean: -4 + 3 * s(u * 14), armL: 20, armR: -20, foreL: 70, foreR: -70 };
+    case 'shock': {
+      const k = Math.min(1, u / 0.15);
+      return { bob: -30 * k * Math.max(0, 1 - u * 2), armL: 120 * k, armR: -120 * k, foreL: 40, foreR: -40, mouth: 0.9, brow: 1, smile: 0, lean: -8 * k };
+    }
+    case 'think':
+      return { armR: -40, foreR: -140, head: 8 + 2 * s(u * 1.5), eyes: 0.85, smile: 0, brow: 0.5 };
+    case 'cry':
+      return { head: -10, eyes: 0.2, smile: -0.9, bob: 2 * s(u * 18), armL: 30, armR: -30, foreL: 120, foreR: -120 };
+    case 'dance':
+      return { bob: -14 * Math.abs(s(u * 7)), lean: 10 * s(u * 3.5), armL: 120 + 40 * s(u * 7), armR: -120 + 40 * s(u * 7), legL: 18 * s(u * 7), legR: -18 * s(u * 7), smile: 1, head: 8 * s(u * 3.5) };
+    case 'type':
+      return { armL: 55, armR: -55, foreL: 70 + 12 * s(u * 22), foreR: -70 - 12 * s(u * 19), head: -6, nod: 2 * s(u * 3), smile: 0 };
+    case 'sigh':
+      return { bob: 8 * Math.min(1, u), head: -8, eyes: 0.4, smile: -0.4, armL: 4, armR: -4 };
+    case 'facepalm':
+      return { armR: -30, foreR: -150, head: -12, smile: -0.5, eyes: 0 };
+    case 'clap': {
+      const c = Math.abs(s(u * 10));
+      return { armL: 70, armR: -70, foreL: 40 + 30 * c, foreR: -40 - 30 * c, smile: 0.9 };
+    }
+    case 'idle':
+    default:
+      return { bob: 3 * s(u * 2.2), head: 1.5 * s(u * 1.1) };
+  }
+}
+
+const HAIR = ['short', 'long', 'bun', 'curly', 'bald', 'cap', 'ponytail', 'buzz', 'afro', 'bob'] as const;
+
+function hairShape(style: string, color: string): React.ReactNode {
+  switch (style) {
+    case 'bald':
+      return null;
+    case 'buzz':
+      return <path d="M-62 -20 Q-60 -82 0 -86 Q60 -82 62 -20 Q40 -60 0 -62 Q-40 -60 -62 -20Z" fill={color} opacity={0.85} />;
+    case 'long':
+      return (
+        <g fill={color}>
+          <path d="M-70 -10 Q-74 -96 0 -98 Q74 -96 70 -10 L76 110 Q40 120 40 60 L40 -40 Q0 -66 -40 -40 L-40 60 Q-40 120 -76 110Z" />
+        </g>
+      );
+    case 'bun':
+      return (
+        <g fill={color}>
+          <circle cx={0} cy={-104} r={30} />
+          <path d="M-66 -14 Q-66 -92 0 -92 Q66 -92 66 -14 Q50 -54 0 -58 Q-50 -54 -66 -14Z" />
+        </g>
+      );
+    case 'curly':
+      return (
+        <g fill={color}>
+          {[-56, -30, 0, 30, 56, -66, 66].map((cx, i) => (
+            <circle key={i} cx={cx} cy={i > 4 ? -30 : -72 - (i % 2) * 10} r={26} />
+          ))}
+        </g>
+      );
+    case 'afro':
+      return <circle cx={0} cy={-46} r={98} fill={color} />;
+    case 'cap':
+      return (
+        <g>
+          <path d="M-66 -30 Q-64 -98 0 -98 Q64 -98 66 -30Z" fill={color} />
+          <path d="M20 -38 L110 -30 Q96 -18 20 -24Z" fill={color} />
+        </g>
+      );
+    case 'ponytail':
+      return (
+        <g fill={color}>
+          <path d="M-66 -14 Q-66 -94 0 -94 Q66 -94 66 -14 Q46 -58 0 -60 Q-46 -58 -66 -14Z" />
+          <path d="M60 -60 Q120 -40 96 40 Q86 -10 52 -30Z" />
+        </g>
+      );
+    case 'bob':
+      return <path d="M-74 30 Q-80 -96 0 -96 Q80 -96 74 30 L52 30 L52 -40 Q0 -64 -52 -40 L-52 30Z" fill={color} />;
+    case 'short':
+    default:
+      return <path d="M-66 -18 Q-70 -96 0 -96 Q70 -96 66 -18 Q52 -62 10 -64 Q-30 -70 -66 -18Z" fill={color} />;
+  }
+}
+
+function limb(x: number, y: number, a1: number, a2: number, len: number, w: number, color: string, end: React.ReactNode, ink: string) {
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${a1})`}>
+      <rect x={-w / 2} y={0} width={w} height={len} rx={w / 2} fill={color} stroke={ink} strokeWidth={5} />
+      <g transform={`translate(0 ${len - w / 3}) rotate(${a2})`}>
+        <rect x={-w / 2 + 2} y={0} width={w - 4} height={len * 0.95} rx={(w - 4) / 2} fill={color} stroke={ink} strokeWidth={5} />
+        <g transform={`translate(0 ${len * 0.95})`}>{end}</g>
+      </g>
+    </g>
+  );
+}
+
+export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSeconds: number; index: number }> = ({ layer, t, sceneSeconds, index }) => {
+  const life = lifecycle(t, sceneSeconds, layer);
+  if (!life.visible) return null;
+  const look = combine(enter(layer.effect ?? 'rise', life.p, 0, index), idle('none', life.since, index), exit(layer.exit, life.exitP));
+  const since = Math.max(0, life.since);
+
+  // Current action (the last one that has started), with a short blend from the previous.
+  const actions = [...(layer.actions ?? [{ at: 0, action: 'idle' }])].sort((a, b) => a.at - b.at);
+  let cur = actions[0];
+  let prev: typeof cur | undefined;
+  for (const a of actions) {
+    if (since >= a.at) {
+      prev = cur === a ? prev : cur;
+      cur = a;
+    }
+  }
+  const u = Math.max(0, since - cur.at);
+  const blend = Math.min(1, u / 0.25);
+  const expr = EXPRESSIONS[cur.expression ?? layer.expression ?? 'neutral'] ?? {};
+  const target: Pose = { ...REST, ...expr, ...act(cur.action, u) };
+  const before: Pose = prev ? { ...REST, ...expr, ...act(prev.action, since - prev.at) } : target;
+  const pose = Object.fromEntries(
+    (Object.keys(REST) as Array<keyof Pose>).map((k) => [k, before[k] + (target[k] - before[k]) * blend]),
+  ) as Pose;
+  // Travel carries over between actions so walking doesn't snap back.
+  let travel = 0;
+  for (const a of actions) {
+    if (a.at > since) break;
+    const end = actions.find((b) => b.at > a.at)?.at ?? since;
+    const dur = Math.min(since, end) - a.at;
+    if (a.action === 'walk' || a.action === 'run') travel += (act(a.action, dur).x ?? 0);
+  }
+  pose.x = travel * (layer.facing === 'left' ? -1 : 1);
+
+  // Blinks: every ~3.2s, unless eyes are already shut.
+  const blinkPhase = (since + index * 0.7) % 3.2;
+  const blink = blinkPhase < 0.12 ? Math.abs(blinkPhase - 0.06) / 0.06 : 1;
+  const eyes = pose.eyes * blink;
+
+  const skin = layer.skin ?? '#f1c27d';
+  const hair = layer.hair_color ?? '#2b1d14';
+  const top = layer.top_color ?? '#3d5afe';
+  const bottom = layer.bottom_color ?? '#263238';
+  const ink = layer.line_color ?? '#1b1b1b';
+  const style = layer.hair ?? 'short';
+  const flip = layer.facing === 'left' ? -1 : 1;
+  const scale = layer.h / 820;
+  const hand = <circle r={15} fill={skin} stroke={ink} strokeWidth={4} />;
+  const shoe = <ellipse cx={10 * flip} cy={4} rx={26} ry={13} fill={ink} />;
+  const mouthOpen = Math.max(0, pose.mouth);
+  const smileCurve = pose.smile * 16;
+
+  return (
+    <div style={{ position: 'absolute', left: layer.x + pose.x, top: layer.y, width: layer.w, height: layer.h, ...toStyle(look) }}>
+      <svg width={layer.w} height={layer.h} viewBox={`${-layer.w / 2 / scale} 0 ${layer.w / scale} 820`} style={{ overflow: 'visible' }}>
+        {layer.shadow !== false && <ellipse cx={0} cy={800} rx={110 - Math.min(60, -pose.bob * 0.3)} ry={16} fill="rgba(0,0,0,0.25)" />}
+        <g transform={`translate(0 ${pose.bob}) scale(${flip} ${pose.scaleY}) rotate(${pose.lean} 0 560)`} style={{ transformOrigin: '0px 800px' }}>
+          {/* legs */}
+          {limb(-26, 520, pose.legL, Math.max(0, -pose.legL) * 0.6, 128, 40, bottom, shoe, ink)}
+          {limb(26, 520, pose.legR, Math.max(0, -pose.legR) * 0.6, 128, 40, bottom, shoe, ink)}
+          {/* back arm */}
+          {limb(-58, 330, pose.armL, pose.foreL, 104, 32, top, hand, ink)}
+          {/* torso */}
+          <path d="M-70 320 Q-78 470 -60 540 L60 540 Q78 470 70 320 Q0 290 -70 320Z" fill={top} stroke={ink} strokeWidth={6} />
+          {layer.accessory === 'scarf' && <path d="M-50 318 Q0 350 50 318 L46 300 Q0 324 -46 300Z" fill={layer.accent ?? '#e53935'} />}
+          {/* neck + head */}
+          <rect x={-16} y={278} width={32} height={44} fill={skin} />
+          <g transform={`translate(0 ${200 + pose.nod}) rotate(${pose.head})`}>
+            {style === 'long' || style === 'bob' ? hairShape(style, hair) : null}
+            <ellipse cx={0} cy={0} rx={66} ry={78} fill={skin} stroke={ink} strokeWidth={6} />
+            <ellipse cx={-66} cy={8} rx={10} ry={16} fill={skin} />
+            {style !== 'long' && style !== 'bob' && hairShape(style, hair)}
+            {style === 'long' || style === 'bob' ? <path d="M-60 -30 Q-50 -80 0 -82 Q50 -80 60 -30 Q20 -56 -60 -30Z" fill={hair} /> : null}
+            {/* brows */}
+            <path d={`M10 ${-34 - pose.brow * 8} l30 ${-pose.brow * 3 + (pose.brow < 0 ? 6 : 0)}`} stroke={ink} strokeWidth={6} strokeLinecap="round" />
+            <path d={`M-40 ${-34 - pose.brow * 8 + (pose.brow < 0 ? 6 : 0)} l30 ${pose.brow * 3 - (pose.brow < 0 ? 6 : 0)}`} stroke={ink} strokeWidth={6} strokeLinecap="round" />
+            {/* eyes */}
+            {eyes < 0.25 ? (
+              <>
+                <path d="M-36 -8 q10 6 20 0" stroke={ink} strokeWidth={5} fill="none" strokeLinecap="round" />
+                <path d="M16 -8 q10 6 20 0" stroke={ink} strokeWidth={5} fill="none" strokeLinecap="round" />
+              </>
+            ) : (
+              <>
+                <ellipse cx={-26} cy={-8} rx={8} ry={11 * eyes} fill={ink} />
+                <ellipse cx={26} cy={-8} rx={8} ry={11 * eyes} fill={ink} />
+              </>
+            )}
+            {layer.accessory === 'glasses' && (
+              <g stroke={ink} strokeWidth={4} fill="none">
+                <circle cx={-26} cy={-8} r={20} />
+                <circle cx={26} cy={-8} r={20} />
+                <path d="M-6 -8 h12" />
+              </g>
+            )}
+            {(layer.blush ?? true) && <><ellipse cx={-40} cy={18} rx={12} ry={7} fill="#ff8a80" opacity={0.45} /><ellipse cx={40} cy={18} rx={12} ry={7} fill="#ff8a80" opacity={0.45} /></>}
+            {/* mouth */}
+            {mouthOpen > 0.08 ? (
+              <ellipse cx={0} cy={36} rx={14 + 6 * pose.smile} ry={4 + 16 * mouthOpen} fill="#5d1a1a" />
+            ) : (
+              <path d={`M-18 ${34 - smileCurve * 0.3} Q0 ${34 + smileCurve} 18 ${34 - smileCurve * 0.3}`} stroke={ink} strokeWidth={5} fill="none" strokeLinecap="round" />
+            )}
+            {layer.accessory === 'headphones' && (
+              <g>
+                <path d="M-70 0 Q-72 -100 0 -102 Q72 -100 70 0" stroke={ink} strokeWidth={10} fill="none" />
+                <rect x={-84} y={-14} width={24} height={44} rx={10} fill={layer.accent ?? '#e53935'} />
+                <rect x={60} y={-14} width={24} height={44} rx={10} fill={layer.accent ?? '#e53935'} />
+              </g>
+            )}
+            {cur.action === 'cry' && <path d={`M-28 ${6 + (u * 120) % 60} q-4 10 0 14 q4 -4 0 -14`} fill="#4fc3f7" />}
+          </g>
+          {/* front arm */}
+          {limb(58, 330, pose.armR, pose.foreR, 104, 32, top, hand, ink)}
+        </g>
+      </svg>
+    </div>
+  );
+};
+
+export const CHARACTER_ACTIONS = ['idle', 'talk', 'wave', 'walk', 'run', 'jump', 'nod', 'shake-head', 'shrug', 'point', 'laugh', 'shock', 'think', 'cry', 'dance', 'type', 'sigh', 'facepalm', 'clap'];
+export const CHARACTER_HAIR = HAIR;
+export const CHARACTER_EXPRESSIONS = Object.keys(EXPRESSIONS);

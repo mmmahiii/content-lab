@@ -221,3 +221,40 @@ def test_hook_in_a_chat_shows_on_frame_one() -> None:
     )
     chat = design["scenes"][0]["layers"][0]
     assert chat["messages"][0]["at"] <= 0
+
+
+def test_character_layers_are_policed() -> None:
+    design, _ = _one_scene(
+        ["me explaining my side project"],
+        [
+            {"kind": "text", "text": "me explaining my side project", "y": 300},
+            {
+                "kind": "character",
+                "x": 300,
+                "y": 1900,
+                "hair": "mohawk",
+                "skin": "javascript:x",
+                "actions": [
+                    {"at": 0, "action": "wave", "expression": "happy"},
+                    {"at": 99, "action": "moonwalk"},
+                ],
+            },
+        ],
+    )
+    char = next(la for la in design["scenes"][0]["layers"] if la["kind"] == "character")
+    assert char["hair"] == "short" and char["skin"].startswith("#")
+    assert char["actions"] == [{"at": 0.0, "action": "wave", "expression": "happy"}]
+    assert char["y"] <= art.H - 300
+    doc = art.ReelDesign.model_validate(
+        {
+            "direction": {"name": "x", "palette": ["#000000", "#ffffff", "#ff0000"]},
+            "scenes": [
+                {
+                    "beat": 0,
+                    "background": {"kind": "solid"},
+                    "layers": [{"kind": "character", "actions": [{"at": 0, "action": "talk"}]}],
+                }
+            ],
+        }
+    )
+    assert doc.scenes[0].layers[0].actions[0].action == "talk"

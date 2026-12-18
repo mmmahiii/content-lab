@@ -245,7 +245,29 @@ export interface MediaLayer extends Motion {
   opacity?: number;
 }
 
-export type Layer = TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer;
+export interface CharacterLayer extends Motion {
+  kind: 'character';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The choreography: from `at` seconds the character does `action` (talk, wave, walk...). */
+  actions?: Array<{ at: number; action: string; expression?: string }>;
+  expression?: string;
+  facing?: 'left' | 'right';
+  skin?: string;
+  hair?: string;
+  hair_color?: string;
+  top_color?: string;
+  bottom_color?: string;
+  line_color?: string;
+  accent?: string;
+  accessory?: 'none' | 'glasses' | 'headphones' | 'scarf';
+  blush?: boolean;
+  shadow?: boolean;
+}
+
+export type Layer = TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer;
 
 export interface Background {
   /** media | gradient | solid | pattern | world | split */

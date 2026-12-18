@@ -1,3 +1,4 @@
+import { CharacterView } from './Character';
 /** The designed reel composition: renders an art director's scene document frame by frame. */
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, Sequence, useCurrentFrame, type CalculateMetadataFunction } from 'remotion';
@@ -143,6 +144,8 @@ const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: num
       return <ListView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
     case 'counter':
       return <CounterView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
+    case 'character':
+      return <CharacterView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
     case 'media':
       return <MediaLayerView layer={layer} media={props.media} base={props.assetBase} t={t} sceneSeconds={seconds} index={index} />;
     default:

@@ -284,6 +284,32 @@ FILTERS = [
     "sepia",
 ]
 MOVES = ["none", "push", "pull", "pan-left", "pan-right", "rise", "sink", "handheld"]
+CHAR_ACTIONS = [
+    "idle",
+    "talk",
+    "wave",
+    "walk",
+    "run",
+    "jump",
+    "nod",
+    "shake-head",
+    "shrug",
+    "point",
+    "laugh",
+    "shock",
+    "think",
+    "cry",
+    "dance",
+    "type",
+    "sigh",
+    "facepalm",
+    "clap",
+]
+CHAR_HAIR = ["short", "long", "bun", "curly", "bald", "cap", "ponytail", "buzz", "afro", "bob"]
+CHAR_EXPRESSIONS = ["neutral", "happy", "sad", "surprised", "angry", "smug", "tired", "love"]
+CHAR_ACCESSORIES = ["none", "glasses", "headphones", "scarf"]
+SKIN_TONES = ["#8d5524", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21"]
+
 CAMERAS = ["none", "push", "pull", "drift", "shake", "tilt", "spin-slow", "bounce-beat"]
 TEXTURES = ["none", "grain", "halftone", "scanlines", "paper", "vhs", "dust", "risograph", "crt"]
 FURNITURE = [
@@ -415,9 +441,18 @@ class DMessage(BaseModel):
     )
 
 
+class DAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    at: float = Field(description="seconds into the scene this action starts")
+    action: str
+    expression: str | None = None
+
+
 class DLayer(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
-    kind: str = Field(description="text | shape | svg | chat | note | list | counter | media")
+    kind: str = Field(
+        description="text | shape | svg | chat | note | list | counter | media | character"
+    )
     x: float = 90
     y: float = 400
     w: float = 840
@@ -483,6 +518,15 @@ class DLayer(BaseModel):
     filter: str | None = None
     duo: list[str] | None = None
     move: str | None = None
+    # character (skin = skin colour for a character)
+    actions: list[DAction] | None = None
+    expression: str | None = None
+    facing: str | None = None
+    hair: str | None = None
+    hair_color: str | None = None
+    top_color: str | None = None
+    bottom_color: str | None = None
+    accessory: str | None = None
 
 
 class DBackground(BaseModel):
@@ -597,6 +641,14 @@ def _catalogue() -> str:
             f"TEXTURE (whole reel): {', '.join(TEXTURES)}",
             f"FURNITURE (whole reel): {', '.join(FURNITURE)}",
             "COUNTER layer: from_number, to_number, prefix, suffix, label, font, size.",
+            (
+                "CHARACTER layer (a drawn, fully animated person; w~380-460, h~760-860, feet at "
+                "y+h): actions = [{at, action, expression}] choreographing the scene; ACTIONS: "
+                f"{', '.join(CHAR_ACTIONS)}; EXPRESSIONS: {', '.join(CHAR_EXPRESSIONS)}; "
+                f"hair: {', '.join(CHAR_HAIR)}; hair_color, skin (a skin-tone colour), "
+                f"top_color, bottom_color, accessory: {', '.join(CHAR_ACCESSORIES)}; facing "
+                "left/right. Use two characters for a conversation; walk/run travel sideways."
+            ),
             "Sizes: text `size` is px (hook 90-220, lines 56-120, labels 34-50); x/y/w/h px.",
         ]
     )
@@ -612,8 +664,9 @@ KIND_GUIDE = {
     "animation": (
         "This is an ANIMATION reel: it must visibly MOVE all the time, like a motion-graphics "
         "or cartoon piece, never a still with text. Build scenes from animated worlds, "
-        "atmosphere, self-drawing shapes, your own animated SVG illustrations (characters, "
-        "objects, icons with @keyframes), kinetic letter effects and idle motion. Use the "
+        "atmosphere, animated CHARACTER layers acting the story out (talking, reacting, "
+        "walking), self-drawing shapes, your own animated SVG illustrations (objects, icons "
+        "with @keyframes), kinetic letter effects and idle motion. Use the "
         "illustrated pictures only inside frames or with strong atmosphere/camera on them."
     ),
     "real": (
@@ -897,6 +950,30 @@ def procedural_design(
                 "idle": idle,
             }
             layers.append({k: v for k, v in layer.items() if v is not None})
+        if kind == "animation" and rng.random() < 0.75:
+            cast = 2 if rng.random() < 0.5 else 1
+            moods = ["talk", "wave", "shrug", "laugh", "think", "nod", "point", "dance", "shock"]
+            for c in range(cast):
+                first, then = rng.sample(moods, 2)
+                layers.append(
+                    {
+                        "kind": "character",
+                        "x": 330 if cast == 1 else (110 if c == 0 else 560),
+                        "y": 1000,
+                        "w": 420,
+                        "h": 820,
+                        "facing": "right" if c == 0 else "left",
+                        "hair": rng.choice(CHAR_HAIR),
+                        "skin": rng.choice(SKIN_TONES),
+                        "hair_color": rng.choice(["#2b1d14", "#111111", "#8d5524", "#e0b04a"]),
+                        "top_color": pal[1 + c],
+                        "accessory": rng.choice(CHAR_ACCESSORIES),
+                        "actions": [
+                            {"at": 0, "action": first, "expression": "happy"},
+                            {"at": round(float(s["seconds"]) * 0.5, 2), "action": then},
+                        ],
+                    }
+                )
         if rng.random() < 0.5 and lines:
             layers.append(
                 {
@@ -1353,6 +1430,33 @@ def _police_layer(
         )
         _motion(raw, out, seconds, "pop")
         return out
+    if kind == "character":
+        out.update(
+            x=x,
+            y=min(max(y, 300), H - 300),
+            w=_num(raw.get("w", 420), 200, 700, 420),
+            h=_num(raw.get("h", 820), 400, 1300, 820),
+        )
+        acts = []
+        for a in (raw.get("actions") or [])[:10]:
+            if isinstance(a, dict) and a.get("action") in CHAR_ACTIONS:
+                item = {"at": round(_num(a.get("at", 0), 0, seconds, 0), 3), "action": a["action"]}
+                if a.get("expression") in CHAR_EXPRESSIONS:
+                    item["expression"] = a["expression"]
+                acts.append(item)
+        out["actions"] = acts or [{"at": 0, "action": "idle"}]
+        out["expression"] = _pick(raw.get("expression"), CHAR_EXPRESSIONS, "neutral")
+        out["facing"] = "left" if raw.get("facing") == "left" else "right"
+        out["hair"] = _pick(raw.get("hair"), CHAR_HAIR, "short")
+        out["skin"] = _colour(raw.get("skin"), SKIN_TONES[3])
+        out["hair_color"] = _colour(raw.get("hair_color"), "#2b1d14")
+        out["top_color"] = _colour(raw.get("top_color"), palette[2 % len(palette)])
+        out["bottom_color"] = _colour(raw.get("bottom_color"), "#263238")
+        out["accessory"] = _pick(raw.get("accessory"), CHAR_ACCESSORIES, "none")
+        if _colour(raw.get("accent")):
+            out["accent"] = _colour(raw.get("accent"))
+        _motion(raw, out, seconds, "rise")
+        return out
     if kind == "media":
         if media_count == 0:
             return None
@@ -1446,7 +1550,7 @@ def _keep_script(
         )
 
 
-BLOCKERS = ("text", "counter", "chat", "note", "list", "media")
+BLOCKERS = ("text", "counter", "chat", "note", "list", "media", "character")
 
 
 def _no_collisions(layers: list[dict[str, Any]], seconds: float) -> None:
