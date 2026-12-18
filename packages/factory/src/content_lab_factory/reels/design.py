@@ -138,6 +138,9 @@ PLATES = [
     "brush",
     "underline",
     "stamp-frame",
+    "speech",
+    "thought",
+    "shout",
 ]
 SHADOWS = ["none", "soft", "hard", "glow", "long", "lift", "neon", "outline"]
 EMPHASIS = [
@@ -480,6 +483,9 @@ class DLayer(BaseModel):
     shadow_color: str | None = None
     plate: str | None = None
     plate_color: str | None = None
+    tail: str | None = Field(
+        default=None, description="speech/thought/shout pointer: left|center|right"
+    )
     align: str | None = None
     case: str | None = None
     tracking: float | None = None
@@ -629,7 +635,10 @@ def _catalogue() -> str:
             f"TEXT EFFECTS (entrance): {', '.join(EFFECTS)}",
             f"IDLE (while on screen): {', '.join(IDLES)}",
             f"EXITS (with `until` seconds): {', '.join(EXITS)}",
-            f"PLATES behind text: {', '.join(PLATES)} (plate_color)",
+            (
+                f"PLATES behind text: {', '.join(PLATES)} (plate_color; speech/thought/shout are comic"
+                " bubbles with `tail` left/center/right: put them above a character's head)"
+            ),
             f"SHADOWS: {', '.join(SHADOWS)} (shadow_color); stroke + stroke_width for outlines",
             f"EMPHASIS STYLES: {', '.join(EMPHASIS)} (emphasis: list of words; emphasis_color; emphasis_font for 'font')",
             f"SHAPES: {', '.join(SHAPES)} (draw: true draws strokes on; fill)",
@@ -1173,6 +1182,20 @@ def police_design(
         spec = {**spec, "earlier": list(earlier)}
         earlier += list(spec["lines"])
         sc = by_beat.get(i)
+        if sc is None and out_scenes:
+            # Carry on in the reel's own look: the last scene's place, with this beat's lines
+            # in its type (characters stay too, so the cast doesn't vanish).
+            notes.append(f"scene {i} missing: continued the previous scene's look")
+            prev = by_beat.get(i - 1) or {}
+            keep = [la for la in prev.get("layers") or [] if la.get("kind") == "character"]
+            sc = {
+                "beat": i,
+                "background": prev.get("background"),
+                "layers": keep,
+                "atmosphere": prev.get("atmosphere") or [],
+                "transition": "fade",
+            }
+            by_beat[i] = sc
         if sc is None:
             notes.append(f"scene {i} missing: drew a plain one")
             sc = procedural_design(
@@ -1251,8 +1274,14 @@ def _police_scene(
         _hook_visible(layers, spec["lines"][0] if spec["lines"] else "")
     busy = bg_out["kind"] in ("media", "split", "world", "pattern")
     for layer in layers:
-        if layer["kind"] == "text" and busy:
+        if layer["kind"] == "text" and layer.get("plate") in ("speech", "thought", "shout"):
+            layer["shadow"] = "none"
+            layer.pop("stroke", None)
+            layer.pop("stroke_width", None)
+            layer.pop("gradient", None)
+        elif layer["kind"] == "text" and busy:
             _readable(layer, palette)
+    _contrast(layers, bg_out, palette)
     out = {
         "seconds": round(seconds, 3),
         "background": bg_out,
@@ -1312,6 +1341,11 @@ def _police_layer(
         if _colour(raw.get("shadow_color")):
             out["shadow_color"] = _colour(raw.get("shadow_color"))
         out["plate"] = _pick(raw.get("plate"), PLATES, "none")
+        if out["plate"] in ("speech", "thought", "shout"):
+            out["tail"] = _pick(raw.get("tail"), ["left", "center", "right"], "left")
+            # Comic bubbles are light with dark lettering, whatever the palette says.
+            out["plate_color"] = _colour(raw.get("plate_color"), "#ffffff")
+            out["color"] = "#111111"
         if _colour(raw.get("plate_color")):
             out["plate_color"] = _colour(raw.get("plate_color"))
         out["align"] = _pick(raw.get("align"), ["left", "center", "right"], "center")
@@ -1545,7 +1579,11 @@ def _keep_script(
                 "x": 90,
                 # Caption strips stacked low on the frame: designs are usually top-heavy,
                 # and anything above them is shrunk clear.
-                "y": SAFE["bottom"] - 300 * (len(missing) - k) - 30,
+                "y": (
+                    SAFE["top"] + 40 + 300 * k  # characters stand low: captions go up top
+                    if any(la["kind"] == "character" for la in layers)
+                    else SAFE["bottom"] - 300 * (len(missing) - k) - 30
+                ),
                 "w": 840,
                 "max_h": 270,
                 "font": font,
@@ -1622,6 +1660,63 @@ def _hook_visible(layers: list[dict[str, Any]], hook: str) -> None:
                     m["at"] = min(float(m.get("at", 0) or 0), 0.0)
         elif layer.get("effect") not in VISIBLE_AT_ZERO:
             layer["effect"] = "none"
+
+
+# Drawn places whose main surface is the second palette colour (a wall), not the first.
+_WALL_FIRST = {"kitchen", "office", "park"}
+
+
+def _lum(colour: str | None) -> float | None:
+    if not colour or not colour.startswith("#") or len(colour) not in (4, 7, 9):
+        return None
+    h = colour[1:]
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    try:
+        r, g, b = (int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    except ValueError:
+        return None
+
+    def lin(c: float) -> float:
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def _ratio(a: float, b: float) -> float:
+    hi, lo = max(a, b), min(a, b)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _contrast(layers: list[dict[str, Any]], bg: dict[str, Any], palette: list[str]) -> None:
+    """Plain text, lists and counters on a flat or drawn background must stand out from it."""
+
+    colours = bg.get("colors") or []
+    if bg["kind"] in ("media", "split") or not colours:
+        return
+    surface = colours[1] if bg.get("world") in _WALL_FIRST and len(colours) > 1 else colours[0]
+    if bg["kind"] == "gradient" and len(colours) > 1:
+        lums = [x for x in (_lum(c) for c in colours[:3]) if x is not None]
+        back = sum(lums) / len(lums) if lums else None
+    else:
+        back = _lum(surface)
+    if back is None:
+        return
+    by_lum = sorted((c for c in palette if _lum(c) is not None), key=lambda c: _lum(c) or 0)
+    dark = by_lum[0] if by_lum and (_lum(by_lum[0]) or 0) < 0.2 else "#111111"
+    light = by_lum[-1] if by_lum and (_lum(by_lum[-1]) or 0) > 0.6 else "#ffffff"
+    for la in layers:
+        plain_text = la["kind"] == "text" and la.get("plate", "none") in ("none", "underline")
+        if not (plain_text or la["kind"] in ("list", "counter")):
+            continue
+        if la.get("stroke_width") or la.get("gradient"):
+            continue
+        own = _lum(la.get("color"))
+        if own is not None and _ratio(own, back) >= 2.6:
+            continue
+        la["color"] = (
+            dark if _ratio(_lum(dark) or 0, back) >= _ratio(_lum(light) or 1, back) else light
+        )
 
 
 def _readable(layer: dict[str, Any], palette: list[str]) -> None:

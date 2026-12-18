@@ -122,9 +122,11 @@ export interface TextLayer extends Motion {
   /** none | soft | hard | glow | long | lift | neon | outline */
   shadow?: string;
   shadow_color?: string;
-  /** none | box | pill | highlight | bar | tape | glass | outline-box | sticker | card | brush | underline | stamp-frame */
+  /** none | box | pill | highlight | bar | tape | glass | outline-box | sticker | card | brush | underline | stamp-frame | speech | thought | shout */
   plate?: string;
   plate_color?: string;
+  /** For speech / thought / shout bubbles: where the pointer sits. */
+  tail?: 'left' | 'center' | 'right';
   align?: 'left' | 'center' | 'right';
   case?: 'as_written' | 'upper' | 'lower' | 'title';
   tracking?: number;

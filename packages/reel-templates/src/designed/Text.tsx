@@ -35,7 +35,7 @@ export function fitText(layer: TextLayer): Fitted {
   // Lines that each carry their own plate need air between them, or the plates overlap.
   const linePlate = ['box', 'highlight', 'brush', 'tape'].includes(plate);
   const lh = Math.max(layer.line_height ?? 1.08, linePlate ? 1.28 : 0.82);
-  const padX = ['box', 'pill', 'card', 'sticker', 'glass', 'outline-box', 'stamp-frame', 'bar'].includes(plate)
+  const padX = ['box', 'pill', 'card', 'sticker', 'glass', 'outline-box', 'stamp-frame', 'bar', 'speech', 'thought', 'shout'].includes(plate)
     ? 0.9
     : 0.15;
   const maxH = layer.max_h ?? 900;
@@ -156,6 +156,21 @@ function plateStyle(layer: TextLayer, size: number): { line?: React.CSSPropertie
       return { block: { background: col, padding: `${size * 0.6}px ${size * 0.6}px`, borderRadius: size * 0.3, boxShadow: '0 24px 60px rgba(0,0,0,0.35)' } };
     case 'underline':
       return { line: { borderBottom: `${Math.max(5, size * 0.07)}px solid ${col}` } };
+    case 'speech':
+    case 'thought':
+    case 'shout':
+      return {
+        block: {
+          position: 'relative',
+          background: col,
+          color: '#111',
+          WebkitTextFillColor: layer.color ? undefined : '#111',
+          padding: `${size * 0.4}px ${size * 0.6}px`,
+          borderRadius: layer.plate === 'shout' ? size * 0.12 : size * 0.7,
+          border: `${Math.max(5, size * 0.07)}px solid ${layer.plate === 'thought' ? 'rgba(0,0,0,0.25)' : '#111'}`,
+          transform: layer.plate === 'shout' ? 'rotate(-2deg) skewX(-4deg)' : undefined,
+        },
+      };
     case 'stamp-frame':
       return { block: { border: `${Math.max(6, size * 0.08)}px double ${col}`, padding: `${size * 0.25}px ${size * 0.5}px`, borderRadius: 8 } };
     default:
@@ -299,7 +314,32 @@ export const TextLayerView: React.FC<{ layer: TextLayer; t: number; sceneSeconds
         }}
       >
         {lines}
+        {(layer.plate === 'speech' || layer.plate === 'thought' || layer.plate === 'shout') && <BubbleTail layer={layer} size={size} />}
       </div>
     </div>
+  );
+};
+
+/** The pointer under a speech bubble (or trailing dots under a thought bubble). */
+const BubbleTail: React.FC<{ layer: TextLayer; size: number }> = ({ layer, size }) => {
+  const col = layer.plate_color ?? '#ffffff';
+  const side = layer.tail ?? 'left';
+  const left = side === 'left' ? '18%' : side === 'right' ? '72%' : '45%';
+  const u = Math.max(30, size * 0.6);
+  if (layer.plate === 'thought') {
+    return (
+      <div style={{ position: 'absolute', left, top: '100%' }}>
+        {[0.42, 0.26].map((r, i) => (
+          <div key={i} style={{ position: 'absolute', left: (side === 'right' ? 1 : -1) * i * u * 0.5, top: i * u * 0.55 + 6, width: u * r * 2, height: u * r * 2, borderRadius: '50%', background: col, border: '4px solid rgba(0,0,0,0.25)' }} />
+        ))}
+      </div>
+    );
+  }
+  const flip = side === 'right' ? -1 : 1;
+  return (
+    <svg width={u} height={u} viewBox="0 0 40 40" style={{ position: 'absolute', left, top: '100%', marginTop: -Math.max(5, size * 0.07) - 1, overflow: 'visible', transform: `scaleX(${flip})` }}>
+      <path d={layer.plate === 'shout' ? 'M0 0 L14 30 L18 14 L34 38 L26 0Z' : 'M2 0 Q4 26 -4 40 Q22 26 30 0Z'} fill={col} stroke="#111" strokeWidth={Math.max(3, size * 0.035)} strokeLinejoin="round" />
+      <rect x={1} y={-6} width={30} height={8} fill={col} />
+    </svg>
   );
 };

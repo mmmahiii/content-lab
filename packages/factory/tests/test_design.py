@@ -258,3 +258,36 @@ def test_character_layers_are_policed() -> None:
         }
     )
     assert doc.scenes[0].layers[0].actions[0].action == "talk"
+
+
+def test_light_room_gets_dark_list_text_and_missing_scene_keeps_the_look() -> None:
+    scenes = [
+        {"beat": 0, "seconds": 3.0, "lines": ["boil them for 10 minutes"], "media": 0},
+        {"beat": 1, "seconds": 3.0, "lines": ["then shake them in the pan"], "media": 0},
+    ]
+    raw = {
+        "direction": {"name": "x", "palette": ["#6d4c41", "#fff3e0", "#e8590c", "#ffffff"]},
+        "scenes": [
+            {
+                "beat": 0,
+                "background": {
+                    "kind": "world",
+                    "world": "kitchen",
+                    "colors": ["#6d4c41", "#fff3e0"],
+                },
+                "layers": [
+                    {"kind": "list", "items": ["boil them for 10 minutes"], "color": "#ffffff"},
+                    {"kind": "character", "x": 500, "y": 880},
+                ],
+            }
+        ],
+    }
+    design, notes = art.police_design(raw, scenes, media_count=0)
+    listed = design["scenes"][0]["layers"][0]
+    assert listed["color"] != "#ffffff"
+    second = design["scenes"][1]
+    assert second["background"].get("world") == "kitchen"
+    assert any(la["kind"] == "character" for la in second["layers"])
+    caption = next(la for la in second["layers"] if la["kind"] == "text")
+    assert caption["y"] < 800
+    assert any("previous scene" in n for n in notes)
