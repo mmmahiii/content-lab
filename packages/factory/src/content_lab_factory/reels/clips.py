@@ -3,10 +3,12 @@
 A reel is video, not a slideshow. For every beat the line asks this module for a moving
 shot before it pays for a picture, cheapest first:
 
+Real-life batches with a stock key search each beat first, skipping recent footage.
+Without a key the usual order is:
+
 1. **The bank**: a clip already saved (from stock, AI or added by hand) that matches the
    beat's tags strongly enough. Free, and how footage gets reused across many reels.
-2. **Stock footage** from Pexels (free to use, no attribution required; credit is kept
-   anyway) when a Pexels key is saved: a few portrait results for the beat's action are
+2. **Stock footage** from Pixabay, then Pexels (credit-free licences): a few portrait results for the beat's action are
    looked at by Claude (a fraction of a penny) and the one that really shows it is
    downloaded, trimmed and filed in the bank for reuse.
 3. **AI video** (Veo 3.1 Lite, image-to-video from the beat's picture) only when switched on
@@ -38,11 +40,16 @@ from content_lab_factory.providers import gemini
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
 from content_lab_factory.spend import SpendBlocked, SpendGuard
 
-PEXELS_SEARCH = "https://api.pexels.com/v1/videos/search"
+PEXELS_SEARCH = "https://api.pexels.com/videos/search"
 PIXABAY_SEARCH = "https://pixabay.com/api/videos/"
 # Pixabay asks that search results are cached for 24 hours.
 STOCK_CACHE_SECONDS = 24 * 3600
 CLIP_MAX_SECONDS = 8.0
+RECENT_REELS = 5
+LICENCES = {
+    "pexels": "Pexels licence: free to use, no attribution required",
+    "pixabay": "Pixabay Content License: free to use and modify, no attribution required",
+}
 AI_VIDEO_MODEL = "veo-3.1-lite-generate-preview"
 AI_VIDEO_USD_PER_SECOND = 0.05
 AI_VIDEO_SETTING = "ai_video_on"
@@ -62,9 +69,9 @@ class Pick(BaseModel):
 
 
 PICK_SYSTEM = (
-    "You pick stock video for a vertical cooking or lifestyle reel. You see numbered "
+    "You pick stock video for a vertical real-life reel. You see numbered "
     "thumbnails, one per clip, and a description of the shot needed. Return the number of "
-    "the clip that clearly shows that action and food (close enough that a viewer would "
+    "the clip that clearly shows the caption and action (close enough that a viewer would "
     "believe it), or 0 if none do. Prefer hands-only shots with no faces."
 )
 
@@ -76,6 +83,19 @@ def search_words(*texts: str, limit: int = 5) -> str:
             if w not in _STOP and len(w) > 2 and w not in words:
                 words.append(w)
     return " ".join(words[:limit])
+
+
+def stock_query(caption: str, action: str, dish: str = "") -> str:
+    """Short search phrases work better than a whole sentence of on-screen copy."""
+    filler = set(
+        "this that your you what when why how then just are was for from have minutes seconds "
+        "until now hands shot camera close shows here there these".split()
+    )
+
+    def terms(text: str) -> str:
+        return " ".join(w for w in search_words(text, limit=20).split() if w not in filler)
+
+    return search_words(dish, search_words(terms(action), limit=2), terms(caption), terms(action))
 
 
 class ClipSource:
@@ -120,8 +140,8 @@ class ClipSource:
         return self.env.get("PIXABAY_API_KEY", "")
 
     def stock_sources(self) -> list[str]:
-        """Free stock libraries with a key, best first (Pexels has portrait search)."""
-        return [n for n, k in (("pexels", self.pexels_key), ("pixabay", self.pixabay_key)) if k]
+        """Free stock libraries with a key, Pixabay first."""
+        return [n for n, k in (("pixabay", self.pixabay_key), ("pexels", self.pexels_key)) if k]
 
     def from_stock(
         self,
@@ -131,24 +151,72 @@ class ClipSource:
         tags: dict[str, list[str]],
         page_id: str | None,
         reel_id: str,
+        seconds: float = 0,
+        chosen: list[str] | None = None,
     ) -> ClipChoice | None:
-        if not query:
+        if not query or not self.stock_sources():
             return None
+        recent = self.bank.recent_reels_on_page(page_id, RECENT_REELS)
+        avoid = set(self.bank.uses_in_reels(recent)).union(chosen or [])
+        # Use library metadata when thumbnails or a vision key aren't available.
+        words = set(search_words(query, description, limit=50).split())
+
+        def match(v: dict[str, Any]) -> int:
+            metadata = search_words(v.get("tags", ""), v.get("url", ""), limit=50)
+            return len(words.intersection(metadata.split()))
+
         for source in self.stock_sources():
             try:
                 found = self._search(source, query)
+                if not found and len(query.split()) > 2:
+                    found = self._search(source, " ".join(query.split()[:2]))
             except Exception:  # noqa: BLE001, S112 - no network or a bad key: try the next
                 continue
-            if not found:
+            # Identify downloads by library and clip id, even across different searches.
+            eligible = []
+            cached = {}
+            for video in found:
+                if video.get("source") != source or video["duration"] < seconds:
+                    continue
+                if video.get("tags") and not match(video) and not (
+                    video.get("image") and self.writer and self.writer.enabled
+                ):
+                    continue
+                assets = self.db.all(
+                    "SELECT * FROM assets WHERE kind='clip' AND json_extract(provenance,'$.provider')=? "
+                    "AND json_extract(provenance,'$.id')=?",
+                    (source, video["id"]),
+                )
+                if any(
+                    a["id"] in avoid
+                    or self.bank.block_reason(a)
+                    or a["status"] != "approved"
+                    or a["rights"].get("licence") != LICENCES[source]
+                    for a in assets
+                ):
+                    continue
+                for a in assets:
+                    path = self.bank.file_path(a["id"])
+                    if path and path.is_file() and a["attrs"].get("duration", 0) >= seconds:
+                        cached[video["id"]] = a
+                        break
+                eligible.append(video)
+            if not eligible:
                 continue
-            pick = self._pick(found, description, reel_id)
+            eligible.sort(key=match, reverse=True)
+            pick = self._pick(eligible, description, reel_id)
             if pick is None:
                 continue
-            video = found[pick]
-            try:
-                asset = self._save_stock(video, query=query, tags=tags, page_id=page_id)
-            except Exception:  # noqa: BLE001, S112
-                continue
+            video = eligible[pick]
+            asset = cached.get(video["id"])
+            decision = "reuse" if asset else "create"
+            if not asset:
+                try:
+                    asset = self._save_stock(
+                        video, query=query, tags=tags, page_id=page_id, seconds=seconds
+                    )
+                except Exception:  # noqa: BLE001, S112 - broken download: try the backup
+                    continue
             path = self.bank.file_path(asset["id"])
             if path is None:
                 continue
@@ -157,8 +225,9 @@ class ClipSource:
                 asset["id"],
                 "clip",
                 {
-                    "decision": "create",
+                    "decision": decision,
                     "reason": f"stock footage from {video['source_name']} for '{query}'",
+                    "seconds": round(seconds, 3),
                 },
             )
         return None
@@ -211,6 +280,7 @@ class ClipSource:
             item = {
                 "id": v["id"],
                 "source": "pixabay",
+                "tags": v.get("tags") or "",
                 "source_name": "Pixabay",
                 "url": v.get("pageURL", ""),
                 "image": best.get("thumbnail", ""),
@@ -284,6 +354,7 @@ class ClipSource:
             try:
                 answer = self.writer.structured(
                     purpose="pick_clip",
+                    model="claude-haiku-5-5",
                     system=PICK_SYSTEM,
                     prompt=f"Shot needed: {description}\n{len(thumbs)} clips, numbered 1-"
                     f"{len(thumbs)} in order.",
@@ -309,6 +380,7 @@ class ClipSource:
         query: str,
         tags: dict[str, list[str]],
         page_id: str | None,
+        seconds: float,
     ) -> dict[str, Any]:
         with tempfile.TemporaryDirectory(prefix="clip-") as tmp:
             raw = Path(tmp) / "raw.mp4"
@@ -316,12 +388,10 @@ class ClipSource:
             with urllib.request.urlopen(req, timeout=120) as resp:
                 raw.write_bytes(resp.read())
             source = video.get("source", "pexels")
-            out = self.trim(raw, Path(tmp) / f"{source}-{video['id']}.mp4")
-            licence = {
-                "pexels": "Pexels licence: free to use, no attribution required",
-                "pixabay": "Pixabay Content License: free to use and modify, no attribution "
-                "required",
-            }[source]
+            # Keep enough silent footage for this beat and later shorter edits.
+            # The line uses consecutive slices of the cache, ending at the beat boundary.
+            length = min(video["duration"], max(CLIP_MAX_SECONDS, seconds))
+            out = self.trim(raw, Path(tmp) / f"{source}-{video['id']}.mp4", seconds=length)
             return self.bank.create(
                 kind="clip",
                 title=f"Stock: {query}"[:120],
@@ -330,17 +400,17 @@ class ClipSource:
                 page_id=None,  # stock footage is useful to every page
                 rights={
                     "source": video.get("source_name", "Pexels"),
-                    "licence": licence,
+                    "licence": LICENCES[source],
                     "credit": video["user"],
                     "credit_url": video["user_url"],
                     "url": video["url"],
                 },
                 provenance={"provider": source, "id": video["id"], "query": query},
-                attrs={"duration": min(video["duration"], CLIP_MAX_SECONDS)},
+                attrs={"duration": length},
             )
 
-    def trim(self, src: Path, out: Path) -> Path:
-        """Keep at most 8 seconds, no audio, 1080 wide at most: small and quick to cut."""
+    def trim(self, src: Path, out: Path, *, seconds: float = CLIP_MAX_SECONDS) -> Path:
+        """Keep a short extract, no audio, 1080 wide at most: small and quick to cut."""
 
         subprocess.run(
             [
@@ -351,7 +421,7 @@ class ClipSource:
                 "-i",
                 str(src),
                 "-t",
-                f"{CLIP_MAX_SECONDS:.1f}",
+                f"{seconds:.3f}",
                 "-an",
                 "-vf",
                 "scale='min(1080,iw)':-2",
