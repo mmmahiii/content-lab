@@ -354,3 +354,21 @@ def test_ten_reels_finish_after_eight_wait_for_gemini(factory, monkeypatch):
         row = factory.line.require(reel_id)
         assert row["status"] == "ready", (row["error"], row["qa"])
         assert row["error"] is None and row["package_dir"]
+
+
+def test_busy_requeues_wait_longer_each_time(factory, monkeypatch):
+    from content_lab_factory.reels import line
+
+    waits = []
+
+    class Timer:
+        def __init__(self, seconds, *a, **kw):
+            waits.append(seconds / 60)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(line.threading, "Timer", Timer)
+    for _ in range(7):
+        factory.line._retry_later("REEL_X")
+    assert waits == [1, 2, 5, 10, 15, 15, 15]

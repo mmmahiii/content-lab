@@ -145,6 +145,7 @@ class ReelLine:
         self.shelf = SoundShelf(bank, resolver, ffmpeg=config.ffmpeg_bin)
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="reel-line")
         self._lock = threading.Lock()
+        self._busy_tries: dict[str, int] = {}
 
     # ---- queue ---------------------------------------------------------------------------
     def queue(
@@ -238,10 +239,19 @@ class ReelLine:
                 self._pool.submit(self._run_safely, reel_id)
         return ids
 
+    # Minutes to wait before each new try of a reel Gemini was too busy for. The last
+    # wait repeats, so a long outage costs a free try every 15 minutes, not every minute.
+    BUSY_REQUEUE_MIN = (1, 2, 5, 10, 15)
+
     def _retry_later(self, reel_id: str) -> None:
         # Leave the single assembly worker free for the rest of the batch.
         # On restart resume_interrupted picks up the persisted queued row.
-        timer = threading.Timer(60, self._pool.submit, args=(self._retry_if_waiting, reel_id))
+        tries = self._busy_tries.get(reel_id, 0)
+        self._busy_tries[reel_id] = tries + 1
+        minutes = self.BUSY_REQUEUE_MIN[min(tries, len(self.BUSY_REQUEUE_MIN) - 1)]
+        timer = threading.Timer(
+            minutes * 60, self._pool.submit, args=(self._retry_if_waiting, reel_id)
+        )
         timer.daemon = True
         timer.start()
 
@@ -252,9 +262,11 @@ class ReelLine:
 
     def _run_safely(self, reel_id: str) -> None:
         token = gemini.retry_notice.set(lambda message: self._set(reel_id, error=message))
+        requeued = False
         try:
             self.make(reel_id)
         except ImageBusy:
+            requeued = True
             self._set(
                 reel_id, status="queued", error=gemini.RETRY_MESSAGE, cost_gbp=self._spent(reel_id)
             )
@@ -278,6 +290,8 @@ class ReelLine:
             )
         finally:
             gemini.retry_notice.reset(token)
+            if not requeued:
+                self._busy_tries.pop(reel_id, None)
 
     def wait_idle(self) -> None:
         self._pool.submit(lambda: None).result()

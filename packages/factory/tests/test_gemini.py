@@ -219,3 +219,19 @@ def test_gemini_shares_two_slots_across_callers():
         for job in jobs:
             job.result()
     assert peak == 2
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "429 RESOURCE_EXHAUSTED quota exceeded for metric free_tier_requests, limit: 0",
+        "429 RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel",
+    ],
+)
+def test_lasting_quota_limits_are_not_waited_out(message):
+    from content_lab_factory.providers import gemini
+
+    # No picture quota at all (billing off) or a used-up daily quota: retrying won't help,
+    # so the reel should say so instead of waiting as "busy" for ever.
+    assert not gemini.is_busy(RuntimeError(message))
+    assert gemini.is_busy(RuntimeError("429 RESOURCE_EXHAUSTED requests per minute"))
