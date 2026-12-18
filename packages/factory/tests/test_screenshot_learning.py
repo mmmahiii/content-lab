@@ -65,7 +65,6 @@ def test_screenshots_change_the_next_ten_queued_briefs(factory, monkeypatch):
         )
 
     connect = Mock(side_effect=AssertionError("offline"))
-    monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(server, "factory", lambda: factory)
     sdk = Mock()
     sdk.beta.messages.parse.side_effect = parse
@@ -75,6 +74,9 @@ def test_screenshots_change_the_next_ten_queued_briefs(factory, monkeypatch):
     monkeypatch.setattr(factory.line._pool, "submit", submit)  # keep queueing, skip renders
 
     with TestClient(server.app) as client:
+        # Block the network only once the client is up: on Windows the event loop
+        # starts with a local socket pair, which must still be allowed to connect.
+        monkeypatch.setattr(socket.socket, "connect", connect)
         npcs = client.get("/npcs").json()["npcs"]
         basil = next(n for n in npcs if n["name"] == "Basil")
         batch = {"page_id": basil["pages"][0]["id"], "topic": "crispy tacos", "count": 10}
