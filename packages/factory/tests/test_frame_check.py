@@ -32,6 +32,16 @@ def test_script_and_layout():
     assert {i.check for i in issues} == {"clipped", "overlap", "caption"}
 
 
+def test_inspect_settled_caption_without_changing_the_movie():
+    # Original check at 7.3s caught the outgoing line, 0.1s into the transition.
+    track = CaptionTrack([Caption("mash it", 4.8, 7.2), Caption("pile it on", 7.2, 9.6)])
+    marks = frame_check._sample_marks(360, 12, track)
+    assert marks[3] == 252  # 8.4s, halfway through the toast line
+    assert len(set(marks)) == 6 and marks == sorted(marks)
+    assert [(c.start, c.end) for c, _, _ in track.items] == [(4.8, 7.2), (7.2, 9.6)]
+    assert frame_check._sample_marks(6, 0.2, track) == list(range(6))
+
+
 def test_vision_budget_and_readability(tmp_path, monkeypatch):
     writer = Mock(spec=["enabled", "estimate_gbp", "structured"], enabled=True)
     writer.estimate_gbp.return_value = 0.005
@@ -113,8 +123,11 @@ def test_reel_0019_samples_encoded_frames_not_planned_length(tmp_path):
             "testsrc2=s=360x640:r=30:d=2.7",
             "-f",
             "lavfi",
+            # FFmpeg 4.2 on Windows has no duration option on anullsrc.
+            "-t",
+            "3",
             "-i",
-            "anullsrc=r=48000:cl=stereo:d=3",
+            "anullsrc=r=48000:cl=stereo",
             "-c:v",
             "libx264",
             "-pix_fmt",

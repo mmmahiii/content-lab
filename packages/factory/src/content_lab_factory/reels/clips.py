@@ -28,6 +28,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -364,18 +365,23 @@ class ClipSource:
         if not (self.writer and self.writer.enabled):
             return 0
         with tempfile.TemporaryDirectory(prefix="pick-") as tmp:
-            thumbs: list[Path] = []
-            for i, v in enumerate(found):
+
+            def thumbnail(item: tuple[int, dict[str, Any]]) -> Path | None:
+                i, v = item
                 if not v["image"]:
-                    continue
+                    return None
                 p = Path(tmp) / f"{i}.jpg"
                 try:
                     req = urllib.request.Request(v["image"], headers={"User-Agent": "content-lab"})
                     with urllib.request.urlopen(req, timeout=20) as resp:
                         p.write_bytes(resp.read())
-                    thumbs.append(p)
-                except Exception:  # noqa: BLE001, S112 - a missing thumbnail just isn't shown
-                    continue
+                    return p
+                except Exception:  # noqa: BLE001 - a missing thumbnail just isn't shown
+                    return None
+
+            # Preserve ranking and original indices even when downloads finish out of order.
+            with ThreadPoolExecutor(max_workers=4, thread_name_prefix="stock") as pool:
+                thumbs = [p for p in pool.map(thumbnail, enumerate(found)) if p is not None]
             if not thumbs:
                 return 0
             try:
