@@ -316,6 +316,7 @@ def test_ten_reels_finish_after_eight_wait_for_gemini(factory, monkeypatch):
         line, "render_reel", lambda cuts, captions, path, **kw: path.write_bytes(b"mock video")
     )
     monkeypatch.setattr(line.qa, "check_media", lambda *a, **kw: ([], {}))
+    monkeypatch.setattr(line.frame_check, "inspect", lambda *a, **kw: ([], {}))
     monkeypatch.setattr(factory.line, "_soundtrack", lambda *a, **kw: (None, {}))
     # The offline planner comes with six hooks. Give it enough for ten distinct scripts.
     for hook in ("A rainy commute", "Our secret garden", "Half a croissant", "Dinner for two"):
