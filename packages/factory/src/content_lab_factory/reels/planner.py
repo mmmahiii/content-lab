@@ -188,7 +188,11 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         _beat_guide(template, use_example=not ctx.brief.get("topic")),
         (
             f"Write one reel with exactly {len(template.beats)} beats, in the template's order,"
-            f" with the template's text roles. Total length"
+            f" with these roles in order: {', '.join(b.role for b in template.beats)}."
+            f" The last beat (beat {len(template.beats)}, {template.beats[-1].role}) must"
+            " show the complete payoff on screen, even for a CTA. Never save the answer"
+            " for an extra beat or the post caption. Give each text beat a distinct line."
+            " Total length"
             f" {template.min_seconds:g}-{template.max_seconds:g}s."
             f" {template.caption.variants} caption variants,"
             f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
@@ -289,6 +293,7 @@ def plan_reel(
     editor = "claude-haiku-5-5" if model.startswith("claude-") else model
     brief = plan_prompt(template, ctx)
     plan = None
+    retried_count = False
     try:
         for attempt in range(3):
             # At most two low-cost edits. Only the latest draft goes back to the writer.
@@ -305,6 +310,17 @@ def plan_reel(
                 estimate_input_tokens=max(8000, len(prompt.encode()) // 2 + 2500),
             )
             plan.review = None
+            plan = _merge_extra_beats(plan, template)
+            if len(plan.beats) != len(template.beats):
+                plan.review = writing.rejection(
+                    f"Expected exactly {len(template.beats)} beats, got {len(plan.beats)}."
+                    " Match the roles above with distinct steps before the ending."
+                    " Keep the complete payoff in the last beat. Never repeat a line."
+                )
+                if retried_count:
+                    break
+                retried_count = True
+                continue
             plan.review = _review(plan, template, ctx, writer, editor, subject)
             if plan.review.passed:
                 break
@@ -330,8 +346,6 @@ def _review(
     model: str,
     subject: str | None,
 ) -> writing.ScriptReview:
-    if len(plan.beats) != len(template.beats):
-        return writing.rejection(f"Expected {len(template.beats)} beats, got {len(plan.beats)}")
     # Review the same cleaned cut text the viewer gets. Keep the original plan
     # so the caller's normal police pass still reports every repair and warning.
     clean, findings = police(plan, template, ctx)
@@ -425,6 +439,42 @@ def similarity(a: str, b: str) -> float:
     return len(wa & wb) / len(wa | wb)
 
 
+def _merge_extra_beats(plan: ReelPlan, template: TemplateSpec) -> ReelPlan:
+    """Fit the tail to the last screen, keeping its closing shot and payoff together."""
+    count = len(template.beats)
+    if len(plan.beats) <= count or template.beats[-1].text in ("none", "hook"):
+        return plan
+    tail = plan.beats[count - 1 :]
+    closing = tail[-1].model_copy(deep=True)
+    closing.role = template.beats[-1].role
+    closing.seconds = template.beats[-1].seconds
+    closing.cuts = []
+    for beat in tail:
+        # The renderer reads cuts, not the beat summary. Include text-only beats too.
+        lines = [c for c in beat.cuts if c.text.strip()]
+        if not lines and beat.text.strip():
+            lines = default_cuts(1, beat.text, beat.shot.action)
+        closing.cuts.extend(c.model_copy(deep=True) for c in lines)
+    closing.cuts = _fit_cut_text(closing.cuts, template.beats[-1].cuts)
+    closing.text = " ".join(c.text for c in closing.cuts)
+    logic = plan.logic
+    if len(logic) == len(plan.beats):
+        logic = [*logic[: count - 1], " ".join(logic[count - 1 :])]
+    return plan.model_copy(update={"beats": [*plan.beats[: count - 1], closing], "logic": logic})
+
+
+def _fit_cut_text(cuts: list[PlannedCut], limit: int) -> list[PlannedCut]:
+    """Combine earlier lines first so the last line gets its own cut when possible."""
+    if len(cuts) <= limit:
+        return cuts
+    lines = [c for c in cuts if c.text.strip()]
+    if len(lines) <= limit:
+        return lines
+    group = len(lines) - limit + 1
+    combined = ", ".join(c.text.strip() for c in lines[:group])
+    return [lines[0].model_copy(update={"text": combined}), *lines[group:]]
+
+
 def police(
     plan: ReelPlan, template: TemplateSpec, ctx: PlanContext
 ) -> tuple[ReelPlan, list[Finding]]:
@@ -442,21 +492,24 @@ def police(
         )
     if not plan.beats:
         return plan, [*findings, Finding("structure", "blocker", "the script has no beats")]
-    data = plan.model_dump()
-    data["hook"] = _clean(data["hook"])
-    beats = data["beats"]
-    # Beats: exactly the template's, in order.
-    if len(beats) != len(template.beats):
+    if len(plan.beats) != len(template.beats):
+        original = len(plan.beats)
+        plan = _merge_extra_beats(plan, template)
+        mismatch = len(plan.beats) != len(template.beats)
         findings.append(
             Finding(
                 "structure",
-                "warning",
-                f"plan had {len(beats)} beats; template has {len(template.beats)}",
+                "blocker" if mismatch else "warning",
+                f"plan had {original} beats; template has {len(template.beats)}",
             )
         )
-        while len(beats) < len(template.beats):
-            beats.append(dict(beats[-1]))
-        beats = beats[: len(template.beats)]
+        if mismatch:
+            # A short or incompatible saved plan cannot be rendered safely. Keep
+            # its original ending intact for review instead of cloning a line.
+            return plan, findings
+    data = plan.model_dump()
+    data["hook"] = _clean(data["hook"])
+    beats = data["beats"]
     cast_roles = {c.role for c in template.cast}
     for beat, spec in zip(beats, template.beats, strict=True):
         beat["role"] = spec.role
@@ -474,6 +527,9 @@ def police(
             shot["cast_roles"] = []
         beat["text"] = _clean(beat["text"])
         beat["seconds"] = min(max(float(beat["seconds"]), 0.8), 15.0)
+        if len(beat["cuts"]) > spec.cuts and spec.text not in ("hook", "none"):
+            source = [PlannedCut.model_validate(c) for c in beat["cuts"]]
+            beat["cuts"] = [c.model_dump() for c in _fit_cut_text(source, spec.cuts)]
         _police_cuts(beat, spec)
     # Food reels: every shot names its dish, so pictures are matched on the food, not just
     # the kitchen and mood. A shot left blank takes the reel's main dish.

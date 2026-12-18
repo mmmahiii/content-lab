@@ -87,10 +87,35 @@ def search_words(*texts: str, limit: int = 5) -> str:
 
 def stock_query(caption: str, action: str, dish: str = "") -> str:
     """Short search phrases work better than a whole sentence of on-screen copy."""
-    filler = set(
-        "this that your you what when why how then just are was for from have minutes seconds "
-        "until now hands shot camera close shows here there these".split()
-    )
+    filler = {
+        "this",
+        "that",
+        "your",
+        "you",
+        "what",
+        "when",
+        "why",
+        "how",
+        "then",
+        "just",
+        "are",
+        "was",
+        "for",
+        "from",
+        "have",
+        "minutes",
+        "seconds",
+        "until",
+        "now",
+        "hands",
+        "shot",
+        "camera",
+        "close",
+        "shows",
+        "here",
+        "there",
+        "these",
+    }
 
     def terms(text: str) -> str:
         return " ".join(w for w in search_words(text, limit=20).split() if w not in filler)
@@ -178,8 +203,10 @@ class ClipSource:
             for video in found:
                 if video.get("source") != source or video["duration"] < seconds:
                     continue
-                if video.get("tags") and not match(video) and not (
-                    video.get("image") and self.writer and self.writer.enabled
+                if (
+                    video.get("tags")
+                    and not match(video)
+                    and not (video.get("image") and self.writer and self.writer.enabled)
                 ):
                     continue
                 assets = self.db.all(
