@@ -97,6 +97,76 @@ function act(action: string, u: number): Partial<Pose> {
   }
 }
 
+/** Something held in the front hand, drawn in the hand's own frame (pointing down the arm). */
+function propShape(prop: string, ink: string, accent: string, t: number): React.ReactNode {
+  switch (prop) {
+    case 'phone':
+      return (
+        <g>
+          <rect x={-22} y={-74} width={44} height={84} rx={8} fill="#222" stroke={ink} strokeWidth={4} />
+          <rect x={-17} y={-68} width={34} height={66} rx={4} fill={accent} opacity={0.7 + 0.3 * Math.sin(t * 4)} />
+        </g>
+      );
+    case 'mug':
+      return (
+        <g>
+          <rect x={-24} y={-46} width={48} height={52} rx={8} fill="#fff" stroke={ink} strokeWidth={4} />
+          <path d="M24 -34 q20 4 0 24" stroke={ink} strokeWidth={5} fill="none" />
+          {[0, 1].map((k) => {
+            const p = (t * 0.7 + k / 2) % 1;
+            return <path key={k} d={`M${-8 + k * 14} ${-54 - p * 50} q8 -10 0 -20`} stroke="#fff" strokeWidth={4} fill="none" opacity={1 - p} />;
+          })}
+        </g>
+      );
+    case 'pan':
+      return (
+        <g>
+          <rect x={0} y={-7} width={70} height={14} rx={6} fill="#333" />
+          <ellipse cx={116} cy={0} rx={54} ry={16} fill="#444" stroke={ink} strokeWidth={4} />
+          {[0, 1, 2].map((k) => <circle key={k} cx={98 + k * 18} cy={-12 - 18 * Math.abs(Math.sin(t * 6 + k))} r={7} fill="#f2c14e" />)}
+        </g>
+      );
+    case 'laptop':
+      return (
+        <g>
+          <rect x={-70} y={-6} width={140} height={14} rx={4} fill="#b0bec5" stroke={ink} strokeWidth={4} />
+          <rect x={-62} y={-86} width={124} height={80} rx={6} fill="#cfd8dc" stroke={ink} strokeWidth={4} transform="skewX(-8)" />
+        </g>
+      );
+    case 'book':
+      return (
+        <g>
+          <rect x={-36} y={-86} width={72} height={94} rx={4} fill={accent} stroke={ink} strokeWidth={4} />
+          <rect x={-26} y={-70} width={52} height={10} fill="#fff" opacity={0.7} />
+        </g>
+      );
+    case 'sign':
+      return (
+        <g>
+          <rect x={-5} y={-200} width={10} height={210} fill="#8d6e63" />
+          <rect x={-80} y={-300} width={160} height={100} rx={6} fill="#fff" stroke={ink} strokeWidth={5} />
+        </g>
+      );
+    case 'flower':
+      return (
+        <g>
+          <path d="M0 0 V-90" stroke="#43a047" strokeWidth={6} />
+          {[0, 72, 144, 216, 288].map((a) => <ellipse key={a} cx={0} cy={-118} rx={10} ry={20} fill={accent} transform={`rotate(${a + Math.sin(t * 2) * 8} 0 -100)`} />)}
+          <circle cx={0} cy={-100} r={11} fill="#ffeb3b" />
+        </g>
+      );
+    case 'microphone':
+      return (
+        <g>
+          <rect x={-8} y={-70} width={16} height={76} rx={6} fill="#333" />
+          <circle cx={0} cy={-84} r={20} fill="#9e9e9e" stroke={ink} strokeWidth={4} />
+        </g>
+      );
+    default:
+      return null;
+  }
+}
+
 const HAIR = ['short', 'long', 'bun', 'curly', 'bald', 'cap', 'ponytail', 'buzz', 'afro', 'bob'] as const;
 
 function hairShape(style: string, color: string): React.ReactNode {
@@ -150,13 +220,13 @@ function hairShape(style: string, color: string): React.ReactNode {
   }
 }
 
-function limb(x: number, y: number, a1: number, a2: number, len: number, w: number, color: string, end: React.ReactNode, ink: string) {
+function limb(x: number, y: number, a1: number, a2: number, len: number, w: number, color: string, end: React.ReactNode | ((angle: number) => React.ReactNode), ink: string) {
   return (
     <g transform={`translate(${x} ${y}) rotate(${a1})`}>
       <rect x={-w / 2} y={0} width={w} height={len} rx={w / 2} fill={color} stroke={ink} strokeWidth={5} />
       <g transform={`translate(0 ${len - w / 3}) rotate(${a2})`}>
         <rect x={-w / 2 + 2} y={0} width={w - 4} height={len * 0.95} rx={(w - 4) / 2} fill={color} stroke={ink} strokeWidth={5} />
-        <g transform={`translate(0 ${len * 0.95})`}>{end}</g>
+        <g transform={`translate(0 ${len * 0.95})`}>{typeof end === 'function' ? end(a1 + a2) : end}</g>
       </g>
     </g>
   );
@@ -210,6 +280,15 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
   const flip = layer.facing === 'left' ? -1 : 1;
   const scale = layer.h / 820;
   const hand = <circle r={15} fill={skin} stroke={ink} strokeWidth={4} />;
+  const held = layer.prop && layer.prop !== 'none'
+    ? (angle: number) => (
+        <g>
+          {/* the object stays upright whatever the arm is doing */}
+          <g transform={`rotate(${-angle})`}>{propShape(layer.prop as string, ink, layer.accent ?? '#ffd43b', since)}</g>
+          {hand}
+        </g>
+      )
+    : hand;
   const shoe = <ellipse cx={10 * flip} cy={4} rx={26} ry={13} fill={ink} />;
   const mouthOpen = Math.max(0, pose.mouth);
   const smileCurve = pose.smile * 16;
@@ -275,13 +354,14 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
             {cur.action === 'cry' && <path d={`M-28 ${6 + (u * 120) % 60} q-4 10 0 14 q4 -4 0 -14`} fill="#4fc3f7" />}
           </g>
           {/* front arm */}
-          {limb(58, 330, pose.armR, pose.foreR, 104, 32, top, hand, ink)}
+          {limb(58, 330, pose.armR, pose.foreR, 104, 32, top, held, ink)}
         </g>
       </svg>
     </div>
   );
 };
 
+export const CHARACTER_PROPS = ['none', 'phone', 'mug', 'pan', 'laptop', 'book', 'sign', 'flower', 'microphone'];
 export const CHARACTER_ACTIONS = ['idle', 'talk', 'wave', 'walk', 'run', 'jump', 'nod', 'shake-head', 'shrug', 'point', 'laugh', 'shock', 'think', 'cry', 'dance', 'type', 'sigh', 'facepalm', 'clap'];
 export const CHARACTER_HAIR = HAIR;
 export const CHARACTER_EXPRESSIONS = Object.keys(EXPRESSIONS);

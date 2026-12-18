@@ -265,6 +265,8 @@ export interface CharacterLayer extends Motion {
   line_color?: string;
   accent?: string;
   accessory?: 'none' | 'glasses' | 'headphones' | 'scarf';
+  /** Held in the front hand: phone, mug, pan, laptop, book, sign, flower, microphone. */
+  prop?: string;
   blush?: boolean;
   shadow?: boolean;
 }

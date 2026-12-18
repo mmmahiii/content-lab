@@ -318,6 +318,7 @@ CHAR_ACTIONS = [
 CHAR_HAIR = ["short", "long", "bun", "curly", "bald", "cap", "ponytail", "buzz", "afro", "bob"]
 CHAR_EXPRESSIONS = ["neutral", "happy", "sad", "surprised", "angry", "smug", "tired", "love"]
 CHAR_ACCESSORIES = ["none", "glasses", "headphones", "scarf"]
+CHAR_PROPS = ["none", "phone", "mug", "pan", "laptop", "book", "sign", "flower", "microphone"]
 SKIN_TONES = ["#8d5524", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21"]
 
 CAMERAS = ["none", "push", "pull", "drift", "shake", "tilt", "spin-slow", "bounce-beat"]
@@ -540,6 +541,7 @@ class DLayer(BaseModel):
     top_color: str | None = None
     bottom_color: str | None = None
     accessory: str | None = None
+    prop: str | None = None
 
 
 class DBackground(BaseModel):
@@ -665,7 +667,8 @@ def _catalogue() -> str:
                 "y+h): actions = [{at, action, expression}] choreographing the scene; ACTIONS: "
                 f"{', '.join(CHAR_ACTIONS)}; EXPRESSIONS: {', '.join(CHAR_EXPRESSIONS)}; "
                 f"hair: {', '.join(CHAR_HAIR)}; hair_color, skin (a skin-tone colour), "
-                f"top_color, bottom_color, accessory: {', '.join(CHAR_ACCESSORIES)}; facing "
+                f"top_color, bottom_color, accessory: {', '.join(CHAR_ACCESSORIES)}; prop held: "
+                f"{', '.join(CHAR_PROPS)}; facing "
                 "left/right. Use two characters for a conversation; walk/run travel sideways."
             ),
             "Sizes: text `size` is px (hook 90-220, lines 56-120, labels 34-50); x/y/w/h px.",
@@ -1499,6 +1502,7 @@ def _police_layer(
         out["top_color"] = _colour(raw.get("top_color"), palette[2 % len(palette)])
         out["bottom_color"] = _colour(raw.get("bottom_color"), "#263238")
         out["accessory"] = _pick(raw.get("accessory"), CHAR_ACCESSORIES, "none")
+        out["prop"] = _pick(raw.get("prop"), CHAR_PROPS, "none")
         if _colour(raw.get("accent")):
             out["accent"] = _colour(raw.get("accent"))
         _motion(raw, out, seconds, "rise")
