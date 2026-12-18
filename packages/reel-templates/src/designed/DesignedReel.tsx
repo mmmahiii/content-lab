@@ -6,7 +6,7 @@ import { CharacterView } from './Character';
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, Sequence, useCurrentFrame, type CalculateMetadataFunction } from 'remotion';
 import { loadFonts } from './fonts';
-import { clamp01, easeInOut, easeOut, rng } from './motion';
+import { backOut, clamp01, easeInOut, easeOut, rng } from './motion';
 import {
   BackgroundView,
   ChatView,
@@ -53,6 +53,11 @@ export function sceneStarts(scenes: Scene[], fps: number): number[] {
     f += Math.max(1, Math.round(s.seconds * fps));
   }
   return out;
+}
+
+function circlePath(cx: number, cy: number, r: number): string {
+  if (r <= 0) return '';
+  return `M ${cx - r} ${cy} a ${r} ${r} 0 1 0 ${2 * r} 0 a ${r} ${r} 0 1 0 ${-2 * r} 0 Z`;
 }
 
 function transitionStyle(kind: Transition | undefined, p: number, seed: number): React.CSSProperties | null {
@@ -103,6 +108,40 @@ function transitionStyle(kind: Transition | undefined, p: number, seed: number):
       return { clipPath: `polygon(0 0, ${e * 200}% 0, ${e * 200 - 100}% 100%, 0 100%)` };
     case 'circle-burst':
       return { clipPath: `circle(${o * 130}% at 50% 62%)` };
+    // 3D: the new scene turns into view like a card, a cube face or a door.
+    case 'flip':
+      return { transform: `perspective(2200px) rotateY(${-90 * (1 - o)}deg)`, opacity: p < 0.02 ? 0 : 1 };
+    case 'cube':
+      return { transform: `perspective(2400px) translateX(${(1 - e) * 100}%) rotateY(${70 * (1 - e)}deg)`, transformOrigin: 'left center' };
+    case 'swing':
+      return { transform: `perspective(1800px) rotateX(${-95 * (1 - backOut(p))}deg)`, transformOrigin: 'top center' };
+    case 'fold':
+      return { transform: `perspective(2000px) rotateY(${110 * (1 - o)}deg)`, transformOrigin: 'right center', filter: `brightness(${0.5 + 0.5 * o})` };
+    case 'squash':
+      return { transform: `scale(${1 + 0.25 * (1 - o)}, ${o})`, transformOrigin: 'center bottom' };
+    case 'zoom-blur':
+      return { transform: `scale(${1 + 0.6 * (1 - o)})`, filter: `blur(${24 * (1 - o)}px)`, opacity: clamp01(p * 3) };
+    case 'bubbles': {
+      const spots = [
+        [20, 25],
+        [75, 18],
+        [50, 55],
+        [15, 80],
+        [82, 78],
+        [45, 92],
+      ];
+      return { clipPath: `path('${spots.map(([x, y], i) => circlePath((x! / 100) * 1080, (y! / 100) * 1920, Math.max(0, (e * 1.4 - i * 0.06)) * 900)).join(' ')}')` };
+    }
+    case 'stripes': {
+      const n = 6;
+      const parts = Array.from({ length: n }, (_, i) => {
+        const k = clamp01(e * 1.6 - i * 0.12);
+        const x0 = (100 / n) * i;
+        const w = (100 / n) * k;
+        return `${x0}% 0%, ${x0 + w}% 0%, ${x0 + w}% 100%, ${x0}% 100%, ${x0}% 0%`;
+      });
+      return { clipPath: `polygon(evenodd, ${parts.join(', ')})` };
+    }
     default:
       return null;
   }
@@ -132,6 +171,16 @@ function sceneCamera(kind: string | undefined, t: number, seconds: number): stri
     }
     case 'handheld':
       return `translate(${Math.sin(t * 1.7) * 6 + Math.sin(t * 4.3) * 3}px, ${Math.cos(t * 1.3) * 5 + Math.sin(t * 5.1) * 2}px) rotate(${Math.sin(t * 0.9) * 0.4}deg) scale(1.04)`;
+    case 'orbit':
+      return `perspective(2000px) rotateY(${Math.sin(t * 0.8) * 7}deg) rotateX(${Math.cos(t * 0.6) * 3}deg) scale(1.2)`;
+    case 'float3d':
+      return `perspective(2400px) rotateX(${Math.sin(t * 0.7) * 4}deg) rotateY(${Math.cos(t * 0.5) * 5}deg) translateY(${Math.sin(t * 1.1) * 8}px) scale(1.18)`;
+    case 'crash-zoom':
+      return `scale(${1 + 0.35 * (1 - easeOut(clamp01(t / 0.35)))})`;
+    case 'dolly':
+      return `perspective(${2400 - 1400 * p}px) translateZ(${120 * p}px)`;
+    case 'whip-pan':
+      return t < 0.3 ? `translateX(${-(1 - easeOut(t / 0.3)) * 260}px) skewX(${(1 - t / 0.3) * 8}deg)` : undefined;
     case 'bounce-beat':
       return `scale(${1 + 0.02 * Math.abs(Math.sin(t * Math.PI * 2))})`;
     default:

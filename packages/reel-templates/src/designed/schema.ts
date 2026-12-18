@@ -69,6 +69,14 @@ export type Idle =
 export type Exit = 'none' | 'fade' | 'drop' | 'blur' | 'zoom' | 'slide-left' | 'slide-up' | 'shrink';
 
 export type Transition =
+  | 'flip'
+  | 'cube'
+  | 'swing'
+  | 'fold'
+  | 'squash'
+  | 'zoom-blur'
+  | 'bubbles'
+  | 'stripes'
   | 'cut'
   | 'fade'
   | 'flash'

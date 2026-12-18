@@ -124,6 +124,14 @@ TRANSITIONS = [
     "blinds",
     "diagonal",
     "circle-burst",
+    "flip",
+    "cube",
+    "swing",
+    "fold",
+    "squash",
+    "zoom-blur",
+    "bubbles",
+    "stripes",
 ]
 PLATES = [
     "none",
@@ -372,6 +380,11 @@ CAMERAS = [
     "bounce-beat",
     "punch",
     "handheld",
+    "orbit",
+    "float3d",
+    "crash-zoom",
+    "dolly",
+    "whip-pan",
 ]
 TEXTURES = ["none", "grain", "halftone", "scanlines", "paper", "vhs", "dust", "risograph", "crt"]
 FURNITURE = [
