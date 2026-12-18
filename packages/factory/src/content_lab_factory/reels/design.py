@@ -416,6 +416,11 @@ LAYOUTS = [
     "word-by-word kinetic type, each word its own size",
     "circle frame portrait with text wrapping around it",
     "full-bleed code-drawn animated world with type on top",
+    "the story told through phone screens: a post, a search, a notification, a poll",
+    "a news headline card dropping in, then the twist underneath it",
+    "a chart or bar race that builds while the line lands",
+    "a drawn character acting the line out in a drawn place, speech bubble above",
+    "full-width poster rows of type slamming in one by one",
 ]
 MOTIONS = [
     "snappy and punchy: slams, pops, quick cuts",
@@ -752,7 +757,7 @@ def _catalogue() -> str:
 KIND_GUIDE = {
     "text": (
         "This is a TEXT reel: the words carry it. Be bold with typography, chats, notes, "
-        "lists, counters, kinetic type. Pictures are optional backdrops: often better as a "
+        "lists, counters, kinetic type, word walls, phone-screen cards and charts. Pictures are optional backdrops: often better as a "
         "framed picture, a blurred/duotone background, or replaced by a pattern, gradient or "
         "animated world."
     ),
