@@ -43,6 +43,10 @@ def is_busy(exc: Exception) -> bool:
     )
 
 
+class SlotsBusy(RuntimeError):
+    """Gave up waiting for a free slot before the request was sent (nothing billed)."""
+
+
 def request(
     call: Callable[[], T], *, waits: tuple[int, ...] = BUSY_WAITS_S, deadline: float | None = None
 ) -> T:
@@ -51,7 +55,9 @@ def request(
         try:
             return future.result(timeout=deadline)
         except FutureTimeout:
-            future.cancel()
+            if future.cancel():
+                # Still waiting for a free slot: never sent, so nothing can be billed.
+                raise SlotsBusy(f"no free Gemini slot within {deadline:.0f}s") from None
             raise
         except Exception as exc:
             if wait is None or not is_busy(exc):
