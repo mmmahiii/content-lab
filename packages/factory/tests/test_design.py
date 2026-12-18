@@ -426,3 +426,23 @@ def test_stickers_sit_under_the_words() -> None:
     )
     assert sticker and sticker["x"] == 1080 - 150
     assert d._police_layer({"kind": "sticker", "sticker": "dragon"}, 4, ["#000"], 0) is None
+
+
+def test_animals_keep_known_actions_and_stay_in_frame() -> None:
+    from content_lab_factory.reels import design as d
+
+    pet = d._police_layer(
+        {
+            "kind": "animal",
+            "species": "dog",
+            "x": 2000,
+            "y": 1500,
+            "w": 400,
+            "actions": [{"at": 0, "action": "wag"}, {"at": 1, "action": "moonwalk"}],
+        },
+        3,
+        ["#000"],
+        0,
+    )
+    assert pet and pet["species"] == "dog" and pet["x"] <= 1080 - 400 + 40
+    assert [a["action"] for a in pet["actions"]] == ["wag"]

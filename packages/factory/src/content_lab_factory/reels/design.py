@@ -308,6 +308,21 @@ STICKERS = [
     "film",
     "planet",
 ]
+ANIMALS = ["cat", "dog", "bird"]
+ANIMAL_ACTIONS = [
+    "idle",
+    "walk",
+    "run",
+    "jump",
+    "sit",
+    "sleep",
+    "wag",
+    "speak",
+    "look",
+    "eat",
+    "fly",
+    "hop",
+]
 STICKER_LOOPS = ["none", "bob", "spin", "pulse", "wiggle", "float"]
 STICKER_STYLES = ["diecut", "flat", "shadow"]
 CARD_SKINS = ["post", "search", "notify", "headline", "poll", "review", "comments"]
@@ -531,7 +546,7 @@ class DAction(BaseModel):
 class DLayer(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     kind: str = Field(
-        description="text | shape | svg | chat | note | list | counter | media | character | wordwall | card | chart | sticker"
+        description="text | shape | svg | chat | note | list | counter | media | character | wordwall | card | chart | sticker | animal"
     )
     x: float = 90
     y: float = 400
@@ -617,6 +632,7 @@ class DLayer(BaseModel):
     values: list[float] | None = None
     sticker: str | None = None
     loop: str | None = None
+    species: str | None = None
     theme: str | None = None
     # wordwall
     colors: list[str] | None = None
@@ -766,6 +782,11 @@ def _catalogue() -> str:
                 "'name: comment', values=likes. theme light/dark, accent, stagger, w ~800-920. "
                 "Names on posts, reviews and comments are invented viewers or this page itself: "
                 "never a real person or brand, and never words a real person didn't say."
+            ),
+            (
+                f"ANIMAL layer (drawn, animated pet, side on): species {', '.join(ANIMALS)}; "
+                "x, y = top-left, w 280-560 (height 0.8w, feet at the bottom); color, accent "
+                f"(patch/ears/wing), facing; actions = [{{at, action}}]: {', '.join(ANIMAL_ACTIONS)}."
             ),
             (
                 f"STICKER layer (drawn die-cut stickers that loop: a flame flickers, a clock "
@@ -1190,6 +1211,24 @@ def procedural_design(
                     "draw": True,
                     "delay": 0.5,
                     "duration": 0.7,
+                }
+            )
+        if kind == "animation" and rng.random() < 0.25:
+            layers.append(
+                {
+                    "kind": "animal",
+                    "species": rng.choice(ANIMALS),
+                    "x": rng.choice([60, 640]),
+                    "y": 1380,
+                    "w": 340,
+                    "facing": rng.choice(["left", "right"]),
+                    "actions": [
+                        {"at": 0, "action": rng.choice(["wag", "look", "sit", "hop"])},
+                        {
+                            "at": round(float(s["seconds"]) * 0.5, 2),
+                            "action": rng.choice(["jump", "speak", "eat", "sleep"]),
+                        },
+                    ],
                 }
             )
         sticker = _sticker_for(" ".join(lines))
@@ -1685,6 +1724,27 @@ def _police_layer(
             out["stagger"] = _num(raw["stagger"], 0.1, 3, 0.5)
         _motion(raw, out, seconds, "none")
         return out
+    if kind == "animal":
+        acts = []
+        for a in raw.get("actions") or []:
+            if isinstance(a, dict) and a.get("action") in ANIMAL_ACTIONS:
+                acts.append(
+                    {"at": round(_num(a.get("at", 0), 0, seconds, 0), 2), "action": a["action"]}
+                )
+        size = _num(raw.get("w", 380), 200, 700, 380)
+        out.update(
+            species=_pick(raw.get("species"), ANIMALS, "cat"),
+            x=min(max(x, -40), W - size + 40),
+            y=min(max(y, SAFE["top"]), H - size * 0.8 - 60),
+            w=size,
+            facing="left" if raw.get("facing") == "left" else "right",
+            actions=acts[:6] or [{"at": 0, "action": "idle"}],
+        )
+        for key in ("color", "accent"):
+            if _colour(raw.get(key)):
+                out[key] = _colour(raw.get(key))
+        _motion(raw, out, seconds, "none")
+        return out
     if kind == "sticker":
         if raw.get("sticker") not in STICKERS:
             return None
@@ -1993,6 +2053,7 @@ BLOCKERS = (
     "wordwall",
     "card",
     "chart",
+    "animal",
 )
 
 

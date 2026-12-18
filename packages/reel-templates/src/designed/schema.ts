@@ -355,7 +355,21 @@ export interface StickerLayer extends Motion {
   rotate?: number;
 }
 
-export type Layer = WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer;
+export interface AnimalLayer extends Motion {
+  kind: 'animal';
+  /** cat | dog | bird */
+  species?: string;
+  x: number;
+  y: number;
+  w?: number;
+  color?: string;
+  accent?: string;
+  facing?: 'left' | 'right';
+  /** idle | walk | run | jump | sit | sleep | wag | speak | look | eat | fly | hop */
+  actions?: Array<{ at: number; action: string }>;
+}
+
+export type Layer = WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
 
 export interface Background {
   /** media | gradient | solid | pattern | world | split | grid */
