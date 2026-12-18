@@ -444,6 +444,15 @@ def _npc_niches(store: NpcStore, npc: dict[str, Any]) -> list[str]:
     return [n for n in (store.pages.niche_of(p) for p in npc["page_ids"]) if n]
 
 
+def learn_watchlist(niches: set[str]) -> None:
+    """Refresh the same learning reports as screenshots, with no paid model calls."""
+    store, brain = studio()
+    local = NpcBrain(store, None, eyes=brain.eyes, bank=brain.bank)
+    for npc in store.list():
+        if any(n in topic for n in _npc_niches(store, npc) for topic in niches):
+            local.learn(npc["id"], quiet=True)
+
+
 @router.post("/eyes/hooks")
 def drop_hooks(body: HooksIn) -> dict[str, Any]:
     """Paste a pile of hooks (one per line). Free: they are sorted by shape straight away,

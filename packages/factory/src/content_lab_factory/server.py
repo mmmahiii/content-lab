@@ -8,9 +8,13 @@ command runs everything.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import shutil
 import tempfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any
@@ -19,8 +23,9 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from content_lab_factory import instagram
 from content_lab_factory.assets.bank import AssetError
 from content_lab_factory.assets.kinds import KINDS, TAG_GROUPS
 from content_lab_factory.assets.maker import MAKEABLE
@@ -37,7 +42,34 @@ from content_lab_factory.reels.line import ReelError
 from content_lab_factory.reels.templates import TemplateError, draft_from_english
 from content_lab_factory.spend import SpendBlocked
 
-app = FastAPI(title="Content Lab factory")
+
+async def _daily_checks() -> None:
+    while True:
+        try:
+            await run_in_threadpool(_check_watchlist)
+        except Exception:
+            logging.getLogger(__name__).warning("Instagram watchlist check interrupted")
+        await asyncio.sleep(900)
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    from content_lab_factory.studio.routes import setup_studio
+
+    try:
+        setup_studio()
+    except Exception:
+        logging.getLogger(__name__).exception("studio setup failed")
+    worker = asyncio.create_task(_daily_checks())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
+
+
+app = FastAPI(title="Content Lab factory", lifespan=_lifespan)
 
 
 @lru_cache(maxsize=1)
@@ -1195,6 +1227,73 @@ def reel_results(reel_id: str, body: ResultIn) -> dict[str, Any]:
 # ---- the eyes: reels spotted in the feed ---------------------------------------------------
 
 
+class InstagramConnection(BaseModel):
+    account_id: str
+    token: SecretStr | None = None
+
+
+class WatchedPage(BaseModel):
+    handle: str
+    niche: str = Field(min_length=1, max_length=30)
+
+
+@app.get("/eyes/watchlist")
+def watchlist() -> dict[str, Any]:
+    return instagram.overview(factory())
+
+
+@app.put("/eyes/watchlist/connection")
+def connect_instagram(body: InstagramConnection) -> dict[str, Any]:
+    f = factory()
+    account = body.account_id.strip()
+    if account and not instagram.ACCOUNT.fullmatch(account):
+        raise HTTPException(status_code=422, detail="Use the numeric Instagram account ID.")
+    if body.token is not None:
+        try:
+            f.keys.save({"instagram": body.token.get_secret_value()})
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        f.apply_keys()
+    f.db.set_setting(instagram.ACCOUNT_SETTING, account)
+    # Corrected credentials can retry failed pages straight away.
+    f.db.execute("UPDATE instagram_pages SET last_day=NULL WHERE error IS NOT NULL")
+    return watchlist()
+
+
+@app.post("/eyes/watchlist/pages", status_code=201)
+def watch_page(body: WatchedPage) -> dict[str, Any]:
+    handle = body.handle.strip().removeprefix("@").lower()
+    niche = body.niche.strip().lower()
+    if not instagram.HANDLE.fullmatch(handle) or ".." in handle or not niche:
+        raise HTTPException(status_code=422, detail="Enter a page handle and a topic.")
+    factory().db.execute(
+        "INSERT INTO instagram_pages(handle,niche) VALUES(?,?) "
+        "ON CONFLICT(handle) DO UPDATE SET niche=excluded.niche",
+        (handle, niche),
+    )
+    return watchlist()
+
+
+@app.delete("/eyes/watchlist/pages/{handle}")
+def stop_watching(handle: str) -> dict[str, Any]:
+    factory().db.execute("DELETE FROM instagram_pages WHERE handle=?", (handle,))
+    return watchlist()
+
+
+def _check_watchlist() -> None:
+    from content_lab_factory.studio.routes import learn_watchlist
+
+    changed = instagram.check_due(factory())
+    if changed:
+        learn_watchlist(changed)
+
+
+@app.post("/eyes/watchlist/check")
+def check_watchlist() -> dict[str, Any]:
+    _check_watchlist()
+    return watchlist()
+
+
 @app.get("/eyes")
 def eyes_overview() -> dict[str, Any]:
     f = factory()
@@ -1307,18 +1406,9 @@ def sighting_file(sighting_id: str) -> FileResponse:
 def _include_studio() -> None:
     """NPCs, the batch builder and the Ears (packages/factory studio/)."""
 
-    from content_lab_factory.studio.routes import router, setup_studio
+    from content_lab_factory.studio.routes import router
 
     app.include_router(router)
-
-    @app.on_event("startup")
-    def _studio_startup() -> None:
-        try:
-            setup_studio()
-        except Exception:  # noqa: BLE001 - the rest of the app still starts
-            import logging
-
-            logging.getLogger(__name__).exception("studio setup failed")
 
 
 _include_studio()

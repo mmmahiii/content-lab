@@ -165,7 +165,9 @@ export function LearnView() {
         <div className="space-y-5">
           {d ? (
             <Card>
-              <CardTitle hint={`${d.hooks.pasted} pasted · ${d.hooks.screenshots} screenshots`}>
+              <CardTitle
+                hint={`${d.hooks.pasted} pasted · ${d.hooks.screenshots} screenshots · ${d.hooks.watchlist ?? 0} watchlist`}
+              >
                 The hook pile
               </CardTitle>
               <div className="mb-3 flex items-baseline gap-2">

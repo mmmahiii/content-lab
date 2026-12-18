@@ -8,6 +8,7 @@ import { Field, Notice, PageHeader, Skeleton, inputClass } from '@/components/la
 import { useToast } from '@/components/ui/toast';
 import { sendJson, useFactory, type Capability } from '@/lib/factory';
 
+import { InstagramWatchlist } from './instagram-watchlist';
 import { KeyRow, Section, type KeyCheck } from './key-row';
 import { MoneyKeysCard } from './money-keys';
 
@@ -305,6 +306,7 @@ export function SettingsView() {
           <Section title="Optional" hint="free extras">
             {optional.map(row)}
           </Section>
+          <InstagramWatchlist />
           <details ref={more} className="group rounded-card border border-line bg-ink-raised">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
               <span>

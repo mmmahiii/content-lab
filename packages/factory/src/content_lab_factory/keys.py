@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 KEYS = {
+    "instagram": ("INSTAGRAM_ACCESS_TOKEN", "Meta access token"),
     "anthropic": ("ANTHROPIC_API_KEY", "Claude"),
     "gemini": ("GEMINI_API_KEY", "Gemini"),
     "pexels": ("PEXELS_API_KEY", "Pexels (free stock video)"),
@@ -25,6 +26,7 @@ KEYS = {
     "openai_admin": ("OPENAI_ADMIN_KEY", "OpenAI admin key"),
 }
 ENV_ALIASES = {
+    "instagram": ("INSTAGRAM_ACCESS_TOKEN",),
     "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
     "anthropic": ("ANTHROPIC_API_KEY",),
     "pexels": ("PEXELS_API_KEY",),
@@ -53,11 +55,11 @@ class KeyError_(ValueError):
     pass
 
 
-def _clean(value: str) -> str:
+def _clean(value: str, *, limit: int = 400) -> str:
     value = value.strip().strip("'\"").strip()
     if value.lower().startswith("bearer "):
         value = value[7:].strip()
-    if value and (len(value) < 20 or len(value) > 400 or re.search(r"\s", value)):
+    if value and (len(value) < 20 or len(value) > limit or re.search(r"\s", value)):
         raise KeyError_("that doesn't look like an API key (it should be one long line, no spaces)")
     return value
 
@@ -75,7 +77,7 @@ class KeyStore:
 
     def save(self, updates: dict[str, str | None]) -> dict[str, str]:
         cleaned_updates = {
-            name: _clean(value)
+            name: _clean(value, limit=4096 if name == "instagram" else 400)
             for name, value in updates.items()
             if name in KEYS and value is not None
         }
