@@ -20,6 +20,7 @@ sanitised, numbers are clamped.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import random
@@ -1270,7 +1271,23 @@ def police_design(
                 [spec], kind="text", seed=creative_seed(f"fill{i}"), reel_id=f"fill{i}"
             )["scenes"][0]
         out_scenes.append(_police_scene(sc, spec, i, palette, media_count, notes))
+    _cast_continuity(out_scenes)
     return {"direction": direction, "scenes": out_scenes}, notes
+
+
+def _cast_continuity(scenes: list[dict[str, Any]]) -> None:
+    """A character who was already on screen in the last scene doesn't re-enter on a cut:
+    same person (hair, top, skin) carries straight on, so the cast feels continuous."""
+
+    def who(la: dict[str, Any]) -> tuple[Any, ...]:
+        return (la.get("hair"), la.get("top_color"), la.get("skin"))
+
+    for prev, cur in itertools.pairwise(scenes):
+        before = {who(la) for la in prev["layers"] if la["kind"] == "character"}
+        for la in cur["layers"]:
+            if la["kind"] == "character" and who(la) in before:
+                la["effect"] = "none"
+                la["delay"] = 0
 
 
 def _police_scene(

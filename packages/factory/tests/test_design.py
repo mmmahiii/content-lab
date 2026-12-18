@@ -324,3 +324,31 @@ def test_wordwall_counts_as_script_and_shows_hook() -> None:
     assert wall["kind"] == "wordwall" and wall["delay"] == 0
     assert wall["y"] >= art.SAFE["top"]
     assert not notes
+
+
+def test_same_character_does_not_re_enter_on_the_next_scene() -> None:
+    scenes = [
+        {"beat": 0, "seconds": 2.0, "lines": ["hi mum"], "media": 0},
+        {"beat": 1, "seconds": 2.0, "lines": ["so a calendar"], "media": 0},
+    ]
+    person = {"kind": "character", "hair": "bob", "top_color": "#4dabf7", "skin": "#f1c27d"}
+    raw = {
+        "scenes": [
+            {
+                "beat": 0,
+                "background": {"kind": "solid"},
+                "layers": [{"kind": "text", "text": "hi mum"}, dict(person)],
+            },
+            {
+                "beat": 1,
+                "background": {"kind": "solid"},
+                "layers": [
+                    {"kind": "text", "text": "so a calendar"},
+                    dict(person, effect="rise", delay=0.5),
+                ],
+            },
+        ]
+    }
+    design, _ = art.police_design(raw, scenes, media_count=0)
+    again = next(la for la in design["scenes"][1]["layers"] if la["kind"] == "character")
+    assert again["effect"] == "none" and again["delay"] == 0
