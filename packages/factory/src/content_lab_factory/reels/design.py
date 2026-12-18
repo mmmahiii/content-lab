@@ -642,7 +642,20 @@ font per reel, occasionally a third for emphasis.
 - Text layers must use the script's own words (you may split a line across several layers \
 and choose case). Labels like a number, 'pov', '01' or a short kicker are fine.
 - Scene 0's hook must be FULLY readable on its very first frame (effect 'none' or \
-'settle'): it is the thumbnail."""
+'settle'): it is the thumbnail.
+- Act stories out: when a script is a moment between people (a conversation, a reaction, \
+a little sketch), CHARACTER layers in a drawn place, with speech bubbles, usually beat \
+text over pictures.
+
+Two scenes at the level expected (different reels; never copy them):
+1) a fact page, payoff beat: background solid #0b0b0b, atmosphere glitch 0.6 + scanlines; \
+camera shake; text "they voted to kill him" black-ops 120px #ff2d2d upper, effect glitch, idle \
+jitter, at y 330; counter 0->5343 big-shoulders 280px white at y 640, delay 0.6; text \
+"to 5,271" space-mono-bold 90px grey, typewriter, delay 1.6.
+2) an animation page, turn beat: background world cafe in the reel palette; camera shake; \
+character (curly hair, glasses, coral top) x 90 y 880 doing shock then facepalm at 1.1s; \
+character (bob hair, blue top, facing left) x 570 y 880 doing shrug with expression smug; \
+text "so... a calendar?" plate speech, tail right, bricolage 76px, at x 470 y 560, pop."""
 
 
 def _catalogue() -> str:
