@@ -300,7 +300,8 @@ export interface WordWallLayer extends Motion {
   max_size?: number;
   /** Seconds between rows landing. */
   interval?: number;
-  style?: 'slam' | 'slide' | 'drop';
+  /** slam | slide | drop: rows stack up; flash: one chunk at a time replacing the last; karaoke: all rows shown dim, lit in turn */
+  style?: 'slam' | 'slide' | 'drop' | 'flash' | 'karaoke';
 }
 
 export interface CardLayer extends Motion {

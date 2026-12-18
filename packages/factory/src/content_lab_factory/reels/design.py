@@ -308,6 +308,7 @@ STICKERS = [
     "film",
     "planet",
 ]
+WORDWALL_STYLES = ["slam", "slide", "drop", "flash", "karaoke"]
 ANIMALS = ["cat", "dog", "bird"]
 ANIMAL_ACTIONS = [
     "idle",
@@ -810,7 +811,9 @@ def _catalogue() -> str:
             (
                 "WORDWALL layer (kinetic poster type: the line becomes full-width rows that "
                 "slam in one by one): text, y, font, colors (row colours, cycled), "
-                "outline_rows (row indexes drawn as outlines), interval, style slam/slide/drop."
+                "outline_rows (row indexes drawn as outlines), interval, style slam/slide/drop "
+                "(rows stack up), flash (one huge chunk at a time, each replacing the last: "
+                "fast-cut captions), karaoke (all rows dim, lit in turn)."
             ),
             (
                 "CHARACTER layer (a drawn, fully animated person; w~380-460, h~760-860, feet at "
@@ -1824,7 +1827,7 @@ def _police_layer(
         if rows:
             out["outline_rows"] = rows
         out["interval"] = _num(raw.get("interval", 0.22), 0.08, 1.0, 0.22)
-        out["style"] = _pick(raw.get("style"), ["slam", "slide", "drop"], "slam")
+        out["style"] = _pick(raw.get("style"), WORDWALL_STYLES, "slam")
         _motion(raw, out, seconds, "none")
         return out
     if kind == "character":

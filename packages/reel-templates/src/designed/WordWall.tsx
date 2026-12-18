@@ -35,6 +35,36 @@ export const WordWallView: React.FC<{ layer: WordWallLayer; t: number; sceneSeco
   const colors = layer.colors?.length ? layer.colors : ['#ffffff'];
   const every = layer.interval ?? 0.22;
   const look = combine(enter('none', 1, 0, 0), idle(layer.idle, life.since, 0), exit(layer.exit, life.exitP));
+  const style = layer.style ?? 'slam';
+  if (style === 'flash') {
+    // One chunk at a time, as big as it fits, each replacing the last; the last one stays.
+    const span = Math.max(0.25, (sceneSeconds - (layer.delay ?? 0) - 0.3) / rows.length);
+    const step = layer.interval && layer.interval > 0.25 ? layer.interval : span;
+    const i = Math.min(rows.length - 1, Math.floor(life.since / step));
+    const r = rows[i]!;
+    const size = Math.min(maxH * 0.9, (width / Math.max(1, measure(r, css, 0, 100))) * 100, layer.max_size ?? 340);
+    const k = easeOut(clamp01((life.since - i * step) / 0.14));
+    const c = colors[i % colors.length]!;
+    return (
+      <div style={{ position: 'absolute', left: layer.x, top: layer.y, width, height: maxH, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: cssFamily(font), fontWeight: weight, ...toStyle(look) }}>
+        <div
+          style={{
+            fontSize: size,
+            lineHeight: 1,
+            whiteSpace: 'nowrap',
+            color: c,
+            transform: `scale(${1.25 - 0.25 * k})`,
+            opacity: k,
+            WebkitTextStroke: layer.shadow ? `${Math.max(4, size * 0.05)}px ${layer.shadow}` : undefined,
+            paintOrder: 'stroke fill',
+          }}
+        >
+          {r}
+        </div>
+      </div>
+    );
+  }
+  const karaoke = style === 'karaoke';
   let y = 0;
   return (
     <div style={{ position: 'absolute', left: layer.x, top: layer.y, width, fontFamily: cssFamily(font), fontWeight: weight, ...toStyle(look) }}>
@@ -42,8 +72,9 @@ export const WordWallView: React.FC<{ layer: WordWallLayer; t: number; sceneSeco
         const size = sizes[i]!;
         const top = y;
         y += size * lh;
-        const p = clamp01((life.since - i * every) / 0.28);
+        const p = karaoke ? 1 : clamp01((life.since - i * every) / 0.28);
         if (p <= 0) return null;
+        const lit = karaoke ? clamp01((life.since - i * every) / 0.12) : 1;
         const k = easeOut(p);
         const style = layer.style ?? 'slam';
         const transform =
@@ -73,7 +104,7 @@ export const WordWallView: React.FC<{ layer: WordWallLayer; t: number; sceneSeco
                   ? `${Math.max(4, size * 0.05)}px ${layer.shadow}`
                   : undefined,
               paintOrder: 'stroke fill',
-              opacity: Math.min(1, p * 2),
+              opacity: Math.min(1, p * 2) * (0.28 + 0.72 * lit),
               transform,
               transformOrigin: 'center center',
               textShadow: !layer.shadow
