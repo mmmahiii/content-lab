@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+/**
+ * Render one designed reel (no sound) from a job file. Called by the Python factory:
+ *
+ *   node packages/reel-templates/render/designed-render.mjs <job.json>
+ *
+ * job.json: { "props": DesignedReelProps (assetBase is filled here), "dir": folder with the
+ * reel's media, "out": output .mp4, "concurrency"?: n, "browser"?: path, "cache"?: folder }
+ *
+ * The page loads media and fonts from a tiny local web server (Chrome won't read file://),
+ * and the webpack bundle is cached by a hash of the composition's source, so only the first
+ * render after an update pays the ~15 s bundling step. Prints one JSON line when done.
+ */
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const pkg = path.resolve(here, '..');
+const entry = path.join(pkg, 'src', 'entry.ts');
+const fontsDir = path.join(pkg, 'assets', 'fonts');
+
+const TYPES = {
+  '.woff2': 'font/woff2',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.json': 'application/json',
+};
+
+function serve(dir) {
+  const server = http.createServer((req, res) => {
+    const url = decodeURIComponent((req.url || '/').split('?')[0]);
+    const root = url.startsWith('/fonts/') ? fontsDir : dir;
+    const rel = url.startsWith('/fonts/') ? url.slice('/fonts/'.length) : url.slice(1);
+    const file = path.resolve(root, rel);
+    if (!file.startsWith(path.resolve(root)) || !existsSync(file) || !statSync(file).isFile()) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const size = statSync(file).size;
+    const type = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
+    const range = req.headers.range;
+    const headers = { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', 'Accept-Ranges': 'bytes' };
+    if (range) {
+      const [a, b] = range.replace('bytes=', '').split('-');
+      const start = Number(a) || 0;
+      const end = b ? Number(b) : size - 1;
+      res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+      createReadStream(file, { start, end }).pipe(res);
+      return;
+    }
+    res.writeHead(200, { ...headers, 'Content-Length': size });
+    createReadStream(file).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+function sourceHash() {
+  const h = createHash('sha256');
+  const walk = (d) => {
+    for (const name of readdirSync(d).sort()) {
+      const p = path.join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.(tsx?|json)$/.test(name)) h.update(name).update(readFileSync(p));
+    }
+  };
+  walk(path.join(pkg, 'src'));
+  h.update(readFileSync(path.join(fontsDir, 'catalog.json')));
+  return h.digest('hex').slice(0, 16);
+}
+
+async function main() {
+  const job = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+  const started = Date.now();
+  const [{ bundle }, renderer] = await Promise.all([import('@remotion/bundler'), import('@remotion/renderer')]);
+  const cacheRoot = job.cache || path.join(pkg, '.bundle-cache');
+  const bundleDir = path.join(cacheRoot, sourceHash());
+  if (!existsSync(path.join(bundleDir, 'index.html'))) {
+    mkdirSync(cacheRoot, { recursive: true });
+    await bundle({ entryPoint: entry, outDir: bundleDir });
+  }
+  const browser = job.browser || process.env.REMOTION_BROWSER_EXECUTABLE || null;
+  if (!browser) await renderer.ensureBrowser();
+  const server = await serve(job.dir);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const inputProps = { ...job.props, assetBase: base };
+    const composition = await renderer.selectComposition({ serveUrl: bundleDir, id: 'DesignedReel', inputProps, browserExecutable: browser, timeoutInMilliseconds: 120000 });
+    let last = 0;
+    await renderer.renderMedia({
+      composition,
+      serveUrl: bundleDir,
+      codec: 'h264',
+      outputLocation: job.out,
+      inputProps,
+      browserExecutable: browser,
+      concurrency: job.concurrency ?? null,
+      crf: 18,
+      x264Preset: 'fast',
+      jpegQuality: 92,
+      pixelFormat: 'yuv420p',
+      colorSpace: 'bt709',
+      muted: true,
+      timeoutInMilliseconds: 120000,
+      licenseKey: process.env.REMOTION_LICENSE_KEY?.trim() || null,
+      onProgress: ({ progress }) => {
+        if (progress - last >= 0.1) {
+          last = progress;
+          process.stderr.write(`progress ${Math.round(progress * 100)}%\n`);
+        }
+      },
+    });
+  } finally {
+    server.close();
+  }
+  const result = { ok: true, out: job.out, ms: Date.now() - started };
+  if (job.result) writeFileSync(job.result, JSON.stringify(result));
+  process.stdout.write(`${JSON.stringify(result)}\n`);
+}
+
+main().catch((err) => {
+  process.stdout.write(`${JSON.stringify({ ok: false, error: String(err && err.stack ? err.stack : err).slice(0, 2000) })}\n`);
+  process.exit(1);
+});

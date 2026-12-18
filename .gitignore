@@ -43,3 +43,4 @@ outputs/
 
 # Content Lab factory data (database, assets, reel packages)
 .content-lab/
+.bundle-cache/

@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+from content_lab_factory.reels import design as art
+
+
+def _scenes() -> list[dict]:
+    return [
+        {"beat": 0, "seconds": 3.0, "lines": ["the blueberries in avengers"], "media": 0},
+        {"beat": 1, "seconds": 3.5, "lines": ["were never in the script"], "media": 1},
+    ]
+
+
+def test_creative_seed_varies_and_avoids_recent_looks() -> None:
+    seeds = {tuple(art.creative_seed(f"REEL_{i:04d}").values()) for i in range(30)}
+    assert len(seeds) > 20
+    first = art.creative_seed("REEL_0001")
+    movement = first["movement"].split(":")[0].lower()
+    again = art.creative_seed("REEL_0001", recent=[movement])
+    assert again["movement"].split(":")[0].lower() != movement
+
+
+def test_procedural_designs_render_after_policing() -> None:
+    for i in range(12):
+        reel = f"REEL_{i:04d}"
+        raw = art.procedural_design(
+            _scenes(), kind="text", seed=art.creative_seed(reel), reel_id=reel
+        )
+        design, _ = art.police_design(raw, _scenes(), media_count=2)
+        assert len(design["scenes"]) == 2
+        props = art.to_props(design, media=[{"src": "a.mp4"}, {"src": "b.mp4"}])
+        assert props["durationInFrames"] == round(3.0 * 30) + round(3.5 * 30)
+
+
+def test_police_puts_missing_script_back_and_shows_hook_at_once() -> None:
+    raw = {
+        "direction": {"name": "x", "palette": ["#000000", "#ffffff", "#ff0000"]},
+        "scenes": [
+            {
+                "beat": 0,
+                "background": {"kind": "solid"},
+                "layers": [{"kind": "text", "text": "the blueberries in avengers", "delay": 1.5}],
+            },
+            {"beat": 1, "background": {"kind": "solid"}, "layers": []},
+        ],
+    }
+    design, notes = art.police_design(raw, _scenes(), media_count=0)
+    first = [layer for layer in design["scenes"][0]["layers"] if layer["kind"] == "text"]
+    assert first[0]["delay"] == 0
+    words = " ".join(layer.get("text", "") for layer in design["scenes"][1]["layers"])
+    assert "never in the script" in words
+    assert notes
+
+
+def test_police_clamps_text_into_safe_area_and_unknown_fonts() -> None:
+    raw = {
+        "scenes": [
+            {
+                "beat": 0,
+                "layers": [
+                    {
+                        "kind": "text",
+                        "text": "the blueberries in avengers",
+                        "x": -300,
+                        "y": 1900,
+                        "w": 3000,
+                        "font": "comic-sans",
+                        "color": "red; x",
+                    }
+                ],
+            }
+        ]
+    }
+    design, _ = art.police_design(raw, _scenes()[:1], media_count=0)
+    text = design["scenes"][0]["layers"][0]
+    assert text["x"] >= art.SAFE["left"]
+    assert text["x"] + text["w"] <= art.SAFE["right"]
+    assert text["y"] <= art.SAFE["bottom"]
+    assert text["font"] == "inter"
+    assert text["color"].startswith("#")
+
+
+def test_text_never_runs_into_the_block_below() -> None:
+    raw = {
+        "scenes": [
+            {
+                "beat": 0,
+                "layers": [
+                    {
+                        "kind": "text",
+                        "text": "the blueberries in avengers",
+                        "x": 90,
+                        "y": 340,
+                        "w": 840,
+                        "size": 132,
+                    },
+                    {
+                        "kind": "text",
+                        "text": "were never in the script",
+                        "x": 160,
+                        "y": 700,
+                        "w": 700,
+                    },
+                ],
+            }
+        ]
+    }
+    design, _ = art.police_design(raw, _scenes()[:1], media_count=0)
+    top = design["scenes"][0]["layers"][0]
+    assert top["y"] + top["max_h"] <= 700
+
+
+def test_svg_is_sanitised() -> None:
+    bad = (
+        "<svg><script>alert(1)</script><a href='http://x'><circle r='3'/></a>"
+        "<image href='http://evil/x.png'/><rect onclick='x()' width='3' height='3'/></svg>"
+    )
+    clean = art.sanitize_svg(bad) or ""
+    assert "script" not in clean
+    assert "http" not in clean
+    assert "onclick" not in clean
+    assert "viewBox" in clean
+    assert art.sanitize_svg("not svg") is None
+
+
+def test_design_document_accepts_free_form_layers() -> None:
+    doc = art.ReelDesign.model_validate(
+        {
+            "direction": {"name": "chat", "palette": ["#000000", "#ffffff", "#25d366"]},
+            "scenes": [
+                {
+                    "beat": 0,
+                    "background": {"kind": "world", "world": "city"},
+                    "layers": [
+                        {
+                            "kind": "chat",
+                            "skin": "whatsapp",
+                            "messages": [{"from": "them", "text": "hi"}],
+                        },
+                        {"kind": "counter", "from_number": 0, "to_number": 5343},
+                    ],
+                }
+            ],
+        }
+    )
+    dumped = doc.model_dump(by_alias=True, exclude_none=True)
+    assert dumped["scenes"][0]["layers"][1]["to_number"] == 5343

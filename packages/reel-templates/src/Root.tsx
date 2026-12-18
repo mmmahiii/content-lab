@@ -2,6 +2,8 @@ import { AbsoluteFill, Composition, Sequence, type CalculateMetadataFunction } f
 import { operationsBaseline, quickReelFixtures, ratatouilleAssets } from './fixtures';
 import { REEL_FONT_FAMILY, waitForReelFont } from './fonts';
 import { KineticReel } from './KineticReel';
+import { DesignedReel, designedMetadata } from './designed/DesignedReel';
+import { designedFixture } from './designed/fixture';
 import type { ReelTimeline } from './timeline';
 import { buildOverlayRenderTrace, type OverlayRenderTrace } from './trace';
 
@@ -93,6 +95,12 @@ export const Root: React.FC = () => (
       component={TraceView}
       defaultProps={{ timeline: quickReelFixtures.dramatic } satisfies TraceProps}
       calculateMetadata={calculateTrace}
+    />
+    <Composition
+      id="DesignedReel"
+      component={DesignedReel}
+      defaultProps={designedFixture}
+      calculateMetadata={designedMetadata}
     />
   </>
 );

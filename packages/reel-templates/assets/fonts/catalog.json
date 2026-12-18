@@ -1,0 +1,401 @@
+[
+ {
+  "id": "anton",
+  "family": "Anton",
+  "min": 400,
+  "max": 400,
+  "vibe": "tall condensed shouty headline, sports/news"
+ },
+ {
+  "id": "bebas",
+  "family": "Bebas Neue",
+  "min": 400,
+  "max": 400,
+  "vibe": "clean condensed caps, cinematic titles"
+ },
+ {
+  "id": "archivo-black",
+  "family": "Archivo Black",
+  "min": 400,
+  "max": 400,
+  "vibe": "heavy wide grotesk, bold statements"
+ },
+ {
+  "id": "space-grotesk",
+  "family": "Space Grotesk",
+  "min": 300,
+  "max": 700,
+  "vibe": "quirky techy grotesk"
+ },
+ {
+  "id": "dm-serif",
+  "family": "DM Serif Display",
+  "min": 400,
+  "max": 400,
+  "vibe": "high-contrast elegant serif"
+ },
+ {
+  "id": "dm-serif-italic",
+  "family": "DM Serif Display Italic",
+  "min": 400,
+  "max": 400,
+  "vibe": "elegant serif italic"
+ },
+ {
+  "id": "playfair",
+  "family": "Playfair Display",
+  "min": 400,
+  "max": 900,
+  "vibe": "classic editorial serif"
+ },
+ {
+  "id": "playfair-italic",
+  "family": "Playfair Display Italic",
+  "min": 400,
+  "max": 900,
+  "vibe": "romantic editorial italic"
+ },
+ {
+  "id": "fraunces",
+  "family": "Fraunces",
+  "min": 100,
+  "max": 900,
+  "vibe": "soft wonky old-style serif, warm and friendly"
+ },
+ {
+  "id": "fraunces-italic",
+  "family": "Fraunces Italic",
+  "min": 100,
+  "max": 900,
+  "vibe": "warm wonky italic"
+ },
+ {
+  "id": "instrument-serif",
+  "family": "Instrument Serif",
+  "min": 400,
+  "max": 400,
+  "vibe": "thin fashion serif, magazine"
+ },
+ {
+  "id": "instrument-serif-italic",
+  "family": "Instrument Serif Italic",
+  "min": 400,
+  "max": 400,
+  "vibe": "thin fashion italic"
+ },
+ {
+  "id": "bricolage",
+  "family": "Bricolage Grotesque",
+  "min": 200,
+  "max": 800,
+  "vibe": "characterful modern grotesk"
+ },
+ {
+  "id": "syne",
+  "family": "Syne",
+  "min": 400,
+  "max": 800,
+  "vibe": "art-school wide display"
+ },
+ {
+  "id": "unbounded",
+  "family": "Unbounded",
+  "min": 200,
+  "max": 900,
+  "vibe": "round wide futuristic display"
+ },
+ {
+  "id": "rubik-mono",
+  "family": "Rubik Mono One",
+  "min": 400,
+  "max": 400,
+  "vibe": "chunky mono caps, playful tech"
+ },
+ {
+  "id": "bungee",
+  "family": "Bungee",
+  "min": 400,
+  "max": 400,
+  "vibe": "signage block caps, street"
+ },
+ {
+  "id": "permanent-marker",
+  "family": "Permanent Marker",
+  "min": 400,
+  "max": 400,
+  "vibe": "marker handwriting"
+ },
+ {
+  "id": "caveat",
+  "family": "Caveat",
+  "min": 400,
+  "max": 700,
+  "vibe": "casual pen handwriting"
+ },
+ {
+  "id": "shrikhand",
+  "family": "Shrikhand",
+  "min": 400,
+  "max": 400,
+  "vibe": "fat retro italic script, 70s"
+ },
+ {
+  "id": "righteous",
+  "family": "Righteous",
+  "min": 400,
+  "max": 400,
+  "vibe": "retro rounded deco"
+ },
+ {
+  "id": "monoton",
+  "family": "Monoton",
+  "min": 400,
+  "max": 400,
+  "vibe": "neon multi-line retro, huge sizes only"
+ },
+ {
+  "id": "press-start",
+  "family": "Press Start 2P",
+  "min": 400,
+  "max": 400,
+  "vibe": "8-bit pixel game, small sizes"
+ },
+ {
+  "id": "vt323",
+  "family": "VT323",
+  "min": 400,
+  "max": 400,
+  "vibe": "terminal pixel"
+ },
+ {
+  "id": "space-mono",
+  "family": "Space Mono",
+  "min": 400,
+  "max": 400,
+  "vibe": "typewriter-ish mono"
+ },
+ {
+  "id": "space-mono-bold",
+  "family": "Space Mono Bold",
+  "min": 700,
+  "max": 700,
+  "vibe": "bold mono"
+ },
+ {
+  "id": "oswald",
+  "family": "Oswald",
+  "min": 200,
+  "max": 700,
+  "vibe": "condensed gothic, news"
+ },
+ {
+  "id": "abril",
+  "family": "Abril Fatface",
+  "min": 400,
+  "max": 400,
+  "vibe": "fat didone, posters"
+ },
+ {
+  "id": "bangers",
+  "family": "Bangers",
+  "min": 400,
+  "max": 400,
+  "vibe": "comic book caps"
+ },
+ {
+  "id": "luckiest-guy",
+  "family": "Luckiest Guy",
+  "min": 400,
+  "max": 400,
+  "vibe": "cartoon bubbly caps"
+ },
+ {
+  "id": "major-mono",
+  "family": "Major Mono Display",
+  "min": 400,
+  "max": 400,
+  "vibe": "geometric mono, sci-fi"
+ },
+ {
+  "id": "big-shoulders",
+  "family": "Big Shoulders Display",
+  "min": 100,
+  "max": 900,
+  "vibe": "Chicago condensed industrial"
+ },
+ {
+  "id": "cormorant",
+  "family": "Cormorant Garamond",
+  "min": 300,
+  "max": 700,
+  "vibe": "refined old-style serif, luxury"
+ },
+ {
+  "id": "cormorant-italic",
+  "family": "Cormorant Garamond Italic",
+  "min": 300,
+  "max": 700,
+  "vibe": "refined luxury italic"
+ },
+ {
+  "id": "gloock",
+  "family": "Gloock",
+  "min": 400,
+  "max": 400,
+  "vibe": "sharp chunky serif, bold editorial"
+ },
+ {
+  "id": "special-elite",
+  "family": "Special Elite",
+  "min": 400,
+  "max": 400,
+  "vibe": "worn typewriter"
+ },
+ {
+  "id": "black-ops",
+  "family": "Black Ops One",
+  "min": 400,
+  "max": 400,
+  "vibe": "stencil military"
+ },
+ {
+  "id": "teko",
+  "family": "Teko",
+  "min": 300,
+  "max": 700,
+  "vibe": "squared condensed, sport/gaming"
+ },
+ {
+  "id": "barlow-condensed",
+  "family": "Barlow Condensed ExtraBold",
+  "min": 800,
+  "max": 800,
+  "vibe": "tight condensed headline"
+ },
+ {
+  "id": "climate-crisis",
+  "family": "Climate Crisis",
+  "min": 400,
+  "max": 400,
+  "vibe": "ultra-heavy melting display"
+ },
+ {
+  "id": "dm-sans",
+  "family": "DM Sans",
+  "min": 100,
+  "max": 1000,
+  "vibe": "clean neutral sans"
+ },
+ {
+  "id": "manrope",
+  "family": "Manrope",
+  "min": 200,
+  "max": 800,
+  "vibe": "modern rounded sans"
+ },
+ {
+  "id": "rubik",
+  "family": "Rubik",
+  "min": 300,
+  "max": 900,
+  "vibe": "soft rounded sans"
+ },
+ {
+  "id": "archivo",
+  "family": "Archivo",
+  "min": 100,
+  "max": 900,
+  "vibe": "versatile grotesk"
+ },
+ {
+  "id": "lobster",
+  "family": "Lobster",
+  "min": 400,
+  "max": 400,
+  "vibe": "bold retro script"
+ },
+ {
+  "id": "pacifico",
+  "family": "Pacifico",
+  "min": 400,
+  "max": 400,
+  "vibe": "surfy brush script"
+ },
+ {
+  "id": "yellowtail",
+  "family": "Yellowtail",
+  "min": 400,
+  "max": 400,
+  "vibe": "50s signature script"
+ },
+ {
+  "id": "chakra-petch",
+  "family": "Chakra Petch Bold",
+  "min": 700,
+  "max": 700,
+  "vibe": "angular tech/cyber"
+ },
+ {
+  "id": "silkscreen",
+  "family": "Silkscreen",
+  "min": 400,
+  "max": 400,
+  "vibe": "tiny pixel caps"
+ },
+ {
+  "id": "ultra",
+  "family": "Ultra",
+  "min": 400,
+  "max": 400,
+  "vibe": "heavy slab western poster"
+ },
+ {
+  "id": "alfa-slab",
+  "family": "Alfa Slab One",
+  "min": 400,
+  "max": 400,
+  "vibe": "heavy slab, bold labels"
+ },
+ {
+  "id": "poppins",
+  "family": "Poppins Bold",
+  "min": 700,
+  "max": 700,
+  "vibe": "geometric bold sans, friendly"
+ },
+ {
+  "id": "poppins-black",
+  "family": "Poppins Black",
+  "min": 900,
+  "max": 900,
+  "vibe": "geometric black sans"
+ },
+ {
+  "id": "rock-salt",
+  "family": "Rock Salt",
+  "min": 400,
+  "max": 400,
+  "vibe": "scratchy rock handwriting"
+ },
+ {
+  "id": "kalam",
+  "family": "Kalam",
+  "min": 400,
+  "max": 400,
+  "vibe": "loose felt-pen handwriting"
+ },
+ {
+  "id": "inter",
+  "family": "Inter",
+  "min": 100,
+  "max": 900,
+  "vibe": "neutral UI sans (like the apps)"
+ },
+ {
+  "id": "sixtyfour",
+  "family": "Sixtyfour",
+  "min": 400,
+  "max": 400,
+  "vibe": "CRT scanline mono, retro computer"
+ }
+]

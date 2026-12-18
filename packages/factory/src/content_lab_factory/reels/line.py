@@ -33,6 +33,7 @@ from content_lab_factory.eyes import EyesStore
 from content_lab_factory.pilot.pages import MIX, page_niche
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
+from content_lab_factory.reels import design as art
 from content_lab_factory.reels import qa
 from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.clips import ClipSource, search_words
@@ -43,6 +44,13 @@ from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.render.audio import fit_track
 from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.compose import Layer, compose, open_rgb
+from content_lab_factory.render.designed import (
+    DesignedRenderError,
+    first_frame_jpeg,
+    render_designed,
+    render_plates,
+    scenes_using_media,
+)
 from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
 from content_lab_factory.render.motion import (
     animation_effects,
@@ -351,16 +359,24 @@ class ReelLine:
                 heard=heard,
             )
             video = folder / "reel.mp4"
-            render_reel(
-                cuts,
-                CaptionTrack(captions),
-                video,
-                audio=sound,
-                overlays=template.edit.overlays,
-                grain=template.grain,
-                ffmpeg=self.config.ffmpeg_bin,
+            design_record = self._designed(
+                plan, template, page, reel_id, ctx, visuals, cuts, cut_records, folder, video, sound
             )
-            self._cover(cuts[0], plan.cover_text, template, folder / "cover.jpg")
+            if not design_record.get("rendered"):
+                render_reel(
+                    cuts,
+                    CaptionTrack(captions),
+                    video,
+                    audio=sound,
+                    overlays=template.edit.overlays,
+                    grain=template.grain,
+                    ffmpeg=self.config.ffmpeg_bin,
+                )
+            if not (
+                design_record.get("rendered")
+                and first_frame_jpeg(video, folder / "cover.jpg", ffmpeg=self.config.ffmpeg_bin)
+            ):
+                self._cover(cuts[0], plan.cover_text, template, folder / "cover.jpg")
         for visual, records in zip(visuals, cut_records, strict=True):
             visual.cuts = records
 
@@ -384,6 +400,7 @@ class ReelLine:
         recipe = self._recipe(
             reel, template_row, template, plan, source, visuals, hook_asset, music_record
         )
+        recipe["design"] = design_record
         (folder / "recipe.json").write_text(
             json.dumps(recipe, indent=2, ensure_ascii=False), encoding="utf-8"
         )
@@ -1319,6 +1336,119 @@ class ReelLine:
             )
             history.append((who, rec["text"]))
         return cuts, captions, records
+
+    def _designed(
+        self,
+        plan: ReelPlan,
+        template: TemplateSpec,
+        page: dict[str, Any] | None,
+        reel_id: str,
+        ctx: PlanContext,
+        visuals: list[BeatVisual],
+        cuts: list[Cut],
+        cut_records: list[list[dict[str, Any]]],
+        folder: Path,
+        video: Path,
+        sound: Path | None,
+    ) -> dict[str, Any]:
+        """Design this reel from scratch and render it; {} when the classic render should run.
+
+        The art director designs every scene (layout, fonts, motion, animated worlds), code
+        polices it, footage plates come from the editor and the browser renders the rest.
+        Any failure falls back to the classic render and is recorded, never losing the reel.
+        """
+
+        if self.db.get_setting("designed_reels") is False:
+            return {"rendered": False, "why": "designed reels are switched off"}
+        from content_lab_factory.render import designed as designed_render
+
+        if not designed_render.available():
+            return {"rendered": False, "why": "the designed renderer (Node.js) isn't installed"}
+        # Cuts per beat, in the order _edit made them.
+        cuts_by_scene: list[list[Cut]] = []
+        k = 0
+        for records in cut_records:
+            cuts_by_scene.append(cuts[k : k + len(records)])
+            k += len(records)
+        scenes = []
+        for i, (planned, records) in enumerate(zip(plan.beats, cut_records, strict=True)):
+            lines = [r["text"] for r in records if r.get("text")] or (
+                [planned.text] if planned.text else []
+            )
+            shot = planned.shot
+            scenes.append(
+                {
+                    "role": planned.role,
+                    "seconds": round(sum(c.duration for c in cuts_by_scene[i]), 3),
+                    "lines": lines,
+                    "media": i,
+                    "has_media": True,
+                    "picture": (
+                        ("video clip: " if visuals[i].clip is not None else "picture: ")
+                        + f"{shot.action} ({shot.setting})"
+                    )[:240],
+                }
+            )
+        try:
+            from content_lab_factory.studio.formats import kind_of
+
+            kind = str(ctx.brief.get("kind") or kind_of(template))
+        except Exception:  # noqa: BLE001 - the studio package is optional here
+            kind = str(ctx.brief.get("kind") or "text")
+        recent = self.db.all(
+            "SELECT recipe FROM reels WHERE page_id IS ? AND id != ? AND recipe IS NOT NULL"
+            " ORDER BY created_at DESC LIMIT 12",
+            (page["id"] if page else None, reel_id),
+        )
+        recent_looks = [
+            str(((r.get("recipe") or {}).get("design") or {}).get("name") or "")
+            for r in recent
+            if isinstance(r.get("recipe"), dict)
+        ]
+        record: dict[str, Any] = {"rendered": False, "kind": kind}
+        try:
+            raw, designer, seed = art.design_reel(
+                writer=self.writer,
+                script=plan.model_dump(),
+                scenes=scenes,
+                kind=kind,
+                reel_id=reel_id,
+                recent_looks=[r for r in recent_looks if r],
+                page=page,
+            )
+            design, notes = art.police_design(raw, scenes, media_count=len(scenes))
+            record.update(
+                name=design["direction"]["name"],
+                why=design["direction"].get("why", ""),
+                designer=designer,
+                seed=seed,
+                notes=notes,
+            )
+            (folder / "design.json").write_text(
+                json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
+            )
+            plates = folder / "plates"
+            plates.mkdir(exist_ok=True)
+            media = render_plates(
+                cuts_by_scene,
+                scenes_using_media(design),
+                plates,
+                ffmpeg=self.config.ffmpeg_bin,
+            )
+            props = art.to_props(
+                design,
+                media=media,
+                handle=str((page or {}).get("handle") or ""),
+            )
+            timing = render_designed(
+                props, plates, video, audio=sound, ffmpeg=self.config.ffmpeg_bin
+            )
+            shutil.rmtree(plates, ignore_errors=True)
+            record.update(rendered=True, render_ms=timing.get("ms"))
+        except (DesignedRenderError, OSError, ValueError, KeyError, TypeError) as exc:
+            record.update(rendered=False, why=f"fell back to the classic render: {exc}"[:600])
+            self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
+        return record
 
     def _cover(self, first: Cut, text: str, template: TemplateSpec, out: Path) -> None:
         base = prepare(first)
