@@ -174,6 +174,11 @@ export function LearnView() {
                   hooks studied{d.hooks.new ? `, ${d.hooks.new} in the last day` : ''}
                 </span>
               </div>
+              <p className="mb-3 text-xs text-fg-muted">
+                These percentages show what you shared. In the next 20 videos, no opening style gets
+                more than 8 spots. At least 6 try something new or less common, even if every
+                screenshot shows a list.
+              </p>
               {d.hooks.top_shapes.length ? (
                 <div className="space-y-2">
                   {d.hooks.top_shapes.map((s) => (

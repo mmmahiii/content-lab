@@ -138,6 +138,7 @@ const SHAPE_COLORS = [
 
 export function HookPlanBar({ plan }: { plan: HookPlanItem[] }) {
   const total = plan.reduce((a, p) => a + p.count, 0) || 1;
+  const exploring = plan.filter((p) => p.why === 'explore').reduce((a, p) => a + p.count, 0);
   return (
     <div>
       <div className="flex h-3 overflow-hidden rounded-full bg-white/5">
@@ -176,8 +177,8 @@ export function HookPlanBar({ plan }: { plan: HookPlanItem[] }) {
         ))}
       </div>
       <p className="mt-1.5 text-[11px] text-fg-subtle">
-        Coloured = proven by the hooks you fed me. <Compass className="inline h-3 w-3" /> =
-        exploring, so the page doesn&apos;t get stuck.
+        Colour shows familiar openings. <Compass className="inline h-3 w-3" /> marks the {exploring}{' '}
+        of {total} videos trying new or less common openings.
       </p>
     </div>
   );
