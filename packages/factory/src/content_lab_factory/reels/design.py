@@ -410,7 +410,6 @@ FURNITURE = [
     "border",
     "corner-marks",
     "ticker",
-    "page-number",
     "letterbox",
     "handle",
 ]
@@ -1313,7 +1312,7 @@ def procedural_design(
             "palette": pal,
             "texture": rng.choice(["none", "grain", "none", "halftone", "dust"]),
             "furniture": rng.choice(
-                ["none", "none", "progress-bar", "corner-marks", "page-number"]
+                ["none", "none", "progress-bar", "corner-marks", "border"]
             ),
         },
         "scenes": out_scenes,
