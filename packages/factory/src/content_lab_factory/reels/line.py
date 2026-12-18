@@ -34,9 +34,10 @@ from content_lab_factory.pilot.pages import MIX, page_niche
 from content_lab_factory.providers import gemini
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
+from content_lab_factory.reels import design as art
 from content_lab_factory.reels import frame_check, qa
 from content_lab_factory.reels import sound as director
-from content_lab_factory.reels.clips import ClipSource, search_words
+from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
 from content_lab_factory.reels.framing import frame_cuts
 from content_lab_factory.reels.planner import Finding, PlanContext, ReelPlan, plan_reel, police
 from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
@@ -44,6 +45,13 @@ from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.render.audio import fit_track
 from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.compose import Layer, compose, open_rgb
+from content_lab_factory.render.designed import (
+    DesignedRenderError,
+    first_frame_jpeg,
+    render_designed,
+    render_plates,
+    scenes_using_media,
+)
 from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
 from content_lab_factory.render.motion import (
     animation_effects,
@@ -346,13 +354,30 @@ class ReelLine:
         new_images = [0]
         visuals: list[BeatVisual] = []
         chosen: list[str] = []
-        for planned, spec in zip(plan.beats, template.beats, strict=True):
-            if spec.shot.picture != "new" and visuals:
+        from content_lab_factory.studio.formats import template_kind
+
+        music_style = director.choose_style(template, plan.music_mood, reel_id)
+        beat = beat_seconds(music_style)
+        kind = ctx.brief.get("kind") or template_kind(self.db, template_row)
+        stock = kind == "real" and bool(self._clips().stock_sources())
+        _, beat_counts = self._timing(plan, template, beat)
+        for planned, spec, count in zip(plan.beats, template.beats, beat_counts, strict=True):
+            if not stock and spec.shot.picture != "new" and visuals:
                 same = visuals[-1] if spec.shot.picture == "previous" else visuals[0]
                 visuals.append(same.shared(spec.shot.picture))
                 continue
-            visual = self._visual(planned, spec, template, ctx, page, reel_id, chosen, new_images)
-            if visual.clip is None and visual.source_asset:
+            visual = self._visual(
+                planned,
+                spec,
+                template,
+                ctx,
+                page,
+                reel_id,
+                chosen,
+                new_images,
+                stock_seconds=count * beat if stock else 0,
+            )
+            if not stock and visual.clip is None and visual.source_asset:
                 self._animate(visual, planned, template, page, reel_id)
             visuals.append(visual)
             chosen += [u["asset_id"] for u in visual.used]
@@ -360,8 +385,6 @@ class ReelLine:
         hook_asset = self._hook_asset(plan, page, reel_id)
         with tempfile.TemporaryDirectory(prefix="reel-") as tmp:
             work = Path(tmp)
-            music_style = director.choose_style(template, plan.music_mood, reel_id)
-            beat = beat_seconds(music_style)
             heard = self._hear(plan, visuals, reel_id, work)
             for visual, (words, _how) in zip(visuals, heard, strict=True):
                 if visual.clip is None:
@@ -409,15 +432,30 @@ class ReelLine:
                 candidate = work / "redo.mp4" if attempt else video
                 try:
                     track = CaptionTrack(captions)
-                    render_reel(
+                    # Designed first; a redo designs again from the fixed cuts and captions.
+                    design_record = self._designed(
+                        plan,
+                        template,
+                        page,
+                        reel_id,
+                        ctx,
+                        visuals,
                         cuts,
-                        track,
+                        cut_records,
+                        folder,
                         candidate,
-                        audio=sound,
-                        overlays=template.edit.overlays,
-                        grain=template.grain,
-                        ffmpeg=self.config.ffmpeg_bin,
+                        sound,
                     )
+                    if not design_record.get("rendered"):
+                        render_reel(
+                            cuts,
+                            track,
+                            candidate,
+                            audio=sound,
+                            overlays=template.edit.overlays,
+                            grain=template.grain,
+                            ffmpeg=self.config.ffmpeg_bin,
+                        )
                     if attempt:
                         shutil.copyfile(candidate, video)
                 except Exception:
@@ -458,7 +496,11 @@ class ReelLine:
                     break
                 cuts, captions = frame_check.redo(cuts, captions, plan, problems)
                 self.db.log_event(reel_id, "auto_redo", {"problems": attempts[0]})
-            self._cover(cuts[0], plan.cover_text, template, folder / "cover.jpg")
+            if not (
+                design_record.get("rendered")
+                and first_frame_jpeg(video, folder / "cover.jpg", ffmpeg=self.config.ffmpeg_bin)
+            ):
+                self._cover(cuts[0], plan.cover_text, template, folder / "cover.jpg")
         for visual, records in zip(visuals, cut_records, strict=True):
             visual.cuts = records
             if visual.clip and not any("clip_start" in r for r in records):
@@ -482,6 +524,7 @@ class ReelLine:
         recipe = self._recipe(
             reel, template_row, template, plan, source, visuals, hook_asset, music_record
         )
+        recipe["design"] = design_record
         (folder / "recipe.json").write_text(
             json.dumps(recipe, indent=2, ensure_ascii=False), encoding="utf-8"
         )
@@ -735,6 +778,8 @@ class ReelLine:
         reel_id: str,
         chosen: list[str],
         new_images: list[int],
+        *,
+        stock_seconds: float = 0,
     ) -> BeatVisual:
         page_id = page["id"] if page else None
         shot = planned.shot
@@ -761,8 +806,17 @@ class ReelLine:
         route = spec.shot.route
         avoid = [*chosen]
         # Video first: a real clip beats any still, and a bank or stock clip costs nothing.
-        if route == "scene_still" or template.faceless:
-            clip = self._clip_visual(planned, template, tags, description, page_id, reel_id, avoid)
+        if stock_seconds or route == "scene_still" or template.faceless:
+            clip = self._clip_visual(
+                planned,
+                template,
+                tags,
+                description,
+                page_id,
+                reel_id,
+                avoid,
+                stock_seconds=stock_seconds,
+            )
             if clip is not None:
                 return clip
 
@@ -999,6 +1053,8 @@ class ReelLine:
         page_id: str | None,
         reel_id: str,
         chosen: list[str],
+        *,
+        stock_seconds: float = 0,
     ) -> BeatVisual | None:
         """A real video clip for the beat, when the bank or stock footage has one."""
 
@@ -1012,8 +1068,20 @@ class ReelLine:
             page_id=page_id,
             avoid_ids=chosen,
         )
-        choice = clips.from_bank(slot, chosen=chosen, seed=reel_id)
-        if choice is None and template.faceless:
+        if stock_seconds:
+            caption = " ".join(c.text for c in planned.cuts if c.text) or planned.text
+            choice = clips.from_stock(
+                query=stock_query(caption, shot.action, shot.dish) or search_words(shot.setting),
+                description=f"On screen: {caption}\nShot: {description}",
+                tags=tags,
+                page_id=page_id,
+                reel_id=reel_id,
+                seconds=stock_seconds,
+                chosen=chosen,
+            )
+        else:
+            choice = clips.from_bank(slot, chosen=chosen, seed=reel_id)
+        if not stock_seconds and choice is None and template.faceless:
             query = search_words(getattr(shot, "dish", ""), shot.action)
             choice = clips.from_stock(
                 query=query,
@@ -1219,19 +1287,9 @@ class ReelLine:
         return out, {"asset_id": res.asset_id, "section": section, "decision": res.as_dict()}
 
     # ---- the edit ------------------------------------------------------------------------
-    def _edit(
-        self,
-        plan: ReelPlan,
-        template: TemplateSpec,
-        visuals: list[BeatVisual],
-        *,
-        beat: float,
-        reel_id: str,
-        work: Path,
-        heard: list[list[str]] | None = None,
-    ) -> tuple[list[Cut], list[Caption], list[list[dict[str, Any]]]]:
-        """Beats -> cuts on the music's beat grid, each framed and moved; text -> captions."""
-
+    @staticmethod
+    def _timing(plan: ReelPlan, template: TemplateSpec, beat: float) -> tuple[list[int], list[int]]:
+        """Use the same reading time and cut boundaries for stock selection and playback."""
         # 1. Durations: every cut is a whole number of beats, at least one.
         counts = [max(len(p.cuts), 1) for p in plan.beats]
         # Never shorter than the words on screen take to read (about 4 words a second).
@@ -1255,6 +1313,22 @@ class ReelLine:
             i = max(range(len(beats_per)), key=lambda k: beats_per[k] - floors[k])
             beats_per[i] -= 1
             total_beats -= 1
+        return counts, beats_per
+
+    def _edit(
+        self,
+        plan: ReelPlan,
+        template: TemplateSpec,
+        visuals: list[BeatVisual],
+        *,
+        beat: float,
+        reel_id: str,
+        work: Path,
+        heard: list[list[str]] | None = None,
+    ) -> tuple[list[Cut], list[Caption], list[list[dict[str, Any]]]]:
+        """Beats -> cuts on the music's beat grid, each framed and moved; text -> captions."""
+
+        counts, beats_per = self._timing(plan, template, beat)
         # 2. Framings: one look per picture for all its cuts (remembered on the asset).
         wanted: dict[int, list[tuple[str, str]]] = {}
         for planned, visual in zip(plan.beats, visuals, strict=True):
@@ -1426,6 +1500,119 @@ class ReelLine:
             )
             history.append((who, rec["text"]))
         return cuts, captions, records
+
+    def _designed(
+        self,
+        plan: ReelPlan,
+        template: TemplateSpec,
+        page: dict[str, Any] | None,
+        reel_id: str,
+        ctx: PlanContext,
+        visuals: list[BeatVisual],
+        cuts: list[Cut],
+        cut_records: list[list[dict[str, Any]]],
+        folder: Path,
+        video: Path,
+        sound: Path | None,
+    ) -> dict[str, Any]:
+        """Design this reel from scratch and render it; {} when the classic render should run.
+
+        The art director designs every scene (layout, fonts, motion, animated worlds), code
+        polices it, footage plates come from the editor and the browser renders the rest.
+        Any failure falls back to the classic render and is recorded, never losing the reel.
+        """
+
+        if self.db.get_setting("designed_reels") is False:
+            return {"rendered": False, "why": "designed reels are switched off"}
+        from content_lab_factory.render import designed as designed_render
+
+        if not designed_render.available():
+            return {"rendered": False, "why": "the designed renderer (Node.js) isn't installed"}
+        # Cuts per beat, in the order _edit made them.
+        cuts_by_scene: list[list[Cut]] = []
+        k = 0
+        for records in cut_records:
+            cuts_by_scene.append(cuts[k : k + len(records)])
+            k += len(records)
+        scenes = []
+        for i, (planned, records) in enumerate(zip(plan.beats, cut_records, strict=True)):
+            lines = [r["text"] for r in records if r.get("text")] or (
+                [planned.text] if planned.text else []
+            )
+            shot = planned.shot
+            scenes.append(
+                {
+                    "role": planned.role,
+                    "seconds": round(sum(c.duration for c in cuts_by_scene[i]), 3),
+                    "lines": lines,
+                    "media": i,
+                    "has_media": True,
+                    "picture": (
+                        ("video clip: " if visuals[i].clip is not None else "picture: ")
+                        + f"{shot.action} ({shot.setting})"
+                    )[:240],
+                }
+            )
+        try:
+            from content_lab_factory.studio.formats import kind_of
+
+            kind = str(ctx.brief.get("kind") or kind_of(template))
+        except Exception:  # noqa: BLE001 - the studio package is optional here
+            kind = str(ctx.brief.get("kind") or "text")
+        recent = self.db.all(
+            "SELECT recipe FROM reels WHERE page_id IS ? AND id != ? AND recipe IS NOT NULL"
+            " ORDER BY created_at DESC LIMIT 12",
+            (page["id"] if page else None, reel_id),
+        )
+        recent_looks = [
+            str(((r.get("recipe") or {}).get("design") or {}).get("name") or "")
+            for r in recent
+            if isinstance(r.get("recipe"), dict)
+        ]
+        record: dict[str, Any] = {"rendered": False, "kind": kind}
+        try:
+            raw, designer, seed = art.design_reel(
+                writer=self.writer,
+                script=plan.model_dump(),
+                scenes=scenes,
+                kind=kind,
+                reel_id=reel_id,
+                recent_looks=[r for r in recent_looks if r],
+                page=page,
+            )
+            design, notes = art.police_design(raw, scenes, media_count=len(scenes))
+            record.update(
+                name=design["direction"]["name"],
+                why=design["direction"].get("why", ""),
+                designer=designer,
+                seed=seed,
+                notes=notes,
+            )
+            (folder / "design.json").write_text(
+                json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
+            )
+            plates = folder / "plates"
+            plates.mkdir(exist_ok=True)
+            media = render_plates(
+                cuts_by_scene,
+                scenes_using_media(design),
+                plates,
+                ffmpeg=self.config.ffmpeg_bin,
+            )
+            props = art.to_props(
+                design,
+                media=media,
+                handle=str((page or {}).get("handle") or ""),
+            )
+            timing = render_designed(
+                props, plates, video, audio=sound, ffmpeg=self.config.ffmpeg_bin
+            )
+            shutil.rmtree(plates, ignore_errors=True)
+            record.update(rendered=True, render_ms=timing.get("ms"))
+        except (DesignedRenderError, OSError, ValueError, KeyError, TypeError) as exc:
+            record.update(rendered=False, why=f"fell back to the classic render: {exc}"[:600])
+            self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
+        return record
 
     def _cover(self, first: Cut, text: str, template: TemplateSpec, out: Path) -> None:
         base = prepare(first)

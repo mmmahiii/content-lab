@@ -11,6 +11,13 @@ from content_lab_factory.factory import Factory
 from content_lab_factory.providers.images import PlaceholderImageProvider
 
 
+@pytest.fixture(autouse=True)
+def _classic_render_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The designed (browser) render needs Node and a headless Chrome; tests that want it
+    # say so. Everything else exercises the classic render and the fallback.
+    monkeypatch.setenv("CONTENT_LAB_DESIGNED", "0")
+
+
 @pytest.fixture()
 def config(tmp_path: Path) -> FactoryConfig:
     return FactoryConfig.from_env({"CONTENT_LAB_DATA_DIR": str(tmp_path / "data")})

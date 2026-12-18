@@ -1,0 +1,447 @@
+/**
+ * A designed reel: the art director's free-form scene document, rendered by `DesignedReel`.
+ *
+ * Nothing here is a template. Every reel says, scene by scene, what is behind (footage, a
+ * picture, a code-drawn animated world, a pattern), what moves in the air (rain, sparks...),
+ * and which layers sit on top (text in any of the bundled fonts, placed anywhere, with any
+ * treatment and motion; shapes; chats; notes; lists; counters; hand-written SVG).
+ * The Python side (content_lab_factory.reels.design) writes and polices these documents.
+ */
+
+export const FRAME_W = 1080;
+export const FRAME_H = 1920;
+/** Instagram's own buttons and caption cover the edges; text stays inside this box. */
+export const SAFE = { left: 80, right: 1080 - 150, top: 250, bottom: 1920 - 470 } as const;
+
+export type Effect =
+  | 'none'
+  | 'settle'
+  | 'fade'
+  | 'rise'
+  | 'drop'
+  | 'slide-left'
+  | 'slide-right'
+  | 'slide-up'
+  | 'slide-down'
+  | 'pop'
+  | 'slam'
+  | 'zoom-out'
+  | 'blur-in'
+  | 'typewriter'
+  | 'word-pop'
+  | 'word-rise'
+  | 'word-slam'
+  | 'word-blur'
+  | 'letter-cascade'
+  | 'letter-flip'
+  | 'letter-rain'
+  | 'wave'
+  | 'glitch'
+  | 'scramble'
+  | 'wipe-right'
+  | 'wipe-up'
+  | 'iris'
+  | 'stamp'
+  | 'spin-in'
+  | 'bounce'
+  | 'elastic'
+  | 'split-lines'
+  | 'stretch'
+  | 'flicker'
+  | 'line-stagger'
+  | 'skew-in';
+
+export type Idle =
+  | 'none'
+  | 'float'
+  | 'pulse'
+  | 'wiggle'
+  | 'shake'
+  | 'breathe'
+  | 'sway'
+  | 'glow-pulse'
+  | 'jitter'
+  | 'drift'
+  | 'spin'
+  | 'flicker'
+  | 'rainbow';
+
+export type Exit = 'none' | 'fade' | 'drop' | 'blur' | 'zoom' | 'slide-left' | 'slide-up' | 'shrink';
+
+export type Transition =
+  | 'flip'
+  | 'cube'
+  | 'swing'
+  | 'fold'
+  | 'squash'
+  | 'zoom-blur'
+  | 'bubbles'
+  | 'stripes'
+  | 'cut'
+  | 'fade'
+  | 'flash'
+  | 'dip-black'
+  | 'slide-left'
+  | 'slide-up'
+  | 'push-left'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'whip'
+  | 'wipe'
+  | 'iris'
+  | 'shutter'
+  | 'glitch'
+  | 'spin'
+  | 'blinds'
+  | 'diagonal'
+  | 'circle-burst';
+
+export interface Motion {
+  effect?: Effect;
+  /** Seconds after the scene starts. */
+  delay?: number;
+  /** Seconds the entrance takes. */
+  duration?: number;
+  idle?: Idle;
+  exit?: Exit;
+  /** Seconds after the scene starts when the layer leaves (default: end of scene). */
+  until?: number;
+}
+
+export interface TextLayer extends Motion {
+  kind: 'text';
+  text: string;
+  /** Box in frame px (top-left x/y, width). Height grows with the text. */
+  x: number;
+  y: number;
+  w: number;
+  /** Most height the text may take; the font shrinks to fit. */
+  max_h?: number;
+  font: string;
+  weight?: number;
+  italic?: boolean;
+  size: number;
+  color?: string;
+  /** Gradient text fill (2-3 colours) instead of `color`. */
+  gradient?: string[];
+  gradient_angle?: number;
+  stroke?: string;
+  stroke_width?: number;
+  /** none | soft | hard | glow | long | lift | neon | outline */
+  shadow?: string;
+  shadow_color?: string;
+  /** none | box | pill | highlight | bar | tape | glass | outline-box | sticker | card | brush | underline | stamp-frame | speech | thought | shout */
+  plate?: string;
+  plate_color?: string;
+  /** For speech / thought / shout bubbles: where the pointer sits. */
+  tail?: 'left' | 'center' | 'right';
+  align?: 'left' | 'center' | 'right';
+  case?: 'as_written' | 'upper' | 'lower' | 'title';
+  tracking?: number;
+  line_height?: number;
+  rotate?: number;
+  /** Words to colour or style differently. */
+  emphasis?: string[];
+  emphasis_color?: string;
+  /** colour | highlight | underline | circle | strike | box | bigger | italic | font */
+  emphasis_style?: string;
+  emphasis_font?: string;
+  opacity?: number;
+  blend?: string;
+}
+
+export interface ShapeLayer extends Motion {
+  kind: 'shape';
+  /** circle | ring | rect | rounded | line | arrow | curved-arrow | underline-scribble |
+   * circle-scribble | star | burst | blob | triangle | wave | cross | heart | sparkle | dots | zigzag | bracket */
+  shape: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  color?: string;
+  fill?: boolean;
+  stroke_width?: number;
+  rotate?: number;
+  opacity?: number;
+  /** draw: the stroke draws itself on (for scribbles, arrows, lines). */
+  draw?: boolean;
+}
+
+export interface SvgLayer extends Motion {
+  kind: 'svg';
+  /** A complete <svg> element; may include a <style> block with @keyframes. Sanitised. */
+  markup: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotate?: number;
+  opacity?: number;
+}
+
+export interface ChatLayer extends Motion {
+  kind: 'chat';
+  messages: Array<{ from: 'me' | 'them'; text: string; at?: number }>;
+  /** imessage | whatsapp | instagram | sms-dark | discord | tinder | minimal */
+  skin?: string;
+  title?: string;
+  x: number;
+  y: number;
+  w: number;
+}
+
+export interface NoteLayer extends Motion {
+  kind: 'note';
+  title?: string;
+  lines: string[];
+  /** apple-notes | sticky | paper | terminal | typewriter | receipt | index-card | phone-dark */
+  skin?: string;
+  x: number;
+  y: number;
+  w: number;
+  rotate?: number;
+  typing?: boolean;
+}
+
+export interface ListLayer extends Motion {
+  kind: 'list';
+  title?: string;
+  items: string[];
+  /** numbered | ranked | checklist | tier | bullets | versus | receipt | scoreboard */
+  skin?: string;
+  font?: string;
+  color?: string;
+  accent?: string;
+  x: number;
+  y: number;
+  w: number;
+  /** Seconds between items appearing. */
+  stagger?: number;
+}
+
+export interface CounterLayer extends Motion {
+  kind: 'counter';
+  from: number;
+  to: number;
+  prefix?: string;
+  suffix?: string;
+  label?: string;
+  font: string;
+  size: number;
+  color?: string;
+  x: number;
+  y: number;
+  w: number;
+}
+
+export interface MediaLayer extends Motion {
+  kind: 'media';
+  /** Index into the reel's media list. */
+  media: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** none | rounded | circle | polaroid | phone | torn | film | blob | arch | tilted-card | window */
+  frame?: string;
+  frame_color?: string;
+  rotate?: number;
+  /** none | bw | duotone | high-contrast | faded | warm | cool | blur | posterize | invert | halftone | sepia */
+  filter?: string;
+  duo?: string[];
+  /** Camera move inside the frame: none | push | pull | pan-left | pan-right | rise | sink | handheld */
+  move?: string;
+  opacity?: number;
+}
+
+export interface CharacterLayer extends Motion {
+  kind: 'character';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The choreography: from `at` seconds the character does `action` (talk, wave, walk...). */
+  actions?: Array<{ at: number; action: string; expression?: string }>;
+  expression?: string;
+  facing?: 'left' | 'right';
+  skin?: string;
+  hair?: string;
+  hair_color?: string;
+  top_color?: string;
+  bottom_color?: string;
+  line_color?: string;
+  accent?: string;
+  accessory?: 'none' | 'glasses' | 'headphones' | 'scarf';
+  /** Held in the front hand: phone, mug, pan, laptop, book, sign, flower, microphone. */
+  prop?: string;
+  /** tee | hoodie | dress | suit | apron | jacket | stripes */
+  outfit?: string;
+  build?: 'slim' | 'regular' | 'broad';
+  blush?: boolean;
+  shadow?: boolean;
+}
+
+export interface WordWallLayer extends Motion {
+  kind: 'wordwall';
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  max_h?: number;
+  font?: string;
+  case?: 'upper' | 'lower';
+  /** Row colours, cycled. */
+  colors?: string[];
+  /** Rows drawn as outlines only. */
+  outline_rows?: number[];
+  shadow?: string;
+  row_chars?: number;
+  max_size?: number;
+  /** Seconds between rows landing. */
+  interval?: number;
+  /** slam | slide | drop: rows stack up; flash: one chunk at a time replacing the last; karaoke: all rows shown dim, lit in turn */
+  style?: 'slam' | 'slide' | 'drop' | 'flash' | 'karaoke';
+}
+
+export interface CardLayer extends Motion {
+  kind: 'card';
+  /** post | search | notify | headline | poll | review | comments */
+  skin?: string;
+  title?: string;
+  lines?: string[];
+  label?: string;
+  values?: number[];
+  accent?: string;
+  theme?: 'light' | 'dark';
+  font?: string;
+  stagger?: number;
+  rotate?: number;
+  x: number;
+  y: number;
+  w: number;
+}
+
+export interface ChartLayer extends Motion {
+  kind: 'chart';
+  /** bar | race | line | pie */
+  skin?: string;
+  title?: string;
+  items: string[];
+  values: number[];
+  prefix?: string;
+  suffix?: string;
+  colors?: string[];
+  color?: string;
+  font?: string;
+  stagger?: number;
+  x: number;
+  y: number;
+  w: number;
+  h?: number;
+}
+
+export interface StickerLayer extends Motion {
+  kind: 'sticker';
+  sticker: string;
+  /** centre point */
+  x: number;
+  y: number;
+  size?: number;
+  colors?: string[];
+  /** diecut | flat | shadow */
+  style?: string;
+  /** none | bob | spin | pulse | wiggle | float */
+  loop?: string;
+  rotate?: number;
+}
+
+export interface AnimalLayer extends Motion {
+  kind: 'animal';
+  /** cat | dog | bird */
+  species?: string;
+  x: number;
+  y: number;
+  w?: number;
+  color?: string;
+  accent?: string;
+  facing?: 'left' | 'right';
+  /** idle | walk | run | jump | sit | sleep | wag | speak | look | eat | fly | hop */
+  actions?: Array<{ at: number; action: string }>;
+}
+
+export type Layer = WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
+
+export interface Background {
+  /** media | gradient | solid | pattern | world | split | grid */
+  kind: string;
+  colors?: string[];
+  /** gradient: linear | radial | conic | mesh | aurora */
+  style?: string;
+  angle?: number;
+  /** pattern: dots | grid | stripes | checker | noise | rays | waves | halftone | zigzag | plus | memphis | paper | topography */
+  pattern?: string;
+  /** world (code-drawn animated scene): city | waves | stars | mountains | sunburst | blobs | synthwave |
+   * tunnel | bokeh | road | rain-window | clouds | forest | desert | underwater | space | liquid | geometric | fire | snowfield */
+  world?: string;
+  media?: number;
+  /** split: second media for split screens */
+  media2?: number;
+  split?: 'vertical' | 'horizontal' | 'diagonal';
+  /** grid: 2-4 media indexes shown as a collage that lands tile by tile. */
+  tiles?: number[];
+  gutter?: number;
+  radius?: number;
+  filter?: string;
+  duo?: string[];
+  move?: string;
+  /** 0..1: how much the background is dimmed so text reads. */
+  dim?: number;
+  /** A dark fade behind captions: top | bottom | both. */
+  scrim?: string;
+  blur?: number;
+  speed?: number;
+}
+
+export interface Atmosphere {
+  /** rain | snow | dust | sparks | bubbles | confetti | stars | fireflies | embers | petals | light-rays |
+   * fog | lightning | scanlines | glitch | light-leak | bokeh | hearts | steam | smoke | flicker-lights | sun-flare | lens-dirt */
+  kind: string;
+  intensity?: number;
+  color?: string;
+}
+
+export interface Scene {
+  /** Seconds this scene lasts (code fills from the edit). */
+  seconds: number;
+  background: Background;
+  atmosphere?: Atmosphere[];
+  layers: Layer[];
+  transition?: Transition;
+  /** Whole-scene move: none | push | pull | drift | shake | tilt | spin-slow | bounce-beat */
+  camera?: string;
+  /** Optional overlay tint over everything in this scene. */
+  tint?: string;
+}
+
+export interface Direction {
+  name: string;
+  palette: string[];
+  /** none | grain | halftone | scanlines | paper | vhs | dust | risograph | crt */
+  texture?: string;
+  /** Persistent frame furniture across scenes: none | progress-bar | border | corner-marks | ticker | page-number | letterbox | handle */
+  furniture?: string;
+  handle?: string;
+}
+
+export type DesignedReelProps = {
+  fps: number;
+  width: number;
+  height: number;
+  durationInFrames: number;
+  /** Base URL that serves the job folder (media) and the fonts (`<base>/fonts/<id>.woff2`). */
+  assetBase: string;
+  media: Array<{ src: string; type: 'image' | 'video'; start?: number }>;
+  direction: Direction;
+  scenes: Scene[];
+};
