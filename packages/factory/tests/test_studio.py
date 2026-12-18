@@ -265,3 +265,19 @@ def test_learning_cost_is_kept_apart_from_reels(client, factory):
     assert cost["calls"] == 3
     assert cost["eyes"] > 0 and cost["hooks"] > 0 and cost["npcs"] > 0
     assert abs(cost["total_gbp"] - (cost["eyes"] + cost["hooks"] + cost["npcs"])) < 1e-3
+
+
+def test_learning_refreshes_old_plans(client):
+    npc = client.get("/npcs").json()["npcs"][0]
+    hooks = "\n".join(f"Top {n} ingredients ranked" for n in range(3, 23))
+    client.post("/eyes/hooks", json={"text": hooks, "npc_id": npc["id"]}).raise_for_status()
+    from content_lab_factory.studio.hookdrop import next_shapes
+    from content_lab_factory.studio.routes import _store
+
+    store = _store()
+    brain = store.brain(npc["id"])
+    brain["last_report"]["hook_plan"] = [{"id": "list", "count": 14}]
+    store.save_brain(npc["id"], brain)
+    data = client.get("/studio/learning", params={"npc_id": npc["id"]}).json()
+    assert data["hooks"]["shares"] == {"list": 100}
+    assert data["npcs"][0]["report"]["hook_plan"] == next_shapes({"list": 100}, 20)

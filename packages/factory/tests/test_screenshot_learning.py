@@ -102,7 +102,7 @@ def test_screenshots_change_the_next_ten_queued_briefs(factory, monkeypatch):
         assert angles["by"] == "learned"
         plan = angles["hook_plan"]
         proven = {v["id"]: v["count"] for v in plan if v["why"] == "proven"}
-        assert proven == {"question": 6, "secret": 1}
+        assert proven == {"question": 4, "secret": 1}
         preview = client.post("/studio/preview", json=batch).json()["videos"]
         submit.assert_not_called()
         response = client.post("/studio/batch", json=batch)

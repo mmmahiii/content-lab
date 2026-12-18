@@ -260,6 +260,13 @@ class NpcStore:
         brain.setdefault("never", [])
         brain.setdefault("lessons", [])
         brain.setdefault("template_scores", {})
+        # Older saved reports can still promise 14 identical openings. Recompute
+        # the forward-looking part without altering what the page learned.
+        if brain.get("last_report") and brain.get("hook_shares"):
+            from content_lab_factory.studio.hookdrop import next_shapes
+
+            report = brain["last_report"]
+            report["hook_plan"] = next_shapes(brain["hook_shares"], report.get("next_count", 20))
         return brain
 
     def save_brain(self, npc_id: str, brain: dict[str, Any]) -> None:
