@@ -31,6 +31,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.reels import colour
 from content_lab_factory.spend import SpendBlocked
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -521,6 +522,7 @@ def creative_seed(reel_id: str, recent: list[str] | None = None) -> dict[str, st
         "layout": rng.choice(LAYOUTS),
         "motion": rng.choice(MOTIONS),
         "palette": rng.choice(PALETTE_MOODS),
+        "theme": colour.pick_theme(reel_id, recent),
     }
 
 
@@ -691,7 +693,7 @@ class DDirection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(description="A short name for this reel's look, e.g. 'riso funk zine'")
     why: str = Field(default="", description="One sentence: why this look fits this script")
-    palette: list[str] = Field(description="3-6 hex colours: background, mid, accent, light...")
+    palette: list[str] = Field(description="the colour system's six colours, as given")
     texture: str = "none"
     furniture: str = "none"
 
@@ -877,8 +879,9 @@ def design_prompt(
             (
                 "This reel's creative seed (start here, then make it your own; you may push it "
                 f"further but don't ignore it):\n- look: {seed['movement']}\n- layout idea: "
-                f"{seed['layout']}\n- motion: {seed['motion']}\n- palette mood: {seed['palette']}"
+                f"{seed['layout']}\n- motion: {seed['motion']}"
             ),
+            colour.theme_brief(seed.get("theme") or colour.pick_theme(str(seed))),
             "Looks this page used recently (do NOT repeat them): "
             + (" | ".join(recent_looks[:12]) or "none"),
             f"Page: {(page or {}).get('handle', '')} {json.dumps({k: dna.get(k) for k in ('niche', 'tone', 'visual_style', 'audience') if dna.get(k)}, ensure_ascii=False)}",
@@ -932,13 +935,34 @@ def design_reel(
                 effort="low",
                 estimate_input_tokens=5000,
             )
-            return design.model_dump(by_alias=True, exclude_none=True), "claude", seed
+            return (
+                _themed(design.model_dump(by_alias=True, exclude_none=True), seed),
+                "claude",
+                seed,
+            )
         except WriterUnavailable:
             pass
         except SpendBlocked as exc:
             if exc.reason != "reel_cap":
                 raise
-    return procedural_design(scenes, kind=kind, seed=seed, reel_id=reel_id), "built-in", seed
+    return (
+        _themed(procedural_design(scenes, kind=kind, seed=seed, reel_id=reel_id), seed),
+        "built-in",
+        seed,
+    )
+
+
+def _themed(design: dict[str, Any], seed: dict[str, str]) -> dict[str, Any]:
+    """The reel's colour system is the seed's theme, whatever palette the designer wrote."""
+
+    theme = seed.get("theme") or colour.pick_theme(json.dumps(seed, sort_keys=True))
+    direction = dict(design.get("direction") or {})
+    direction["palette"] = colour.theme_palette(theme)
+    name = str(direction.get("name") or "untitled")
+    if theme not in name:
+        direction["name"] = f"{name} · {theme}"[:80]
+    design["direction"] = direction
+    return design
 
 
 # ---- the procedural designer (no key needed; same vocabulary, seeded) ------------------
@@ -1041,7 +1065,11 @@ def procedural_design(
     scenes: list[dict[str, Any]], *, kind: str, seed: dict[str, str], reel_id: str
 ) -> dict[str, Any]:
     rng = random.Random(int(hashlib.sha256(f"design|{reel_id}".encode()).hexdigest(), 16))
-    pal = _SEED_PALETTES.get(seed["palette"]) or next(iter(_SEED_PALETTES.values()))
+    if seed.get("theme"):
+        t = colour.theme_palette(seed["theme"])
+        pal = [t[0], t[1], t[3], t[2]]  # background, mid, accent, light/ink
+    else:
+        pal = _SEED_PALETTES.get(seed["palette"]) or next(iter(_SEED_PALETTES.values()))
     display, body = rng.choice(_FONT_PAIRS)
     accent, light, dark = pal[2], pal[3], pal[0]
     motion = seed["motion"]
@@ -1396,8 +1424,9 @@ def police_design(
     notes: list[str] = []
     direction = dict(design.get("direction") or {})
     palette = [c for c in (_colour(c) for c in direction.get("palette") or []) if c][:6]
-    if len(palette) < 3:
-        palette = (palette + ["#111111", "#333333", "#ffd400", "#ffffff"])[:4]
+    if tuple(palette) not in colour.THEMES.values():
+        # Every reel follows one of the colour systems (roles: bg, surface, ink, accent...).
+        palette = colour.theme_palette(colour.pick_theme(str(direction.get("name") or "")))
     direction = {
         "name": str(direction.get("name") or "untitled")[:80],
         "why": str(direction.get("why") or "")[:240],
@@ -1440,7 +1469,9 @@ def police_design(
             )["scenes"][0]
         out_scenes.append(_police_scene(sc, spec, i, palette, media_count, notes))
     _cast_continuity(out_scenes)
-    return {"direction": direction, "scenes": out_scenes}, notes
+    out = {"direction": direction, "scenes": out_scenes}
+    colour.harmonise(out, palette, notes, _LOUD)
+    return out, notes
 
 
 def _cast_continuity(scenes: list[dict[str, Any]]) -> None:

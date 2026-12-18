@@ -7,7 +7,12 @@
 import React from 'react';
 import { FRAME_H as H, FRAME_W as W } from './schema';
 
-type P = { t: number; c: string[]; seed: string; speed: number };
+type P = { t: number; c: string[]; seed: string; speed: number; keep?: number[][] };
+
+/** True when a piece of wall decor at this box would sit behind words. */
+function blocked(keep: number[][] | undefined, x: number, y: number, w: number, h: number): boolean {
+  return (keep ?? []).some(([kx = 0, ky = 0, kw = 0, kh = 0]) => x < kx + kw && kx < x + w && y < ky + kh && ky < y + h);
+}
 const col = (c: string[], i: number, f: string) => c[i] ?? c[c.length - 1] ?? f;
 const FLOOR = 1500;
 
@@ -74,7 +79,7 @@ function Steam({ x, y, t }: { x: number; y: number; t: number }) {
   );
 }
 
-function Kitchen({ t, c }: P) {
+function Kitchen({ t, c, keep }: P) {
   const wall = col(c, 1, '#f3e6d3');
   const ink = '#2a2320';
   return (
@@ -83,8 +88,8 @@ function Kitchen({ t, c }: P) {
       {Array.from({ length: 9 }, (_, i) => (
         <line key={i} x1={0} y1={700 + i * 60} x2={W} y2={700 + i * 60} stroke="#000" opacity={0.05} strokeWidth={3} />
       ))}
-      <Window x={120} y={260} w={380} h={360} t={t} sky="#9fd3ff" frame="#ffffff" />
-      <Clock x={820} y={360} t={t} ink={ink} />
+      {!blocked(keep, 120, 260, 380, 360) && <Window x={120} y={260} w={380} h={360} t={t} sky="#9fd3ff" frame="#ffffff" />}
+      {!blocked(keep, 730, 270, 180, 180) && <Clock x={820} y={360} t={t} ink={ink} />}
       <rect x={0} y={1180} width={W} height={60} fill={col(c, 2, '#c0392b')} />
       <rect x={0} y={1240} width={W} height={260} fill={col(c, 0, '#6d4c41')} />
       {[0, 1, 2, 3].map((i) => <rect key={i} x={40 + i * 260} y={1280} width={220} height={180} rx={14} fill="#000" opacity={0.08} />)}
@@ -97,13 +102,13 @@ function Kitchen({ t, c }: P) {
   );
 }
 
-function Bedroom({ t, c }: P) {
+function Bedroom({ t, c, keep }: P) {
   const wall = col(c, 0, '#1e2140');
   const lamp = 0.75 + 0.08 * Math.sin(t * 3);
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
       <rect width={W} height={H} fill={wall} />
-      <Window x={560} y={300} w={380} h={460} t={t} sky="#0b1030" frame={col(c, 1, '#3a3f6b')} night />
+      {!blocked(keep, 560, 300, 380, 460) && <Window x={560} y={300} w={380} h={460} t={t} sky="#0b1030" frame={col(c, 1, '#3a3f6b')} night />}
       <radialGradient id="lampglow">
         <stop offset="0" stopColor="#ffd88a" stopOpacity={lamp} />
         <stop offset="1" stopColor="#ffd88a" stopOpacity={0} />
@@ -119,15 +124,15 @@ function Bedroom({ t, c }: P) {
   );
 }
 
-function Office({ t, c }: P) {
+function Office({ t, c, keep }: P) {
   const wall = col(c, 1, '#dfe6ee');
   const glow = 0.5 + 0.2 * Math.sin(t * 5);
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
       <rect width={W} height={H} fill={wall} />
       <rect x={0} y={0} width={W} height={160} fill="#000" opacity={0.06} />
-      <Window x={80} y={260} w={420} h={520} t={t} sky="#bfe3ff" frame="#ffffff" />
-      <Clock x={820} y={380} t={t * 4} ink="#263238" />
+      {!blocked(keep, 80, 260, 420, 520) && <Window x={80} y={260} w={420} h={520} t={t} sky="#bfe3ff" frame="#ffffff" />}
+      {!blocked(keep, 730, 290, 180, 180) && <Clock x={820} y={380} t={t * 4} ink="#263238" />}
       <rect x={560} y={980} width={420} height={260} rx={16} fill="#263238" />
       <rect x={580} y={1000} width={380} height={220} rx={8} fill={col(c, 2, '#4fc3f7')} opacity={glow + 0.3} />
       {Array.from({ length: 6 }, (_, i) => (
@@ -142,7 +147,7 @@ function Office({ t, c }: P) {
   );
 }
 
-function Cafe({ t, c }: P) {
+function Cafe({ t, c, keep }: P) {
   const wall = col(c, 0, '#4e342e');
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
@@ -155,10 +160,14 @@ function Cafe({ t, c }: P) {
         </g>
       ))}
       <rect x={80} y={480} width={920} height={440} rx={20} fill="#000" opacity={0.25} />
+      {!blocked(keep, 80, 480, 920, 440) && (
+        <>
       <text x={540} y={600} textAnchor="middle" fontFamily="cl-caveat, cursive" fontSize={90} fill="#fff" opacity={0.9}>menu</text>
       {['flat white', 'oat latte', 'cake of the day'].map((m, i) => (
         <text key={m} x={540} y={700 + i * 70} textAnchor="middle" fontFamily="cl-caveat, cursive" fontSize={54} fill="#fff" opacity={0.75}>{m}</text>
       ))}
+        </>
+      )}
       <rect x={0} y={1200} width={W} height={300} fill={col(c, 1, '#8d6e63')} />
       <rect x={0} y={1180} width={W} height={30} fill={col(c, 2, '#d7ccc8')} />
       <path d="M760 1140 h90 v50 q0 30 -45 30 q-45 0 -45 -30z" fill="#fff" />
@@ -264,7 +273,7 @@ function Street({ t, c, speed }: P) {
   );
 }
 
-function Classroom({ t, c }: P) {
+function Classroom({ t, c, keep }: P) {
   const wall = col(c, 1, '#e6f2e6');
   const drawn = Math.min(1, (t % 6) / 4);
   return (
@@ -273,7 +282,7 @@ function Classroom({ t, c }: P) {
       <rect x={70} y={300} width={940} height={620} rx={10} fill="#7a5230" />
       <rect x={90} y={320} width={900} height={580} fill={col(c, 0, '#2f4f3a')} />
       <path d="M160 460 q120 -80 240 0 t240 0 t240 0 M180 620 h520 M180 720 h360" stroke="#f8f9fa" strokeWidth={8} fill="none" strokeLinecap="round" pathLength={1} strokeDasharray={`${drawn} 1`} opacity={0.85} />
-      <Clock x={880} y={210} t={t} ink="#333" />
+      {!blocked(keep, 790, 120, 180, 180) && <Clock x={880} y={210} t={t} ink="#333" />}
       <rect x={0} y={1180} width={W} height={18} fill="#b08968" />
       {[120, 600].map((x) => (
         <g key={x}>
@@ -287,14 +296,14 @@ function Classroom({ t, c }: P) {
   );
 }
 
-function Gym({ t, c }: P) {
+function Gym({ t, c, keep }: P) {
   const wall = col(c, 0, '#22262e');
   const neon = 0.7 + 0.3 * Math.abs(Math.sin(t * 2.3));
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
       <rect width={W} height={H} fill={wall} />
       <rect x={80} y={300} width={920} height={700} rx={10} fill="#9fb3c8" opacity={0.18} stroke="#adb5bd" strokeWidth={10} />
-      <text x={540} y={250} textAnchor="middle" fontFamily="cl-bungee, sans-serif" fontSize={110} fill={col(c, 2, '#ff2e63')} opacity={neon} style={{ filter: `drop-shadow(0 0 18px ${col(c, 2, '#ff2e63')})` }}>NO DAYS OFF</text>
+      {!blocked(keep, 80, 140, 920, 140) && <text x={540} y={250} textAnchor="middle" fontFamily="cl-bungee, sans-serif" fontSize={110} fill={col(c, 2, '#ff2e63')} opacity={neon} style={{ filter: `drop-shadow(0 0 18px ${col(c, 2, '#ff2e63')})` }}>NO DAYS OFF</text>}
       {[0, 1, 2].map((k) => (
         <g key={k} transform={`translate(${170 + k * 300} 1200)`}>
           <rect x={-90} y={-8} width={180} height={16} fill="#adb5bd" />
