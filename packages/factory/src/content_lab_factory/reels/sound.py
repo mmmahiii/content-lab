@@ -29,11 +29,11 @@ why it sounds the way it does.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import random
+import re
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -161,6 +161,7 @@ class Layer:
     fade_out: float = 0.2
     rate: float = 1.0  # playback speed (hits; nudges pitch so repeats differ)
     duck: float = 0.0  # how far music dips under it, dB
+    air: bool = False  # background air (room tone, a world's bed): never sets the level
 
 
 @dataclass
@@ -374,7 +375,7 @@ def design(
     quiet_world = not any(WORDS[w].kind == "bed" for words in heard for w in words)
     if mode == "asmr" and not text_led and quiet_world and is_animated(template):
         air = _ambience_for(template, rng)
-        d.layers.append(Layer(air, 0.0, -7.0, end=total, fade_in=0.8, fade_out=1.0))
+        d.layers.append(Layer(air, 0.0, -7.0, end=total, fade_in=0.8, fade_out=1.0, air=True))
         why.append(f"A drawn scene with nothing making noise: soft {WORDS[air].label} under it.")
 
     # -- the edit: transitions and text --
@@ -546,6 +547,7 @@ def mix(
         return None, []
     n = int(total * SR)
     buf = np.zeros((n, 2))
+    air_buf = np.zeros((n, 2))  # room tone and world beds: heard, but never set the level
     duck = np.zeros(n)  # dB the music dips, per sample
     cache: dict[str, np.ndarray] = {}
     used: list[dict[str, Any]] = []
@@ -574,7 +576,7 @@ def mix(
     counts: dict[str, int] = {}
     layers = list(d.layers)
     if d.room_db is not None:
-        layers.append(Layer("room", 0.0, d.room_db, end=total, fade_in=0.3, fade_out=0.6))
+        layers.append(Layer("room", 0.0, d.room_db, end=total, fade_in=0.3, fade_out=0.6, air=True))
     for lay in layers:
         k = counts.get(lay.word, 0)
         counts[lay.word] = k + 1
@@ -600,7 +602,8 @@ def mix(
         else:
             seg = _rate(x, lay.rate)
             seg = seg[: n - start]
-        buf[start : start + len(seg)] += seg * _db(lay.gain_db)
+        target = air_buf if lay.air else buf
+        target[start : start + len(seg)] += seg * _db(lay.gain_db)
         if lay.duck:
             a, b = start, min(n, start + int(0.45 * SR))
             duck[a:b] = np.maximum(duck[a:b], lay.duck)
@@ -643,41 +646,23 @@ def mix(
         dip = np.convolve(duck, kernel, mode="same")
         buf += m * (10 ** ((gain - dip) / 20))[:, None]
 
-    return _master(buf, out, ffmpeg), used
+    return _master(buf, out, ffmpeg, air=air_buf), used
 
 
-def _master(buf: np.ndarray, out: Path, ffmpeg: str) -> Path:
-    """Gentle peak control, then level the whole reel to Instagram loudness (two passes)."""
+def _loudness(buf: np.ndarray, work: Path, ffmpeg: str) -> float | None:
+    """Integrated loudness (LUFS, gated as EBU R128 does) of a buffer; None when silent."""
 
-    peak = float(np.max(np.abs(buf))) or 1.0
-    if peak > 0.95:
-        buf = np.tanh(buf / peak * 1.2) / np.tanh(1.2) * 0.95
-    edge = min(int(0.01 * SR), len(buf))
-    if edge:
-        buf[-edge:] *= np.linspace(1, 0, edge)[:, None]
-    raw = out.with_suffix(".mix.wav")
-    data = (np.clip(buf, -1, 1) * 32767).astype("<i2")
-    import wave
-
-    with wave.open(str(raw), "wb") as w:
-        w.setnchannels(2)
-        w.setsampwidth(2)
-        w.setframerate(SR)
-        w.writeframes(data.tobytes())
-    # A fast limiter first: sparse hits over a quiet bed would otherwise stop the linear
-    # loudnorm pass from reaching the target (kitchen-only reels came out ~1.5 dB quiet).
-    filt = (
-        "alimiter=limit=0.5:attack=2:release=60:level=false,"
-        f"loudnorm=I={TARGET_LUFS}:TP=-1.5:LRA=11"
-    )
+    if not np.any(np.abs(buf) > 1e-5):
+        return None
+    _write(buf, work)
     probe = subprocess.run(
         [
             ffmpeg,
             "-hide_banner",
             "-i",
-            str(raw),
+            str(work),
             "-af",
-            filt + ":print_format=json",
+            "ebur128=framelog=quiet",
             "-f",
             "null",
             "-",
@@ -687,19 +672,57 @@ def _master(buf: np.ndarray, out: Path, ffmpeg: str) -> Path:
         text=True,
         timeout=180,
     )
-    measured: dict[str, Any] = {}
-    text = probe.stderr
-    if "{" in text:
-        try:
-            measured = json.loads(text[text.rindex("{") : text.rindex("}") + 1])
-        except ValueError:
-            measured = {}
-    if measured.get("input_i") and measured["input_i"] not in ("-inf", "inf"):
-        filt += (
-            f":measured_I={measured['input_i']}:measured_TP={measured['input_tp']}"
-            f":measured_LRA={measured['input_lra']}:measured_thresh={measured['input_thresh']}"
-            f":offset={measured['target_offset']}:linear=true"
-        )
+    work.unlink(missing_ok=True)
+    found = re.findall(r"I:\s*(-?[\d.]+) LUFS", probe.stderr)
+    if not found:
+        return None
+    value = float(found[-1])
+    return value if value > -69 else None
+
+
+def _write(buf: np.ndarray, path: Path) -> None:
+    import wave
+
+    data = (np.clip(buf, -1, 1) * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(data.tobytes())
+
+
+# How far the level may be raised: enough for sparse real sounds, never so far that room
+# tone turns into hiss.
+MAX_LIFT_DB = 12.0
+AIR_LIFT_DB = 3.0
+
+
+def _master(buf: np.ndarray, out: Path, ffmpeg: str, *, air: np.ndarray | None = None) -> Path:
+    """Level the reel by what you're meant to hear, then catch the peaks.
+
+    ``buf`` is the foreground (the scene's sounds, the edit's sounds, music); ``air`` is room
+    tone and world beds. The level is set from the foreground only, and the air is never
+    lifted past what the design asked for (at most +3 dB): levelling a quiet reel by its
+    whole mix used to raise the room air to full loudness, which is where the hiss came
+    from. A limiter then keeps the loudest moments clean.
+    """
+
+    measured = _loudness(buf, out.with_suffix(".fg.wav"), ffmpeg)
+    if measured is None and air is not None:
+        measured = _loudness(air, out.with_suffix(".air.wav"), ffmpeg)
+    gain_db = 0.0 if measured is None else min(TARGET_LUFS - measured, MAX_LIFT_DB)
+    buf = buf * (10 ** (gain_db / 20))
+    if air is not None:
+        buf = buf + air * (10 ** (min(gain_db, AIR_LIFT_DB) / 20))
+    edge = min(int(0.01 * SR), len(buf))
+    if edge:
+        buf[-edge:] *= np.linspace(1, 0, edge)[:, None]
+    # Soft-clip anything far over, then a look-ahead limiter at -2.5 dBFS (room for the AAC encode).
+    peak = float(np.max(np.abs(buf))) or 1.0
+    if peak > 1.4:
+        buf = np.tanh(buf / peak * 1.4) / np.tanh(1.4) * 1.4
+    raw = out.with_suffix(".mix.wav")
+    _write(np.clip(buf / 1.4, -1, 1), raw)  # headroom for the limiter: +2.9 dB back in
     subprocess.run(
         [
             ffmpeg,
@@ -709,7 +732,7 @@ def _master(buf: np.ndarray, out: Path, ffmpeg: str) -> Path:
             "-i",
             str(raw),
             "-af",
-            filt,
+            "volume=2.92dB,alimiter=limit=0.75:attack=1.5:release=80:level=false",
             "-ar",
             str(SR),
             "-ac",
@@ -743,3 +766,276 @@ def describe(d: Design, used: list[dict[str, Any]], heard_by: list[str]) -> dict
         ],
         "layers": len(d.layers),
     }
+
+
+# ---- designed reels: sound that follows the design itself ----------------------------
+#
+# A designed reel is drawn by the art director after the first mix was made from the
+# classic edit. Its scenes put text, chats, lists, counters, stickers and characters on
+# screen at their own moments, in drawn worlds. ``score_design`` re-scores the reel from
+# that document so every sound has something on screen making it: the edit's pings and
+# whooshes are replaced by ones on the design's own transitions and entrances, and each
+# drawn world gets the air it would have (a cafe murmurs, a park has birds).
+
+# Sounds the classic edit adds for its own cuts and captions (they don't exist on screen
+# in a designed reel).
+EDIT_WORDS = {
+    "whoosh",
+    "swish",
+    "shimmer-short-soft",
+    "message in",
+    "message out",
+    "typing",
+    "pop",
+    "page turn",
+    "whoosh-medium-soft",
+}
+AIR_WORDS = {"wind", "birds", "night", "waves", "city", "crowd", "rain", "fire"}
+
+# The air of each drawn world or place, and how far under the scene sounds it sits.
+WORLD_AIR: dict[str, tuple[str, float]] = {
+    "cafe": ("crowd", -10.0),
+    "stage": ("crowd", -14.0),
+    "classroom": ("crowd", -16.0),
+    "gym": ("crowd", -15.0),
+    "park": ("birds", -9.0),
+    "forest": ("birds", -9.0),
+    "street": ("city", -9.0),
+    "city": ("city", -11.0),
+    "road": ("city", -13.0),
+    "beach": ("waves", -8.0),
+    "waves": ("waves", -9.0),
+    "underwater": ("waves", -15.0),
+    "rain-window": ("rain", -8.0),
+    "fire": ("fire", -8.0),
+    "mountains": ("wind", -11.0),
+    "desert": ("wind", -10.0),
+    "snowfield": ("wind", -10.0),
+    "clouds": ("wind", -13.0),
+}
+ATMOSPHERE_AIR: dict[str, tuple[str, float]] = {
+    "rain": ("rain", -9.0),
+    "embers": ("fire", -13.0),
+    "snow": ("wind", -14.0),
+    "fireflies": ("night", -12.0),
+}
+
+# Transitions between scenes: (sound, level). Soft ones fade in silence.
+TRANSITION_SOUND: dict[str, tuple[str, float]] = {
+    "whip": ("whoosh-fast-medium", -12.0),
+    "zoom-blur": ("whoosh-fast-medium", -13.0),
+    "spin": ("whoosh-medium-medium", -14.0),
+    "swing": ("whoosh-medium-soft", -14.0),
+    "flip": ("whoosh-medium-soft", -14.0),
+    "cube": ("whoosh-medium-soft", -14.0),
+    "fold": ("whoosh-medium-soft", -15.0),
+    "slide-left": ("whoosh-fast-soft", -15.0),
+    "slide-up": ("whoosh-fast-soft", -15.0),
+    "push-left": ("whoosh-fast-soft", -14.0),
+    "wipe": ("swish-soft", -15.0),
+    "blinds": ("swish-soft", -15.0),
+    "diagonal": ("swish-soft", -15.0),
+    "stripes": ("swish-soft", -15.0),
+    "squash": ("swish-medium", -14.0),
+    "zoom-in": ("whoosh-slow-soft", -17.0),
+    "zoom-out": ("whoosh-slow-soft", -17.0),
+    "flash": ("impact-light-firm", -15.0),
+    "glitch": ("impact-light-firm", -16.0),
+    "shutter": ("impact-light-firm", -15.0),
+    "circle-burst": ("pop-medium-bubble", -15.0),
+    "bubbles": ("pop-small-bubble", -15.0),
+}
+
+# Text entrances: (sound, level, when it lands as a share of the entrance).
+TEXT_SOUND: dict[str, tuple[str, float, float]] = {
+    "slam": ("impact-medium-firm", -11.0, 0.8),
+    "word-slam": ("impact-medium-firm", -12.0, 0.3),
+    "stamp": ("impact-medium-firm", -11.0, 0.7),
+    "pop": ("pop-small-in", -13.0, 0.4),
+    "word-pop": ("pop-small-in", -14.0, 0.2),
+    "bounce": ("pop-medium-in", -14.0, 0.5),
+    "elastic": ("pop-medium-in", -14.0, 0.5),
+    "spin-in": ("swish-soft", -15.0, 0.2),
+    "letter-cascade": ("zip-in-soft", -16.0, 0.1),
+    "letter-rain": ("zip-in-soft", -16.0, 0.1),
+    "letter-flip": ("swish-soft", -16.0, 0.1),
+    "scramble": ("zip-in-soft", -16.0, 0.1),
+    "glitch": ("impact-light-firm", -16.0, 0.3),
+    "slide-left": ("whoosh-fast-soft", -17.0, 0.1),
+    "slide-right": ("whoosh-fast-soft", -17.0, 0.1),
+    "skew-in": ("whoosh-fast-soft", -17.0, 0.1),
+    "wipe-right": ("swish-soft", -17.0, 0.1),
+    "wipe-up": ("swish-soft", -17.0, 0.1),
+}
+CARD_SOUND = {
+    "notify": ("notification-message-in-soft", -11.0),
+    "post": ("pop-small-in", -14.0),
+    "comments": ("pop-small-bubble", -14.0),
+    "search": ("keyboard-return-soft", -12.0),
+    "headline": ("foley-paper-touch", -12.0),
+    "poll": ("swish-soft", -15.0),
+    "review": ("pop-small-in", -14.0),
+}
+_PICTURE_BACKGROUNDS = {"media", "split", "grid"}
+_MAX_PER_SCENE = 5
+_MIN_GAP = 0.14
+
+
+def _shows_picture(scene: dict[str, Any]) -> bool:
+    if (scene.get("background") or {}).get("kind") in _PICTURE_BACKGROUNDS:
+        return True
+    return any(la.get("kind") == "media" for la in scene.get("layers") or [])
+
+
+def _scene_events(scene: dict[str, Any], start: float, mode: str) -> list[Layer]:
+    """What the scene's own pieces sound like as they appear, in time order."""
+
+    seconds = float(scene.get("seconds") or 0)
+    end = start + seconds
+    soft = -3.0 if mode != "asmr" else 0.0  # under music, the UI sounds sit lower
+    out: list[Layer] = []
+    stickers = 0
+    for la in scene.get("layers") or []:
+        kind = la.get("kind")
+        at0 = start + float(la.get("delay") or 0)
+        dur = float(la.get("duration") or 0.5)
+        if kind == "text":
+            hit = TEXT_SOUND.get(str(la.get("effect") or ""))
+            if hit:
+                out.append(Layer(hit[0], at0 + hit[2] * dur, hit[1] + soft))
+            elif la.get("effect") == "typewriter":
+                length = min(max(len(str(la.get("text") or "")) / 22, 0.4), end - at0 - 0.1)
+                if length > 0.2:
+                    out.append(Layer("typing", at0, -13.0 + soft, end=at0 + length))
+        elif kind == "chat":
+            msgs = la.get("messages") or []
+            span = max(0.6, seconds - float(la.get("delay") or 0) - 0.6)
+            for i, m in enumerate(msgs):
+                at = m.get("at")
+                at = (
+                    float(at) if at is not None else (0 if i == 0 else span * i / max(1, len(msgs)))
+                )
+                if at < 0:
+                    continue  # already in the thread when the scene starts
+                word = "message out" if m.get("from") == "me" else "message in"
+                out.append(Layer(word, at0 + at + 0.03, -10.0 + soft, duck=3.0))
+        elif kind == "note":
+            if la.get("typing", True) is not False:
+                chars = sum(len(str(s)) for s in la.get("lines") or [])
+                avail = seconds - float(la.get("delay") or 0)
+                cps = max(16.0, chars / max(0.6, avail * 0.6))
+                length = min(chars / cps, end - at0 - 0.35)
+                if length > 0.3:
+                    out.append(Layer("typing", at0 + 0.25, -12.0 + soft, end=at0 + 0.25 + length))
+        elif kind == "list":
+            items = la.get("items") or []
+            avail = seconds - float(la.get("delay") or 0) - 0.5
+            stagger = float(la.get("stagger") or max(0.3, avail / max(1, len(items))))
+            for i in range(len(items)):
+                out.append(Layer("pop-small-in", at0 + i * stagger + 0.1, -14.0 + soft))
+        elif kind == "counter":
+            length = min(max(dur, 0.6), end - at0 - 0.2)
+            if length > 0.3:
+                out.append(Layer("time-stopwatch", at0, -16.0 + soft, end=at0 + length))
+                out.append(Layer("tone-ding-mid", at0 + length, -13.0 + soft))
+        elif kind == "chart":
+            out.append(Layer("zip-in-soft", at0 + 0.3, -15.0 + soft))
+        elif kind == "card":
+            hit = CARD_SOUND.get(str(la.get("skin") or ""))
+            if hit:
+                out.append(Layer(hit[0], at0 + 0.05, hit[1] + soft))
+        elif kind == "sticker" and stickers < 2:
+            stickers += 1
+            out.append(Layer("pop-small-in", at0 + 0.12, -16.0 + soft))
+        elif kind == "wordwall":
+            every = float(la.get("interval") or 0.22)
+            style = str(la.get("style") or "slam")
+            word = "impact-light-firm" if style == "slam" else "pop-small-in"
+            n = min(len(str(la.get("text") or "").split()), 6)
+            for i in range(n):
+                out.append(Layer(word, at0 + i * max(every, 0.18), -16.0 + soft))
+        elif kind == "character":
+            for act in la.get("actions") or []:
+                at = start + float(act.get("at") or 0)
+                if act.get("action") == "type":
+                    out.append(Layer("typing", at, -14.0 + soft, end=min(end - 0.1, at + 1.5)))
+                elif act.get("action") in ("jump", "spin"):
+                    out.append(Layer("swish-soft", at + 0.1, -16.0 + soft))
+    # Keep it clean: in time order, inside the scene, never two hits on top of each other,
+    # and only the first few (one sound per idea, not per pixel).
+    out = sorted((lay for lay in out if start <= lay.start < end - 0.05), key=lambda x: x.start)
+    kept: list[Layer] = []
+    for lay in out:
+        if lay.end is None and kept and lay.start - kept[-1].start < _MIN_GAP:
+            continue
+        kept.append(lay)
+    return kept[:_MAX_PER_SCENE] if len(kept) > _MAX_PER_SCENE else kept
+
+
+def score_design(d: Design, doc: dict[str, Any], total: float) -> Design:
+    """The first mix's design, re-scored to the art director's scenes (see above)."""
+
+    if d.mode == "silent":
+        return d
+    scenes = list(doc.get("scenes") or [])
+    starts: list[float] = []
+    t = 0.0
+    for sc in scenes:
+        starts.append(t)
+        t += float(sc.get("seconds") or 0)
+    spans = [(s, s + float(sc.get("seconds") or 0)) for s, sc in zip(starts, scenes, strict=True)]
+    layers: list[Layer] = []
+    for lay in d.layers:
+        if lay.word in EDIT_WORDS:
+            continue
+        if lay.word in AIR_WORDS and lay.start <= 0.01 and (lay.end or 0) >= total - 0.05:
+            continue  # the reel-long air chosen before the worlds were known
+        # A scene sound whose picture isn't on screen is heard further off.
+        for (s, e), sc in zip(spans, scenes, strict=True):
+            if s <= lay.start + 0.13 < e and not _shows_picture(sc):
+                lay = replace(lay, gain_db=lay.gain_db - 7.0)
+                break
+        layers.append(lay)
+    why = [w for w in d.why if not w.startswith(("Each text bubble", "Typing sounds", "A page"))]
+    worlds: list[str] = []
+    events = 0
+    for i, (sc, (s, e)) in enumerate(zip(scenes, spans, strict=True)):
+        if i and sc.get("transition") in TRANSITION_SOUND:
+            word, gain = TRANSITION_SOUND[sc["transition"]]
+            layers.append(Layer(word, max(0.0, s - 0.12), gain))
+            events += 1
+        bg = sc.get("background") or {}
+        air = WORLD_AIR.get(str(bg.get("world") or "")) if bg.get("kind") == "world" else None
+        for atm in sc.get("atmosphere") or []:
+            air = air or ATMOSPHERE_AIR.get(str(atm.get("kind") or ""))
+        if air:
+            word, gain = air
+            gain += 0.0 if d.mode == "asmr" else -4.0
+            # Beds lead their scene by a hair and run under the next transition.
+            layers.append(
+                Layer(
+                    word,
+                    max(0.0, s - 0.12),
+                    gain,
+                    end=min(total, e + 0.3),
+                    fade_in=0.35,
+                    fade_out=0.45,
+                    air=True,
+                )
+            )
+            worlds.append(f"{bg.get('world') or 'scene'}: {WORDS[word].label}")
+        if any(
+            a.get("kind") in ("confetti", "sparks", "stars", "hearts")
+            for a in sc.get("atmosphere") or []
+        ):
+            layers.append(Layer("shimmer-short-soft", s + 0.15, -18.0))
+        scene_events = _scene_events(sc, s, d.mode)
+        events += len(scene_events)
+        layers += scene_events
+    why.append(
+        f"Scored to the design: {events} sounds land on what appears on screen "
+        "(transitions, words arriving, messages, lists, counters)."
+    )
+    if worlds:
+        why.append("Each drawn world has its own air: " + "; ".join(dict.fromkeys(worlds)) + ".")
+    return replace(d, layers=layers, why=why)

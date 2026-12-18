@@ -262,3 +262,54 @@ def test_hits_on_stills_land_on_the_cut_in():
     )
     clinks = [lay for lay in d.layers if lay.word == "clink"]
     assert clinks and abs(clinks[0].start - 1.5) < 1e-6
+
+
+def test_designed_reels_are_scored_to_their_own_scenes():
+    d = director.Design(
+        mode="asmr",
+        layers=[
+            director.Layer("sizzle", 0.0, 0.0, end=2.0),
+            director.Layer("message in", 0.5, -9.0),  # the classic edit's ping: not on screen
+            director.Layer("wind", 0.0, -7.0, end=4.0),  # reel-long air picked before worlds
+        ],
+        why=["Heard on screen: hook: sizzle."],
+    )
+    doc = {
+        "scenes": [
+            {
+                "seconds": 2.0,
+                "background": {"kind": "media", "media": 0},
+                "layers": [
+                    {
+                        "kind": "text",
+                        "text": "hot pan",
+                        "effect": "slam",
+                        "delay": 0.2,
+                        "duration": 0.5,
+                    }
+                ],
+                "transition": "cut",
+            },
+            {
+                "seconds": 2.0,
+                "background": {"kind": "world", "world": "cafe"},
+                "layers": [
+                    {
+                        "kind": "chat",
+                        "delay": 0.0,
+                        "duration": 0.5,
+                        "messages": [{"from": "them", "text": "hi"}, {"from": "me", "text": "yo"}],
+                    },
+                ],
+                "transition": "whip",
+            },
+        ]
+    }
+    scored = director.score_design(d, doc, 4.0)
+    words = [(lay.word, round(lay.start, 2)) for lay in scored.layers]
+    assert ("message in", 0.5) not in words and not any(w == "wind" for w, _ in words)
+    assert ("impact-medium-firm", 0.6) in words  # the slam lands
+    assert ("whoosh-fast-medium", 1.88) in words  # the whip into scene 2
+    assert any(w == "crowd" for w, _ in words)  # the cafe murmurs
+    assert ("message in", 2.03) in words and any(w == "message out" for w, _ in words)
+    assert any("Scored to the design" in w for w in scored.why)
