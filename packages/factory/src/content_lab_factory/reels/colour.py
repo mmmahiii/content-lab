@@ -197,9 +197,9 @@ _SOLID_PLATES = {
     "tape",
     "sticker",
     "card",
-    "outline-box",
-    "stamp-frame",
 }
+# A highlight only paints the lower part of each line: the words also sit on the background.
+_PARTIAL_PLATES = {"highlight"}
 
 
 def backdrop(bg: dict[str, Any]) -> list[str] | None:
@@ -353,8 +353,9 @@ def _fix_text(la: dict[str, Any], backs: list[str] | None, palette: list[str]) -
     if k == "text" and plate in ("speech", "thought", "shout"):
         return  # comic bubbles are always light with dark lettering
     if k == "text" and plate in _SOLID_PLATES:
-        pc = la.get("plate_color") or surface
-        colour, score = best_on([pc], palette, la.get("color"))
+        pc = la["plate_color"] = la.get("plate_color") or surface
+        under = [pc] + (backs or []) if plate in _PARTIAL_PLATES else [pc]
+        colour, score = best_on(under, palette, la.get("color"))
         if score < 4.5:
             # Nothing in the theme reads on that plate: use the theme's own pairing.
             la["plate_color"], colour = (
@@ -370,6 +371,7 @@ def _fix_text(la: dict[str, Any], backs: list[str] | None, palette: list[str]) -
         la.pop("stroke_width", None)
         _fix_emphasis(la, [la["plate_color"]], palette)
         return
+    # Border-only plates (outline-box, stamp-frame) leave the words on the background.
     if backs is None:
         _fix_emphasis(la, None, palette)
         return  # footage: scrim, stroke and shadow handle it

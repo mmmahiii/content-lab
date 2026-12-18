@@ -137,3 +137,14 @@ def test_rooms_keep_wall_decor_out_from_behind_words() -> None:
     assert len(clear) == 1
     x, y, w, h = clear[0]
     assert (x, y, w) == (80, 240, 900) and h > 90
+
+
+def test_plate_without_colour_and_border_plates() -> None:
+    palette = colour.theme_palette(next(iter(colour.THEMES)))
+    bg, ink = palette[0], palette[2]
+    boxed = {"kind": "text", "text": "hi", "plate": "box", "color": ink}
+    colour._fix_text(boxed, [bg], palette)
+    assert boxed["plate_color"]
+    framed = {"kind": "text", "text": "hi", "plate": "outline-box", "color": ink}
+    colour._fix_text(framed, [bg], palette)
+    assert colour.ratio(framed["color"], bg) >= 4.5
