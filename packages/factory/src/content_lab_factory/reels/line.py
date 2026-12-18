@@ -31,7 +31,8 @@ from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.eyes import EyesStore
 from content_lab_factory.pilot.pages import MIX, page_niche
-from content_lab_factory.providers.images import ImageProviderError
+from content_lab_factory.providers import gemini
+from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels import qa
 from content_lab_factory.reels import sound as director
@@ -237,9 +238,28 @@ class ReelLine:
                 self._pool.submit(self._run_safely, reel_id)
         return ids
 
+    def _retry_later(self, reel_id: str) -> None:
+        # Leave the single assembly worker free for the rest of the batch.
+        # On restart resume_interrupted picks up the persisted queued row.
+        timer = threading.Timer(60, self._pool.submit, args=(self._retry_if_waiting, reel_id))
+        timer.daemon = True
+        timer.start()
+
+    def _retry_if_waiting(self, reel_id: str) -> None:
+        row = self.get(reel_id)
+        if row and row["status"] == "queued" and row["error"] == gemini.RETRY_MESSAGE:
+            self._run_safely(reel_id)
+
     def _run_safely(self, reel_id: str) -> None:
+        token = gemini.retry_notice.set(lambda message: self._set(reel_id, error=message))
         try:
             self.make(reel_id)
+        except ImageBusy:
+            self._set(
+                reel_id, status="queued", error=gemini.RETRY_MESSAGE, cost_gbp=self._spent(reel_id)
+            )
+            self.db.log_event(reel_id, "queued", {"reason": gemini.RETRY_MESSAGE})
+            self._retry_later(reel_id)
         except SpendBlocked as exc:
             self._set(reel_id, status="failed", error=str(exc), cost_gbp=self._spent(reel_id))
             self.db.log_event(reel_id, "failed", {"error": str(exc), "reason": exc.reason})
@@ -256,6 +276,8 @@ class ReelLine:
             self.db.log_event(
                 reel_id, "failed", {"error": str(exc), "trace": traceback.format_exc()[-1500:]}
             )
+        finally:
+            gemini.retry_notice.reset(token)
 
     def wait_idle(self) -> None:
         self._pool.submit(lambda: None).result()
@@ -277,9 +299,15 @@ class ReelLine:
         if world:
             page = self.db.one("SELECT * FROM pages WHERE id = ?", (world,)) or page
 
-        self._set(reel_id, status="planning")
+        self._set(reel_id, status="planning", error=None)
         ctx = self._context(template, page, reel_id)
-        plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
+        if reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]:
+            # A picture retry should not buy a second script.
+            saved = dict(reel["plan"])
+            source = saved.pop("source")
+            plan = ReelPlan.model_validate(saved)
+        else:
+            plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
         plan, findings = police(plan, template, ctx)
         self._set(reel_id, plan=plan.model_dump() | {"source": source})
         if any(f.severity == "blocker" for f in findings):
@@ -479,9 +507,10 @@ class ReelLine:
                 for value in asset["tags"].get("setting", []):
                     settings[value] = settings.get(value, 0) + 1
         own = (self.get(reel_id) or {}).get("page_id")
+        # A queued retry already has a script. Keep its hook reserved.
         recent = self.db.all(
             "SELECT plan FROM reels WHERE (page_id IS ? OR page_id IS ?) AND id != ?"
-            " AND status NOT IN ('queued','planning') ORDER BY created_at DESC LIMIT 40",
+            " AND plan != '{}' ORDER BY created_at DESC LIMIT 40",
             (page["id"] if page else None, own, reel_id),
         )
         bank_hooks = [
@@ -607,6 +636,8 @@ class ReelLine:
                 seed=reel_id,
                 any_match=slot.kind in ANY_MATCH_KINDS,
             )
+            if isinstance(exc, ImageBusy) and not fallback.asset_id:
+                fallback.flags.append("gemini_busy")
             fallback.reason = f"could not make a new one ({exc}); {fallback.reason}"
             return fallback
         new_images[0] += 1
@@ -663,6 +694,7 @@ class ReelLine:
             if clip is not None:
                 return clip
 
+        scene_busy = False
         if route == "scene_still":
             scene_slot = Slot(
                 role="scene",
@@ -750,6 +782,7 @@ class ReelLine:
                     self._transform(template, res.transform),
                     source_asset=res.asset_id,
                 )
+            scene_busy = "gemini_busy" in res.flags
             route = "composite" if cast_ids else "background_only"
 
         bg = self._resolve_or_make(
@@ -769,6 +802,8 @@ class ReelLine:
         )
         decisions.append(bg.as_dict())
         if not bg.asset_id:
+            if scene_busy or "gemini_busy" in bg.flags:
+                raise ImageBusy(gemini.RETRY_MESSAGE)
             why = self._why_no_new_pictures(reel_id) or bg.reason
             raise ReelError(f"no place available for the {planned.role} beat: {why}")
         used.append(

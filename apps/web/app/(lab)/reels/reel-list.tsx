@@ -51,7 +51,7 @@ export function ReelCard({ reel }: { reel: ReelSummary }) {
               ) : (
                 <AlertTriangle className="h-6 w-6" />
               )}
-              {busy ? REEL_STATUS_LABELS[reel.status] : (reel.error ?? 'No video')}
+              {reel.error ?? (busy ? REEL_STATUS_LABELS[reel.status] : 'No video')}
             </div>
           )}
           <div className="absolute left-2 top-2 rounded-full bg-ink/80 backdrop-blur">

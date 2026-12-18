@@ -219,8 +219,8 @@ export function ReelDetailView({ id }: { id: string }) {
       {busy ? (
         <Notice tone="accent">
           <span className="inline-flex items-center gap-2">
-            <Loader2 className="h-4 w-4 animate-spin" /> {REEL_STATUS_LABELS[data.status]}… this
-            page updates by itself.
+            <Loader2 className="h-4 w-4 animate-spin" />{' '}
+            {data.error ?? REEL_STATUS_LABELS[data.status]}… this page updates by itself.
           </span>
         </Notice>
       ) : null}
