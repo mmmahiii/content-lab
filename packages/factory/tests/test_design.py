@@ -169,3 +169,55 @@ def test_designed_render_failure_falls_back_to_classic(factory, monkeypatch):
     record = reel["recipe"]["design"]
     assert record["rendered"] is False
     assert record["designer"] == "built-in"
+
+
+def _one_scene(lines, layers):
+    spec = [{"beat": 0, "seconds": 4.0, "lines": lines, "media": 0}]
+    raw = {"scenes": [{"beat": 0, "background": {"kind": "solid"}, "layers": layers}]}
+    return art.police_design(raw, spec, media_count=0)
+
+
+def test_dropped_word_is_caught_and_restored_lines_do_not_stack() -> None:
+    design, notes = _one_scene(
+        ["you should never share your password", "not even with your mum"],
+        [{"kind": "text", "text": "you should share your password", "y": 300}],
+    )
+    texts = [la for la in design["scenes"][0]["layers"] if la["kind"] == "text"]
+    restored = [
+        la
+        for la in texts
+        if la["text"] in ("you should never share your password", "not even with your mum")
+    ]
+    assert len(restored) == 2
+    a, b = sorted(restored, key=lambda la: la["y"])
+    assert a["y"] + a["max_h"] <= b["y"]
+    assert len(notes) == 2
+
+
+def test_every_part_of_a_split_hook_shows_on_frame_one() -> None:
+    design, _ = _one_scene(
+        ["the blueberries in avengers"],
+        [
+            {"kind": "text", "text": "the blueberries", "y": 300, "delay": 0.4},
+            {"kind": "text", "text": "in avengers", "y": 600, "delay": 1.5},
+        ],
+    )
+    assert all(la["delay"] == 0 for la in design["scenes"][0]["layers"])
+
+
+def test_hook_in_a_chat_shows_on_frame_one() -> None:
+    design, _ = _one_scene(
+        ["why is everyone angry about robin"],
+        [
+            {
+                "kind": "chat",
+                "skin": "whatsapp",
+                "y": 400,
+                "messages": [
+                    {"from": "them", "text": "why is everyone angry about robin", "at": 1.2}
+                ],
+            }
+        ],
+    )
+    chat = design["scenes"][0]["layers"][0]
+    assert chat["messages"][0]["at"] <= 0

@@ -1010,7 +1010,44 @@ def sanitize_svg(markup: str) -> str | None:
 
 
 def _words(text: str) -> list[str]:
-    return [w for w in re.sub(r"[^\w\s']", " ", text.lower()).split() if w]
+    text = text.lower().replace("\u2019", "'")
+    text = re.sub(r"(?<=\d),(?=\d)", "", text)  # 5,343 reads as 5343, like a counter shows it
+    text = re.sub(r"(\d)([a-z])", r"\1 \2", text)  # 200c / 200°c read the same
+    return [w for w in re.sub(r"[^\w\s']", " ", text).split() if w]
+
+
+_FILLER = {"the", "a", "an", "in", "on", "of", "to", "and", "it", "is", "at", "for", "so"}
+_MUST = {
+    "no",
+    "not",
+    "never",
+    "don't",
+    "dont",
+    "can't",
+    "cant",
+    "won't",
+    "wont",
+    "isn't",
+    "wasn't",
+    "weren't",
+    "didn't",
+    "doesn't",
+    "nobody",
+    "nothing",
+    "none",
+    "without",
+}
+
+
+def _line_shown(line: list[str], shown: set[str]) -> bool:
+    """A line is on screen when its negations and numbers all are, and nearly all its other
+    words. Designs may reorder ("F" badge beside the name) or drop filler; they may not
+    drop a "never" or change a number."""
+
+    if any(w not in shown for w in line if w in _MUST or w.isdigit()):
+        return False
+    content = [w for w in line if w not in _FILLER]
+    return not content or sum(w in shown for w in content) / len(content) >= 0.75
 
 
 def police_design(
@@ -1122,7 +1159,7 @@ def _police_scene(
     _keep_script(layers, spec, index, palette, bg_out, notes)
     _no_collisions(layers, seconds)
     if index == 0:
-        _hook_visible(layers)
+        _hook_visible(layers, spec["lines"][0] if spec["lines"] else "")
     busy = bg_out["kind"] in ("media", "split", "world", "pattern")
     for layer in layers:
         if layer["kind"] == "text" and busy:
@@ -1377,37 +1414,36 @@ def _keep_script(
         if len(extra) > 3:
             notes.append(f"scene {index}: removed text not in the script ({' '.join(extra[:6])})")
             layers.remove(layer)
-    shown = {w for layer in layers for w in _layer_words(layer)}
-    for line in spec["lines"]:
-        lw = _words(line)
-        if lw and sum(w in shown for w in lw) / len(lw) < 0.7:
-            notes.append(f"scene {index}: put back a script line the design left out")
-            busy = bg["kind"] != "gradient" and bg["kind"] != "solid"
-            layers.append(
-                {
-                    "kind": "text",
-                    "text": line,
-                    "x": 90,
-                    # A caption strip low on the frame: designs are usually top-heavy,
-                    # and anything above it is shrunk clear of it.
-                    "y": SAFE["bottom"] - 330,
-                    "w": 840,
-                    "max_h": 300,
-                    "font": next(
-                        (la["font"] for la in layers if la.get("kind") == "text"), "archivo-black"
-                    ),
-                    "size": 72,
-                    "color": palette[0] if busy else palette[-1],
-                    "plate": "box" if busy else "none",
-                    "plate_color": palette[-1],
-                    "align": "center",
-                    "effect": "settle" if index == 0 else "rise",
-                    "delay": 0 if index == 0 else 0.2,
-                    "duration": 0.5,
-                    "idle": "none",
-                }
-            )
-            shown |= set(lw)
+    shown = {w for la in layers for w in _layer_words(la)}
+    missing = [
+        line for line in spec["lines"] if (lw := _words(line)) and not _line_shown(lw, shown)
+    ]
+    busy = bg["kind"] not in ("gradient", "solid")
+    font = next((la["font"] for la in layers if la.get("kind") == "text"), "archivo-black")
+    for k, line in enumerate(missing):
+        notes.append(f"scene {index}: put back a script line the design left out")
+        layers.append(
+            {
+                "kind": "text",
+                "text": line,
+                "x": 90,
+                # Caption strips stacked low on the frame: designs are usually top-heavy,
+                # and anything above them is shrunk clear.
+                "y": SAFE["bottom"] - 300 * (len(missing) - k) - 30,
+                "w": 840,
+                "max_h": 270,
+                "font": font,
+                "size": 72,
+                "color": palette[0] if busy else palette[-1],
+                "plate": "box" if busy else "none",
+                "plate_color": palette[-1],
+                "align": "center",
+                "effect": "settle" if index == 0 else "rise",
+                "delay": 0 if index == 0 else round(0.2 + 0.4 * k, 2),
+                "duration": 0.5,
+                "idle": "none",
+            }
+        )
 
 
 BLOCKERS = ("text", "counter", "chat", "note", "list", "media")
@@ -1446,15 +1482,30 @@ def _no_collisions(layers: list[dict[str, Any]], seconds: float) -> None:
             a["max_h"] = round(max(60.0, min(a["max_h"], gap)), 1)
 
 
-def _hook_visible(layers: list[dict[str, Any]]) -> None:
-    for layer in layers:
+def _hook_visible(layers: list[dict[str, Any]], hook: str) -> None:
+    """Every layer that carries part of the hook is on screen from frame 1."""
+
+    hook_words = set(_words(hook))
+    carriers = [
+        la
+        for la in layers
+        if la["kind"] in ("text", "chat", "note", "list") and hook_words & set(_layer_words(la))
+    ]
+    if not carriers:
+        carriers = [la for la in layers if la["kind"] == "text"][:1]
+    for layer in carriers:
+        layer["delay"] = 0
+        layer.pop("until", None)
+        layer.pop("exit", None)
         if layer["kind"] == "text":
-            layer["delay"] = 0
             if layer.get("effect") not in VISIBLE_AT_ZERO:
                 layer["effect"] = "settle"
-            layer.pop("until", None)
-            layer.pop("exit", None)
-            return
+        elif layer["kind"] == "chat":
+            for m in layer["messages"]:
+                if hook_words & set(_words(m["text"])):
+                    m["at"] = min(float(m.get("at", 0) or 0), 0.0)
+        elif layer.get("effect") not in VISIBLE_AT_ZERO:
+            layer["effect"] = "none"
 
 
 def _readable(layer: dict[str, Any], palette: list[str]) -> None:
