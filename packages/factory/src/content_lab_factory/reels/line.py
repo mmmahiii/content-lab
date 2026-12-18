@@ -35,7 +35,7 @@ from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels import qa
 from content_lab_factory.reels import sound as director
-from content_lab_factory.reels.clips import ClipSource, search_words
+from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
 from content_lab_factory.reels.framing import frame_cuts
 from content_lab_factory.reels.planner import Finding, PlanContext, ReelPlan, plan_reel, police
 from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
@@ -303,13 +303,30 @@ class ReelLine:
         new_images = [0]
         visuals: list[BeatVisual] = []
         chosen: list[str] = []
-        for planned, spec in zip(plan.beats, template.beats, strict=True):
-            if spec.shot.picture != "new" and visuals:
+        from content_lab_factory.studio.formats import template_kind
+
+        music_style = director.choose_style(template, plan.music_mood, reel_id)
+        beat = beat_seconds(music_style)
+        kind = ctx.brief.get("kind") or template_kind(self.db, template_row)
+        stock = kind == "real" and bool(self._clips().stock_sources())
+        _, beat_counts = self._timing(plan, template, beat)
+        for planned, spec, count in zip(plan.beats, template.beats, beat_counts, strict=True):
+            if not stock and spec.shot.picture != "new" and visuals:
                 same = visuals[-1] if spec.shot.picture == "previous" else visuals[0]
                 visuals.append(same.shared(spec.shot.picture))
                 continue
-            visual = self._visual(planned, spec, template, ctx, page, reel_id, chosen, new_images)
-            if visual.clip is None and visual.source_asset:
+            visual = self._visual(
+                planned,
+                spec,
+                template,
+                ctx,
+                page,
+                reel_id,
+                chosen,
+                new_images,
+                stock_seconds=count * beat if stock else 0,
+            )
+            if not stock and visual.clip is None and visual.source_asset:
                 self._animate(visual, planned, template, page, reel_id)
             visuals.append(visual)
             chosen += [u["asset_id"] for u in visual.used]
@@ -317,8 +334,6 @@ class ReelLine:
         hook_asset = self._hook_asset(plan, page, reel_id)
         with tempfile.TemporaryDirectory(prefix="reel-") as tmp:
             work = Path(tmp)
-            music_style = director.choose_style(template, plan.music_mood, reel_id)
-            beat = beat_seconds(music_style)
             heard = self._hear(plan, visuals, reel_id, work)
             for visual, (words, _how) in zip(visuals, heard, strict=True):
                 if visual.clip is None:
@@ -632,6 +647,8 @@ class ReelLine:
         reel_id: str,
         chosen: list[str],
         new_images: list[int],
+        *,
+        stock_seconds: float = 0,
     ) -> BeatVisual:
         page_id = page["id"] if page else None
         shot = planned.shot
@@ -658,8 +675,17 @@ class ReelLine:
         route = spec.shot.route
         avoid = [*chosen]
         # Video first: a real clip beats any still, and a bank or stock clip costs nothing.
-        if route == "scene_still" or template.faceless:
-            clip = self._clip_visual(planned, template, tags, description, page_id, reel_id, avoid)
+        if stock_seconds or route == "scene_still" or template.faceless:
+            clip = self._clip_visual(
+                planned,
+                template,
+                tags,
+                description,
+                page_id,
+                reel_id,
+                avoid,
+                stock_seconds=stock_seconds,
+            )
             if clip is not None:
                 return clip
 
@@ -892,6 +918,8 @@ class ReelLine:
         page_id: str | None,
         reel_id: str,
         chosen: list[str],
+        *,
+        stock_seconds: float = 0,
     ) -> BeatVisual | None:
         """A real video clip for the beat, when the bank or stock footage has one."""
 
@@ -905,8 +933,20 @@ class ReelLine:
             page_id=page_id,
             avoid_ids=chosen,
         )
-        choice = clips.from_bank(slot, chosen=chosen, seed=reel_id)
-        if choice is None and template.faceless:
+        if stock_seconds:
+            caption = " ".join(c.text for c in planned.cuts if c.text) or planned.text
+            choice = clips.from_stock(
+                query=stock_query(caption, shot.action, shot.dish) or search_words(shot.setting),
+                description=f"On screen: {caption}\nShot: {description}",
+                tags=tags,
+                page_id=page_id,
+                reel_id=reel_id,
+                seconds=stock_seconds,
+                chosen=chosen,
+            )
+        else:
+            choice = clips.from_bank(slot, chosen=chosen, seed=reel_id)
+        if not stock_seconds and choice is None and template.faceless:
             query = search_words(getattr(shot, "dish", ""), shot.action)
             choice = clips.from_stock(
                 query=query,
@@ -1112,19 +1152,9 @@ class ReelLine:
         return out, {"asset_id": res.asset_id, "section": section, "decision": res.as_dict()}
 
     # ---- the edit ------------------------------------------------------------------------
-    def _edit(
-        self,
-        plan: ReelPlan,
-        template: TemplateSpec,
-        visuals: list[BeatVisual],
-        *,
-        beat: float,
-        reel_id: str,
-        work: Path,
-        heard: list[list[str]] | None = None,
-    ) -> tuple[list[Cut], list[Caption], list[list[dict[str, Any]]]]:
-        """Beats -> cuts on the music's beat grid, each framed and moved; text -> captions."""
-
+    @staticmethod
+    def _timing(plan: ReelPlan, template: TemplateSpec, beat: float) -> tuple[list[int], list[int]]:
+        """Use the same reading time and cut boundaries for stock selection and playback."""
         # 1. Durations: every cut is a whole number of beats, at least one.
         counts = [max(len(p.cuts), 1) for p in plan.beats]
         # Never shorter than the words on screen take to read (about 4 words a second).
@@ -1148,6 +1178,22 @@ class ReelLine:
             i = max(range(len(beats_per)), key=lambda k: beats_per[k] - floors[k])
             beats_per[i] -= 1
             total_beats -= 1
+        return counts, beats_per
+
+    def _edit(
+        self,
+        plan: ReelPlan,
+        template: TemplateSpec,
+        visuals: list[BeatVisual],
+        *,
+        beat: float,
+        reel_id: str,
+        work: Path,
+        heard: list[list[str]] | None = None,
+    ) -> tuple[list[Cut], list[Caption], list[list[dict[str, Any]]]]:
+        """Beats -> cuts on the music's beat grid, each framed and moved; text -> captions."""
+
+        counts, beats_per = self._timing(plan, template, beat)
         # 2. Framings: one look per picture for all its cuts (remembered on the asset).
         wanted: dict[int, list[tuple[str, str]]] = {}
         for planned, visual in zip(plan.beats, visuals, strict=True):

@@ -297,3 +297,99 @@ def test_pixabay_stock_when_pexels_has_no_key(factory, tmp_path, monkeypatch):
     searches = sum("pixabay.com/api" in c for c in calls)
     src.from_stock(query="garlic chopping", description="d", tags={}, page_id=None, reel_id="r2")
     assert sum("pixabay.com/api" in c for c in calls) == searches
+
+
+def test_real_stock_caches_files_and_filters_repeats_and_rights(factory, tmp_path, monkeypatch):
+    raw = _clip(tmp_path / "stock.mp4")
+    src = factory.line._clips()
+    src.env = {"PIXABAY_API_KEY": "fake", "PEXELS_API_KEY": "fake"}
+    assert src.stock_sources() == ["pixabay", "pexels"]
+    downloads = []
+
+    def video(source, number, tags):
+        return dict(
+            id=number,
+            source=source,
+            source_name=source.capitalize(),
+            url="",
+            image="",
+            file=f"https://example.com/{source}/{number}",
+            duration=3,
+            user="",
+            user_url="",
+            tags=tags,
+        )
+
+    def search(source, query):
+        if source == "pixabay":
+            return [
+                video(source, 3, "forest"),
+                video(source, 1, "chop"),
+                video(source, 2, "garlic knife"),
+            ]
+        return [video(source, 2, "garlic")]
+
+    def download(req, timeout):
+        downloads.append(req.full_url)
+        return io.BytesIO(raw.read_bytes())
+
+    monkeypatch.setattr(src, "_search", search)
+    monkeypatch.setattr(clips_mod.urllib.request, "urlopen", download)
+
+    def choose(q, **kw):
+        return src.from_stock(
+            query=q, description="chop garlic with knife", tags={}, page_id=None, reel_id="r", **kw
+        )
+
+    first = choose("garlic chopping", seconds=2.5)
+    assert downloads == ["https://example.com/pixabay/2"]
+    assert choose("garlic", seconds=1).asset_id == first.asset_id
+    assert len(downloads) == 1
+    assert choose("garlic", seconds=4) is None
+    assert choose("garlic", chosen=[first.asset_id]).asset_id != first.asset_id
+    factory.bank.record_usage(
+        asset_id=first.asset_id, reel_id="earlier", page_id=None, role="clip", decision="create"
+    )
+    second = choose("garlic")
+    assert second.asset_id != first.asset_id
+    assert downloads[-1].endswith("/pixabay/1")
+    factory.bank.update(second.asset_id, rights={"licence": "credit required"})
+    backup = choose("garlic")
+    assert factory.bank.require(backup.asset_id)["rights"]["source"] == "Pexels"
+    assert len(downloads) == 3
+
+
+def test_real_kind_searches_even_shared_beats_and_cuts_to_length(factory, tmp_path, monkeypatch):
+    from content_lab_factory.reels import line
+    from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+
+    clip = _clip(tmp_path / "real.mp4")
+    monkeypatch.setitem(factory.config.env, "PIXABAY_API_KEY", "fake")
+    searches = []
+
+    def stock(self, **kw):
+        searches.append(kw)
+        a = self.bank.create(kind="clip", title=kw["query"], file=clip)
+        return ClipChoice(clip, a["id"], "clip")
+
+    def render(cuts, track, video, **kw):
+        assert all(c.video == clip for c in cuts)
+        video.write_bytes(b"movie")
+
+    monkeypatch.setattr(ClipSource, "from_stock", stock)
+    monkeypatch.setattr(line, "render_reel", render)
+    monkeypatch.setattr(line.qa, "check_media", lambda *a, **kw: ([], {}))
+    monkeypatch.setattr(factory.line, "_soundtrack", lambda *a, **kw: (None, {}))
+    spec = SOFT_LUXURY_POV.model_copy(deep=True)
+    spec.beats[1].shot.picture = "previous"
+    t = factory.templates.create(name="real", spec=spec)
+    [rid] = factory.line.queue(template_id=t["id"], brief={"kind": "real"}, run=False)
+    reel = factory.line.make(rid)
+    assert reel["status"] == "ready", reel["error"]
+    assert len(searches) == len(spec.beats)
+    for i, (q, beat) in enumerate(zip(searches, reel["recipe"]["beats"], strict=True)):
+        assert len(q["chosen"]) == i and q["query"]
+        cuts = beat["cuts"]
+        assert all(c["text"] in q["description"] for c in cuts)
+        assert abs(sum(c["seconds"] for c in cuts) - q["seconds"]) < 0.01
+        assert cuts[0]["clip_start"] == 0
