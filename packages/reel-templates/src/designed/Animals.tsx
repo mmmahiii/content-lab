@@ -70,8 +70,8 @@ function Quad({ p, c, accent, dog }: { p: P; c: string; accent: string; dog: boo
   const lie = p.lie;
   const sit = p.sit * (1 - lie);
   const legLen = 86 * (1 - 0.75 * lie);
-  const bodyY = 170 + 60 * lie + 20 * sit;
-  const tilt = -22 * sit;
+  const bodyY = 170 + 60 * lie + 80 * sit;
+  const tilt = -28 * sit;
   const blink = p.eyes;
   return (
     <g>
@@ -90,8 +90,8 @@ function Quad({ p, c, accent, dog }: { p: P; c: string; accent: string; dog: boo
       </g>
       <g transform={`rotate(${tilt} 110 ${bodyY + 30})`}>
         {/* back legs */}
-        <Leg x={122} y={bodyY + 14} len={legLen} a={p.legB} c={c} w={dog ? 26 : 22} />
-        <Leg x={140} y={bodyY + 14} len={legLen} a={-p.legB} c={c} w={dog ? 26 : 22} />
+        <Leg x={122} y={bodyY + 14} len={legLen * (1 - 0.55 * sit)} a={p.legB - 60 * sit} c={c} w={dog ? 26 : 22} />
+        <Leg x={140} y={bodyY + 14} len={legLen * (1 - 0.55 * sit)} a={-p.legB - 60 * sit} c={c} w={dog ? 26 : 22} />
         {/* front legs */}
         <Leg x={240} y={bodyY + 14} len={legLen + 20 * sit} a={p.legA + 22 * sit} c={c} w={dog ? 26 : 22} />
         <Leg x={258} y={bodyY + 14} len={legLen + 20 * sit} a={-p.legA + 22 * sit} c={c} w={dog ? 26 : 22} />
@@ -100,7 +100,7 @@ function Quad({ p, c, accent, dog }: { p: P; c: string; accent: string; dog: boo
         <ellipse cx={170} cy={bodyY - 14} rx={40} ry={22} fill={accent} opacity={0.9} />
       </g>
       {/* head */}
-      <g transform={`translate(0 ${-26 * sit}) rotate(${p.head} 285 ${bodyY - 60})`}>
+      <g transform={`translate(${-30 * sit} ${-74 * sit}) rotate(${p.head} 285 ${bodyY - 60})`}>
         {dog ? (
           <>
             <ellipse cx={330} cy={bodyY - 50} rx={44} ry={30} fill={c} stroke={INK} strokeWidth={8} />
