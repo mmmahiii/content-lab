@@ -384,6 +384,8 @@ export interface Background {
   /** world (code-drawn animated scene): city | waves | stars | mountains | sunburst | blobs | synthwave |
    * tunnel | bokeh | road | rain-window | clouds | forest | desert | underwater | space | liquid | geometric | fire | snowfield */
   world?: string;
+  /** Boxes [x, y, w, h] where words sit: a drawn place leaves its wall decor (windows, clocks, signs, boards) out of them. */
+  keep_clear?: number[][];
   media?: number;
   /** split: second media for split screens */
   media2?: number;

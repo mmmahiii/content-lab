@@ -218,7 +218,7 @@ export const BackgroundView: React.FC<{ bg: Background; media: Media; base: stri
     }
     case 'world': {
       const World = WORLDS[bg.world ?? 'blobs'] ?? WORLDS.blobs!;
-      inner = <World t={t} c={colors} seed={seed} speed={speed} />;
+      inner = <World t={t} c={colors} seed={seed} speed={speed} keep={bg.keep_clear} />;
       break;
     }
     case 'pattern':
