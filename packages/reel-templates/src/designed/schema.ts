@@ -274,7 +274,28 @@ export interface CharacterLayer extends Motion {
   shadow?: boolean;
 }
 
-export type Layer = TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer;
+export interface WordWallLayer extends Motion {
+  kind: 'wordwall';
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  max_h?: number;
+  font?: string;
+  case?: 'upper' | 'lower';
+  /** Row colours, cycled. */
+  colors?: string[];
+  /** Rows drawn as outlines only. */
+  outline_rows?: number[];
+  shadow?: string;
+  row_chars?: number;
+  max_size?: number;
+  /** Seconds between rows landing. */
+  interval?: number;
+  style?: 'slam' | 'slide' | 'drop';
+}
+
+export type Layer = WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer;
 
 export interface Background {
   /** media | gradient | solid | pattern | world | split | grid */

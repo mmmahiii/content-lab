@@ -5,7 +5,7 @@ import { combine, enter, exit, idle, lifecycle, rng, toStyle, UNIT_OF, type Look
 import type { Effect, TextLayer } from './schema';
 
 let ctx: CanvasRenderingContext2D | null = null;
-function measure(text: string, font: string, tracking: number, size: number): number {
+export function measure(text: string, font: string, tracking: number, size: number): number {
   if (typeof document === 'undefined') return text.length * size * 0.55;
   ctx ??= document.createElement('canvas').getContext('2d');
   if (!ctx) return text.length * size * 0.55;

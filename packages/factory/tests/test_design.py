@@ -313,3 +313,14 @@ def test_grid_collage_background_is_policed() -> None:
     from content_lab_factory.render.designed import scenes_using_media
 
     assert scenes_using_media(design) == {0, 1, 2}
+
+
+def test_wordwall_counts_as_script_and_shows_hook() -> None:
+    design, notes = _one_scene(
+        ["nobody is coming to save you"],
+        [{"kind": "wordwall", "text": "nobody is coming to save you", "y": 100, "delay": 1.0}],
+    )
+    wall = design["scenes"][0]["layers"][0]
+    assert wall["kind"] == "wordwall" and wall["delay"] == 0
+    assert wall["y"] >= art.SAFE["top"]
+    assert not notes

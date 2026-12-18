@@ -1,3 +1,4 @@
+import { WordWallView } from './WordWall';
 import { CharacterView } from './Character';
 /** The designed reel composition: renders an art director's scene document frame by frame. */
 import React, { useEffect, useState } from 'react';
@@ -151,6 +152,8 @@ const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: num
       return <ListView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
     case 'counter':
       return <CounterView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
+    case 'wordwall':
+      return <WordWallView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
     case 'character':
       return <CharacterView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
     case 'media':

@@ -475,7 +475,7 @@ class DAction(BaseModel):
 class DLayer(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     kind: str = Field(
-        description="text | shape | svg | chat | note | list | counter | media | character"
+        description="text | shape | svg | chat | note | list | counter | media | character | wordwall"
     )
     x: float = 90
     y: float = 400
@@ -557,6 +557,11 @@ class DLayer(BaseModel):
     prop: str | None = None
     outfit: str | None = None
     build: str | None = None
+    # wordwall
+    colors: list[str] | None = None
+    outline_rows: list[int] | None = None
+    interval: float | None = None
+    style: str | None = None
 
 
 class DBackground(BaseModel):
@@ -695,6 +700,11 @@ def _catalogue() -> str:
             f"TEXTURE (whole reel): {', '.join(TEXTURES)}",
             f"FURNITURE (whole reel): {', '.join(FURNITURE)}",
             "COUNTER layer: from_number, to_number, prefix, suffix, label, font, size.",
+            (
+                "WORDWALL layer (kinetic poster type: the line becomes full-width rows that "
+                "slam in one by one): text, y, font, colors (row colours, cycled), "
+                "outline_rows (row indexes drawn as outlines), interval, style slam/slide/drop."
+            ),
             (
                 "CHARACTER layer (a drawn, fully animated person; w~380-460, h~760-860, feet at "
                 "y+h): actions = [{at, action, expression}] choreographing the scene; ACTIONS: "
@@ -1531,6 +1541,30 @@ def _police_layer(
         )
         _motion(raw, out, seconds, "pop")
         return out
+    if kind == "wordwall":
+        text = " ".join(str(raw.get("text") or "").split())
+        if not text:
+            return None
+        out.update(
+            text=text[:120],
+            x=SAFE["left"],
+            y=min(max(y, SAFE["top"]), 900),
+            w=SAFE["right"] - SAFE["left"],
+        )
+        out["max_h"] = round(
+            min(_num(raw.get("max_h", 1100), 200, 1200, 1100), SAFE["bottom"] - out["y"]), 1
+        )
+        out["font"] = raw.get("font") if raw.get("font") in FONT_IDS else "anton"
+        out["case"] = "lower" if raw.get("case") == "lower" else "upper"
+        cols = [c for c in (_colour(c) for c in raw.get("colors") or []) if c][:4]
+        out["colors"] = cols or [palette[-1], palette[2 % len(palette)]]
+        rows = [int(r) for r in raw.get("outline_rows") or [] if isinstance(r, int)][:6]
+        if rows:
+            out["outline_rows"] = rows
+        out["interval"] = _num(raw.get("interval", 0.22), 0.08, 1.0, 0.22)
+        out["style"] = _pick(raw.get("style"), ["slam", "slide", "drop"], "slam")
+        _motion(raw, out, seconds, "none")
+        return out
     if kind == "character":
         out.update(
             x=x,
@@ -1583,7 +1617,7 @@ def _police_layer(
 
 
 def _layer_words(layer: dict[str, Any]) -> list[str]:
-    if layer["kind"] == "text":
+    if layer["kind"] in ("text", "wordwall"):
         return _words(layer["text"])
     if layer["kind"] == "chat":
         return [w for m in layer["messages"] for w in _words(m["text"])]
@@ -1658,7 +1692,7 @@ def _keep_script(
         )
 
 
-BLOCKERS = ("text", "counter", "chat", "note", "list", "media", "character")
+BLOCKERS = ("text", "counter", "chat", "note", "list", "media", "character", "wordwall")
 
 
 def _no_collisions(layers: list[dict[str, Any]], seconds: float) -> None:
@@ -1701,7 +1735,8 @@ def _hook_visible(layers: list[dict[str, Any]], hook: str) -> None:
     carriers = [
         la
         for la in layers
-        if la["kind"] in ("text", "chat", "note", "list") and hook_words & set(_layer_words(la))
+        if la["kind"] in ("text", "chat", "note", "list", "wordwall")
+        and hook_words & set(_layer_words(la))
     ]
     if not carriers:
         carriers = [la for la in layers if la["kind"] == "text"][:1]
