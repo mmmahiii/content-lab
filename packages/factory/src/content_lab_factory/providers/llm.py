@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.spend import SpendGuard, llm_cost_usd
@@ -93,19 +93,18 @@ class ClaudeWriter:
         if not self.enabled:
             raise WriterUnavailable("no Claude key configured")
         # One model for the whole call: a switch in Settings mid-call can't send a
-        # dearer request against a cheaper reservation. A caller may name a cheaper one.
+        # dearer request against a cheaper reservation. The script and its editor can use different models.
         model = model or self.model
+        estimated_usd = llm_cost_usd(
+            model,
+            input_tokens=estimate_input_tokens + 1600 * len(images),
+            output_tokens=max_tokens if self.spend.is_reel(subject) else max_tokens // 2,
+        )
         reservation = self.spend.authorize(
             provider="anthropic",
             model=model,
             purpose=purpose,
-            estimate_gbp=self.estimate_gbp(
-                model=model,
-                input_tokens=estimate_input_tokens + 1600 * len(images),
-                # For a reel, reserve the most the call can cost, so the per-reel
-                # limit can never be passed.
-                output_tokens=max_tokens if self.spend.is_reel(subject) else max_tokens // 2,
-            ),
+            estimate_gbp=self.spend.to_gbp(estimated_usd),
             subject=subject,
         )
         content: list[dict[str, Any]] = [_image_block(p) for p in images[:20]]
@@ -126,6 +125,19 @@ class ClaudeWriter:
                     else {}
                 ),
             )
+        except ValidationError:
+            # The SDK can fail parsing a truncated response before returning usage.
+            # It still ran the model. Keep the reserved amount against the reel.
+            self.spend.record(
+                provider="anthropic",
+                model=model,
+                purpose=purpose,
+                cost_usd=estimated_usd,
+                subject=subject,
+                status="failed",
+                reservation=reservation,
+            )
+            raise WriterUnavailable("Claude returned an incomplete answer") from None
         except BaseException as exc:
             if not isinstance(exc, anthropic.AnthropicError):
                 self.spend.release(reservation)

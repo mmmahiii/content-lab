@@ -1,0 +1,193 @@
+"""The writing gate, with no real provider calls or media purchases."""
+
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.reels.cooking import COOKING_LIBRARY
+from content_lab_factory.reels.planner import (
+    PlanContext,
+    ReelPlan,
+    draft_plan,
+    plan_prompt,
+    plan_reel,
+    police,
+)
+from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+from content_lab_factory.reels.writing import ScriptReview, review_prompt
+from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.studio.formats import demo_templates
+
+GOOD = ScriptReview(
+    makes_sense=2, hook_clear=2, beats_follow=2, payoff=2, voice=2, problem="", unsure_facts=[]
+)
+WEAK = GOOD.model_copy(update={"payoff": 0, "problem": "The question is never answered"})
+SPEC = SOFT_LUXURY_POV
+
+
+def fake_writer(*outputs, model="claude-haiku-5-5"):
+    return SimpleNamespace(model=model, enabled=True, structured=Mock(side_effect=outputs))
+
+
+def test_rewrite_is_bounded_scored_and_uses_the_same_budget():
+    ctx = PlanContext()
+    first = draft_plan(SPEC, ctx)
+    second = draft_plan(SPEC, PlanContext(seed="another"))
+    writer = fake_writer(first, WEAK, second, GOOD)
+    plan, _ = plan_reel(SPEC, ctx, writer=writer, subject="REEL_test")
+    calls = [c.kwargs for c in writer.structured.call_args_list]
+    assert [c["purpose"] for c in calls] == [
+        "plan_reel",
+        "review_script",
+        "rewrite_script",
+        "review_script",
+    ]
+    assert calls[0]["model"] == "claude-sonnet-5-5"
+    assert all(c["model"] == writer.model == "claude-haiku-5-5" for c in calls[1:])
+    assert all(c["subject"] == "REEL_test" for c in calls)
+    assert WEAK.problem in calls[2]["prompt"]
+    assert plan.review == GOOD and plan.story == second.story
+    assert "review" not in ReelPlan.model_json_schema()["properties"]
+    assert ReelPlan.model_validate(plan.model_dump()).review == GOOD
+
+
+@pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-opus-5-5", "gpt-6-luna"])
+def test_explicit_writer_is_respected(model):
+    ctx = PlanContext()
+    writer = fake_writer(draft_plan(SPEC, ctx), GOOD, model=model)
+    plan_reel(SPEC, ctx, writer=writer)
+    assert writer.structured.call_args_list[0].kwargs["model"] == model
+    assert writer.structured.call_args.kwargs["model"] == (
+        "claude-haiku-5-5" if model.startswith("claude") else model
+    )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        WEAK,
+        GOOD.model_copy(update={"unsure_facts": ["unconfirmed debut"]}),
+        WriterUnavailable("offline"),
+        SpendBlocked("limit", reason="reel_cap"),
+    ],
+)
+def test_unapproved_script_stops_before_visuals(factory, monkeypatch, failure):
+    plan = draft_plan(SPEC, PlanContext())
+    writer = fake_writer(
+        plan, WEAK, plan.model_copy(deep=True), WEAK, plan.model_copy(deep=True), failure
+    )
+    monkeypatch.setattr(factory.line, "writer", writer)
+    make = Mock(side_effect=AssertionError("bought an image"))
+    monkeypatch.setattr(factory.maker, "make", make)
+    t = factory.templates.create(name="Review", spec=SPEC)
+    [rid] = factory.line.queue(template_id=t["id"], run=False)
+    row = factory.line.make(rid)
+    assert row["status"] == "failed" and row["package_dir"] is None
+    assert any(f["check"] == "script" for f in row["qa"]["findings"])
+    assert writer.structured.call_count == 6
+    make.assert_not_called()
+
+
+def test_uncertain_claim_and_missing_citation_cannot_pass_as_trivia():
+    template = dict(demo_templates())["Did you know (serif facts, comics)"]
+    ctx = PlanContext(page={"handle": "@dcfan.lore"})
+    draft = draft_plan(template, ctx)
+    draft.unsure_facts = ["maybe issue 30"]
+    _, findings = police(draft, template, ctx)
+    assert any(f.check == "facts" and f.severity == "blocker" for f in findings)
+    draft.unsure_facts = []
+    draft.fact_checks = []
+    writer = fake_writer(draft, draft, draft)
+    result, _ = plan_reel(template, ctx, writer=writer)
+    assert "primary work" in result.review.problem
+    assert not result.review.passed
+
+
+def test_critic_sees_real_cut_text_and_reused_picture():
+    _, template = COOKING_LIBRARY[0]
+    ctx = PlanContext()
+    plan = draft_plan(template, ctx)
+    plan.beats[1].shot.action = "a tray beside the oven"
+    plan.beats[2].shot.action = "fictional new shot"
+    plan.beats[2].cuts[0].text = "stop here and flip them"
+    clean, _ = police(plan, template, ctx)
+    prompt = review_prompt(clean, template, ctx)
+    assert "stop here and flip them" in prompt
+    assert prompt.count("a tray beside the oven") == 2
+    assert "fictional new shot" not in prompt
+
+
+def test_page_rules_apply_even_to_generic_templates_and_learned_shapes():
+    template = dict(demo_templates())["Animated explainer (any page)"]
+    ctx = PlanContext(
+        page={"handle": "@faceless.kitchen"},
+        brief={"kind": "animation", "topic": "tacos", "angle": "Secret hook: crispy shells"},
+    )
+    prompt = plan_prompt(template, ctx)
+    assert "measured quantities" in prompt and "oven °C" in prompt and "Animation." in prompt
+    assert "Secret hook:" not in prompt and "crispy shells" in prompt
+    ctx.page = {"handle": "@marvelfan.lore"}
+    assert "No invented trivia" in plan_prompt(template, ctx)
+    ctx.page = {"handle": "@visionary.frames"}
+    assert "visible obstacle" in plan_prompt(template, ctx)
+
+
+def test_no_key_cannot_turn_a_template_direction_into_a_script():
+    template = dict(demo_templates())["Myth vs fact (comics)"]
+    ctx = PlanContext(brief={"topic": "an unverified rumour"})
+    draft, _ = plan_reel(template, ctx, writer=None)
+    _, flags = police(draft, template, ctx)
+    assert not draft.review.passed and any(f.severity == "blocker" for f in flags)
+    assert not any(
+        b.text_hint and b.text_hint == x.text
+        for b, x in zip(template.beats, draft.beats, strict=True)
+    )
+
+
+def test_truncated_review_keeps_estimate_and_releases_reservation(factory):
+    writer = factory.writer.claude
+    writer.enabled = True
+    writer._client = Mock()
+    writer._client.beta.messages.parse.side_effect = lambda **kw: ScriptReview.model_validate_json(
+        "{"
+    )
+    with pytest.raises(WriterUnavailable):
+        writer.structured(
+            purpose="review_script",
+            system="review",
+            prompt="test",
+            output=ScriptReview,
+            max_tokens=2400,
+            estimate_input_tokens=4000,
+            subject="REEL_test",
+        )
+    assert factory.spend.reserved_gbp() == 0
+    assert factory.spend.spent_on("REEL_test") == pytest.approx(
+        writer.estimate_gbp(input_tokens=4000, output_tokens=2400), abs=1e-6
+    )
+
+
+def test_no_review_budget_does_not_approve_an_unchecked_paid_script(factory):
+    writer = factory.writer.claude
+    writer.enabled = True
+    writer._client = Mock()
+    writer._client.beta.messages.parse.return_value = SimpleNamespace(
+        parsed_output=draft_plan(SPEC, PlanContext()),
+        model="claude-sonnet-5-5",
+        usage=SimpleNamespace(input_tokens=8000, output_tokens=5600),
+    )
+    factory.spend.set_reel_cap(0.057)
+    plan, _ = plan_reel(SPEC, PlanContext(), writer=writer, subject="REEL_limit")
+    assert writer._client.beta.messages.parse.call_count == 1
+    assert not plan.review.passed
+    assert "unavailable" in plan.review.problem
+    assert 0 < factory.spend.spent_on("REEL_limit") <= 0.057
+    assert factory.spend.reserved_gbp() == 0
+
+
+def test_script_gate_never_falls_back_when_paused():
+    writer = fake_writer(SpendBlocked("paused", reason="paused"))
+    with pytest.raises(SpendBlocked, match="paused"):
+        plan_reel(SPEC, PlanContext(), writer=writer, subject="REEL_test")

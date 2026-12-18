@@ -2,21 +2,21 @@
 
 Claude writes the plan when a key is set; otherwise a built-in drafter fills the template
 from its hints and the hook bank. Either way :func:`police` checks and repairs the plan with
-fixed rules before anything is rendered or paid for.
+fixed rules before any visual work. The script and its review are metered.
 """
 
 from __future__ import annotations
 
-import hashlib
-import random
 import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
+from content_lab_factory.reels import writing
 from content_lab_factory.reels.spec import TemplateSpec
 from content_lab_factory.sounds import WORDS as _SOUND_WORDS
 from content_lab_factory.spend import SpendBlocked
@@ -81,6 +81,24 @@ class ReelPlan(BaseModel):
             "turn, and why the ending pays off the hook."
         ),
     )
+    payoff: str = Field(default="", description="The specific answer viewers get on screen")
+    logic: list[str] = Field(
+        default_factory=list,
+        description="One short reason per beat, in order, explaining how it advances this answer",
+    )
+    fact_checks: list[str] = Field(
+        default_factory=list,
+        description="Checkable claim plus primary work, issue or source for each fact. Empty for fiction",
+    )
+    unsure_facts: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Use [] by default. Only exact quotes from viewer-facing text that you cannot"
+            " substantiate. Never list omitted details, test reminders or ordinary cooking estimates."
+        ),
+    )
+    # Only the independent reviewer can fill this in. Keep it out of the writer schema.
+    review: SkipJsonSchema[writing.ScriptReview | None] = None
     concept: str = Field(description="The reel's idea in one sentence")
     hook: str = Field(description="The hook line shown first")
     beats: list[PlannedBeat]
@@ -120,40 +138,7 @@ class PlanContext:
     seed: str = ""
 
 
-SYSTEM = """You write and storyboard short vertical reels for a content factory. Code then \
-edits them from a few reusable stills: each picture is cut into several framings (wide, \
-medium, close, detail) with camera moves, so ONE picture can carry several cuts.
-
-What makes a reel good, in order:
-1. One coherent mini-story. A single situation, told in order, where every line follows from \
-the one before. A stranger must understand it on one watch, with the sound off.
-2. A hook that opens a specific question, and an ending that answers THAT question. Before \
-writing lines, decide the payoff, then write the hook that sets it up.
-3. Concrete, visual detail: objects, places, times, exact words people said. Never vague \
-feelings-words ('the little things', 'quiet love', 'care', 'noticing') in place of a detail.
-4. It must read like a real reel from the feed, typed on a phone by a 24-year-old, NOT \
-like a book. Write the way people actually caption reels:
-   - lowercase, short, punchy. fragments are fine. no full stops at the end of lines.
-   - everyday words and real speech patterns: "pov:", "the way he...", "not him...", \
-"me: / him:", "he really said", "i'm obsessed", "be so for real", "11/10", "ok but".
-   - funny or warm, a little self-aware. specific nouns (tesco, oat milk, the 79 bus).
-   - NEVER literary or poetic: no "quietly", "softly", "tender", "whisper", "somehow", \
-"in that moment", "I realised", "my heart", "the little things", no metaphors, no \
-semicolons or em dashes, no 'secrets' that don't make sense.
-   - good: "pov: he still asks if i've eaten every day at 1pm" / "him: what's wrong \
-me: nothing him: *already ordering wingstop*"
-   - bad: "he leaves the light on for me, and somehow that says everything"
-5. Text and pictures agree: each line is about what is on screen, or what just happened there. \
-Keep the number of different places small (the template says which beats share a picture).
-
-Rules you always follow:
-- Everyone shown is a fictional adult character; never a real or famous person.
-- No fake engagement bait, impersonation, deception or hate. Promotion only if the page says so, \
-and then disclosed.
-- On-screen text is short and natural; no hashtags or emojis in it (they cannot render).
-- Never use filler like "in today's video", "let's dive in", "smash that like".
-- Never reuse or lightly reword a recent hook.
-- Prefer places that already exist in the asset bank, so nothing is paid for twice."""
+SYSTEM = writing.RULES
 
 
 def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
@@ -170,8 +155,20 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         }
         for role, row in ctx.cast.items()
     }
+    # Send each direction once. Example props in action hints (e.g. burrata on
+    # a tray of wedges) and sample CTAs used to override the actual brief.
+    format_notes = {
+        "format": template.reel_type,
+        "style": template.visual_style,
+        "cast": [role.model_dump() for role in template.cast],
+        "faceless": template.faceless,
+        "avoid": template.avoid,
+        "words_per_hook": template.text.max_words_hook,
+        "words_per_line": template.text.max_words_line,
+    }
     parts = [
-        f"Template:\n{dumps(template.model_dump())}",
+        writing.writing_notes(template, ctx),
+        f"Template:\n{dumps(format_notes)}",
         f"Page DNA:\n{dumps((ctx.page or {}).get('dna') or {})}" if ctx.page else "Page: none yet",
         f"Recurring cast by role:\n{dumps(cast)}" if cast else "Cast: describe roles generically",
         "Places already in the asset bank (reuse these when they fit): "
@@ -188,28 +185,33 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
             else []
         ),
         *(_brief_lines(ctx.brief) if ctx.brief else []),
-        _beat_guide(template),
+        _beat_guide(template, use_example=not ctx.brief.get("topic")),
         (
             f"Write one reel with exactly {len(template.beats)} beats, in the template's order,"
             f" with the template's text roles. Total length"
             f" {template.min_seconds:g}-{template.max_seconds:g}s."
             f" {template.caption.variants} caption variants,"
             f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
-            " Fill `story` first. For each beat, give exactly the number of cuts listed above;"
-            " put the beat's line on its first cut and leave later cuts' text empty unless the"
+            " Fill `story`, `payoff` and `logic` before writing any captions."
+            " For each beat, give exactly the number of cuts listed above."
+            " Respect the word limit on EACH cut."
+            " Put the beat's line on its first cut and leave later cuts' text empty unless the"
             " beat really needs a second line. `text` on the beat = the beat's lines joined."
-            " Beats that share a picture keep the same setting and people, so write their"
-            " lines about that same moment."
+            " Copy the setting AND action verbatim on reused pictures. Choose a single"
+            " moment that supports all the lines over it. Never introduce a new action"
+            " in a repeated shot. If a template count conflicts with the brief, use the"
+            " spare beat for context or a verdict. Use [] for unsure_facts unless a"
+            " claim actually in your script cannot be verified."
         ),
     ]
     return "\n\n".join(parts)
 
 
-def _beat_guide(template: TemplateSpec) -> str:
+def _beat_guide(template: TemplateSpec, *, use_example: bool = True) -> str:
     lines = []
     if template.story:
         lines.append("Story shape:\n" + "\n".join(f"- {step}" for step in template.story))
-    if template.example:
+    if use_example and template.example:
         lines.append(
             "Example of the level of detail wanted (do NOT copy it, write a new story):\n"
             + template.example
@@ -223,7 +225,9 @@ def _beat_guide(template: TemplateSpec) -> str:
         }[b.shot.picture]
         rows.append(
             f"{i}. {b.role}: {b.seconds:g}s, {b.cuts} cut(s), text={b.text}, {picture};"
-            f" {b.text_hint}"
+            f" {b.text_hint}. Cameras: {', '.join(b.shot.cameras)}."
+            f" Cast roles: {', '.join(b.shot.cast_roles) or 'none'}."
+            + (f" {b.shot.setting_hint} {b.shot.action_hint}" if use_example else "")
         )
     lines.append("Beats:\n" + "\n".join(rows))
     look = template.text.look
@@ -248,8 +252,7 @@ def _brief_lines(brief: dict[str, Any]) -> list[str]:
     out = []
     if brief.get("topic"):
         out.append(
-            f"THIS REEL'S TOPIC (the person asked for it, it wins over everything except the"
-            f" template's shape): {brief['topic']}. Each reel in the batch takes a different"
+            f"THIS REEL'S TOPIC (keep the subject even when adapting template hints): {brief['topic']}. Each reel in the batch takes a different"
             " angle on it, so make this one specific and unlike the obvious take."
         )
     themes = [str(t) for t in brief.get("themes") or [] if str(t).strip()]
@@ -259,7 +262,12 @@ def _brief_lines(brief: dict[str, Any]) -> list[str]:
             " naturally, in the story or the shots): " + "; ".join(themes[:12])
         )
     if brief.get("angle"):
-        out.append(f"Angle for this reel: {brief['angle']}")
+        angle = str(brief["angle"])
+        shape = re.match(r"^([\w /-]{2,40}) hook:\s*", angle, re.I)
+        if shape:
+            out.append(f"Learned opening shape (guidance only): {shape[1]}")
+            angle = angle[shape.end() :]
+        out.append(f"Angle for this reel: {angle}")
     return out
 
 
@@ -270,244 +278,105 @@ def plan_reel(
     writer: ClaudeWriter | None,
     subject: str | None = None,
 ) -> tuple[ReelPlan, str]:
-    if writer is not None and writer.enabled:
-        try:
+    if writer is None or not writer.enabled:
+        return draft_plan(template, ctx), "built-in"
+
+    # Keep the selected provider and model stable for this script. Do not change
+    # the global writer used for page learning, vision or other queued reels.
+    writer = getattr(writer, "active", writer)
+    model = writer.model
+    script_model = "claude-sonnet-5-5" if model == "claude-haiku-5-5" else model
+    editor = "claude-haiku-5-5" if model.startswith("claude-") else model
+    brief = plan_prompt(template, ctx)
+    plan = None
+    try:
+        for attempt in range(3):
+            # At most two low-cost edits. Only the latest draft goes back to the writer.
+            prompt = brief if plan is None else brief + writing.revision_notes(plan, template, ctx)
             plan = writer.structured(
-                purpose="plan_reel",
+                purpose="rewrite_script" if attempt else "plan_reel",
                 system=SYSTEM,
-                prompt=plan_prompt(template, ctx),
+                prompt=prompt,
                 output=ReelPlan,
                 subject=subject,
-                # A reel plan is short, but the model may think first: leave room so the
-                # answer is never cut off (only the tokens used are paid for).
-                max_tokens=8000,
+                model=editor if attempt else script_model,
+                max_tokens=4000 if model.startswith("claude-opus") and not attempt else 5600,
                 effort="low",
-                estimate_input_tokens=3500,
+                estimate_input_tokens=max(8000, len(prompt.encode()) // 2 + 2500),
             )
-            return plan, "claude"
-        except WriterUnavailable:
-            pass
-        except SpendBlocked as exc:
-            if exc.reason != "reel_cap":
-                raise
-    return draft_plan(template, ctx), "built-in"
+            plan.review = None
+            plan.review = _review(plan, template, ctx, writer, editor, subject)
+            if plan.review.passed:
+                break
+        return plan, "claude"
+    except (WriterUnavailable, SpendBlocked) as exc:
+        if isinstance(exc, SpendBlocked) and exc.reason != "reel_cap":
+            raise
+        if plan is None:
+            return draft_plan(template, ctx), "built-in"
+        # A review or repair failure cannot turn the last draft into an approval.
+        if plan.review is None:
+            plan.review = writing.rejection(
+                "Script review unavailable. Try again before making pictures."
+            )
+        return plan, "claude"
+
+
+def _review(
+    plan: ReelPlan,
+    template: TemplateSpec,
+    ctx: PlanContext,
+    writer: ClaudeWriter,
+    model: str,
+    subject: str | None,
+) -> writing.ScriptReview:
+    if len(plan.beats) != len(template.beats):
+        return writing.rejection(f"Expected {len(template.beats)} beats, got {len(plan.beats)}")
+    # Review the same cleaned cut text the viewer gets. Keep the original plan
+    # so the caller's normal police pass still reports every repair and warning.
+    clean, findings = police(plan, template, ctx)
+    problems = [f.message for f in findings if f.severity == "blocker"]
+    if (
+        not plan.story.strip()
+        or not plan.payoff.strip()
+        or len(plan.logic) != len(plan.beats)
+        or not all(reason.strip() for reason in plan.logic)
+    ):
+        problems.append("Supply a story, a concrete payoff and a reason per beat")
+    if any(
+        spec.text != "none" and not beat.text
+        for beat, spec in zip(clean.beats, template.beats, strict=True)
+    ):
+        problems.append("Write the missing screen line")
+    if (
+        writing.niche(template, ctx) == "comics"
+        and re.search(r"fact|quiz|timeline|did you know|myth", template.reel_type, re.I)
+        and not any(ref.strip() for ref in plan.fact_checks)
+    ):
+        problems.append("Name the primary work for each fact")
+    if problems:
+        return writing.rejection(". ".join(problems))
+    submission = writing.review_prompt(clean, template, ctx)
+    return writer.structured(
+        purpose="review_script",
+        system=writing.CRITIC,
+        prompt=submission,
+        output=writing.ScriptReview,
+        subject=subject,
+        model=model,
+        max_tokens=2400,
+        effort="low",
+        estimate_input_tokens=max(4000, len(submission.encode()) // 2 + 1500),
+    )
 
 
 # ---- built-in drafter ------------------------------------------------------------------
 
-_SECRET_HOOKS = [
-    "He doesn't know I saw what he wrote in his notes app",
-    "Nobody knows why he always orders for me",
-    "He thinks I didn't notice what he did last Friday",
-    "The thing he does when he thinks I'm asleep",
-    "I found out why he always walks on the road side",
-    "He still doesn't know I kept the first receipt",
-]
-_BUILD_LINES = [
-    "every list was things I'd mentioned once",
-    "he remembers the small things before I say them",
-    "he booked the table I talked about in March",
-    "turns out he's been planning it for weeks",
-]
-_PAYOFF_LINES = [
-    "so this year, I'm planning his",
-    "keep the one who listens",
-    "some love is quiet like that",
-    "and that's why it's him",
-]
-_SETTINGS = [
-    ("luxury apartment, soft morning light", ["luxury apartment"]),
-    ("hotel suite with tall windows", ["hotel suite"]),
-    ("quiet candlelit restaurant", ["restaurant"]),
-    ("back seat of a black car at night", ["car interior"]),
-    ("stone balcony at golden hour", ["balcony"]),
-]
-
-# Food pages: one dish per reel, told in the page's casual voice.
-_DISHES = [
-    (
-        "chorizo gnocchi",
-        "3 ingredients. 12 mins. tastes like a £14 date night",
-        [
-            "chorizo into a cold pan till the oil goes orange",
-            "gnocchi in, don't touch it for 4 mins",
-        ],
-        "spinach on top and done. you're welcome",
-    ),
-    (
-        "egg fried rice",
-        "turning the sad stuff left in my fridge into dinner",
-        ["cold rice, 2 eggs, half an onion", "hot pan, rice in first, eggs pushed to the side"],
-        "6 mins later: egg fried rice that slaps",
-    ),
-    (
-        "tomato pasta",
-        "the £2 pasta i make when i can't be bothered",
-        ["tin of tomatoes, garlic, a lot of butter", "cook it down while the pasta boils"],
-        "pasta water in at the end. that's the secret",
-    ),
-    (
-        "chicken traybake",
-        "tuesday traybake (do not tell the flatmates)",
-        [
-            "4 chicken thighs, paprika, whatever veg is dying",
-            "200 for 35 mins, don't open the door",
-        ],
-        "honey on top at the end. they always ask",
-    ),
-]
-
 
 def draft_plan(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
-    rng = random.Random(
-        int(hashlib.sha256(f"{ctx.seed}|{template.reel_type}".encode()).hexdigest(), 16)
-    )
-    recent = {_norm(h) for h in ctx.recent_hooks}
-    if template.niche == "cooking" and not (ctx.brief and (ctx.brief.get("topic") or ctx.brief.get("angle"))):
-        return _draft_cooking(template, ctx, rng, recent)
-    if ctx.brief and template.niche != "couples":
-        # A batch brief (topic, themes, angle) wins over the stock dish list, so a batch
-        # about tacos stays about tacos even without a writer key.
-        # Pages outside couples (comics, visionary, generic text) draft from the brief,
-        # never from couples lines. The studio module ships with the UI rebuild.
-        try:
-            from content_lab_factory.studio.drafts import draft_from_brief
-        except ImportError:
-            draft_from_brief = None
-        if draft_from_brief is not None:
-            return draft_from_brief(template, ctx, ctx.brief)
-    hook_pool = [
-        h for h in [*ctx.bank_hooks, *_SECRET_HOOKS] if _norm(h) not in recent
-    ] or _SECRET_HOOKS
-    hook = rng.choice(hook_pool)
-    known = [(s, [s]) for s in ctx.known_settings] or _SETTINGS
-    beats: list[PlannedBeat] = []
-    for beat in template.beats:
-        setting, tags = rng.choice(known)
-        if beat.shot.setting_hint and not ctx.known_settings:
-            setting = f"{beat.shot.setting_hint}, {setting}"
-        if beat.text == "hook":
-            text = hook
-        elif beat.text == "line":
-            text = rng.choice(_BUILD_LINES)
-        elif beat.text in ("reveal", "cta"):
-            text = rng.choice(_PAYOFF_LINES)
-        else:
-            text = ""
-        beats.append(
-            PlannedBeat(
-                role=beat.role,
-                seconds=beat.seconds,
-                text=text,
-                cuts=default_cuts(beat.cuts, text, beat.shot.action_hint),
-                shot=PlannedShot(
-                    setting=setting,
-                    setting_tags=tags,
-                    cast_roles=list(beat.shot.cast_roles),
-                    action=beat.shot.action_hint or "a quiet candid moment",
-                    mood_tags=["soft", "warm"],
-                    camera=rng.choice(beat.shot.cameras),
-                ),
-            )
-        )
-    tag_pool = [
-        "#couplegoals",
-        "#softlife",
-        "#relationshipgoals",
-        "#couples",
-        "#quietluxury",
-        "#lovestory",
-    ]
-    if template.niche == "cooking":
-        tag_pool = ["#easyrecipes", "#dinnerideas", "#homecooking", "#cheapmeals", "#foodtok"]
-    rng.shuffle(tag_pool)
-    page_tags = list(((ctx.page or {}).get("dna") or {}).get("hashtags") or [])
-    tag_pool = list(dict.fromkeys([*page_tags, *tag_pool]))
-    cta = template.caption.cta or "save this"
-    return ReelPlan(
-        concept=f"{template.reel_type}: {hook}",
-        hook=hook,
-        beats=beats,
-        captions=[
-            f"{hook.rstrip('.…')}… {cta} 🤍",
-            *(
-                [f"Saving this for tonight. {cta}.", f"Easier than it looks. {cta}."]
-                if template.niche == "cooking"
-                else [
-                    f"The small things are the big things. {cta}.",
-                    f"Quiet love hits different. {cta}.",
-                ]
-            ),
-        ][: template.caption.variants],
-        hashtags=tag_pool[: template.caption.hashtags_max],
-        pinned_comment="Which part got you? 👀",
-        alt_text=(
-            "Hands cooking a simple dish in a home kitchen, with on-screen text."
-            if template.niche == "cooking"
-            else "A couple in a softly lit, elegant setting, with on-screen text telling a small story."
-        ),
-        cover_text=_cover_words(hook),
-        music_mood=template.sound.mood,
-        posting_note="Post in the evening when your audience is most active.",
-    )
+    from content_lab_factory.studio.drafts import draft_from_brief
 
-
-def _draft_cooking(
-    template: TemplateSpec, ctx: PlanContext, rng: random.Random, recent: set[str]
-) -> ReelPlan:
-    fresh = [d for d in _DISHES if _norm(d[1]) not in recent] or _DISHES
-    dish, hook, lines, payoff = rng.choice(fresh)
-    beats: list[PlannedBeat] = []
-    n_line = 0
-    for beat in template.beats:
-        if beat.text == "hook":
-            text = hook
-        elif beat.text == "line":
-            text = lines[n_line % len(lines)]
-            n_line += 1
-        elif beat.text in ("reveal", "cta"):
-            text = payoff
-        else:
-            text = ""
-        where = beat.shot.setting_hint or "home kitchen counter"
-        focus = beat.shot.action_hint or f"hands with the {dish}"
-        beats.append(
-            PlannedBeat(
-                role=beat.role,
-                seconds=beat.seconds,
-                text=text,
-                cuts=default_cuts(beat.cuts, text, focus),
-                shot=PlannedShot(
-                    setting=f"{where}, home kitchen, warm window light",
-                    setting_tags=["home kitchen"],
-                    dish=dish,
-                    cast_roles=[],
-                    action=f"{focus}: {dish}",
-                    mood_tags=["warm", "cosy"],
-                    camera=rng.choice(beat.shot.cameras),
-                ),
-            )
-        )
-    page_tags = list(((ctx.page or {}).get("dna") or {}).get("hashtags") or [])
-    tags = ["#easyrecipes", "#dinnerideas", "#homecooking", "#cheapmeals", "#foodtok"]
-    rng.shuffle(tags)
-    cta = template.caption.cta or "save this for later"
-    return ReelPlan(
-        concept=f"{template.reel_type}: {dish}",
-        hook=hook,
-        beats=beats,
-        captions=[
-            f"{hook} 🍳 {cta}",
-            f"saving this for tonight. {cta}",
-            f"easier than it looks. {cta}",
-        ][: template.caption.variants],
-        hashtags=list(dict.fromkeys([*page_tags, *tags]))[: template.caption.hashtags_max],
-        pinned_comment="what would you add? 👀",
-        alt_text=f"Hands making {dish} in a home kitchen, with on-screen text.",
-        cover_text=_cover_words(hook),
-        music_mood=template.sound.mood,
-        posting_note="Post around dinner time, 5-7pm.",
-    )
+    return draft_from_brief(template, ctx)
 
 
 _FRAMINGS: list[Literal["wide", "medium", "close", "detail"]] = [
@@ -559,9 +428,20 @@ def similarity(a: str, b: str) -> float:
 def police(
     plan: ReelPlan, template: TemplateSpec, ctx: PlanContext
 ) -> tuple[ReelPlan, list[Finding]]:
-    """Check and repair a plan with fixed rules. Blockers stop the reel before any spend."""
+    """Check and repair a plan. Blockers stop the reel before spending on visuals."""
 
     findings: list[Finding] = []
+    if plan.review and not plan.review.passed and not plan.unsure_facts:
+        reason = plan.review.problem or "The script did not pass the writing check"
+        if plan.review.unsure_facts:
+            reason += ". Check these claims: " + ", ".join(plan.review.unsure_facts)
+        findings.append(Finding("script", "blocker", reason))
+    if plan.unsure_facts:
+        findings.append(
+            Finding("facts", "blocker", "Check these claims: " + ", ".join(plan.unsure_facts))
+        )
+    if not plan.beats:
+        return plan, [*findings, Finding("structure", "blocker", "the script has no beats")]
     data = plan.model_dump()
     data["hook"] = _clean(data["hook"])
     beats = data["beats"]
