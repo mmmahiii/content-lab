@@ -321,7 +321,18 @@ CHAR_ACCESSORIES = ["none", "glasses", "headphones", "scarf"]
 CHAR_PROPS = ["none", "phone", "mug", "pan", "laptop", "book", "sign", "flower", "microphone"]
 SKIN_TONES = ["#8d5524", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21"]
 
-CAMERAS = ["none", "push", "pull", "drift", "shake", "tilt", "spin-slow", "bounce-beat"]
+CAMERAS = [
+    "none",
+    "push",
+    "pull",
+    "drift",
+    "shake",
+    "tilt",
+    "spin-slow",
+    "bounce-beat",
+    "punch",
+    "handheld",
+]
 TEXTURES = ["none", "grain", "halftone", "scanlines", "paper", "vhs", "dust", "risograph", "crt"]
 FURNITURE = [
     "none",
@@ -546,7 +557,12 @@ class DLayer(BaseModel):
 
 class DBackground(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: str = Field(description="media | gradient | solid | pattern | world | split")
+    kind: str = Field(description="media | gradient | solid | pattern | world | split | grid")
+    tiles: list[int] | None = Field(
+        default=None, description="grid: 2-4 media indexes, a collage that lands tile by tile"
+    )
+    gutter: float | None = None
+    radius: float | None = None
     colors: list[str] | None = None
     style: str | None = None
     angle: float | None = None
@@ -693,7 +709,9 @@ KIND_GUIDE = {
     ),
     "real": (
         "This is a REAL-LIFE VIDEO reel: the footage is the star. Mostly full-bleed media "
-        "backgrounds with clean, confident type; use frames, splits and filters for variety."
+        "backgrounds with clean, confident type; for editing range use split screens, grid "
+        "collages (background kind 'grid' with tiles), framed footage, filters, and punch / "
+        "handheld cameras on the beat."
     ),
 }
 
@@ -1219,7 +1237,9 @@ def _police_scene(
     seconds = float(spec["seconds"])
     bg = dict(sc.get("background") or {})
     kind = _pick(
-        bg.get("kind"), ["media", "gradient", "solid", "pattern", "world", "split"], "gradient"
+        bg.get("kind"),
+        ["media", "gradient", "solid", "pattern", "world", "split", "grid"],
+        "gradient",
     )
     bg_out: dict[str, Any] = {"kind": kind}
     colours = [c for c in (_colour(c) for c in bg.get("colors") or []) if c][:6]
@@ -1236,6 +1256,18 @@ def _police_scene(
                 bg_out["split"] = _pick(
                     bg.get("split"), ["vertical", "horizontal", "diagonal"], "horizontal"
                 )
+    if kind == "grid":
+        tiles = [
+            int(_num(m, 0, max(0, media_count - 1), 0))
+            for m in (bg.get("tiles") or [])[:4]
+            if isinstance(m, (int, float))
+        ]
+        if media_count == 0:
+            bg_out = {"kind": "gradient", "colors": palette[:3]}
+        else:
+            bg_out["tiles"] = tiles if len(tiles) >= 2 else [spec["media"], spec["media"]]
+            bg_out["gutter"] = _num(bg.get("gutter", 14), 0, 60, 14)
+            bg_out["radius"] = _num(bg.get("radius", 0), 0, 60, 0)
     if kind == "world":
         bg_out["world"] = _pick(bg.get("world"), WORLDS, "blobs")
     if kind == "pattern":

@@ -121,6 +121,13 @@ function sceneCamera(kind: string | undefined, t: number, seconds: number): stri
       return `perspective(1600px) rotateX(${4 - 8 * p}deg) scale(1.05)`;
     case 'spin-slow':
       return `rotate(${-1.5 + 3 * p}deg) scale(1.06)`;
+    case 'punch': {
+      // Quick punch-ins on a beat, like an edit cut to music.
+      const beat = (t % 0.8) / 0.8;
+      return `scale(${1.0 + 0.07 * Math.max(0, 1 - beat * 5)})`;
+    }
+    case 'handheld':
+      return `translate(${Math.sin(t * 1.7) * 6 + Math.sin(t * 4.3) * 3}px, ${Math.cos(t * 1.3) * 5 + Math.sin(t * 5.1) * 2}px) rotate(${Math.sin(t * 0.9) * 0.4}deg) scale(1.04)`;
     case 'bounce-beat':
       return `scale(${1 + 0.02 * Math.abs(Math.sin(t * Math.PI * 2))})`;
     default:

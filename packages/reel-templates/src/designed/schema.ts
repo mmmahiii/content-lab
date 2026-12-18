@@ -274,7 +274,7 @@ export interface CharacterLayer extends Motion {
 export type Layer = TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer;
 
 export interface Background {
-  /** media | gradient | solid | pattern | world | split */
+  /** media | gradient | solid | pattern | world | split | grid */
   kind: string;
   colors?: string[];
   /** gradient: linear | radial | conic | mesh | aurora */
@@ -289,6 +289,10 @@ export interface Background {
   /** split: second media for split screens */
   media2?: number;
   split?: 'vertical' | 'horizontal' | 'diagonal';
+  /** grid: 2-4 media indexes shown as a collage that lands tile by tile. */
+  tiles?: number[];
+  gutter?: number;
+  radius?: number;
   filter?: string;
   duo?: string[];
   move?: string;

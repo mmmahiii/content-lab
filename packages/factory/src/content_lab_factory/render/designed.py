@@ -56,6 +56,8 @@ def scenes_using_media(design: dict[str, Any]) -> set[int]:
             used.add(int(bg.get("media", 0)))
             if bg["kind"] == "split":
                 used.add(int(bg.get("media2", bg.get("media", 0))))
+        if bg["kind"] == "grid":
+            used.update(int(m) for m in bg.get("tiles") or [])
         for layer in scene["layers"]:
             if layer["kind"] == "media":
                 used.add(int(layer["media"]))

@@ -291,3 +291,25 @@ def test_light_room_gets_dark_list_text_and_missing_scene_keeps_the_look() -> No
     caption = next(la for la in second["layers"] if la["kind"] == "text")
     assert caption["y"] < 800
     assert any("previous scene" in n for n in notes)
+
+
+def test_grid_collage_background_is_policed() -> None:
+    scenes = [{"beat": 0, "seconds": 3.0, "lines": ["three meals one tray"], "media": 0}]
+    raw = {
+        "scenes": [
+            {
+                "beat": 0,
+                "background": {"kind": "grid", "tiles": [0, 1, 9, "x"], "gutter": 500},
+                "camera": "punch",
+                "layers": [{"kind": "text", "text": "three meals one tray"}],
+            }
+        ]
+    }
+    design, _ = art.police_design(raw, scenes, media_count=3)
+    bg = design["scenes"][0]["background"]
+    assert bg["kind"] == "grid" and bg["tiles"] == [0, 1, 2]
+    assert bg["gutter"] <= 60
+    assert design["scenes"][0]["camera"] == "punch"
+    from content_lab_factory.render.designed import scenes_using_media
+
+    assert scenes_using_media(design) == {0, 1, 2}

@@ -177,6 +177,45 @@ export const BackgroundView: React.FC<{ bg: Background; media: Media; base: stri
       );
       break;
     }
+    case 'grid': {
+      // A collage of footage tiles that land one after another, with a gutter between.
+      const tiles = (bg.tiles?.length ? bg.tiles : [bg.media ?? 0, bg.media2 ?? bg.media ?? 0]).slice(0, 4);
+      const g = bg.gutter ?? 14;
+      const boxes: Array<[number, number, number, number]> =
+        tiles.length <= 2
+          ? [[0, 0, 1, 0.5], [0, 0.5, 1, 0.5]]
+          : tiles.length === 3
+            ? [[0, 0, 1, 0.55], [0, 0.55, 0.5, 0.45], [0.5, 0.55, 0.5, 0.45]]
+            : [[0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]];
+      inner = (
+        <div style={{ position: 'absolute', inset: 0, background: colors[0] ?? '#111' }}>
+          {tiles.map((m, i) => {
+            const [bx, by, bw, bh] = boxes[i]!;
+            const p = clamp01((t - i * 0.18) / 0.45);
+            const k = easeOut(p);
+            return (
+              <div
+                key={i}
+                style={{
+                  position: 'absolute',
+                  left: bx * W + g / 2,
+                  top: by * H + g / 2,
+                  width: bw * W - g,
+                  height: bh * H - g,
+                  overflow: 'hidden',
+                  borderRadius: bg.radius ?? 0,
+                  opacity: k,
+                  transform: `scale(${0.86 + 0.14 * k})`,
+                }}
+              >
+                <MediaFill media={media} index={m} base={base} t={t} seconds={seconds} move={i % 2 ? 'pull' : 'push'} filter={bg.filter} duo={bg.duo} />
+              </div>
+            );
+          })}
+        </div>
+      );
+      break;
+    }
     case 'world': {
       const World = WORLDS[bg.world ?? 'blobs'] ?? WORLDS.blobs!;
       inner = <World t={t} c={colors} seed={seed} speed={speed} />;
