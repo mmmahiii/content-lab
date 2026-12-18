@@ -1550,6 +1550,22 @@ def _police_scene(
         elif layer["kind"] == "text" and busy:
             _readable(layer, palette)
     _contrast(layers, bg_out, palette)
+    if bg_out.get("world") in PLACES:
+        # Windows, pictures and shelves sit on a room's walls: a soft halo in the wall's
+        # colour keeps words readable where they cross one, and is invisible elsewhere.
+        cols = bg_out.get("colors") or []
+        wall = (
+            cols[1]
+            if bg_out["world"] in _WALL_FIRST and len(cols) > 1
+            else (cols or ["#ffffff"])[0]
+        )
+        for layer in layers:
+            plain = layer["kind"] == "text" and layer.get("plate", "none") in ("none", "underline")
+            if plain and not layer.get("stroke_width") and layer.get("shadow", "none") == "none":
+                layer["shadow"] = "glow"
+                layer["shadow_color"] = wall
+            elif layer["kind"] == "wordwall" and not layer.get("shadow"):
+                layer["shadow"] = wall
     _scrim(layers, bg_out, bg.get("scrim"))
     out = {
         "seconds": round(seconds, 3),
