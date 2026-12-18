@@ -267,6 +267,9 @@ export interface CharacterLayer extends Motion {
   accessory?: 'none' | 'glasses' | 'headphones' | 'scarf';
   /** Held in the front hand: phone, mug, pan, laptop, book, sign, flower, microphone. */
   prop?: string;
+  /** tee | hoodie | dress | suit | apron | jacket | stripes */
+  outfit?: string;
+  build?: 'slim' | 'regular' | 'broad';
   blush?: boolean;
   shadow?: boolean;
 }

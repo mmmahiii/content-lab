@@ -277,6 +277,7 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
   const bottom = layer.bottom_color ?? '#263238';
   const ink = layer.line_color ?? '#1b1b1b';
   const style = layer.hair ?? 'short';
+  const outfit = layer.outfit ?? 'tee';
   const flip = layer.facing === 'left' ? -1 : 1;
   const scale = layer.h / 820;
   const hand = <circle r={15} fill={skin} stroke={ink} strokeWidth={4} />;
@@ -303,8 +304,26 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
           {limb(26, 520, pose.legR, Math.max(0, -pose.legR) * 0.6, 128, 40, bottom, shoe, ink)}
           {/* back arm */}
           {limb(-58, 330, pose.armL, pose.foreL, 104, 32, top, hand, ink)}
-          {/* torso */}
-          <path d="M-70 320 Q-78 470 -60 540 L60 540 Q78 470 70 320 Q0 290 -70 320Z" fill={top} stroke={ink} strokeWidth={6} />
+          {/* torso, by build and outfit */}
+          <g transform={`scale(${layer.build === 'broad' ? 1.18 : layer.build === 'slim' ? 0.86 : 1} 1)`}>
+            {outfit === 'hoodie' && <path d="M-46 300 Q0 250 46 300 Q0 330 -46 300Z" fill={top} stroke={ink} strokeWidth={5} />}
+            {outfit === 'dress' ? (
+              <path d="M-62 320 Q-70 420 -58 470 L-96 640 L96 640 L58 470 Q70 420 62 320 Q0 292 -62 320Z" fill={top} stroke={ink} strokeWidth={6} />
+            ) : (
+              <path d="M-70 320 Q-78 470 -60 540 L60 540 Q78 470 70 320 Q0 290 -70 320Z" fill={top} stroke={ink} strokeWidth={6} />
+            )}
+            {outfit === 'hoodie' && <path d="M-40 450 h80 v50 h-80z" fill="none" stroke={ink} strokeWidth={4} opacity={0.5} />}
+            {outfit === 'suit' && (
+              <g>
+                <path d="M-30 304 L0 380 L30 304 L18 300 L0 340 L-18 300Z" fill="#fff" />
+                <path d="M0 340 L-12 360 L0 450 L12 360Z" fill={layer.accent ?? '#c92a2a'} stroke={ink} strokeWidth={3} />
+                <path d="M-30 304 L-6 400 M30 304 L6 400" stroke={ink} strokeWidth={5} />
+              </g>
+            )}
+            {outfit === 'apron' && <path d="M-46 360 h92 v170 h-92z M-46 360 L-60 320 M46 360 L60 320" fill="#f8f9fa" stroke={ink} strokeWidth={5} />}
+            {outfit === 'jacket' && <path d="M-6 300 V540 M-70 330 L-20 420 M70 330 L20 420" stroke={ink} strokeWidth={5} fill="none" />}
+            {outfit === 'stripes' && [0, 1, 2, 3].map((k) => <rect key={k} x={-70} y={350 + k * 46} width={140} height={14} fill="#fff" opacity={0.6} />)}
+          </g>
           {layer.accessory === 'scarf' && <path d="M-50 318 Q0 350 50 318 L46 300 Q0 324 -46 300Z" fill={layer.accent ?? '#e53935'} />}
           {/* neck + head */}
           <rect x={-16} y={278} width={32} height={44} fill={skin} />

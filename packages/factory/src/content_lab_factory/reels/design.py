@@ -318,6 +318,8 @@ CHAR_ACTIONS = [
 CHAR_HAIR = ["short", "long", "bun", "curly", "bald", "cap", "ponytail", "buzz", "afro", "bob"]
 CHAR_EXPRESSIONS = ["neutral", "happy", "sad", "surprised", "angry", "smug", "tired", "love"]
 CHAR_ACCESSORIES = ["none", "glasses", "headphones", "scarf"]
+CHAR_OUTFITS = ["tee", "hoodie", "dress", "suit", "apron", "jacket", "stripes"]
+CHAR_BUILDS = ["slim", "regular", "broad"]
 CHAR_PROPS = ["none", "phone", "mug", "pan", "laptop", "book", "sign", "flower", "microphone"]
 SKIN_TONES = ["#8d5524", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21"]
 
@@ -553,6 +555,8 @@ class DLayer(BaseModel):
     bottom_color: str | None = None
     accessory: str | None = None
     prop: str | None = None
+    outfit: str | None = None
+    build: str | None = None
 
 
 class DBackground(BaseModel):
@@ -697,7 +701,8 @@ def _catalogue() -> str:
                 f"{', '.join(CHAR_ACTIONS)}; EXPRESSIONS: {', '.join(CHAR_EXPRESSIONS)}; "
                 f"hair: {', '.join(CHAR_HAIR)}; hair_color, skin (a skin-tone colour), "
                 f"top_color, bottom_color, accessory: {', '.join(CHAR_ACCESSORIES)}; prop held: "
-                f"{', '.join(CHAR_PROPS)}; facing "
+                f"{', '.join(CHAR_PROPS)}; outfit: {', '.join(CHAR_OUTFITS)}; build: "
+                f"{', '.join(CHAR_BUILDS)}; facing "
                 "left/right. Use two characters for a conversation; walk/run travel sideways."
             ),
             "Sizes: text `size` is px (hook 90-220, lines 56-120, labels 34-50); x/y/w/h px.",
@@ -1023,6 +1028,8 @@ def procedural_design(
                         "hair_color": rng.choice(["#2b1d14", "#111111", "#8d5524", "#e0b04a"]),
                         "top_color": pal[1 + c],
                         "accessory": rng.choice(CHAR_ACCESSORIES),
+                        "outfit": rng.choice(CHAR_OUTFITS),
+                        "build": rng.choice(CHAR_BUILDS),
                         "actions": [
                             {"at": 0, "action": first, "expression": "happy"},
                             {"at": round(float(s["seconds"]) * 0.5, 2), "action": then},
@@ -1548,6 +1555,8 @@ def _police_layer(
         out["bottom_color"] = _colour(raw.get("bottom_color"), "#263238")
         out["accessory"] = _pick(raw.get("accessory"), CHAR_ACCESSORIES, "none")
         out["prop"] = _pick(raw.get("prop"), CHAR_PROPS, "none")
+        out["outfit"] = _pick(raw.get("outfit"), CHAR_OUTFITS, "tee")
+        out["build"] = _pick(raw.get("build"), CHAR_BUILDS, "regular")
         if _colour(raw.get("accent")):
             out["accent"] = _colour(raw.get("accent"))
         _motion(raw, out, seconds, "rise")
