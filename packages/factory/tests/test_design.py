@@ -144,3 +144,28 @@ def test_design_document_accepts_free_form_layers() -> None:
     )
     dumped = doc.model_dump(by_alias=True, exclude_none=True)
     assert dumped["scenes"][0]["layers"][1]["to_number"] == 5343
+
+
+def test_designed_render_failure_falls_back_to_classic(factory, monkeypatch):
+    from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+    from content_lab_factory.render import designed
+
+    spec = SOFT_LUXURY_POV.model_copy(deep=True)
+    for beat in spec.beats:
+        beat.seconds = 1.2
+    spec.min_seconds, spec.max_seconds = 3, 5
+    template = factory.templates.create(name="Fast POV", spec=spec)
+
+    monkeypatch.setattr(designed, "available", lambda: True)
+
+    def broken(*args, **kwargs):
+        raise designed.DesignedRenderError("chrome went away")
+
+    monkeypatch.setattr(designed, "render_designed", broken)
+    monkeypatch.setattr("content_lab_factory.reels.line.render_designed", broken, raising=False)
+    [reel_id] = factory.line.queue(template_id=template["id"], run=False)
+    reel = factory.line.make(reel_id)
+    assert reel["status"] == "ready", reel["error"]
+    record = reel["recipe"]["design"]
+    assert record["rendered"] is False
+    assert record["designer"] == "built-in"
