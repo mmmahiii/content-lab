@@ -30,6 +30,8 @@ def test_make_reel_end_to_end(factory):
     assert "Caption A:" in (folder / "captions.txt").read_text()
     with zipfile.ZipFile(folder / f"{reel_id}.zip") as zf:
         assert f"{reel_id}/reel.mp4" in zf.namelist()
+        assert zf.getinfo(f"{reel_id}/reel.mp4").compress_type == zipfile.ZIP_STORED
+        assert zf.read(f"{reel_id}/reel.mp4") == (folder / "reel.mp4").read_bytes()
     recipe = json.loads((folder / "recipe.json").read_text())
     assert len(recipe["beats"]) == 3
     assert all(b["parts"] for b in recipe["beats"])

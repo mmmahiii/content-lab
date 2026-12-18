@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import stat
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -32,7 +33,8 @@ def test_keys_saved_privately_and_applied_without_restart(fresh):
     assert view["keys"]["anthropic"]["set"] is False
     assert view["capabilities"]["image_maker"]["real"] is False
 
-    r = client.put("/settings/keys", json={"anthropic": f"  '{KEY_A}' ", "gemini": KEY_G})
+    with patch("os.open", wraps=os.open) as opened:
+        r = client.put("/settings/keys", json={"anthropic": f"  '{KEY_A}' ", "gemini": KEY_G})
     assert r.status_code == 200
     body = r.json()
     assert KEY_A not in r.text and KEY_G not in r.text  # never echoed back
@@ -45,7 +47,18 @@ def test_keys_saved_privately_and_applied_without_restart(fresh):
     assert body["capabilities"]["writer"]["real"] is True
     assert body["capabilities"]["image_maker"]["real"] is True
     assert fresh.maker.provider.name == "gemini"
-    assert stat.S_IMODE(fresh.keys.path.stat().st_mode) == 0o600
+    if os.name == "nt":
+        # Windows stat only exposes the read-only flag. Check the requested mode
+        # on the actual temporary file that gets renamed into place.
+        modes = [
+            call.args[2]
+            for call in opened.call_args_list
+            if str(call.args[0]).startswith(str(fresh.keys.path.parent / "keys."))
+            and str(call.args[0]).endswith(".tmp")
+        ]
+        assert modes == [0o600]
+    else:
+        assert stat.S_IMODE(fresh.keys.path.stat().st_mode) == 0o600
     assert KeyStore(fresh.config.data_dir).saved()["anthropic"] == KEY_A
 
     # A restart picks the saved keys up too.

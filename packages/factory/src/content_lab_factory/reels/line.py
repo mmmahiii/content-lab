@@ -431,6 +431,7 @@ class ReelLine:
             attempts = []
             original_cuts = cuts
             media_findings: list[Finding] = []
+            design_record: dict[str, Any] = {}
             for attempt in range(2):
                 candidate = work / "redo.mp4" if attempt else video
                 try:
@@ -440,7 +441,7 @@ class ReelLine:
                         remux(video, sound, candidate, total, self.config.ffmpeg_bin)
                     elif retry == "render":
                         # Designed first; a redo designs again from the fixed cuts and captions.
-                        design_record = self._designed(
+                        result = self._designed(
                             plan,
                             template,
                             page,
@@ -452,7 +453,15 @@ class ReelLine:
                             folder,
                             candidate,
                             mix,
+                            previous=design_record.get("render_key"),
                         )
+                        if result.get("unchanged"):
+                            # Keep the original movie, cuts and blocking findings. A second
+                            # encode of identical inputs cannot repair a failed check.
+                            design_record["skipped_identical_redo"] = True
+                            cuts = original_cuts
+                            break
+                        design_record = result
                         sound, music_record = mix.result()
                         if not design_record.get("rendered"):
                             render_reel(
@@ -1629,6 +1638,8 @@ class ReelLine:
         folder: Path,
         video: Path,
         mix: Future[tuple[Path | None, dict[str, Any]]],
+        *,
+        previous: str | None = None,
     ) -> dict[str, Any]:
         """Design this reel from scratch and render it; {} when the classic render should run.
 
@@ -1721,6 +1732,17 @@ class ReelLine:
                 handle=str((page or {}).get("handle") or ""),
             )
             sound, _ = mix.result()
+            # The same mix future serves both attempts. Compare everything the browser
+            # actually sees, including the bytes behind each referenced filename.
+            digest = hashlib.sha256(dumps(props).encode())
+            for path in sorted(plates.glob("plate-*.mp4")):
+                digest.update(path.name.encode())
+                with path.open("rb") as plate:
+                    digest.update(hashlib.file_digest(plate, "sha256").digest())
+            key = digest.hexdigest()
+            if key == previous:
+                shutil.rmtree(plates, ignore_errors=True)
+                return {"unchanged": True}
             # One browser render at a time. Other reels can plan, fetch, mix,
             # prepare plates and check their finished movies meanwhile.
             with self._browser:
@@ -1728,7 +1750,7 @@ class ReelLine:
                     props, plates, video, audio=sound, ffmpeg=self.config.ffmpeg_bin
                 )
             shutil.rmtree(plates, ignore_errors=True)
-            record.update(rendered=True, render_ms=timing.get("ms"))
+            record.update(rendered=True, render_ms=timing.get("ms"), render_key=key)
         except (DesignedRenderError, OSError, ValueError, KeyError, TypeError) as exc:
             record.update(rendered=False, why=f"fell back to the classic render: {exc}"[:600])
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
@@ -1811,7 +1833,9 @@ class ReelLine:
         ) as zf:
             for name in qa.PACKAGE_FILES:
                 if (folder / name).exists():
-                    zf.write(folder / name, f"{reel_id}/{name}")
+                    # Recompressing H.264 takes time and saves almost nothing.
+                    method = zipfile.ZIP_STORED if name == "reel.mp4" else zipfile.ZIP_DEFLATED
+                    zf.write(folder / name, f"{reel_id}/{name}", compress_type=method)
 
     def _cost(self, reel_id: str) -> float:
         return self.maker.spend.spent_on(reel_id)
