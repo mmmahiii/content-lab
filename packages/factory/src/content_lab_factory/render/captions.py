@@ -14,7 +14,6 @@ from typing import Literal
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from content_lab_factory.render.text import (
-    FONTS_DIR,
     HEIGHT,
     SAFE_BOTTOM,
     SAFE_LEFT,
@@ -22,6 +21,7 @@ from content_lab_factory.render.text import (
     SAFE_TOP,
     WIDTH,
     apply_case,
+    load_font,
     wrap,
 )
 
@@ -33,10 +33,10 @@ SIZES = {"s": 54, "m": 66, "l": 82}
 @lru_cache(maxsize=64)
 def font(kind: str, size: int) -> ImageFont.FreeTypeFont:
     if kind == "serif":
-        f = ImageFont.truetype(str(FONTS_DIR / "PlayfairDisplay-Italic.ttf"), size)
+        f = load_font("PlayfairDisplay-Italic.ttf", size)
         f.set_variation_by_name("Medium Italic")
         return f
-    f = ImageFont.truetype(str(FONTS_DIR / "Inter.ttf"), size)
+    f = load_font("Inter.ttf", size)
     f.set_variation_by_name(
         {"bold": "Bold", "medium": "Medium", "regular": "Regular"}.get(kind, "SemiBold")
     )

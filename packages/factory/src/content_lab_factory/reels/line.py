@@ -7,6 +7,7 @@ and quality checks.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -15,14 +16,15 @@ import tempfile
 import threading
 import traceback
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from content_lab_factory.assets.bank import AssetBank
 from content_lab_factory.assets.maker import AssetMaker
@@ -42,14 +44,13 @@ from content_lab_factory.reels.framing import frame_cuts
 from content_lab_factory.reels.planner import Finding, PlanContext, ReelPlan, plan_reel, police
 from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
 from content_lab_factory.reels.templates import TemplateStore
-from content_lab_factory.render.audio import fit_track
+from content_lab_factory.render.audio import fit_track, remux
 from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.compose import Layer, compose, open_rgb
 from content_lab_factory.render.designed import (
     DesignedRenderError,
     first_frame_jpeg,
     render_designed,
-    render_plates,
     scenes_using_media,
 )
 from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
@@ -62,6 +63,7 @@ from content_lab_factory.render.motion import (
     peaks,
 )
 from content_lab_factory.render.music import beat_seconds
+from content_lab_factory.render.plates import PlateCache
 from content_lab_factory.render.text import TextStyle, render_text_layer
 from content_lab_factory.sounds import SoundShelf
 from content_lab_factory.spend import SpendBlocked
@@ -78,9 +80,7 @@ REEL_STATUSES = (
     "posted",
 )
 MAX_NEW_IMAGES_PER_REEL = 6
-# A page's first few places and scenes are a one-time setup cost (the "starter set"),
-# not charged to the reel that happens to need them first. After that, every new
-# picture must fit inside the reel's own per-reel limit, or the reel reuses or stops.
+BATCH_WORKERS = 2
 STARTER_SET = 3
 # When a new one can't be made (limit reached, service down), any approved one of these is
 # taken, flagged as a weak match, rather than losing the reel.
@@ -128,6 +128,20 @@ class BeatVisual:
         )
 
 
+@dataclass
+class PictureBudget:
+    left: int
+    beats_left: int
+
+
+@dataclass
+class PictureOrder:
+    resolution: Resolution
+    style: str
+    references: list[str] = field(default_factory=list)
+    decisions: list[dict[str, Any]] = field(default_factory=list)
+
+
 class ReelLine:
     def __init__(
         self,
@@ -143,8 +157,6 @@ class ReelLine:
     ) -> None:
         self.config = config
         self.eyes = eyes
-        # Starter-set pictures bought on behalf of each reel (they count toward its job limit).
-        self._starter_spend: dict[str, float] = {}
         self.db = db
         self.bank = bank
         self.resolver = resolver
@@ -152,7 +164,12 @@ class ReelLine:
         self.writer = writer
         self.templates = templates
         self.shelf = SoundShelf(bank, resolver, ffmpeg=config.ffmpeg_bin)
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="reel-line")
+        self._pool = ThreadPoolExecutor(max_workers=BATCH_WORKERS, thread_name_prefix="reel-line")
+        self._planning = threading.Lock()
+        self._drain = threading.Lock()
+        self._browser = threading.Lock()
+        self._checking = threading.Lock()
+        self._plates = PlateCache()
         self._lock = threading.Lock()
         self._busy_tries: dict[str, int] = {}
 
@@ -253,7 +270,7 @@ class ReelLine:
     BUSY_REQUEUE_MIN = (1, 2, 5, 10, 15)
 
     def _retry_later(self, reel_id: str) -> None:
-        # Leave the single assembly worker free for the rest of the batch.
+        # Leave the assembly workers free for the rest of the batch.
         # On restart resume_interrupted picks up the persisted queued row.
         tries = self._busy_tries.get(reel_id, 0)
         self._busy_tries[reel_id] = tries + 1
@@ -303,7 +320,13 @@ class ReelLine:
                 self._busy_tries.pop(reel_id, None)
 
     def wait_idle(self) -> None:
-        self._pool.submit(lambda: None).result()
+        # One sentinel can overtake a slow job on another worker. Rendezvous
+        # on every worker before returning to the caller.
+        with self._drain:
+            barrier = threading.Barrier(BATCH_WORKERS)
+            jobs = [self._pool.submit(barrier.wait) for _ in range(BATCH_WORKERS)]
+            for job in jobs:
+                job.result()
 
     # ---- one reel ------------------------------------------------------------------------
     def make(self, reel_id: str) -> dict[str, Any]:
@@ -323,16 +346,18 @@ class ReelLine:
             page = self.db.one("SELECT * FROM pages WHERE id = ?", (world,)) or page
 
         self._set(reel_id, status="planning", error=None)
-        ctx = self._context(template, page, reel_id)
-        if reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]:
-            # A picture retry should not buy a second script.
-            saved = dict(reel["plan"])
-            source = saved.pop("source")
-            plan = ReelPlan.model_validate(saved)
-        else:
-            plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
-        plan, findings = police(plan, template, ctx)
-        self._set(reel_id, plan=plan.model_dump() | {"source": source})
+        # Reserve the script's hook before the next planner reads recent hooks.
+        with self._planning:
+            ctx = self._context(template, page, reel_id)
+            if reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]:
+                # A picture retry should not buy a second script.
+                saved = dict(reel["plan"])
+                source = saved.pop("source")
+                plan = ReelPlan.model_validate(saved)
+            else:
+                plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
+            plan, findings = police(plan, template, ctx)
+            self._set(reel_id, plan=plan.model_dump() | {"source": source})
         if any(f.severity == "blocker" for f in findings):
             self._set(
                 reel_id,
@@ -346,14 +371,11 @@ class ReelLine:
             )
             return self.require(reel_id)
 
-        self._set(reel_id, status="rendering")
+        self._set(reel_id, status="rendering", qa={})
         folder = self.config.files_dir / "reels" / reel_id
         if folder.exists():
             shutil.rmtree(folder)
         folder.mkdir(parents=True)
-        new_images = [0]
-        visuals: list[BeatVisual] = []
-        chosen: list[str] = []
         from content_lab_factory.studio.formats import template_kind
 
         music_style = director.choose_style(template, plan.music_mood, reel_id)
@@ -361,35 +383,16 @@ class ReelLine:
         kind = ctx.brief.get("kind") or template_kind(self.db, template_row)
         stock = kind == "real" and bool(self._clips().stock_sources())
         _, beat_counts = self._timing(plan, template, beat)
-        for planned, spec, count in zip(plan.beats, template.beats, beat_counts, strict=True):
-            if not stock and spec.shot.picture != "new" and visuals:
-                same = visuals[-1] if spec.shot.picture == "previous" else visuals[0]
-                visuals.append(same.shared(spec.shot.picture))
-                continue
-            visual = self._visual(
-                planned,
-                spec,
-                template,
-                ctx,
-                page,
-                reel_id,
-                chosen,
-                new_images,
-                stock_seconds=count * beat if stock else 0,
-            )
-            if not stock and visual.clip is None and visual.source_asset:
-                self._animate(visual, planned, template, page, reel_id)
-            visuals.append(visual)
-            chosen += [u["asset_id"] for u in visual.used]
-
+        visuals, chosen = self._pictures(
+            plan, template, ctx, page, reel_id, beat_counts, beat, stock
+        )
         hook_asset = self._hook_asset(plan, page, reel_id)
-        with tempfile.TemporaryDirectory(prefix="reel-") as tmp:
+        with (
+            tempfile.TemporaryDirectory(prefix="reel-") as tmp,
+            ThreadPoolExecutor(max_workers=1, thread_name_prefix="sound") as audio,
+        ):
             work = Path(tmp)
-            heard = self._hear(plan, visuals, reel_id, work)
-            for visual, (words, _how) in zip(visuals, heard, strict=True):
-                if visual.clip is None:
-                    moving = effects_for(words) or is_animated(template)
-                    visual.visual_source = "moving_still" if moving else "still"
+            hearing = audio.submit(self._hear, plan, visuals, reel_id, work)
             cuts, captions, cut_records = self._edit(
                 plan,
                 template,
@@ -397,10 +400,16 @@ class ReelLine:
                 beat=beat,
                 reel_id=reel_id,
                 work=work,
-                heard=[w for w, _h in heard],
+                hearing=hearing,
             )
+            heard = hearing.result()
+            for visual, (words, _how) in zip(visuals, heard, strict=True):
+                if visual.clip is None:
+                    moving = effects_for(words) or is_animated(template)
+                    visual.visual_source = "moving_still" if moving else "still"
             total = sum(c.duration for c in cuts)
-            sound, music_record = self._soundtrack(
+            mix = audio.submit(
+                self._soundtrack,
                 plan,
                 template,
                 page,
@@ -417,14 +426,8 @@ class ReelLine:
                 heard=heard,
             )
             video = folder / "reel.mp4"
-            recent = [
-                (row["qa"] or {}).get("frames", {}).get("signature", [])
-                for row in self.db.all(
-                    "SELECT qa FROM reels WHERE page_id IS ? AND id != ? "
-                    "AND status IN ('ready','posted','approved') ORDER BY created_at DESC LIMIT 4",
-                    (reel["page_id"], reel_id),
-                )
-            ]
+            sound: Path | None = None
+            retry = "render"
             attempts = []
             original_cuts = cuts
             media_findings: list[Finding] = []
@@ -432,31 +435,36 @@ class ReelLine:
                 candidate = work / "redo.mp4" if attempt else video
                 try:
                     track = CaptionTrack(captions)
-                    # Designed first; a redo designs again from the fixed cuts and captions.
-                    design_record = self._designed(
-                        plan,
-                        template,
-                        page,
-                        reel_id,
-                        ctx,
-                        visuals,
-                        cuts,
-                        cut_records,
-                        folder,
-                        candidate,
-                        sound,
-                    )
-                    if not design_record.get("rendered"):
-                        render_reel(
+                    if retry == "sound":
+                        assert sound is not None
+                        remux(video, sound, candidate, total, self.config.ffmpeg_bin)
+                    elif retry == "render":
+                        # Designed first; a redo designs again from the fixed cuts and captions.
+                        design_record = self._designed(
+                            plan,
+                            template,
+                            page,
+                            reel_id,
+                            ctx,
+                            visuals,
                             cuts,
-                            track,
+                            cut_records,
+                            folder,
                             candidate,
-                            audio=sound,
-                            overlays=template.edit.overlays,
-                            grain=template.grain,
-                            ffmpeg=self.config.ffmpeg_bin,
+                            mix,
                         )
-                    if attempt:
+                        sound, music_record = mix.result()
+                        if not design_record.get("rendered"):
+                            render_reel(
+                                cuts,
+                                track,
+                                candidate,
+                                audio=sound,
+                                overlays=template.edit.overlays,
+                                grain=template.grain,
+                                ffmpeg=self.config.ffmpeg_bin,
+                            )
+                    if attempt and retry != "checks":
                         shutil.copyfile(candidate, video)
                 except Exception:
                     if not attempt:
@@ -466,7 +474,7 @@ class ReelLine:
                     media_findings.append(failure)
                     attempts.append([failure.as_dict()])
                     break
-                if attempt:
+                if attempt and retry == "render":
                     for record, cut in zip(
                         (c for group in cut_records for c in group), cuts, strict=True
                     ):
@@ -476,26 +484,48 @@ class ReelLine:
                 media_findings, media_info = qa.check_media(
                     video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
                 )
-                checks, frame_report = frame_check.inspect(
-                    video,
-                    work / f"frames-{attempt}",
-                    total,
-                    track,
-                    plan,
-                    recent,
-                    self.writer,
-                    reel_id,
-                    self.config.ffmpeg_bin,
-                    budget=self.maker.spend.reel_left_gbp(reel_id)
-                    - self._starter_spend.get(reel_id, 0),
-                )
-                media_findings.extend(checks)
-                problems = [f for f in media_findings if f.severity == "blocker"]
+                # Compare with the latest completed sibling, even when both
+                # workers started before either reel had a frame signature.
+                with self._checking:
+                    recent = [
+                        (row["qa"] or {}).get("frames", {}).get("signature", [])
+                        for row in self.db.all(
+                            "SELECT qa FROM reels WHERE page_id IS ? AND id != ? "
+                            "AND (status IN ('ready','posted','approved') OR "
+                            "(status='rendering' AND json_extract(qa, '$.frames.signature') IS NOT NULL)) "
+                            "ORDER BY created_at DESC LIMIT 4",
+                            (reel["page_id"], reel_id),
+                        )
+                    ]
+                    checks, frame_report = frame_check.inspect(
+                        video,
+                        work / f"frames-{attempt}",
+                        media_info.get("video_duration") or total,
+                        track,
+                        plan,
+                        recent,
+                        self.writer,
+                        reel_id,
+                        self.config.ffmpeg_bin,
+                        video_frames=media_info.get("video_frames"),
+                        seek=retry == "checks",
+                        budget=self.maker.spend.reel_left_gbp(reel_id),
+                    )
+                    media_findings.extend(checks)
+                    problems = [f for f in media_findings if f.severity == "blocker"]
+                    if not problems and frame_report.get("signature"):
+                        self._set(reel_id, qa={"frames": frame_report})
                 attempts.append([f.as_dict() for f in problems])
                 if not problems or attempt:
                     break
-                cuts, captions = frame_check.redo(cuts, captions, plan, problems)
-                self.db.log_event(reel_id, "auto_redo", {"problems": attempts[0]})
+                issues = {f.check for f in problems}
+                if issues == {"frames"}:
+                    retry = "checks"
+                elif issues == {"sound"} and sound:
+                    retry = "sound"
+                else:
+                    cuts, captions = frame_check.redo(cuts, captions, plan, problems)
+                self.db.log_event(reel_id, "auto_redo", {"problems": attempts[0], "retry": retry})
             if not (
                 design_record.get("rendered")
                 and first_frame_jpeg(video, folder / "cover.jpg", ffmpeg=self.config.ffmpeg_bin)
@@ -663,51 +693,134 @@ class ReelLine:
         except Exception:  # noqa: BLE001 - the eyes only advise; never stop a reel
             return []
 
-    def _can_create(self, new_images: list[int], reel_id: str, slot: Slot | None = None) -> bool:
-        if new_images[0] >= MAX_NEW_IMAGES_PER_REEL:
-            return False
-        if self.maker.is_placeholder:
-            return True
-        return self._paid_by(reel_id, slot) is not None
-
-    def _starter(self, slot: Slot | None) -> bool:
-        if slot is None or slot.kind not in ("background", "scene"):
-            return False
-        have = self.bank.list(kind=slot.kind, page_id=slot.page_id, limit=STARTER_SET)
-        return len(have) < STARTER_SET
-
-    def _paid_by(self, reel_id: str, slot: Slot | None) -> str | None:
-        """Who pays for a new picture: the reel, the page's one-time starter set, or
-        nobody (it can't be made)."""
-
+    def _picture_budget(self, reel_id: str, beats: int) -> PictureBudget:
+        """Plan after script costs are known. Keep room for both frame inspections."""
         spend = self.maker.spend
-        estimate = self.maker.estimate_gbp(1)
-        if spend.would_allow(estimate, subject=reel_id):
-            return reel_id
-        # The starter set may pay for a picture the reel can't, but the job as a whole still
-        # stays inside the per-reel limit (the reel's own spend + starters bought for it).
-        starters = self._starter_spend.get(reel_id, 0.0)
-        within_job = spend.spent_on(reel_id) + starters + estimate <= spend.reel_cap_gbp + 1e-9
-        if self._starter(slot) and within_job and spend.would_allow(estimate):
-            return f"SETUP:{(slot.page_id if slot else None) or 'shared'}"
-        return None
+        price = self.maker.estimate_gbp(1)
+        count = MAX_NEW_IMAGES_PER_REEL
+        if not self.maker.is_placeholder:
+            reserve = 0.0
+            if self.writer.enabled:
+                reserve = 2 * frame_check.PASS_LIMIT
+                # Leave room for the art director when the selected model fits.
+                if self.db.get_setting("designed_reels") is not False:
+                    design = self.writer.estimate_gbp(input_tokens=5000, output_tokens=16000)
+                    if design + reserve + price <= spend.reel_left_gbp(reel_id):
+                        reserve += design
+            while count and not spend.would_allow(count * price + reserve, subject=reel_id):
+                count -= 1
+        self.db.log_event(
+            reel_id,
+            "picture_budget",
+            {"pictures": count, "beats": beats, "max_gbp": round(count * price, 6)},
+        )
+        return PictureBudget(count, beats)
 
-    def _why_no_new_pictures(self, reel_id: str) -> str:
-        spend = self.maker.spend
-        if spend.paused:
-            return "everything is paused, so no new pictures can be made"
-        if self.maker.is_placeholder:
-            return ""
-        estimate = self.maker.estimate_gbp(1)
-        if not spend.would_allow(estimate):
-            return "the monthly cap is reached, so no new pictures can be made"
-        if not spend.would_allow(estimate, subject=reel_id):
-            limit = spend.reel_cap_gbp * 100
-            return (
-                f"a new picture would take this reel over its {limit:.0f}p limit and nothing in"
-                " the bank fits, so it stopped rather than overspend"
+    def _pictures(
+        self,
+        plan: ReelPlan,
+        template: TemplateSpec,
+        ctx: PlanContext,
+        page: dict[str, Any] | None,
+        reel_id: str,
+        counts: list[int],
+        beat: float,
+        stock: bool,
+    ) -> tuple[list[BeatVisual], list[str]]:
+        # Resolve in script order so compatibility, avoid lists and shared shots
+        # keep their meaning. Only independent purchases run concurrently.
+        needed = [
+            i
+            for i, spec in enumerate(template.beats)
+            if stock or i == 0 or spec.shot.picture == "new"
+        ]
+        new_shots = sum(i == 0 or template.beats[i].shot.picture == "new" for i in needed)
+        budget = self._picture_budget(reel_id, new_shots)
+        chosen: list[str] = []
+        parts = {}
+        for i in needed:
+            part = self._visual(
+                plan.beats[i],
+                template.beats[i],
+                template,
+                ctx,
+                page,
+                reel_id,
+                chosen,
+                budget,
+                stock_seconds=counts[i] * beat if stock else 0,
+                share_on_miss=i > 0 and template.beats[i].shot.picture != "new",
             )
-        return ""
+            if part is None:  # no stock clip, use the template's planned shared shot
+                continue
+            if i == 0 or template.beats[i].shot.picture == "new":
+                budget.beats_left -= 1
+            if isinstance(part, BeatVisual):
+                chosen.extend(u["asset_id"] for u in part.used)
+            parts[i] = part
+
+        visuals: list[BeatVisual] = []
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="pictures") as pool:
+            jobs = {
+                i: pool.submit(copy_context().run, self._buy, part, reel_id)
+                for i, part in parts.items()
+                if isinstance(part, PictureOrder)
+            }
+            for i, (planned, spec) in enumerate(zip(plan.beats, template.beats, strict=True)):
+                if i not in parts:
+                    same = visuals[-1] if spec.shot.picture == "previous" else visuals[0]
+                    visuals.append(same.shared(spec.shot.picture))
+                    continue
+                visual = parts[i]
+                if isinstance(visual, PictureOrder):
+                    order = visual
+                    try:
+                        res = jobs[i].result()
+                        visual = self._still(res, spec.shot.route, template, order.decisions)
+                    except (SpendBlocked, ImageProviderError) as exc:
+                        # Retry the bank without authorizing another purchase.
+                        visual = self._visual(
+                            planned,
+                            spec,
+                            template,
+                            ctx,
+                            page,
+                            reel_id,
+                            chosen,
+                            PictureBudget(0, 0),
+                            retry=True,
+                        )
+                        assert isinstance(visual, BeatVisual)
+                        if isinstance(exc, ImageBusy) and not visual.used:
+                            raise
+                        visual.decisions.insert(0, {"decision": "none", "reason": str(exc)})
+                    chosen.extend(u["asset_id"] for u in visual.used)
+                if not stock and visual.clip is None and visual.source_asset:
+                    self._animate(visual, planned, template, page, reel_id)
+                visuals.append(visual)
+        return visuals, chosen
+
+    def _buy(self, order: PictureOrder, reel_id: str) -> Resolution:
+        res = order.resolution
+        slot = res.slot
+        # AssetMaker atomically reserves against both caps, including calls
+        # already running. References also belong to this reel's budget.
+        asset = self.maker.make(
+            kind=slot.kind,
+            description=slot.description,
+            tags=slot.tags,
+            cast_ids=list(slot.cast_ids),
+            reference_asset_ids=order.references,
+            page_id=slot.page_id,
+            style=order.style,
+            status="approved",
+            extra_flags=["unreviewed"],
+            purpose="make_asset",
+            subject=reel_id,
+        )
+        res.asset_id = asset["id"]
+        res.reason = f"made {asset['id']} and saved it to the bank for reuse"
+        return res
 
     def _resolve_or_make(
         self,
@@ -715,39 +828,26 @@ class ReelLine:
         *,
         chosen: list[str],
         reel_id: str,
-        new_images: list[int],
+        budget: PictureBudget,
         style: str,
-        references: list[str] | None = None,
+        optional: bool = False,
     ) -> Resolution:
         res = self.resolver.resolve(
             slot,
             chosen=chosen,
-            can_create=self._can_create(new_images, reel_id, slot),
+            can_create=budget.left > (budget.beats_left if optional else 0),
             seed=reel_id,
             any_match=slot.kind in ANY_MATCH_KINDS,
         )
         if res.decision != "create":
             return res
-        payer = reel_id if self.maker.is_placeholder else self._paid_by(reel_id, slot)
+        budget.left -= 1
         try:
-            asset = self.maker.make(
-                kind=slot.kind,
-                description=slot.description,
-                tags=slot.tags,
-                cast_ids=list(slot.cast_ids),
-                reference_asset_ids=references or [],
-                page_id=slot.page_id,
-                style=style,
-                status="approved",
-                extra_flags=["unreviewed"],
-                purpose="make_asset",
-                subject=payer or reel_id,
-            )
+            return self._buy(PictureOrder(res, style), reel_id)
         except (SpendBlocked, ImageProviderError) as exc:
             fallback = self.resolver.resolve(
                 slot,
                 chosen=chosen,
-                can_create=False,
                 seed=reel_id,
                 any_match=slot.kind in ANY_MATCH_KINDS,
             )
@@ -755,18 +855,26 @@ class ReelLine:
                 fallback.flags.append("gemini_busy")
             fallback.reason = f"could not make a new one ({exc}); {fallback.reason}"
             return fallback
-        new_images[0] += 1
-        if payer and payer.startswith("SETUP:"):
-            self._starter_spend[reel_id] = self._starter_spend.get(
-                reel_id, 0.0
-            ) + self.maker.estimate_gbp(1)
-        res.asset_id = asset["id"]
-        res.reason = f"made {asset['id']} and saved it to the bank for reuse" + (
-            " (part of the page's one-time starter set, not charged to this reel)"
-            if payer and payer.startswith("SETUP:")
-            else ""
+
+    def _still(
+        self, res: Resolution, route: str, template: TemplateSpec, decisions: list[dict[str, Any]]
+    ) -> BeatVisual:
+        assert res.asset_id
+        return BeatVisual(
+            open_rgb(self._path(res.asset_id)),
+            route,
+            [
+                {
+                    "asset_id": res.asset_id,
+                    "role": res.slot.role,
+                    "decision": res.decision,
+                    "transform": res.transform,
+                }
+            ],
+            [*decisions, res.as_dict()],
+            self._transform(template, res.transform),
+            source_asset=res.asset_id,
         )
-        return res
 
     def _visual(
         self,
@@ -777,10 +885,12 @@ class ReelLine:
         page: dict[str, Any] | None,
         reel_id: str,
         chosen: list[str],
-        new_images: list[int],
+        budget: PictureBudget,
         *,
         stock_seconds: float = 0,
-    ) -> BeatVisual:
+        retry: bool = False,
+        share_on_miss: bool = False,
+    ) -> BeatVisual | PictureOrder | None:
         page_id = page["id"] if page else None
         shot = planned.shot
         cast_ids = [ctx.cast[r]["id"] for r in shot.cast_roles if r in ctx.cast]
@@ -806,7 +916,7 @@ class ReelLine:
         route = spec.shot.route
         avoid = [*chosen]
         # Video first: a real clip beats any still, and a bank or stock clip costs nothing.
-        if stock_seconds or route == "scene_still" or template.faceless:
+        if not retry and (stock_seconds or route == "scene_still" or template.faceless):
             clip = self._clip_visual(
                 planned,
                 template,
@@ -819,8 +929,9 @@ class ReelLine:
             )
             if clip is not None:
                 return clip
+            if stock_seconds and share_on_miss:
+                return None
 
-        scene_busy = False
         if route == "scene_still":
             scene_slot = Slot(
                 role="scene",
@@ -834,7 +945,7 @@ class ReelLine:
             res = self.resolver.resolve(
                 scene_slot,
                 chosen=chosen,
-                can_create=self._can_create(new_images, reel_id, scene_slot),
+                can_create=budget.left > 0,
                 seed=reel_id,
                 any_match=True,
             )
@@ -851,7 +962,11 @@ class ReelLine:
                 )
                 # The place is only a reference that keeps the cast's world steady. A scene
                 # with nobody in it (a castless cartoon) skips it: no buy, no reference.
-                buy_place = self.maker.is_placeholder or self._starter(place)
+                buy_place = budget.left > budget.beats_left and (
+                    self.maker.is_placeholder
+                    or len(self.bank.list(kind="background", page_id=page_id, limit=STARTER_SET))
+                    < STARTER_SET
+                )
                 if not cast_ids:
                     bg = Resolution(place, "none", None, reason="no cast: no place reference")
                 elif buy_place:
@@ -859,7 +974,7 @@ class ReelLine:
                         place,
                         chosen=chosen,
                         reel_id=reel_id,
-                        new_images=new_images,
+                        budget=budget,
                         style=style,
                     )
                 else:
@@ -871,67 +986,58 @@ class ReelLine:
                 refs = [bg.asset_id] if bg.asset_id else []
                 if bg.asset_id:
                     decisions.append(bg.as_dict())
-                res = self._resolve_or_make(
-                    scene_slot,
-                    chosen=chosen,
-                    reel_id=reel_id,
-                    new_images=new_images,
-                    style=style,
-                    references=refs,
-                )
-                if bg.asset_id and res.asset_id:
-                    used.append(
-                        {
-                            "asset_id": bg.asset_id,
-                            "role": "scene source",
-                            "decision": bg.decision,
-                            "transform": {},
-                            "reference_only": True,
-                        }
-                    )
-            decisions.append(res.as_dict())
+                budget.left -= 1
+                return PictureOrder(res, style, refs, decisions)
             if res.asset_id:
-                used.append(
-                    {
-                        "asset_id": res.asset_id,
-                        "role": "scene",
-                        "decision": res.decision,
-                        "transform": res.transform,
-                    }
-                )
-                image = open_rgb(self._path(res.asset_id))
-                return BeatVisual(
-                    image,
-                    route,
-                    [u for u in used if not u.get("reference_only")],
-                    decisions,
-                    self._transform(template, res.transform),
-                    source_asset=res.asset_id,
-                )
-            scene_busy = "gemini_busy" in res.flags
+                return self._still(res, route, template, decisions)
+            decisions.append(res.as_dict())
             route = "composite" if cast_ids else "background_only"
 
-        bg = self._resolve_or_make(
-            Slot(
-                role="place",
-                kind="background",
-                tags=tags,
-                # A food picture is about what's happening to the food, not just the room.
-                description=description if template.faceless else shot.setting,
-                page_id=page_id,
-                avoid_ids=avoid,
-            ),
-            chosen=chosen,
-            reel_id=reel_id,
-            new_images=new_images,
-            style=style,
+        place = Slot(
+            role="place",
+            kind="background",
+            tags=tags,
+            description=description if template.faceless else shot.setting,
+            page_id=page_id,
+            avoid_ids=avoid,
         )
+        if route == "background_only":
+            bg = self.resolver.resolve(
+                place, chosen=chosen, can_create=budget.left > 0, seed=reel_id, any_match=True
+            )
+            if bg.decision == "create":
+                budget.left -= 1
+                return PictureOrder(bg, style, decisions=decisions)
+            if bg.asset_id:
+                return self._still(bg, route, template, decisions)
+        else:
+            bg = self._resolve_or_make(
+                place, chosen=chosen, reel_id=reel_id, budget=budget, style=style
+            )
         decisions.append(bg.as_dict())
         if not bg.asset_id:
-            if scene_busy or "gemini_busy" in bg.flags:
+            if "gemini_busy" in bg.flags:
                 raise ImageBusy(gemini.RETRY_MESSAGE)
-            why = self._why_no_new_pictures(reel_id) or bg.reason
-            raise ReelError(f"no place available for the {planned.role} beat: {why}")
+            # Never borrow an unapproved, wrong-cast or wrong-dish picture.
+            # A local backdrop works for both the browser and the classic editor.
+            tint = hashlib.sha256(f"{reel_id}|{planned.role}|{shot.setting}".encode()).digest()
+            light = tuple(65 + v % 56 for v in tint[:3])
+            image = ImageOps.colorize(Image.linear_gradient("L"), light, (16, 18, 24))
+            decisions.append(
+                {
+                    "decision": "draw",
+                    "role": "place",
+                    "flags": ["weak_match"],
+                    "reason": f"No suitable picture for {planned.role} within the budget. "
+                    "Drew a background locally at no cost.",
+                }
+            )
+            return BeatVisual(
+                image.resize((1080, 1920)),
+                "background_only",
+                decisions=decisions,
+                transform=self._transform(template, {}),
+            )
         used.append(
             {
                 "asset_id": bg.asset_id,
@@ -958,8 +1064,9 @@ class ReelLine:
                     ),
                     chosen=chosen,
                     reel_id=reel_id,
-                    new_images=new_images,
+                    budget=budget,
                     style=style,
+                    optional=True,
                 )
                 decisions.append(ch.as_dict())
                 if ch.asset_id:
@@ -1324,7 +1431,7 @@ class ReelLine:
         beat: float,
         reel_id: str,
         work: Path,
-        heard: list[list[str]] | None = None,
+        hearing: Future[list[tuple[list[str], str]]],
     ) -> tuple[list[Cut], list[Caption], list[list[dict[str, Any]]]]:
         """Beats -> cuts on the music's beat grid, each framed and moved; text -> captions."""
 
@@ -1358,12 +1465,17 @@ class ReelLine:
                 pairs, picture=picture, cache=cache, writer=self.writer, subject=reel_id
             )
             if fresh and visual.source_asset:
-                self.bank.update(visual.source_asset, attrs={"framing": {**cache, **fresh}})
+                # Listening and another reel may update this asset concurrently.
+                with self.db.tx():
+                    latest = self.bank.require(visual.source_asset)["attrs"].get("framing") or {}
+                    self.bank.update(visual.source_asset, attrs={"framing": {**latest, **fresh}})
             lookup = dict(zip(pairs, boxes, strict=True))
             boxes_for[key] = [lookup[p] for p in wanted.get(key, [])]
             sources[key] = source
         used_boxes: dict[int, int] = {}
         clip_pos: dict[int, float] = {}  # how far into each clip the edit has got
+        # Only the motion effects need the result of listening to the pictures.
+        heard = hearing.result()
         # 3. Cuts, cameras and transitions.
         cuts: list[Cut] = []
         records: list[list[dict[str, Any]]] = []
@@ -1413,7 +1525,7 @@ class ReelLine:
                 if visual.clip is not None:
                     camera = "push_slow" if camera != "handheld" else camera
                     clip_pos[key] = clip_start + seconds
-                words = (heard or [[]] * len(visuals))[bi] if heard else []
+                words = heard[bi][0]
                 life: list[str] = []
                 if visual.clip is None:
                     life = effects_for(words)
@@ -1513,7 +1625,7 @@ class ReelLine:
         cut_records: list[list[dict[str, Any]]],
         folder: Path,
         video: Path,
-        sound: Path | None,
+        mix: Future[tuple[Path | None, dict[str, Any]]],
     ) -> dict[str, Any]:
         """Design this reel from scratch and render it; {} when the classic render should run.
 
@@ -1593,20 +1705,25 @@ class ReelLine:
             )
             plates = folder / "plates"
             plates.mkdir(exist_ok=True)
-            media = render_plates(
+            media, reused = self._plates.render(
                 cuts_by_scene,
                 scenes_using_media(design),
                 plates,
                 ffmpeg=self.config.ffmpeg_bin,
             )
+            record["plates_reused"] = reused
             props = art.to_props(
                 design,
                 media=media,
                 handle=str((page or {}).get("handle") or ""),
             )
-            timing = render_designed(
-                props, plates, video, audio=sound, ffmpeg=self.config.ffmpeg_bin
-            )
+            sound, _ = mix.result()
+            # One browser render at a time. Other reels can plan, fetch, mix,
+            # prepare plates and check their finished movies meanwhile.
+            with self._browser:
+                timing = render_designed(
+                    props, plates, video, audio=sound, ffmpeg=self.config.ffmpeg_bin
+                )
             shutil.rmtree(plates, ignore_errors=True)
             record.update(rendered=True, render_ms=timing.get("ms"))
         except (DesignedRenderError, OSError, ValueError, KeyError, TypeError) as exc:

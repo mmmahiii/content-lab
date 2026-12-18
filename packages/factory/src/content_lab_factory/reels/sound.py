@@ -129,8 +129,8 @@ def hear(
                 out[i] = (words, "looked at")
                 aid = beats[i].get("asset_id")
                 if aid:
-                    attrs = dict(bank.require(aid)["attrs"] or {})
-                    bank.update(aid, attrs={**attrs, "hears": words})
+                    with bank.db.tx():
+                        bank.update(aid, attrs={"hears": words})
         except (WriterUnavailable, SpendBlocked):
             pass
         except Exception:  # noqa: BLE001, S110 - an odd answer falls back to the plan's words

@@ -309,9 +309,10 @@ def render_reel(
                 amount = float(cut.transform.get("grain") or grain or 0.0)
                 if amount and grains:
                     frame = blend_grain(frame, grains[frame_index % len(grains)], amount)
-                rgba = frame.convert("RGBA")
-                captions.draw(rgba, tg)
-                frame = rgba.convert("RGB")
+                if captions.items:  # Silent footage plates have no caption layers.
+                    rgba = frame.convert("RGBA")
+                    captions.draw(rgba, tg)
+                    frame = rgba.convert("RGB")
                 if i == frames - 1:
                     previous = frame
                 if frame_index == 0 and first_frame is not None:

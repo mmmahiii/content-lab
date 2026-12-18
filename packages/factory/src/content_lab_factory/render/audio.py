@@ -1,6 +1,6 @@
 """Fitting a music track from the bank to a reel: trimmed, faded and levelled.
 
-When the bank has nothing that fits, :mod:`content_lab_factory.render.music` writes one."""
+When no track fits, the reel uses sound effects alone."""
 
 from __future__ import annotations
 
@@ -53,3 +53,39 @@ def fit_track(
         timeout=180,
     )
     return out
+
+
+def remux(video: Path, sound: Path, out: Path, duration: float, ffmpeg: str) -> None:
+    """Retry the audio stage, copying the encoded picture without any quality loss."""
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(video),
+            "-i",
+            str(sound),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-ar",
+            "48000",
+            "-t",
+            f"{duration:.3f}",
+            "-movflags",
+            "+faststart",
+            str(out),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
