@@ -24,7 +24,8 @@ import { AtmosphereView } from './Worlds';
 const TRANSITION_S = 0.4;
 
 function fontsOf(props: DesignedReelProps): string[] {
-  const ids: string[] = [];
+  // Fonts the drawn places use for their own signs and menus.
+  const ids: string[] = ['caveat', 'bungee'];
   for (const s of props.scenes) {
     for (const l of s.layers) {
       if ('font' in l && l.font) ids.push(l.font);

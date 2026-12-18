@@ -226,6 +226,114 @@ function Park({ t, c, speed }: P) {
   );
 }
 
+
+function Street({ t, c, speed }: P) {
+  const sky = col(c, 0, '#141a33');
+  const car = ((t * speed * 420) % (W + 700)) - 400;
+  return (
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
+      <rect width={W} height={H} fill={sky} />
+      {[[0, 520, 300], [320, 420, 260], [600, 560, 240], [860, 460, 260]].map(([x, top, w], i) => (
+        <g key={i}>
+          <rect x={x} y={top} width={w} height={FLOOR - top} fill={col(c, 1, '#2b2f55')} opacity={0.9 - i * 0.08} />
+          {Array.from({ length: 12 }, (_, k) => (
+            <rect key={k} x={x! + 24 + (k % 3) * 80} y={top! + 40 + Math.floor(k / 3) * 110} width={44} height={60} fill="#ffd77a" opacity={(k * 7 + i) % 5 === 0 ? 0.15 : 0.75} />
+          ))}
+        </g>
+      ))}
+      {[180, 760].map((x, i) => (
+        <g key={x}>
+          <rect x={x - 8} y={1060} width={16} height={FLOOR - 1060} fill="#2a2a2a" />
+          <path d={`M${x - 8} 1060 q40 -40 80 0`} stroke="#2a2a2a" strokeWidth={14} fill="none" />
+          <circle cx={x + 72} cy={1074} r={16} fill="#fff3bf" />
+          <polygon points={`${x + 56},1080 ${x + 88},1080 ${x + 170},${FLOOR} ${x - 26},${FLOOR}`} fill="#fff3bf" opacity={0.1 + 0.03 * Math.sin(t * 7 + i)} />
+        </g>
+      ))}
+      <rect x={0} y={FLOOR} width={W} height={H - FLOOR} fill="#3a3a44" />
+      <rect x={0} y={FLOOR + 160} width={W} height={260} fill="#26262e" />
+      {Array.from({ length: 8 }, (_, i) => <rect key={i} x={(i * 160 - (t * speed * 420) % 160)} y={FLOOR + 280} width={90} height={12} fill="#e9ecef" opacity={0.6} />)}
+      <g transform={`translate(${car} ${FLOOR + 150})`}>
+        <rect x={0} y={0} width={300} height={70} rx={20} fill={col(c, 2, '#e03131')} />
+        <path d="M60 0 L100 -50 H210 L250 0Z" fill={col(c, 2, '#e03131')} />
+        <path d="M110 -40 H200 L230 0 H90Z" fill="#a5d8ff" opacity={0.7} />
+        <circle cx={70} cy={70} r={28} fill="#111" />
+        <circle cx={240} cy={70} r={28} fill="#111" />
+        <circle cx={298} cy={26} r={10} fill="#fff3bf" />
+      </g>
+    </svg>
+  );
+}
+
+function Classroom({ t, c }: P) {
+  const wall = col(c, 1, '#e6f2e6');
+  const drawn = Math.min(1, (t % 6) / 4);
+  return (
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
+      <rect width={W} height={H} fill={wall} />
+      <rect x={70} y={300} width={940} height={620} rx={10} fill="#7a5230" />
+      <rect x={90} y={320} width={900} height={580} fill={col(c, 0, '#2f4f3a')} />
+      <path d="M160 460 q120 -80 240 0 t240 0 t240 0 M180 620 h520 M180 720 h360" stroke="#f8f9fa" strokeWidth={8} fill="none" strokeLinecap="round" pathLength={1} strokeDasharray={`${drawn} 1`} opacity={0.85} />
+      <Clock x={880} y={210} t={t} ink="#333" />
+      <rect x={0} y={1180} width={W} height={18} fill="#b08968" />
+      {[120, 600].map((x) => (
+        <g key={x}>
+          <rect x={x} y={1300} width={360} height={26} rx={6} fill="#c08552" />
+          <rect x={x + 20} y={1326} width={14} height={FLOOR - 1326} fill="#6f4e37" />
+          <rect x={x + 326} y={1326} width={14} height={FLOOR - 1326} fill="#6f4e37" />
+        </g>
+      ))}
+      <rect x={0} y={FLOOR} width={W} height={H - FLOOR} fill="#c9b79c" />
+    </svg>
+  );
+}
+
+function Gym({ t, c }: P) {
+  const wall = col(c, 0, '#22262e');
+  const neon = 0.7 + 0.3 * Math.abs(Math.sin(t * 2.3));
+  return (
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
+      <rect width={W} height={H} fill={wall} />
+      <rect x={80} y={300} width={920} height={700} rx={10} fill="#9fb3c8" opacity={0.18} stroke="#adb5bd" strokeWidth={10} />
+      <text x={540} y={250} textAnchor="middle" fontFamily="cl-bungee, sans-serif" fontSize={110} fill={col(c, 2, '#ff2e63')} opacity={neon} style={{ filter: `drop-shadow(0 0 18px ${col(c, 2, '#ff2e63')})` }}>NO DAYS OFF</text>
+      {[0, 1, 2].map((k) => (
+        <g key={k} transform={`translate(${170 + k * 300} 1200)`}>
+          <rect x={-90} y={-8} width={180} height={16} fill="#adb5bd" />
+          <rect x={-110} y={-50} width={26} height={100} rx={6} fill="#343a40" />
+          <rect x={84} y={-50} width={26} height={100} rx={6} fill="#343a40" />
+        </g>
+      ))}
+      <rect x={0} y={1290} width={W} height={20} fill="#495057" />
+      <rect x={0} y={FLOOR} width={W} height={H - FLOOR} fill="#343a40" />
+      {Array.from({ length: 6 }, (_, i) => <rect key={i} x={i * 200} y={FLOOR} width={190} height={H - FLOOR} fill="#000" opacity={i % 2 ? 0.12 : 0} />)}
+    </svg>
+  );
+}
+
+function Beach({ t, c, speed }: P) {
+  const sky = col(c, 0, '#ffd8a8');
+  const sea = col(c, 1, '#4dabf7');
+  return (
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
+      <rect width={W} height={H} fill={sky} />
+      <circle cx={540} cy={760 + Math.sin(t * 0.3) * 6} r={150} fill={col(c, 3, '#ffe066')} />
+      {[0, 1].map((k) => {
+        const x = ((t * speed * 60 + k * 500) % (W + 200)) - 100;
+        return <path key={k} d={`M${x} ${420 + k * 90} q20 -20 40 0 q20 -20 40 0`} stroke="#495057" strokeWidth={6} fill="none" />;
+      })}
+      <rect x={0} y={900} width={W} height={FLOOR - 900} fill={sea} />
+      {Array.from({ length: 5 }, (_, i) => (
+        <path key={i} d={`M${-200 + ((t * 40 * speed + i * 37) % 200)} ${960 + i * 110} ${Array.from({ length: 8 }, () => 'q50 -24 100 0 t100 0').join(' ')}`} stroke="#fff" strokeWidth={6} fill="none" opacity={0.5} />
+      ))}
+      <path d={`M0 ${FLOOR - 30 + 14 * Math.sin(t * 1.2)} Q540 ${FLOOR - 70 + 14 * Math.sin(t * 1.2 + 1)} ${W} ${FLOOR - 30} V${H} H0Z`} fill="#fff" opacity={0.6} />
+      <rect x={0} y={FLOOR} width={W} height={H - FLOOR} fill={col(c, 2, '#f4d6a0')} />
+      <g transform={`rotate(${2 * Math.sin(t)} 900 ${FLOOR})`}>
+        <rect x={892} y={1080} width={16} height={FLOOR - 1080} fill="#795548" />
+        <path d="M760 1100 Q900 960 1040 1100Z" fill={col(c, 2, '#ff6b6b')} />
+      </g>
+    </svg>
+  );
+}
+
 export const ROOMS: Record<string, React.FC<P>> = {
   kitchen: Kitchen,
   bedroom: Bedroom,
@@ -233,4 +341,8 @@ export const ROOMS: Record<string, React.FC<P>> = {
   cafe: Cafe,
   stage: Stage,
   park: Park,
+  street: Street,
+  classroom: Classroom,
+  gym: Gym,
+  beach: Beach,
 };

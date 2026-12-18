@@ -205,6 +205,10 @@ WORLDS = [
     "cafe",
     "stage",
     "park",
+    "street",
+    "classroom",
+    "gym",
+    "beach",
 ]
 PATTERNS = [
     "dots",
@@ -684,7 +688,7 @@ def _catalogue() -> str:
             f"SHAPES: {', '.join(SHAPES)} (draw: true draws strokes on; fill)",
             (
                 f"ANIMATED WORLDS (background kind 'world'): {', '.join(WORLDS)} (colors = palette, speed;"
-                " kitchen/bedroom/office/cafe/stage/park are places for characters, floor at y 1500)"
+                " kitchen/bedroom/office/cafe/stage/park/street/classroom/gym/beach are places for characters, floor at y 1500)"
             ),
             f"PATTERNS (background kind 'pattern'): {', '.join(PATTERNS)}",
             f"GRADIENT styles: {', '.join(GRADIENTS)}",
@@ -931,7 +935,20 @@ def procedural_design(
         if kind == "animation":
             bg: dict[str, Any] = {"kind": "world", "world": rng.choice(WORLDS), "colors": pal}
             if rng.random() < 0.5:
-                bg["world"] = rng.choice(["kitchen", "bedroom", "office", "cafe", "stage", "park"])
+                bg["world"] = rng.choice(
+                    [
+                        "kitchen",
+                        "bedroom",
+                        "office",
+                        "cafe",
+                        "stage",
+                        "park",
+                        "street",
+                        "classroom",
+                        "gym",
+                        "beach",
+                    ]
+                )
         elif kind == "real" or (layout == "framed" and s.get("has_media")):
             bg = {"kind": "media", "media": s["media"], "move": rng.choice(MOVES[1:]), "dim": 0.15}
         else:
