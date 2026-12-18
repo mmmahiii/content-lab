@@ -295,7 +295,44 @@ export interface WordWallLayer extends Motion {
   style?: 'slam' | 'slide' | 'drop';
 }
 
-export type Layer = WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer;
+export interface CardLayer extends Motion {
+  kind: 'card';
+  /** post | search | notify | headline | poll | review | comments */
+  skin?: string;
+  title?: string;
+  lines?: string[];
+  label?: string;
+  values?: number[];
+  accent?: string;
+  theme?: 'light' | 'dark';
+  font?: string;
+  stagger?: number;
+  rotate?: number;
+  x: number;
+  y: number;
+  w: number;
+}
+
+export interface ChartLayer extends Motion {
+  kind: 'chart';
+  /** bar | race | line | pie */
+  skin?: string;
+  title?: string;
+  items: string[];
+  values: number[];
+  prefix?: string;
+  suffix?: string;
+  colors?: string[];
+  color?: string;
+  font?: string;
+  stagger?: number;
+  x: number;
+  y: number;
+  w: number;
+  h?: number;
+}
+
+export type Layer = WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer;
 
 export interface Background {
   /** media | gradient | solid | pattern | world | split | grid */

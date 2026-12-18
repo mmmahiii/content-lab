@@ -390,3 +390,27 @@ def test_text_never_matches_a_drawn_worlds_big_shapes() -> None:
     lines = [{"kind": "wordwall", "colors": ["#ffd43b"]}]
     d._contrast(lines, tunnel, palette)
     assert lines[0]["colors"] == ["#ffd43b"]
+
+
+def test_charts_only_plot_numbers_the_script_gives() -> None:
+    from content_lab_factory.reels import design as d
+
+    said = d._script_numbers("Endgame made 2.8 billion, Titanic 2,264 million")
+    assert d._number_said(2800, said) and d._number_said(2264, said)
+    assert not d._number_said(1500, said)
+    card = d._police_layer(
+        {
+            "kind": "card",
+            "skin": "poll",
+            "title": "which suit?",
+            "lines": ["89", "2022"],
+            "values": [61, 39],
+        },
+        5,
+        ["#111111", "#ffd43b", "#ffffff"],
+        0,
+    )
+    assert card and card["skin"] == "poll" and card["values"] == [61, 39]
+    assert (
+        d._police_layer({"kind": "chart", "items": ["a"], "values": [1]}, 5, ["#111111"], 0) is None
+    )

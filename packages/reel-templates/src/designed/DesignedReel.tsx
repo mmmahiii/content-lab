@@ -1,3 +1,4 @@
+import { CardView, ChartView } from './Screens';
 import { WordWallView } from './WordWall';
 import { CharacterView } from './Character';
 /** The designed reel composition: renders an art director's scene document frame by frame. */
@@ -33,7 +34,7 @@ function fontsOf(props: DesignedReelProps): string[] {
     }
   }
   // Chats, notes, lists and furniture use these.
-  return [...ids, 'kalam', 'caveat', 'vt323', 'special-elite', 'space-mono', 'space-mono-bold', 'permanent-marker', 'dm-sans', 'manrope', 'space-grotesk', 'archivo-black', 'playfair-italic'];
+  return [...ids, 'kalam', 'caveat', 'vt323', 'special-elite', 'space-mono', 'space-mono-bold', 'permanent-marker', 'dm-sans', 'manrope', 'space-grotesk', 'archivo-black', 'playfair-italic', 'playfair', 'inter'];
 }
 
 function useFonts(props: DesignedReelProps) {
@@ -147,6 +148,10 @@ const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: num
       return <SvgView layer={layer} t={t} sceneSeconds={seconds} index={index} frame={frame} />;
     case 'chat':
       return <ChatView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
+    case 'card':
+      return <CardView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
+    case 'chart':
+      return <ChartView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
     case 'note':
       return <NoteView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
     case 'list':

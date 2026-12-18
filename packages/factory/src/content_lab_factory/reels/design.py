@@ -271,6 +271,8 @@ LIST_SKINS = [
     "receipt",
     "scoreboard",
 ]
+CARD_SKINS = ["post", "search", "notify", "headline", "poll", "review", "comments"]
+CHART_SKINS = ["bar", "race", "line", "pie"]
 FRAMES = [
     "none",
     "rounded",
@@ -480,7 +482,7 @@ class DAction(BaseModel):
 class DLayer(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     kind: str = Field(
-        description="text | shape | svg | chat | note | list | counter | media | character | wordwall"
+        description="text | shape | svg | chat | note | list | counter | media | character | wordwall | card | chart"
     )
     x: float = 90
     y: float = 400
@@ -562,6 +564,9 @@ class DLayer(BaseModel):
     prop: str | None = None
     outfit: str | None = None
     build: str | None = None
+    # card / chart
+    values: list[float] | None = None
+    theme: str | None = None
     # wordwall
     colors: list[str] | None = None
     outline_rows: list[int] | None = None
@@ -700,6 +705,22 @@ def _catalogue() -> str:
             f"CHAT skins: {', '.join(CHAT_SKINS)} (messages: from me/them)",
             f"NOTE skins: {', '.join(NOTE_SKINS)} (title, lines, typing)",
             f"LIST skins: {', '.join(LIST_SKINS)} (title, items, stagger)",
+            (
+                f"CARD layer (phone screens, drawn generically): skins {', '.join(CARD_SKINS)}. "
+                "post: title=name, label=@handle, lines=post text, values=[likes, shares, replies] "
+                "count up; search: title=query typed letter by letter, lines=suggestions; notify: "
+                "lines 'Sender: message' drop in one by one; headline: label=kicker, title=headline, "
+                "lines=standfirst; poll: title=question, lines=options, values=votes (bars fill); "
+                "review: values=[stars], lines=[quote, detail], title=reviewer; comments: lines "
+                "'name: comment', values=likes. theme light/dark, accent, stagger, w ~800-920. "
+                "Names on posts, reviews and comments are invented viewers or this page itself: "
+                "never a real person or brand, and never words a real person didn't say."
+            ),
+            (
+                f"CHART layer (builds itself): skins {', '.join(CHART_SKINS)}; items=labels, "
+                "values=numbers (true ones from the script only), prefix/suffix (e.g. '$', 'M'), "
+                "title, colors, color (text), x, y, w, h. race re-sorts bars as they grow."
+            ),
             f"MEDIA FRAMES (layer kind 'media'): {', '.join(FRAMES)}",
             f"MEDIA FILTERS: {', '.join(FILTERS)} (duo: 2 colours for duotone)",
             f"MEDIA MOVES: {', '.join(MOVES)}",
@@ -1558,6 +1579,8 @@ def _police_layer(
             out["stagger"] = _num(raw["stagger"], 0.1, 3, 0.5)
         _motion(raw, out, seconds, "none")
         return out
+    if kind in ("card", "chart"):
+        return _screen_layer(kind, raw, out, x, y, w, seconds, palette)
     if kind == "counter":
         to = raw.get("to_number", raw.get("to_n", raw.get("to")))
         if to is None:
@@ -1654,6 +1677,78 @@ def _police_layer(
     return None
 
 
+def _screen_layer(
+    kind: str,
+    raw: dict[str, Any],
+    out: dict[str, Any],
+    x: float,
+    y: float,
+    w: float,
+    seconds: float,
+    palette: list[str],
+) -> dict[str, Any] | None:
+    """A phone-screen card (post, search, poll...) or a chart that builds itself."""
+
+    def clean(v: Any, n: int) -> str:
+        return " ".join(str(v).split())[:n]
+
+    values = []
+    for v in raw.get("values") or []:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            values.append(_num(v, 0, 1e12, 0))
+    if kind == "card":
+        lines = [clean(v, 140) for v in raw.get("lines") or [] if str(v).strip()][:6]
+        title = clean(raw.get("title") or "", 90)
+        if not lines and not title:
+            return None
+        out.update(skin=_pick(raw.get("skin"), CARD_SKINS, "post"), lines=lines)
+        if title:
+            out["title"] = title
+        if raw.get("label"):
+            out["label"] = clean(raw["label"], 40)
+        out["values"] = values[:6]
+        out["theme"] = "dark" if raw.get("theme") == "dark" else "light"
+        out["accent"] = _colour(raw.get("accent"), palette[2 % len(palette)])
+        if raw.get("font") in FONT_IDS:
+            out["font"] = raw["font"]
+        if raw.get("stagger") is not None:
+            out["stagger"] = _num(raw["stagger"], 0.2, 3, 0.7)
+        if raw.get("rotate") is not None:
+            out["rotate"] = _num(raw["rotate"], -8, 8, 0)
+        out.update(
+            x=min(max(x, SAFE["left"] - 20), 260),
+            y=min(max(y, SAFE["top"]), 1150),
+            w=min(max(w, 640), SAFE["right"] + 20 - max(x, SAFE["left"] - 20)),
+        )
+        _motion(raw, out, seconds, "rise")
+        return out
+    items = [clean(v, 30) for v in raw.get("items") or [] if str(v).strip()][:8]
+    n = min(len(items), len(values))
+    if n < 2:
+        return None
+    out.update(skin=_pick(raw.get("skin"), CHART_SKINS, "bar"), items=items[:n], values=values[:n])
+    if raw.get("title"):
+        out["title"] = clean(raw["title"], 70)
+    for key in ("prefix", "suffix"):
+        if raw.get(key):
+            out[key] = str(raw[key])[:6]
+    cols = [c for c in (_colour(c) for c in raw.get("colors") or []) if c][:6]
+    out["colors"] = cols or [c for c in palette[1:]] or ["#ffd43b"]
+    out["color"] = _colour(raw.get("color"), palette[-1])
+    if raw.get("font") in FONT_IDS:
+        out["font"] = raw["font"]
+    if raw.get("stagger") is not None:
+        out["stagger"] = _num(raw["stagger"], 0.05, 1.5, 0.25)
+    out.update(
+        x=min(max(x, SAFE["left"]), 260),
+        y=min(max(y, SAFE["top"]), 1100),
+        w=min(max(w, 640), SAFE["right"] - max(x, SAFE["left"])),
+    )
+    out["h"] = round(min(_num(raw.get("h", 900), 400, 1200, 900), SAFE["bottom"] - out["y"]), 1)
+    _motion(raw, out, seconds, "fade")
+    return out
+
+
 def _layer_words(layer: dict[str, Any]) -> list[str]:
     if layer["kind"] in ("text", "wordwall"):
         return _words(layer["text"])
@@ -1663,6 +1758,13 @@ def _layer_words(layer: dict[str, Any]) -> list[str]:
         return [w for line in layer["lines"] for w in _words(line)] + _words(layer.get("title", ""))
     if layer["kind"] == "list":
         return [w for i in layer["items"] for w in _words(i)] + _words(layer.get("title", ""))
+    if layer["kind"] == "card":
+        return [w for line in layer["lines"] for w in _words(line)] + _words(
+            f"{layer.get('title', '')} {layer.get('label', '')}"
+        )
+    if layer["kind"] == "chart":
+        nums = [str(int(v)) if float(v).is_integer() else str(v) for v in layer["values"]]
+        return _words(" ".join([layer.get("title", ""), *layer["items"], *nums]))
     if layer["kind"] == "counter":
         number = layer.get("to")
         shown = [layer.get("prefix", ""), layer.get("suffix", ""), layer.get("label", "")]
@@ -1670,6 +1772,26 @@ def _layer_words(layer: dict[str, Any]) -> list[str]:
             shown.append(str(int(number)))
         return _words(" ".join(str(x) for x in shown))
     return []
+
+
+def _script_numbers(text: str) -> list[float]:
+    out = []
+    for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", text):
+        try:
+            out.append(float(m.group().replace(",", "")))
+        except ValueError:
+            continue
+    return out
+
+
+def _number_said(value: float, said: list[float]) -> bool:
+    """A chart may only plot numbers the script says (2.8 billion may be drawn as 2800)."""
+
+    for n in said:
+        for scale in (1, 1e3, 1e6, 1e9, 1e-3, 1e-6, 1e-9):
+            if abs(n * scale - value) <= max(0.5, abs(value) * 0.02):
+                return True
+    return False
 
 
 def _keep_script(
@@ -1685,7 +1807,12 @@ def _keep_script(
     # A chat or notes page may keep showing what earlier scenes said.
     script_words = set(_words(" ".join(list(spec.get("earlier") or []) + list(spec["lines"]))))
     allowance = {"pov", "vs", "fact", "me", "them", "you", "the", "a", "and", "of", "to"}
+    said = _script_numbers(" ".join(list(spec.get("earlier") or []) + list(spec["lines"])))
     for layer in list(layers):
+        if layer["kind"] == "chart" and not all(_number_said(v, said) for v in layer["values"]):
+            notes.append(f"scene {index}: removed a chart with numbers the script never gives")
+            layers.remove(layer)
+            continue
         extra = [
             w
             for w in _layer_words(layer)
@@ -1730,7 +1857,18 @@ def _keep_script(
         )
 
 
-BLOCKERS = ("text", "counter", "chat", "note", "list", "media", "character", "wordwall")
+BLOCKERS = (
+    "text",
+    "counter",
+    "chat",
+    "note",
+    "list",
+    "media",
+    "character",
+    "wordwall",
+    "card",
+    "chart",
+)
 
 
 def _no_collisions(layers: list[dict[str, Any]], seconds: float) -> None:
@@ -1773,7 +1911,7 @@ def _hook_visible(layers: list[dict[str, Any]], hook: str) -> None:
     carriers = [
         la
         for la in layers
-        if la["kind"] in ("text", "chat", "note", "list", "wordwall")
+        if la["kind"] in ("text", "chat", "note", "list", "wordwall", "card", "chart")
         and hook_words & set(_layer_words(la))
     ]
     if not carriers:
