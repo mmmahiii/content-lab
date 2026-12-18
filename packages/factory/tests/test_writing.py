@@ -191,3 +191,87 @@ def test_script_gate_never_falls_back_when_paused():
     writer = fake_writer(SpendBlocked("paused", reason="paused"))
     with pytest.raises(SpendBlocked, match="paused"):
         plan_reel(SPEC, PlanContext(), writer=writer, subject="REEL_test")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "in that moment i realised",
+        "season to taste",
+        "cook for three minutes",
+        "mix in 50g feta",
+        "hear that crunch?",
+        "hot take: beans win",
+        "bake at 180°C",
+        "add 2 tbsp olive oil",
+        "this is what i put on my toast today",
+    ],
+)
+def test_bookish_cut_gets_one_targeted_edit_before_review(line):
+    _, template = COOKING_LIBRARY[0]
+    ctx = PlanContext()
+    first = draft_plan(template, ctx)
+    good = first.model_copy(deep=True)
+    first.beats[1].cuts[-1].text = line
+    good.captions[0] = "Cook 150g peas for three minutes until tender. Season to taste."
+    writer = fake_writer(first, good, GOOD)
+    plan, _ = plan_reel(template, ctx, writer=writer, subject="REEL_food")
+    calls = [c.kwargs for c in writer.structured.call_args_list]
+    assert [c["purpose"] for c in calls] == ["plan_reel", "rewrite_script", "review_script"]
+    assert line in calls[1]["prompt"]
+    assert plan.review.passed and plan.captions == good.captions
+    assert not any(f.check == "voice" for f in police(plan, template, ctx)[1])
+
+
+def test_repeated_bad_hook_stops_after_one_edit():
+    ctx = PlanContext()
+    plan = draft_plan(SPEC, ctx)
+    plan.hook = "little did he know"
+    writer = fake_writer(plan, plan.model_copy(deep=True))
+    result, _ = plan_reel(SPEC, ctx, writer=writer)
+    assert writer.structured.call_count == 2
+    assert not result.review.passed
+    assert any(f.check == "voice" and f.severity == "blocker" for f in police(result, SPEC, ctx)[1])
+
+
+def test_critic_can_reject_short_but_flat_lines_once():
+    ctx = PlanContext()
+    plan = draft_plan(SPEC, ctx)
+    flat = GOOD.model_copy(update={"voice": 0, "problem": "This reads like an essay"})
+    writer = fake_writer(plan, flat, plan.model_copy(deep=True), flat)
+    result, _ = plan_reel(SPEC, ctx, writer=writer)
+    assert writer.structured.call_count == 4
+    assert not result.review.passed
+
+
+def test_offline_hook_bank_stays_inside_the_screen_limit():
+    ctx = PlanContext()
+    for _ in range(10):
+        plan = draft_plan(SPEC, ctx)
+        assert not [f for f in police(plan, SPEC, ctx)[1] if f.check == "voice"]
+        ctx.recent_hooks.append(plan.hook)
+    assert len(set(ctx.recent_hooks)) == 10
+
+
+def test_spoken_limit_is_per_cut_and_recipe_rules_follow_the_page():
+    _, template = COOKING_LIBRARY[0]
+    ctx = PlanContext(page={"handle": "@faceless.kitchen"})
+    plan = draft_plan(template, ctx)
+    a, b = plan.beats[1].cuts
+    a.text = "wait, where did the juice go?"
+    b.text = "right through the sieve"
+    _, flags = police(plan, template, ctx)
+    assert not any(f.check == "voice" for f in flags)
+    prompt = plan_prompt(template, ctx)
+    assert "amounts, heat, time" not in prompt
+    assert '"words_per_line": 8' in prompt
+    assert '"words_per_hook": 8' in prompt
+    assert "post caption or pinned comment" in prompt
+
+    generic = dict(demo_templates())["Animated explainer (any page)"]
+    plan = draft_plan(generic, ctx)
+    plan.beats[1].cuts[0].text = "add 50g feta"
+    assert any(f.check == "voice" for f in police(plan, generic, ctx)[1])
+    ctx.page = {"handle": "@dcfan.lore"}
+    plan.beats[1].cuts[0].text = "check issue 38"
+    assert not any(f.check == "voice" for f in police(plan, generic, ctx)[1])

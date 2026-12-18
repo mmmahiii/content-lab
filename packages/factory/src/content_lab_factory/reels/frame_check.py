@@ -174,6 +174,24 @@ def _pictures(paths: list[Path], recent: list[list[int]]) -> tuple[list[Finding]
     return problems, signature
 
 
+def _sample_marks(count: int, duration: float, track: CaptionTrack) -> list[int]:
+    """Keep six spread-out samples, avoiding the outgoing text during a reveal."""
+    marks = [int(count * (i + 0.65) / 6) for i in range(6)]
+    if count < 6 or duration <= 0:
+        return marks
+    for i, mark in enumerate(marks):
+        t = mark * duration / count
+        for cap, _, _ in track.items:
+            if cap.start <= t < cap.end and t - cap.start < 0.45:
+                # A sample 0.1s into a caption can still show the previous line.
+                # Stay inside this caption and leave space for the next sample.
+                middle = int((cap.start + cap.end) * 0.5 * count / duration)
+                limit = marks[i + 1] - 1 if i < 5 else count - 1
+                marks[i] = max(mark, min(middle, limit, mark + count // 10))
+                break
+    return marks
+
+
 def inspect(
     video: Path,
     work: Path,
@@ -192,7 +210,7 @@ def inspect(
     report: dict[str, Any] = {"vision": False}
     # Designed scenes round independently and the audio can outlast the picture.
     count = video_frames or round(duration * FPS)
-    marks = [int(count * (i + 0.65) / 6) for i in range(6)]
+    marks = _sample_marks(count, duration, track)
     try:
         work.mkdir(exist_ok=True)
         if count < 6:

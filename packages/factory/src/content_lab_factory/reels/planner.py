@@ -163,8 +163,8 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         "cast": [role.model_dump() for role in template.cast],
         "faceless": template.faceless,
         "avoid": template.avoid,
-        "words_per_hook": template.text.max_words_hook,
-        "words_per_line": template.text.max_words_line,
+        "words_per_hook": min(writing.SCREEN_WORDS, template.text.max_words_hook),
+        "words_per_line": min(writing.SCREEN_WORDS, template.text.max_words_line),
     }
     parts = [
         writing.writing_notes(template, ctx),
@@ -185,7 +185,11 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
             else []
         ),
         *(_brief_lines(ctx.brief) if ctx.brief else []),
-        _beat_guide(template, use_example=not ctx.brief.get("topic")),
+        _beat_guide(
+            template,
+            use_example=not ctx.brief.get("topic"),
+            cooking=writing.niche(template, ctx) == "cooking",
+        ),
         (
             f"Write one reel with exactly {len(template.beats)} beats, in the template's order,"
             f" with these roles in order: {', '.join(b.role for b in template.beats)}."
@@ -197,8 +201,9 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
             f" {template.caption.variants} caption variants,"
             f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
             " Fill `story`, `payoff` and `logic` before writing any captions."
+            f" Give exactly {len(template.beats)} entries in logic, including hook and closer."
             " For each beat, give exactly the number of cuts listed above."
-            " Respect the word limit on EACH cut."
+            " One idea per beat. Max 8 words on EACH cut, even in chat."
             " Put the beat's line on its first cut and leave later cuts' text empty unless the"
             " beat really needs a second line. `text` on the beat = the beat's lines joined."
             " Copy the setting AND action verbatim on reused pictures. Choose a single"
@@ -211,11 +216,12 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
     return "\n\n".join(parts)
 
 
-def _beat_guide(template: TemplateSpec, *, use_example: bool = True) -> str:
+def _beat_guide(template: TemplateSpec, *, use_example: bool = True, cooking: bool = False) -> str:
     lines = []
-    if template.story:
+    # Older recipe templates explicitly ask for measurements on screen.
+    if template.story and not cooking:
         lines.append("Story shape:\n" + "\n".join(f"- {step}" for step in template.story))
-    if use_example and template.example:
+    if use_example and template.example and not cooking:
         lines.append(
             "Example of the level of detail wanted (do NOT copy it, write a new story):\n"
             + template.example
@@ -229,7 +235,7 @@ def _beat_guide(template: TemplateSpec, *, use_example: bool = True) -> str:
         }[b.shot.picture]
         rows.append(
             f"{i}. {b.role}: {b.seconds:g}s, {b.cuts} cut(s), text={b.text}, {picture};"
-            f" {b.text_hint}. Cameras: {', '.join(b.shot.cameras)}."
+            f" {'' if cooking else b.text_hint} Cameras: {', '.join(b.shot.cameras)}."
             f" Cast roles: {', '.join(b.shot.cast_roles) or 'none'}."
             + (f" {b.shot.setting_hint} {b.shot.action_hint}" if use_example else "")
         )
@@ -267,7 +273,7 @@ def _brief_lines(brief: dict[str, Any]) -> list[str]:
         )
     if brief.get("angle"):
         angle = str(brief["angle"])
-        shape = re.match(r"^([\w /-]{2,40}) hook:\s*", angle, re.I)
+        shape = re.match(r"^([\w /-]{2,40}) hook:\s*", angle, re.IGNORECASE)
         if shape:
             out.append(f"Learned opening shape (guidance only): {shape[1]}")
             angle = angle[shape.end() :]
@@ -294,6 +300,7 @@ def plan_reel(
     brief = plan_prompt(template, ctx)
     plan = None
     retried_count = False
+    retried_voice = False
     try:
         for attempt in range(3):
             # At most two low-cost edits. Only the latest draft goes back to the writer.
@@ -317,13 +324,14 @@ def plan_reel(
                     " Match the roles above with distinct steps before the ending."
                     " Keep the complete payoff in the last beat. Never repeat a line."
                 )
-                if retried_count:
+                if retried_count or retried_voice:
                     break
                 retried_count = True
                 continue
-            plan.review = _review(plan, template, ctx, writer, editor, subject)
-            if plan.review.passed:
+            plan.review, voice_failed = _review(plan, template, ctx, writer, editor, subject)
+            if plan.review.passed or retried_voice:
                 break
+            retried_voice = voice_failed
         return plan, "claude"
     except (WriterUnavailable, SpendBlocked) as exc:
         if isinstance(exc, SpendBlocked) and exc.reason != "reel_cap":
@@ -345,7 +353,7 @@ def _review(
     writer: ClaudeWriter,
     model: str,
     subject: str | None,
-) -> writing.ScriptReview:
+) -> tuple[writing.ScriptReview, bool]:
     # Review the same cleaned cut text the viewer gets. Keep the original plan
     # so the caller's normal police pass still reports every repair and warning.
     clean, findings = police(plan, template, ctx)
@@ -364,14 +372,14 @@ def _review(
         problems.append("Write the missing screen line")
     if (
         writing.niche(template, ctx) == "comics"
-        and re.search(r"fact|quiz|timeline|did you know|myth", template.reel_type, re.I)
+        and re.search(r"fact|quiz|timeline|did you know|myth", template.reel_type, re.IGNORECASE)
         and not any(ref.strip() for ref in plan.fact_checks)
     ):
         problems.append("Name the primary work for each fact")
     if problems:
-        return writing.rejection(". ".join(problems))
+        return writing.rejection(". ".join(problems)), any(f.check == "voice" for f in findings)
     submission = writing.review_prompt(clean, template, ctx)
-    return writer.structured(
+    review = writer.structured(
         purpose="review_script",
         system=writing.CRITIC,
         prompt=submission,
@@ -382,6 +390,7 @@ def _review(
         effort="low",
         estimate_input_tokens=max(4000, len(submission.encode()) // 2 + 1500),
     )
+    return review, review.voice == 0
 
 
 # ---- built-in drafter ------------------------------------------------------------------
@@ -564,11 +573,14 @@ def police(
         )
     elif hook_words > template.text.max_words_hook:
         findings.append(Finding("hook", "warning", f"hook is long ({hook_words} words)"))
+    cooking = writing.niche(template, ctx) == "cooking"
     for b in beats:
         for c in b["cuts"]:
-            n = len(c["text"].split())
-            if b["role"] != beats[0]["role"] and n > template.text.max_words_line + 6:
-                findings.append(Finding("text", "blocker", f"{b['role']} text has {n} words"))
+            problem = writing.voice_problem(c["text"], cooking=cooking)
+            if problem:
+                findings.append(
+                    Finding("voice", "blocker", f"{b['role']} “{c['text']}” — {problem}")
+                )
     banned = [w.lower() for w in template.avoid]
     page_banned = ((ctx.page or {}).get("dna") or {}).get("off_limits") or []
     banned += [str(w).lower() for w in page_banned]
@@ -586,11 +598,6 @@ def police(
             findings.append(
                 Finding("off_limits", "blocker", f"uses an off-limits word or topic: “{word}”")
             )
-    bookish = sorted({w for w in LITERARY if re.search(rf"\b{re.escape(w)}\b", all_text)})
-    if bookish:
-        findings.append(
-            Finding("voice", "warning", "reads like a book, not a reel: " + ", ".join(bookish))
-        )
     for phrase in FILLER:
         if phrase in all_text:
             findings.append(Finding("filler", "blocker", f"filler phrase: “{phrase}”"))
@@ -625,25 +632,6 @@ def police(
     if not data["cover_text"].strip():
         data["cover_text"] = _cover_words(data["hook"])
     return ReelPlan.model_validate(data), findings
-
-
-LITERARY = (
-    "quietly",
-    "softly",
-    "tender",
-    "whisper",
-    "somehow",
-    "in that moment",
-    "i realised",
-    "i realized",
-    "my heart",
-    "the little things",
-    "every single",
-    "ethereal",
-    "gentle",
-    "cherish",
-    "unspoken",
-)
 
 
 def _clean(text: str) -> str:

@@ -57,13 +57,13 @@ _COUPLES = (
         "two halves of a sandwich",
         "he cut our sandwich the wrong way",
         ("i always want the crispy end", "he knows that", "i checked both halves"),
-        "he split the crust so we both got some",
+        "he saved us both some crust",
         "equal rights to the crispy bit",
         "cafe table",
     ),
     Draft(
         "a marked paperback",
-        "he gave me his copy of my favourite book",
+        "why give me a book i already own?",
         ("i'd already read it twice", "this copy had a folded corner", "i turned to that page"),
         "he'd marked the bit i always quote",
         "keeping the folded corner",
@@ -113,13 +113,13 @@ _COUPLES = (
 
 _TACOS = Draft(
     "crispy bean tacos",
-    "crispy tacos without a fryer",
+    "crispy tacos without a fryer?",
     (
-        "mash 100g drained cooked beans",
-        "split between 2 small tortillas, add 30g cheese and fold",
-        "dry fry on medium for 2 mins each side",
+        "mash those beans with a fork",
+        "cheese on top, then fold",
+        "straight into a dry pan",
     ),
-    "both sides golden, cheese melted",
+    "golden outside. look at that cheese pull",
     "for one, mash 100g cooked beans. fill 2 small tortillas with the beans and 30g grated cheese. fold and dry fry on medium for about 2 min per side until hot and golden",
     "kitchen counter",
 )
@@ -127,9 +127,9 @@ _FOOD = (
     _TACOS,
     Draft(
         "tomato toast",
-        "how i keep tomato toast crunchy",
-        ("dice 1 tomato", "drain in a sieve for 5 mins", "toast 2 slices on medium for 2 mins"),
-        "add the tomato and 1 tsp oil just before eating",
+        "soggy tomato toast? try this",
+        ("dice your tomato", "let the juice drain through a sieve", "toast till golden"),
+        "tomatoes on last. still crunchy",
         "for one, dice 1 tomato and drain for 5 min. toast 2 slices of bread on medium for about 2 min until golden. top with tomato and 1 tsp olive oil just before eating",
         "kitchen counter",
     ),
@@ -144,26 +144,26 @@ _DESK = Draft(
 )
 _MARVEL = Draft(
     "halftone skyline",
-    "spider-man debuted before his own series",
+    "spider-man's first comic wasn't spider-man?",
     (
         "look at the cover from august 1962",
         "the series was called amazing fantasy",
         "look for the spider-man cover",
     ),
-    "his first story is in amazing fantasy issue 15",
+    "there he is. amazing fantasy issue 15",
     "before the amazing spider-man came amazing fantasy issue 15",
     "comic backdrop",
     "Spider-Man debut, Amazing Fantasy #15 (1962)",
 )
 _DC = Draft(
     "halftone skyline",
-    "batman debuted before he had his own title",
+    "batman started in someone else's comic?",
     (
         "look for the may 1939 cover",
         "the series was detective comics",
         "the cover shows him swinging above a city",
     ),
-    "his first story is in detective comics issue 27",
+    "there he is. detective comics issue 27",
     "batman's first appearance is in detective comics issue 27",
     "comic backdrop",
     "Batman debut, Detective Comics #27 (1939)",
@@ -197,17 +197,17 @@ def draft_from_brief(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
     lines = [b for b in template.beats if b.text != "none"]
     steps = draft.middle
     if niche == "cooking" and len(lines) < 5:
-        # Preserve the method even on a three-card template.
+        # Each post caption still carries the full method.
         steps = (
             (
-                "fill 2 tortillas with mashed beans and cheese",
-                "fold and fry on medium for 2 mins per side",
+                "mashed beans and cheese inside",
+                "fold and fry in a dry pan",
             )
             if draft is _TACOS
-            else ("dice a tomato and drain for 5 mins", "toast the bread until golden")
+            else ("drain the diced tomato", "toast the bread until golden")
         )
         if len(lines) == 3:
-            steps = (" then ".join(steps),)
+            steps = ("fry the folded tacos without oil",) if draft is _TACOS else (steps[0],)
     middle = iter(steps)
     beats = []
     for spec in template.beats:

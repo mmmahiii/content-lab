@@ -306,7 +306,7 @@ def declutter(layers: list[dict[str, Any]], notes: list[str], index: int) -> Non
 
     words = [b for la in layers if la.get("kind") in TEXTY and (b := box(la))]
     if not words:
-        layers.sort(key=lambda la: not _decoration(la))
+        layers.sort(key=_depth)
         return
     for la in list(layers):
         if not _decoration(la):
@@ -343,7 +343,54 @@ def declutter(layers: list[dict[str, Any]], notes: list[str], index: int) -> Non
             notes.append(
                 f"scene {index}: removed a {la.get('sticker') or la.get('shape')} that covered words"
             )
-    layers.sort(key=lambda la: not _decoration(la))
+    _clear_figures(layers, notes, index)
+    layers.sort(key=_depth)
+
+
+_FIGURES = ("character", "animal")
+
+
+def _depth(la: dict[str, Any]) -> int:
+    """Draw order: decorations at the back, everything else as the designer placed it."""
+
+    return 0 if _decoration(la) else 1
+
+
+def _clear_figures(layers: list[dict[str, Any]], notes: list[str], index: int) -> None:
+    """Words never sit on a drawn person or pet: lift them above it, or give them a plate,
+    and draw them in front of it."""
+
+    figures = [(la, b) for la in layers if la.get("kind") in _FIGURES and (b := box(la))]
+    if not figures:
+        return
+    for la in list(layers):
+        if la.get("kind") not in ("text", "wordwall"):
+            continue
+        b = box(la)
+        if b is None:
+            continue
+        under = [f for f, fb in figures if _overlap(b, fb, pad=0)]
+        if not under:
+            continue
+        others = [o for x in layers if x is not la and x.get("kind") in TEXTY and (o := box(x))]
+        h = b[3] - b[1]
+        top = min(fb[1] for _, fb in figures if _overlap(b, fb, pad=0))
+        y = top - h - 40
+        moved = (b[0], y, b[2], y + h)
+        clear = not any(_overlap(moved, o) for o in others) and not any(
+            _overlap(moved, fb, pad=0) for _, fb in figures
+        )
+        if y >= 160 and clear:
+            la["y"] = round(y)
+            notes.append(f"scene {index}: lifted words off a drawn figure")
+        elif la["kind"] == "text" and la.get("plate", "none") in ("none", "underline"):
+            la["plate"] = "box"
+            la.pop("plate_color", None)
+        # Draw the words in front of every figure they touched.
+        last = max(layers.index(f) for f in under)
+        if layers.index(la) < last:
+            layers.remove(la)
+            layers.insert(last, la)  # the figure moved up one when the words left
 
 
 def _fix_text(la: dict[str, Any], backs: list[str] | None, palette: list[str]) -> None:
@@ -357,7 +404,10 @@ def _fix_text(la: dict[str, Any], backs: list[str] | None, palette: list[str]) -
         under = [pc] + (backs or []) if plate in _PARTIAL_PLATES else [pc]
         colour, score = best_on(under, palette, la.get("color"))
         if score < 4.5:
-            # Nothing in the theme reads on that plate: use the theme's own pairing.
+            # Nothing in the theme reads on that plate: use the theme's own pairing, on a
+            # full box (a highlight leaves half of each letter on the background).
+            if plate in _PARTIAL_PLATES:
+                la["plate"] = "box"
             la["plate_color"], colour = (
                 (surface, ink)
                 if ratio(ink, surface) >= 4.5
@@ -408,6 +458,7 @@ def _fix_text(la: dict[str, Any], backs: list[str] | None, palette: list[str]) -
 def _fix_emphasis(la: dict[str, Any], backs: list[str] | None, palette: list[str]) -> None:
     if la.get("kind") != "text" or not la.get("emphasis"):
         return
+    need = 3.0 if float(la.get("size", 90)) >= 110 else 4.5
     style = la.get("emphasis_style", "colour")
     ec = la.get("emphasis_color")
     if style == "highlight":
@@ -422,7 +473,7 @@ def _fix_emphasis(la: dict[str, Any], backs: list[str] | None, palette: list[str
             )
         return
     if style in ("colour", "color", "underline", "font", "bigger", "italic") and (
-        backs and (ec is None or min(ratio(ec, b) for b in backs) < 3)
+        backs and (ec is None or min(ratio(ec, b) for b in backs) < need)
     ):
         options = [c for c in palette if c != la.get("color")]
         la["emphasis_color"] = best_on(backs, options)[0]
@@ -476,10 +527,10 @@ def harmonise(
                 if isinstance(m, dict):
                     _snap_all(m, palette)
         backs = backdrop(bg)
+        declutter(sc["layers"], notes, i)
         for la in sc["layers"]:
             if la.get("kind") in TEXTY:
                 _fix_text(la, backs, palette)
-        declutter(sc["layers"], notes, i)
         if bg.get("kind") == "world":
             # Drawn places leave their wall decor (windows, clocks, signs) out of where words sit.
             clear = [

@@ -283,7 +283,7 @@ def test_light_room_gets_dark_list_text_and_missing_scene_keeps_the_look() -> No
         ],
     }
     design, notes = art.police_design(raw, scenes, media_count=0)
-    listed = design["scenes"][0]["layers"][0]
+    listed = next(la for la in design["scenes"][0]["layers"] if la["kind"] == "list")
     assert listed["color"] != "#ffffff"
     second = design["scenes"][1]
     assert second["background"].get("world") == "kitchen"
