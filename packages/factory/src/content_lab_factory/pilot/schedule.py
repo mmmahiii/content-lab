@@ -28,7 +28,7 @@ RESULT_FIELDS = (
     "avg_watch_seconds",
     "retention_pct",
 )
-LIVE = ("queued", "planning", "rendering", "ready", "approved", "posted")
+LIVE = ("queued", "planning", "rendering", "ready", "needs_look", "approved", "posted")
 
 
 class Pilot:

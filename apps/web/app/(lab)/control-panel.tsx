@@ -59,6 +59,7 @@ export function describeEvent(event: ActivityEvent): string {
     case 'queued':
       return `${event.subject} queued`;
     case 'made':
+      if (d.status === 'needs_look') return `${event.subject} needs a look after one redo`;
       return `${event.subject} ${d.status === 'failed' ? 'made but failed a check' : 'ready for review'}`;
     case 'plan_rejected':
       return `${event.subject} plan broke a template rule`;

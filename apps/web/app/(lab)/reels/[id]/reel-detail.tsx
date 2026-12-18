@@ -67,6 +67,7 @@ function describeReelEvent(event: ActivityEvent): string {
     case 'queued':
       return 'Queued';
     case 'made':
+      if (d.status === 'needs_look') return 'Needs a look after one automatic redo';
       return d.status === 'failed'
         ? 'Made, but failed a check'
         : `Made for ${pence(Number(d.cost_gbp ?? 0))}`;
@@ -180,7 +181,7 @@ export function ReelDetailView({ id }: { id: string }) {
                   </Button>
                 </>
               ) : null}
-              {data.status === 'failed' ? (
+              {data.status === 'failed' || data.status === 'needs_look' ? (
                 <Button size="sm" variant="ghost" onClick={() => setStatus('killed')}>
                   <X className="h-4 w-4" /> Kill
                 </Button>

@@ -13,6 +13,7 @@ from PIL import Image
 from content_lab_factory import server
 from content_lab_factory.factory import Factory
 from content_lab_factory.providers.images import GeminiImageProvider
+from content_lab_factory.reels.frame_check import Inspection
 from content_lab_factory.reels.framing import Box, Framings
 from content_lab_factory.reels.planner import PlanContext, ReelPlan, draft_plan
 from content_lab_factory.reels.sound import Heard, PictureSounds
@@ -71,6 +72,7 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     plan.beats[0].cuts[0].framing = "detail"
     outputs = {
         ReelPlan: plan,
+        Inspection: Inspection(defects=[]),
         ScriptReview: ScriptReview(
             makes_sense=2,
             hook_clear=2,
@@ -105,7 +107,9 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     create.assert_called_once()
     assert [part["type"] for part in create.call_args.kwargs["input"]] == ["text"]
     assert create.call_args.kwargs["response_format"]["type"] == "image"
-    assert parse.call_count == 4
+    assert parse.call_count == 5
+    assert reel["qa"]["frames"]["frames"] == 6
+    assert reel["qa"]["frames"]["vision"] is True
     for request in parse.call_args_list:
         if request.kwargs["output_format"] in (Heard, Framings):
             assert request.kwargs["messages"][0]["content"][0]["type"] == "image"
@@ -129,14 +133,14 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
 
     spend = client.get("/spend").json()
     rows = spend["ledger"]
-    assert len(rows) == 5 and all(row["subject"] == rid for row in rows)
+    assert len(rows) == 6 and all(row["subject"] == rid for row in rows)
     units = {row["purpose"]: row["units"] for row in rows}
     assert units["make_asset"]["images"] == 1
-    for purpose in ("plan_reel", "review_script", "hear_scenes", "frame_shots"):
+    for purpose in ("plan_reel", "review_script", "check_frames", "hear_scenes", "frame_shots"):
         assert units[purpose]["input_tokens"] == 1000 and units[purpose]["output_tokens"] == 200
     image_usd = 0.0336 + (240 * 0.25 + 60 * 1.50) / 1e6
     expected = (
-        image_usd + (1000 * 2 + 200 * 10) / 1e6 + 3 * (1000 * 0.10 + 200 * 0.50) / 1e6
+        image_usd + (1000 * 2 + 200 * 10) / 1e6 + 4 * (1000 * 0.10 + 200 * 0.50) / 1e6
     ) * 0.79
     assert sum(row["cost_gbp"] for row in rows) == pytest.approx(expected, abs=2e-6)
     assert reel["cost_gbp"] == round(expected, 4)
