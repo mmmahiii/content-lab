@@ -67,11 +67,20 @@ export const WordWallView: React.FC<{ layer: WordWallLayer; t: number; sceneSeco
               whiteSpace: 'nowrap',
               textAlign: 'center',
               color: outline ? 'transparent' : c,
-              WebkitTextStroke: outline ? `${Math.max(3, size * 0.025)}px ${c}` : undefined,
+              WebkitTextStroke: outline
+                ? `${Math.max(3, size * 0.025)}px ${c}`
+                : layer.shadow
+                  ? `${Math.max(4, size * 0.05)}px ${layer.shadow}`
+                  : undefined,
+              paintOrder: 'stroke fill',
               opacity: Math.min(1, p * 2),
               transform,
               transformOrigin: 'center center',
-              textShadow: layer.shadow ? `${size * 0.04}px ${size * 0.04}px 0 ${layer.shadow}` : undefined,
+              textShadow: !layer.shadow
+                ? undefined
+                : outline
+                  ? `0 0 ${size * 0.05}px ${layer.shadow}`
+                  : `${size * 0.04}px ${size * 0.04}px 0 ${layer.shadow}`,
             }}
           >
             {r}

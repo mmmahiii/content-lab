@@ -367,3 +367,26 @@ def test_plain_captions_over_footage_get_a_scrim() -> None:
     }
     design, _ = art.police_design(raw, scenes, media_count=1)
     assert design["scenes"][0]["background"]["scrim"] == "bottom"
+
+
+def test_text_never_matches_a_drawn_worlds_big_shapes() -> None:
+    from content_lab_factory.reels import design as d
+
+    city = {
+        "kind": "world",
+        "world": "city",
+        "colors": ["#0b0b0f", "#1c1f2a", "#ffd43b", "#ffd43b"],
+    }
+    palette = ["#0b0b0f", "#ffd43b", "#f8f9fa"]
+    layers = [
+        {"kind": "wordwall", "colors": ["#ffd43b"]},
+        {"kind": "text", "color": "#ffd43b", "size": 90, "plate": "none"},
+    ]
+    d._contrast(layers, city, palette)
+    assert layers[0]["colors"] == ["#f8f9fa"] and layers[0]["shadow"] == "#000000"
+    assert layers[1]["color"] == "#f8f9fa" and layers[1]["stroke"] == "#000000"
+    # thin line worlds leave the colour alone
+    tunnel = {**city, "world": "tunnel"}
+    lines = [{"kind": "wordwall", "colors": ["#ffd43b"]}]
+    d._contrast(lines, tunnel, palette)
+    assert lines[0]["colors"] == ["#ffd43b"]

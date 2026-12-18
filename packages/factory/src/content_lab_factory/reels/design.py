@@ -1795,6 +1795,18 @@ def _hook_visible(layers: list[dict[str, Any]], hook: str) -> None:
 
 # Drawn places whose main surface is the second palette colour (a wall), not the first.
 _WALL_FIRST = {"kitchen", "office", "park"}
+# Worlds drawn in lines and specks: text crossing them stays readable whatever its colour.
+_THIN_WORLDS = {
+    "stars",
+    "synthwave",
+    "tunnel",
+    "bokeh",
+    "road",
+    "rain-window",
+    "aurora",
+    "space",
+    "geometric",
+}
 
 
 def _lum(colour: str | None) -> float | None:
@@ -1857,6 +1869,8 @@ def _contrast(layers: list[dict[str, Any]], bg: dict[str, Any], palette: list[st
     by_lum = sorted((c for c in palette if _lum(c) is not None), key=lambda c: _lum(c) or 0)
     dark = by_lum[0] if by_lum and (_lum(by_lum[0]) or 0) < 0.2 else "#111111"
     light = by_lum[-1] if by_lum and (_lum(by_lum[-1]) or 0) > 0.6 else "#ffffff"
+    if bg["kind"] == "world" and bg.get("world") not in _THIN_WORLDS:
+        _world_clash(layers, colours, back, [dark, light, *palette])
     for la in layers:
         plain_text = la["kind"] == "text" and la.get("plate", "none") in ("none", "underline")
         if not (plain_text or la["kind"] in ("list", "counter")):
@@ -1869,6 +1883,59 @@ def _contrast(layers: list[dict[str, Any]], bg: dict[str, Any], palette: list[st
         la["color"] = (
             dark if _ratio(_lum(dark) or 0, back) >= _ratio(_lum(light) or 1, back) else light
         )
+
+
+def _world_clash(
+    layers: list[dict[str, Any]], colours: list[str], back: float, choices: list[str]
+) -> None:
+    """A drawn world's big shapes (skylines, suns, waves) use its other colours: text in the
+    same colour vanishes into them, so recolour it and give it an edge."""
+
+    shapes = [x for x in (_lum(c) for c in colours[1:4]) if x is not None]
+    if not shapes:
+        return
+
+    def worst(c: str | None) -> float:
+        own = _lum(c)
+        if own is None:
+            return 0.0
+        return min(_ratio(own, back), *(_ratio(own, x) for x in shapes))
+
+    def on_back(c: str | None) -> float:
+        own = _lum(c)
+        return 0.0 if own is None else _ratio(own, back)
+
+    def edge(c: str) -> str:
+        return "#000000" if (_lum(c) or 1) > 0.4 else "#ffffff"
+
+    pool = [c for c in dict.fromkeys(choices) if _lum(c) is not None] or ["#ffffff"]
+    best = max(pool, key=lambda c: (worst(c) >= 1.15, on_back(c)))
+
+    def fix(c: str | None) -> tuple[str, bool]:
+        """The colour to use and whether it needs an edge to part it from the shapes."""
+        w = worst(c)
+        if c and w >= 1.5:
+            return c, False
+        if c and w >= 1.15 and on_back(c) >= 3:
+            return c, True
+        return best, True
+
+    for la in layers:
+        if la["kind"] == "wordwall":
+            done = [fix(c) for c in la.get("colors") or []]
+            if any(need for _, need in done):
+                la["colors"] = list(dict.fromkeys(c for c, _ in done))
+                la["shadow"] = edge(la["colors"][0])
+            continue
+        plain = la["kind"] == "text" and la.get("plate", "none") in ("none", "underline")
+        if not plain or la.get("gradient"):
+            continue
+        colour, need = fix(la.get("color"))
+        if not need:
+            continue
+        la["color"] = colour
+        la["stroke"] = edge(colour)
+        la["stroke_width"] = max(float(la.get("stroke_width") or 0), la.get("size", 80) * 0.045)
 
 
 def _readable(layer: dict[str, Any], palette: list[str]) -> None:
