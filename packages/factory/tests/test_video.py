@@ -374,13 +374,16 @@ def test_real_kind_searches_even_shared_beats_and_cuts_to_length(factory, tmp_pa
 
     def render(cuts, track, video, **kw):
         assert all(c.video == clip for c in cuts)
-        video.write_bytes(b"movie")
+        render_reel(cuts, track, video, **kw)
 
     monkeypatch.setattr(ClipSource, "from_stock", stock)
     monkeypatch.setattr(line, "render_reel", render)
-    monkeypatch.setattr(line.qa, "check_media", lambda *a, **kw: ([], {}))
     monkeypatch.setattr(factory.line, "_soundtrack", lambda *a, **kw: (None, {}))
     spec = SOFT_LUXURY_POV.model_copy(deep=True)
+    spec.min_seconds, spec.max_seconds = 3, 5
+    spec.sound.mode = "none"
+    for beat in spec.beats:
+        beat.seconds = 1.2
     spec.beats[1].shot.picture = "previous"
     t = factory.templates.create(name="real", spec=spec)
     [rid] = factory.line.queue(template_id=t["id"], brief={"kind": "real"}, run=False)
