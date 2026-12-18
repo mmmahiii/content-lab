@@ -255,6 +255,7 @@ class HookDrop:
             "new": len(new),
             "pasted": sum(1 for r in all_rows if r["source"] == "pasted"),
             "screenshots": sum(1 for r in all_rows if r["source"] == "screenshot"),
+            "watchlist": sum(1 for r in all_rows if r["source"] == "watchlist"),
             "top_shapes": top,
             "moves": moves[:5],
             "next": {"count": next_count, "shapes": plan},

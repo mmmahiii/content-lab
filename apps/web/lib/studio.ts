@@ -129,6 +129,7 @@ export interface HookDigest {
   new: number;
   pasted: number;
   screenshots: number;
+  watchlist: number;
   top_shapes: { id: string; label: string; pct: number; examples: string[] }[];
   moves: { id: string; label: string; before: number; after: number }[];
   next: { count: number; shapes: HookPlanItem[] };

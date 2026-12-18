@@ -165,9 +165,29 @@ CREATE TABLE IF NOT EXISTS spend (
 );
 CREATE INDEX IF NOT EXISTS spend_month ON spend(month);
 
+CREATE TABLE IF NOT EXISTS instagram_pages (
+  handle TEXT PRIMARY KEY,
+  niche TEXT NOT NULL,
+  last_day TEXT,
+  checked_at TEXT,
+  error TEXT
+);
+CREATE TABLE IF NOT EXISTS instagram_reels (
+  handle TEXT NOT NULL REFERENCES instagram_pages(handle) ON DELETE CASCADE,
+  media_id TEXT NOT NULL,
+  published TEXT NOT NULL,
+  caption TEXT NOT NULL,
+  likes INTEGER,
+  comments INTEGER,
+  views INTEGER,
+  score REAL,
+  learned INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(handle, media_id)
+);
+
 CREATE TABLE IF NOT EXISTS sightings (
   id TEXT PRIMARY KEY,                  -- SEEN_0001
-  source TEXT NOT NULL,                 -- screenshot (later: watchlist, hashtag)
+  source TEXT NOT NULL,                 -- screenshot | pasted | watchlist
   file TEXT,                            -- path relative to the files dir
   link TEXT,
   note TEXT,
