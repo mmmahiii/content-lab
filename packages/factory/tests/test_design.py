@@ -352,3 +352,18 @@ def test_same_character_does_not_re_enter_on_the_next_scene() -> None:
     design, _ = art.police_design(raw, scenes, media_count=0)
     again = next(la for la in design["scenes"][1]["layers"] if la["kind"] == "character")
     assert again["effect"] == "none" and again["delay"] == 0
+
+
+def test_plain_captions_over_footage_get_a_scrim() -> None:
+    scenes = [{"beat": 0, "seconds": 2.0, "lines": ["six sausages one tin"], "media": 0}]
+    raw = {
+        "scenes": [
+            {
+                "beat": 0,
+                "background": {"kind": "media", "media": 0},
+                "layers": [{"kind": "text", "text": "six sausages one tin", "y": 1150}],
+            }
+        ]
+    }
+    design, _ = art.police_design(raw, scenes, media_count=1)
+    assert design["scenes"][0]["background"]["scrim"] == "bottom"

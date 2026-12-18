@@ -249,6 +249,21 @@ export const BackgroundView: React.FC<{ bg: Background; media: Media; base: stri
     <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', filter: bg.blur ? `blur(${bg.blur}px)` : undefined }}>
       {inner}
       {bg.dim ? <div style={{ position: 'absolute', inset: 0, background: '#000', opacity: Math.min(0.85, bg.dim) }} /> : null}
+      {bg.scrim && bg.scrim !== 'none' ? (
+        // A soft dark fade behind where the words sit, the way editors make captions read.
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background:
+              bg.scrim === 'top'
+                ? 'linear-gradient(180deg, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.35) 32%, rgba(0,0,0,0) 55%)'
+                : bg.scrim === 'bottom'
+                  ? 'linear-gradient(0deg, rgba(0,0,0,0.66) 0%, rgba(0,0,0,0.4) 30%, rgba(0,0,0,0) 58%)'
+                  : 'linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 38%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.6) 100%)',
+          }}
+        />
+      ) : null}
     </div>
   );
 };

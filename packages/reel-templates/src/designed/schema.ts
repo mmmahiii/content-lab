@@ -322,6 +322,8 @@ export interface Background {
   move?: string;
   /** 0..1: how much the background is dimmed so text reads. */
   dim?: number;
+  /** A dark fade behind captions: top | bottom | both. */
+  scrim?: string;
   blur?: number;
   speed?: number;
 }

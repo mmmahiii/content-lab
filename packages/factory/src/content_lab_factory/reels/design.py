@@ -577,6 +577,9 @@ class DBackground(BaseModel):
     )
     gutter: float | None = None
     radius: float | None = None
+    scrim: str | None = Field(
+        default=None, description="dark fade behind captions: none|top|bottom|both"
+    )
     colors: list[str] | None = None
     style: str | None = None
     angle: float | None = None
@@ -1381,6 +1384,7 @@ def _police_scene(
         elif layer["kind"] == "text" and busy:
             _readable(layer, palette)
     _contrast(layers, bg_out, palette)
+    _scrim(layers, bg_out, bg.get("scrim"))
     out = {
         "seconds": round(seconds, 3),
         "background": bg_out,
@@ -1813,6 +1817,27 @@ def _lum(colour: str | None) -> float | None:
 def _ratio(a: float, b: float) -> float:
     hi, lo = max(a, b), min(a, b)
     return (hi + 0.05) / (lo + 0.05)
+
+
+def _scrim(layers: list[dict[str, Any]], bg: dict[str, Any], asked: Any) -> None:
+    """Over footage, plain captions get a soft dark fade behind their part of the frame."""
+
+    if bg["kind"] not in ("media", "split", "grid"):
+        return
+    if asked in ("none", "top", "bottom", "both"):
+        bg["scrim"] = asked
+        return
+    plain = [
+        la
+        for la in layers
+        if la["kind"] in ("text", "wordwall", "counter")
+        and la.get("plate", "none") in ("none", "underline", "highlight")
+    ]
+    if not plain:
+        return
+    top = any(la["y"] < 800 for la in plain)
+    low = any(la["y"] >= 1000 for la in plain)
+    bg["scrim"] = "both" if top and low else "top" if top else "bottom" if low else "none"
 
 
 def _contrast(layers: list[dict[str, Any]], bg: dict[str, Any], palette: list[str]) -> None:
