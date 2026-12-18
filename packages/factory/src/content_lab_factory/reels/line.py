@@ -33,7 +33,7 @@ from content_lab_factory.eyes import EyesStore
 from content_lab_factory.pilot.pages import MIX, page_niche
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
-from content_lab_factory.reels import qa
+from content_lab_factory.reels import frame_check, qa
 from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.clips import ClipSource, search_words
 from content_lab_factory.reels.framing import frame_cuts
@@ -63,6 +63,7 @@ REEL_STATUSES = (
     "rendering",
     "ready",
     "failed",
+    "needs_look",
     "approved",
     "killed",
     "posted",
@@ -351,22 +352,77 @@ class ReelLine:
                 heard=heard,
             )
             video = folder / "reel.mp4"
-            render_reel(
-                cuts,
-                CaptionTrack(captions),
-                video,
-                audio=sound,
-                overlays=template.edit.overlays,
-                grain=template.grain,
-                ffmpeg=self.config.ffmpeg_bin,
-            )
+            recent = [
+                (row["qa"] or {}).get("frames", {}).get("signature", [])
+                for row in self.db.all(
+                    "SELECT qa FROM reels WHERE page_id IS ? AND id != ? "
+                    "AND status IN ('ready','posted','approved') ORDER BY created_at DESC LIMIT 4",
+                    (reel["page_id"], reel_id),
+                )
+            ]
+            attempts = []
+            original_cuts = cuts
+            media_findings: list[Finding] = []
+            for attempt in range(2):
+                candidate = work / "redo.mp4" if attempt else video
+                try:
+                    track = CaptionTrack(captions)
+                    render_reel(
+                        cuts,
+                        track,
+                        candidate,
+                        audio=sound,
+                        overlays=template.edit.overlays,
+                        grain=template.grain,
+                        ffmpeg=self.config.ffmpeg_bin,
+                    )
+                    if attempt:
+                        shutil.copyfile(candidate, video)
+                except Exception:
+                    if not attempt:
+                        raise
+                    cuts = original_cuts
+                    failure = Finding("redo", "blocker", "Could not render the automatic redo")
+                    media_findings.append(failure)
+                    attempts.append([failure.as_dict()])
+                    break
+                if attempt:
+                    for record, cut in zip(
+                        (c for group in cut_records for c in group), cuts, strict=True
+                    ):
+                        record.update(transition=cut.transition, box=list(cut.box))
+                        if cut.video is None:
+                            record.pop("clip_start", None)
+                media_findings, media_info = qa.check_media(
+                    video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
+                )
+                checks, frame_report = frame_check.inspect(
+                    video,
+                    work / f"frames-{attempt}",
+                    total,
+                    track,
+                    plan,
+                    recent,
+                    self.writer,
+                    reel_id,
+                    self.config.ffmpeg_bin,
+                    budget=self.maker.spend.reel_left_gbp(reel_id)
+                    - self._starter_spend.get(reel_id, 0),
+                )
+                media_findings.extend(checks)
+                problems = [f for f in media_findings if f.severity == "blocker"]
+                attempts.append([f.as_dict() for f in problems])
+                if not problems or attempt:
+                    break
+                cuts, captions = frame_check.redo(cuts, captions, plan, problems)
+                self.db.log_event(reel_id, "auto_redo", {"problems": attempts[0]})
             self._cover(cuts[0], plan.cover_text, template, folder / "cover.jpg")
         for visual, records in zip(visuals, cut_records, strict=True):
             visual.cuts = records
+            if visual.clip and not any("clip_start" in r for r in records):
+                visual.clip = None
+                visual.visual_source = "still"
 
-        media_findings, media_info = qa.check_media(
-            video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
-        )
         placeholders = sorted(
             {
                 u["asset_id"]
@@ -394,6 +450,7 @@ class ReelLine:
         report = {
             "findings": [f.as_dict() for f in findings],
             "media": media_info,
+            "frames": {**frame_report, "attempts": attempts},
             "postable": not blockers and not placeholders,
         }
         recipe["qa"] = report
@@ -439,9 +496,10 @@ class ReelLine:
                 decision="reuse",
                 transform={"trim": music_record.get("section")},
             )
+        status = "needs_look" if problems else "failed" if blockers else "ready"
         self._set(
             reel_id,
-            status="failed" if blockers else "ready",
+            status=status,
             recipe={k: v for k, v in recipe.items() if k != "qa"},
             qa=report,
             package_dir=str(folder.relative_to(self.config.files_dir)),
@@ -451,7 +509,7 @@ class ReelLine:
         self.db.log_event(
             reel_id,
             "made",
-            {"status": "failed" if blockers else "ready", "cost_gbp": recipe["cost_gbp"]},
+            {"status": status, "cost_gbp": recipe["cost_gbp"]},
         )
         return self.require(reel_id)
 
@@ -1456,7 +1514,7 @@ class ReelLine:
         if status == "approved" and (reel["status"] == "failed" or blocked):
             raise ReelError("a reel that failed its checks can't be approved")
         if status == "ready" and blocked:
-            status = "failed"  # undoing a kill puts a failed reel back as failed
+            status = "needs_look" if (reel.get("qa") or {}).get("frames") else "failed"
         self._set(reel_id, status=status)
         self.db.log_event(reel_id, status, {"note": note} if note else {})
         return self.require(reel_id)

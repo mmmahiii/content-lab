@@ -296,7 +296,7 @@ export interface Template {
 }
 
 export type ReelStatus =
-  'queued' | 'planning' | 'rendering' | 'ready' | 'failed' | 'approved' | 'killed' | 'posted';
+  'queued' | 'planning' | 'rendering' | 'ready' | 'needs_look' | 'failed' | 'approved' | 'killed' | 'posted';
 
 export interface ReelSummary {
   id: string;
@@ -382,6 +382,7 @@ export const REEL_STATUS_LABELS: Record<ReelStatus, string> = {
   planning: 'Planning',
   rendering: 'Making',
   ready: 'Ready for review',
+  needs_look: 'Needs a look',
   failed: 'Failed checks',
   approved: 'Approved',
   killed: 'Killed',
@@ -393,6 +394,7 @@ export const REEL_STATUS_TONES: Record<ReelStatus, string> = {
   planning: 'neutral',
   rendering: 'neutral',
   ready: 'draft',
+  needs_look: 'draft',
   failed: 'rejected',
   approved: 'approved',
   killed: 'retired',
