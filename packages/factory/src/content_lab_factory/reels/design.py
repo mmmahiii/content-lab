@@ -271,6 +271,37 @@ LIST_SKINS = [
     "receipt",
     "scoreboard",
 ]
+STICKERS = [
+    "heart",
+    "star",
+    "fire",
+    "bolt",
+    "rocket",
+    "coin",
+    "cash",
+    "clock",
+    "phone",
+    "bubble",
+    "crown",
+    "trophy",
+    "bulb",
+    "check",
+    "cross",
+    "arrow",
+    "sparkle",
+    "eyes",
+    "coffee",
+    "pizza",
+    "egg",
+    "chili",
+    "mic",
+    "camera",
+    "popcorn",
+    "film",
+    "planet",
+]
+STICKER_LOOPS = ["none", "bob", "spin", "pulse", "wiggle", "float"]
+STICKER_STYLES = ["diecut", "flat", "shadow"]
 CARD_SKINS = ["post", "search", "notify", "headline", "poll", "review", "comments"]
 CHART_SKINS = ["bar", "race", "line", "pie"]
 FRAMES = [
@@ -487,7 +518,7 @@ class DAction(BaseModel):
 class DLayer(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     kind: str = Field(
-        description="text | shape | svg | chat | note | list | counter | media | character | wordwall | card | chart"
+        description="text | shape | svg | chat | note | list | counter | media | character | wordwall | card | chart | sticker"
     )
     x: float = 90
     y: float = 400
@@ -569,8 +600,10 @@ class DLayer(BaseModel):
     prop: str | None = None
     outfit: str | None = None
     build: str | None = None
-    # card / chart
+    # card / chart / sticker
     values: list[float] | None = None
+    sticker: str | None = None
+    loop: str | None = None
     theme: str | None = None
     # wordwall
     colors: list[str] | None = None
@@ -720,6 +753,12 @@ def _catalogue() -> str:
                 "'name: comment', values=likes. theme light/dark, accent, stagger, w ~800-920. "
                 "Names on posts, reviews and comments are invented viewers or this page itself: "
                 "never a real person or brand, and never words a real person didn't say."
+            ),
+            (
+                f"STICKER layer (drawn die-cut stickers that loop: a flame flickers, a clock "
+                f"ticks): sticker {', '.join(STICKERS)}; x, y = centre; size 120-400; colors "
+                f"(main, second); style {', '.join(STICKER_STYLES)}; loop {', '.join(STICKER_LOOPS)}; "
+                "rotate. Use 1-3 as accents beside words, never covering them."
             ),
             (
                 f"CHART layer (builds itself): skins {', '.join(CHART_SKINS)}; items=labels, "
@@ -931,6 +970,36 @@ _FONT_PAIRS = [
 ]
 
 
+_STICKER_WORDS = {
+    "heart": ("love", "heart", "crush", "date", "mum", "mom"),
+    "fire": ("hot", "fire", "spicy", "crispy", "insane", "viral"),
+    "chili": ("chili", "chilli", "spice", "pepper"),
+    "coin": ("money", "paid", "pays", "cost", "cheap", "£", "$", "budget"),
+    "cash": ("billion", "million", "rich", "salary", "box office"),
+    "clock": ("minute", "hour", "5am", "late", "time", "years", "months", "day"),
+    "bulb": ("idea", "think", "trick", "hack", "secret"),
+    "trophy": ("win", "won", "best", "record", "champion"),
+    "crown": ("king", "queen", "crown", "biggest", "greatest"),
+    "rocket": ("launch", "build", "fast", "start"),
+    "eyes": ("look", "watch", "nobody", "secret", "noticed"),
+    "coffee": ("coffee", "morning", "tired"),
+    "egg": ("egg", "breakfast"),
+    "pizza": ("pizza", "cheese"),
+    "popcorn": ("film", "movie", "cinema", "scene"),
+    "film": ("cameo", "trailer", "director"),
+    "phone": ("text", "phone", "message", "call"),
+    "mic": ("said", "sing", "song", "voice"),
+}
+
+
+def _sticker_for(text: str) -> str | None:
+    low = text.lower()
+    for name, words in _STICKER_WORDS.items():
+        if any(w in low for w in words):
+            return name
+    return None
+
+
 def procedural_design(
     scenes: list[dict[str, Any]], *, kind: str, seed: dict[str, str], reel_id: str
 ) -> dict[str, Any]:
@@ -1109,6 +1178,21 @@ def procedural_design(
                     "delay": 0.5,
                     "duration": 0.7,
                 }
+            )
+        sticker = _sticker_for(" ".join(lines))
+        if sticker and kind != "real" and rng.random() < 0.6:
+            layers.insert(
+                0,
+                {
+                    "kind": "sticker",
+                    "sticker": sticker,
+                    "x": rng.choice([200, 880]),
+                    "y": rng.choice([300, 1450]),
+                    "size": rng.choice([200, 240, 280]),
+                    "rotate": rng.uniform(-14, 14),
+                    "loop": rng.choice(["bob", "wiggle", "float", "pulse"]),
+                    "delay": round(0.3 + rng.random() * 0.6, 2),
+                },
             )
         atmo = []
         if kind == "animation" or rng.random() < 0.35:
@@ -1395,6 +1479,8 @@ def _police_scene(
         layer = _police_layer(raw, seconds, palette, media_count)
         if layer is not None:
             layers.append(layer)
+    # Stickers decorate: they sit under the words, never over them.
+    layers.sort(key=lambda la: la["kind"] != "sticker")
 
     _keep_script(layers, spec, index, palette, bg_out, notes)
     _no_collisions(layers, seconds)
@@ -1583,6 +1669,25 @@ def _police_layer(
         if raw.get("stagger") is not None:
             out["stagger"] = _num(raw["stagger"], 0.1, 3, 0.5)
         _motion(raw, out, seconds, "none")
+        return out
+    if kind == "sticker":
+        if raw.get("sticker") not in STICKERS:
+            return None
+        size = _num(raw.get("size", 240), 80, 520, 240)
+        out.update(
+            sticker=raw["sticker"],
+            size=size,
+            x=min(max(_num(raw.get("x", 540), -200, W + 200, 540), size / 2), W - size / 2),
+            y=min(max(_num(raw.get("y", 900), -200, H + 200, 900), SAFE["top"]), H - size / 2),
+            style=_pick(raw.get("style"), STICKER_STYLES, "diecut"),
+            loop=_pick(raw.get("loop"), STICKER_LOOPS, "bob"),
+        )
+        cols = [c for c in (_colour(c) for c in raw.get("colors") or []) if c][:3]
+        if cols:
+            out["colors"] = cols
+        if raw.get("rotate") is not None:
+            out["rotate"] = _num(raw["rotate"], -30, 30, 0)
+        _motion(raw, out, seconds, "pop")
         return out
     if kind in ("card", "chart"):
         return _screen_layer(kind, raw, out, x, y, w, seconds, palette)

@@ -1,4 +1,5 @@
 import { CardView, ChartView } from './Screens';
+import { StickerView } from './Stickers';
 import { WordWallView } from './WordWall';
 import { CharacterView } from './Character';
 /** The designed reel composition: renders an art director's scene document frame by frame. */
@@ -148,6 +149,8 @@ const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: num
       return <SvgView layer={layer} t={t} sceneSeconds={seconds} index={index} frame={frame} />;
     case 'chat':
       return <ChatView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
+    case 'sticker':
+      return <StickerView layer={layer} t={t} sceneSeconds={seconds} index={index} seed="r" />;
     case 'card':
       return <CardView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
     case 'chart':

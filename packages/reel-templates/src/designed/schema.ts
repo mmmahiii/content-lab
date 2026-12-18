@@ -332,7 +332,22 @@ export interface ChartLayer extends Motion {
   h?: number;
 }
 
-export type Layer = WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer;
+export interface StickerLayer extends Motion {
+  kind: 'sticker';
+  sticker: string;
+  /** centre point */
+  x: number;
+  y: number;
+  size?: number;
+  colors?: string[];
+  /** diecut | flat | shadow */
+  style?: string;
+  /** none | bob | spin | pulse | wiggle | float */
+  loop?: string;
+  rotate?: number;
+}
+
+export type Layer = WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer;
 
 export interface Background {
   /** media | gradient | solid | pattern | world | split | grid */

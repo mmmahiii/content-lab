@@ -414,3 +414,15 @@ def test_charts_only_plot_numbers_the_script_gives() -> None:
     assert (
         d._police_layer({"kind": "chart", "items": ["a"], "values": [1]}, 5, ["#111111"], 0) is None
     )
+
+
+def test_stickers_sit_under_the_words() -> None:
+    from content_lab_factory.reels import design as d
+
+    assert d._sticker_for("then someone pays for it") == "coin"
+    assert d._sticker_for("plain words") is None
+    sticker = d._police_layer(
+        {"kind": "sticker", "sticker": "fire", "x": 2000, "size": 300}, 4, ["#000"], 0
+    )
+    assert sticker and sticker["x"] == 1080 - 150
+    assert d._police_layer({"kind": "sticker", "sticker": "dragon"}, 4, ["#000"], 0) is None
