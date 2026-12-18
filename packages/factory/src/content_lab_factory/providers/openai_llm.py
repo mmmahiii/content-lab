@@ -64,9 +64,7 @@ class OpenAIWriter:
         self.client.models.retrieve(self.model)
         return self.model
 
-    def estimate_gbp(
-        self, *, input_tokens: int, output_tokens: int, model: str | None = None
-    ) -> float:
+    def estimate_gbp(self, *, input_tokens: int, output_tokens: int, model: str | None = None) -> float:
         return self.spend.to_gbp(
             llm_cost_usd(self.model, input_tokens=input_tokens, output_tokens=output_tokens)
         )
@@ -245,7 +243,4 @@ def _image_part(path: Path) -> dict[str, Any]:
             buf = io.BytesIO()
             img.save(buf, "JPEG", quality=85)
         data, mime = buf.getvalue(), "image/jpeg"
-    return {
-        "type": "input_image",
-        "image_url": f"data:{mime};base64,{base64.b64encode(data).decode()}",
-    }
+    return {"type": "input_image", "image_url": f"data:{mime};base64,{base64.b64encode(data).decode()}"}

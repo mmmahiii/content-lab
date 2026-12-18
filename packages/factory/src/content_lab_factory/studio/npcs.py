@@ -122,56 +122,16 @@ ANGLES = (
 
 INTERVIEW: list[dict[str, Any]] = [
     {"id": "about", "q": "What's the page about, in your own words?", "chips": []},
-    {
-        "id": "audience",
-        "q": "Who's watching? Age, country, what they're doing when they scroll.",
-        "chips": ["UK 18-34", "US teens", "Busy parents", "Founders and creatives"],
-    },
-    {
-        "id": "kind",
-        "q": "Which kind of videos should I make?",
-        "chips": ["Text formats", "Animation", "Real-life video", "A mix, you decide"],
-    },
-    {
-        "id": "themes",
-        "q": "Is there anything that should be in every single video? A phrase, a colour, an ingredient, a recurring character…",
-        "chips": ["No, keep it fresh"],
-    },
-    {
-        "id": "vibe",
-        "q": "Describe the vibe in three words.",
-        "chips": ["cosy, funny, real", "dark, epic, nerdy", "calm, aspirational, clean"],
-    },
-    {
-        "id": "never",
-        "q": "What must I never do?",
-        "chips": ["No faces", "No swearing", "No made-up facts"],
-    },
-    {
-        "id": "sound",
-        "q": "How should it sound?",
-        "chips": ["Music from my tracks", "Real sounds only", "You decide per scene"],
-    },
-    {
-        "id": "goal",
-        "q": "What's the page for right now?",
-        "chips": ["Followers", "Saves and shares", "Selling something", "Just testing"],
-    },
-    {
-        "id": "volume",
-        "q": "How many videos a day do you want from me?",
-        "chips": ["1", "3", "10", "30"],
-    },
-    {
-        "id": "inspiration",
-        "q": "Name an account or a reel you'd love this to feel like.",
-        "chips": [],
-    },
-    {
-        "id": "stopper",
-        "q": "What makes someone stop scrolling for this topic, do you think?",
-        "chips": [],
-    },
+    {"id": "audience", "q": "Who's watching? Age, country, what they're doing when they scroll.", "chips": ["UK 18-34", "US teens", "Busy parents", "Founders and creatives"]},
+    {"id": "kind", "q": "Which kind of videos should I make?", "chips": ["Text formats", "Animation", "Real-life video", "A mix, you decide"]},
+    {"id": "themes", "q": "Is there anything that should be in every single video? A phrase, a colour, an ingredient, a recurring character…", "chips": ["No, keep it fresh"]},
+    {"id": "vibe", "q": "Describe the vibe in three words.", "chips": ["cosy, funny, real", "dark, epic, nerdy", "calm, aspirational, clean"]},
+    {"id": "never", "q": "What must I never do?", "chips": ["No faces", "No swearing", "No made-up facts"]},
+    {"id": "sound", "q": "How should it sound?", "chips": ["Music from my tracks", "Real sounds only", "You decide per scene"]},
+    {"id": "goal", "q": "What's the page for right now?", "chips": ["Followers", "Saves and shares", "Selling something", "Just testing"]},
+    {"id": "volume", "q": "How many videos a day do you want from me?", "chips": ["1", "3", "10", "30"]},
+    {"id": "inspiration", "q": "Name an account or a reel you'd love this to feel like.", "chips": []},
+    {"id": "stopper", "q": "What makes someone stop scrolling for this topic, do you think?", "chips": []},
 ]
 DEEPER = [
     "Tell me one video idea that's been stuck in your head.",
@@ -207,9 +167,7 @@ def _decode(row: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 class NpcStore:
-    def __init__(
-        self, *, db: Database, pages: PageStore, templates: TemplateStore, line: Any, spend: Any
-    ) -> None:
+    def __init__(self, *, db: Database, pages: PageStore, templates: TemplateStore, line: Any, spend: Any) -> None:
         self.db = db
         self.pages = pages
         self.templates = templates
@@ -337,9 +295,7 @@ class NpcStore:
         )
         return [_decode(r) for r in reversed(rows)]  # type: ignore[misc]
 
-    def say(
-        self, npc_id: str, role: str, text: str, meta: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    def say(self, npc_id: str, role: str, text: str, meta: dict[str, Any] | None = None) -> dict[str, Any]:
         cur = self.db.execute(
             "INSERT INTO npc_messages(npc_id, role, text, meta, at) VALUES (?, ?, ?, ?, ?)",
             (npc_id, role, text.strip()[:4000], dumps(meta or {}), now_iso()),
@@ -457,9 +413,7 @@ class NpcStore:
                 )
         killed = self.db.all(
             "SELECT id, plan FROM reels WHERE status = 'killed' AND page_id IN ({})"
-            " ORDER BY updated_at DESC LIMIT 5".format(
-                ",".join("?" for _ in npc["page_ids"] or [""])
-            ),
+            " ORDER BY updated_at DESC LIMIT 5".format(",".join("?" for _ in npc["page_ids"] or [""])),
             tuple(npc["page_ids"] or [""]),
         )
         for row in killed:
@@ -491,40 +445,12 @@ class NpcStore:
                 }
             )
         for qid, text, why, roi, chips in (
-            (
-                "goal",
-                "What's my page for right now?",
-                "Followers, saves or sales each need different hooks and endings.",
-                78,
-                ["Followers", "Saves and shares", "Selling something", "Just testing"],
-            ),
-            (
-                "themes",
-                "Anything you want in every video? A phrase, colour, ingredient, a recurring character…",
-                "Recurring elements make a page recognisable. I'll weave them into every batch.",
-                72,
-                ["No, keep it fresh"],
-            ),
-            (
-                "audience",
-                "Who exactly watches my page?",
-                "Tells me which references, prices and slang land.",
-                66,
-                ["UK 18-34", "US teens", "Busy parents", "Founders and creatives"],
-            ),
-            (
-                "never",
-                "Anything I must never do?",
-                "Saves you killing reels for the same reason twice.",
-                55,
-                ["No faces", "No swearing", "No made-up facts"],
-            ),
+            ("goal", "What's my page for right now?", "Followers, saves or sales each need different hooks and endings.", 78, ["Followers", "Saves and shares", "Selling something", "Just testing"]),
+            ("themes", "Anything you want in every video? A phrase, colour, ingredient, a recurring character…", "Recurring elements make a page recognisable. I'll weave them into every batch.", 72, ["No, keep it fresh"]),
+            ("audience", "Who exactly watches my page?", "Tells me which references, prices and slang land.", 66, ["UK 18-34", "US teens", "Busy parents", "Founders and creatives"]),
+            ("never", "Anything I must never do?", "Saves you killing reels for the same reason twice.", 55, ["No faces", "No swearing", "No made-up facts"]),
         ):
-            if (
-                qid not in answered
-                and qid not in skipped
-                and not (qid == "themes" and brain["themes"])
-            ):
+            if qid not in answered and qid not in skipped and not (qid == "themes" and brain["themes"]):
                 out.append({"id": qid, "q": text, "why": why, "roi": roi, "chips": chips})
         tracks = int(
             self.db.scalar(
@@ -560,11 +486,7 @@ class NpcStore:
             brain["never"] = _merge(brain["never"], _split(answer))
         if question_id.startswith("kill:"):
             brain["lessons"].append(
-                {
-                    "text": f"Mahi killed a reel because of: {answer.lower()}. Watch for that.",
-                    "from": "your answer",
-                    "at": now_iso(),
-                }
+                {"text": f"Mahi killed a reel because of: {answer.lower()}. Watch for that.", "from": "your answer", "at": now_iso()}
             )
         self.save_brain(npc_id, brain)
         self.db.log_event(npc_id, "npc_answer", {"question": question_id, "answer": answer})
@@ -649,9 +571,7 @@ class NpcStore:
                 # learned hook shapes: each video opens with one (see hookdrop.next_shapes)
                 from content_lab_factory.studio.hookdrop import next_shapes, shaped_angles
 
-                all_angles = shaped_angles(
-                    topic, next_shapes(shares, count), all_angles, seed=now_iso()
-                )
+                all_angles = shaped_angles(topic, next_shapes(shares, count), all_angles, seed=now_iso())
         if dry_run:
             # What the batch will look like, video by video, without making anything.
             rows: list[dict[str, Any]] = []
@@ -664,9 +584,7 @@ class NpcStore:
                             "template_id": template_id,
                             "template": row["name"],
                             "kind": template_kind(self.db, row),
-                            "angle": all_angles[(offset + i) % len(all_angles)]
-                            if all_angles
-                            else "",
+                            "angle": all_angles[(offset + i) % len(all_angles)] if all_angles else "",
                         }
                     )
                 offset += n
@@ -692,11 +610,7 @@ class NpcStore:
         for template_id, n in plan:
             while n > 0:
                 chunk = min(n, 50 if supports_brief else 12)
-                mine = (
-                    [all_angles[(offset + i) % len(all_angles)] for i in range(chunk)]
-                    if all_angles
-                    else []
-                )
+                mine = [all_angles[(offset + i) % len(all_angles)] for i in range(chunk)] if all_angles else []
                 brief = {
                     "topic": topic,
                     "themes": themes,
@@ -704,13 +618,9 @@ class NpcStore:
                     "angles": mine,
                 }
                 if supports_brief:
-                    reel_ids = self.line.queue(
-                        template_id=template_id, page_id=page_id, count=chunk, brief=brief
-                    )
+                    reel_ids = self.line.queue(template_id=template_id, page_id=page_id, count=chunk, brief=brief)
                 else:
-                    reel_ids = self.line.queue(
-                        template_id=template_id, page_id=page_id, count=chunk
-                    )
+                    reel_ids = self.line.queue(template_id=template_id, page_id=page_id, count=chunk)
                     for i, rid in enumerate(reel_ids):
                         self.db.set_setting(
                             f"reel_brief:{rid}", brief | {"angle": mine[i] if mine else ""}
@@ -721,13 +631,7 @@ class NpcStore:
         self.db.log_event(
             npc_id or page_id,
             "batch_queued",
-            {
-                "page_id": page_id,
-                "count": len(queued),
-                "topic": topic,
-                "themes": themes,
-                "templates": plan,
-            },
+            {"page_id": page_id, "count": len(queued), "topic": topic, "themes": themes, "templates": plan},
         )
         return {
             "reel_ids": queued,
@@ -748,23 +652,14 @@ class NpcStore:
             self.create(
                 name="Basil",
                 title="Runs @faceless.kitchen",
-                look={
-                    "color": "#f4a259",
-                    "shape": "bean",
-                    "eyes": "happy",
-                    "accessory": "chef_hat",
-                },
+                look={"color": "#f4a259", "shape": "bean", "eyes": "happy", "accessory": "chef_hat"},
                 persona={
                     "vibe": "cheeky home cook who thinks everything is better crispy",
                     "voice": "lowercase, like a mate texting a recipe",
                     "goal": "make cheap dinners look unmissable",
                 },
                 page_ids=[kitchen],
-                brain={
-                    "answers": {"audience": KITCHEN_DNA["audience"]},
-                    "themes": [],
-                    "never": list(KITCHEN_DNA["off_limits"]),
-                },
+                brain={"answers": {"audience": KITCHEN_DNA["audience"]}, "themes": [], "never": list(KITCHEN_DNA["off_limits"])},
                 demo=True,
             )
         nova_page = self._demo_page(
@@ -820,18 +715,10 @@ class NpcStore:
                     "posting_rhythm": "5 a day while testing (demo page, never posted)",
                     "caption_style": "one line that starts an argument, then a question",
                     "hashtags": [f"#{universe.lower()}", "#comics", "#superheroes", "#lore"],
-                    "off_limits": [
-                        "official logos",
-                        "pretending to be official",
-                        "real actors",
-                        "leaks",
-                        "made-up facts",
-                    ],
+                    "off_limits": ["official logos", "pretending to be official", "real actors", "leaks", "made-up facts"],
                     "past_winners": "",
                     "suggested_reel_type": "rankings and 'only real fans get 3/3' quizzes",
-                    "open_questions": [
-                        "Facts must be checked before posting (information page rule)."
-                    ],
+                    "open_questions": ["Facts must be checked before posting (information page rule)."],
                 },
             )
             if page_id:
@@ -847,20 +734,13 @@ class NpcStore:
                     "goal": "max volume for pennies: text reels that start arguments",
                 },
                 page_ids=comics,
-                brain={
-                    "never": ["made-up facts", "official logos"],
-                    "answers": {},
-                    "themes": [],
-                    "lessons": [],
-                },
+                brain={"never": ["made-up facts", "official logos"], "answers": {}, "themes": [], "lessons": []},
                 demo=True,
             )
         self.db.set_setting("npc_demo_setup", True)
         for npc in self.list():
             if not self.messages(npc["id"], limit=1):
-                self.say(
-                    npc["id"], "npc", greeting(npc, [self.page_card(p) for p in npc["page_ids"]])
-                )
+                self.say(npc["id"], "npc", greeting(npc, [self.page_card(p) for p in npc["page_ids"]]))
 
     def _demo_page(self, handle: str, niche: str, kind: str, dna: dict[str, Any]) -> str | None:
         try:
@@ -873,9 +753,7 @@ class NpcStore:
         self.db.set_setting(f"page_kind:{page_id}", kind)
         self.db.set_setting(f"demo_page:{page_id}", True)
         self.db.set_setting(f"test_page:{page_id}", True)
-        self.pages._write_dna(
-            page_id, dna | {"_source": "written by hand for the NPC demo"}, "approved"
-        )
+        self.pages._write_dna(page_id, dna | {"_source": "written by hand for the NPC demo"}, "approved")
         self.pages.update(page_id, template_id=MIX)
         return page_id
 
@@ -892,11 +770,7 @@ class NpcStore:
         if not about:
             raise NpcError("tell me what the page is about first")
         kind = _kind_from_answer(answers.get("kind", ""))
-        niche = (
-            "cooking"
-            if re.search(r"cook|recipe|food|kitchen|meal", about, re.IGNORECASE)
-            else _slug(about)
-        )
+        niche = "cooking" if re.search(r"cook|recipe|food|kitchen|meal", about, re.IGNORECASE) else _slug(about)
         page = self.pages.create(handle, "instagram", daily_target=_int(answers.get("volume"), 3))
         page_id = page["id"]
         self.db.set_setting(f"page_niche:{page_id}", niche)
@@ -909,11 +783,7 @@ class NpcStore:
             "language": "English (UK)",
             "voice": answers.get("vibe", "") or "casual, lowercase, specific",
             "personas": [],
-            "visual_style": {
-                "text": "simple backdrops, big readable text",
-                "animation": "2D illustrated cartoon style, one recurring simple character",
-                "real": "real-looking footage, close-ups, natural light",
-            }.get(kind or "", ""),
+            "visual_style": {"text": "simple backdrops, big readable text", "animation": "2D illustrated cartoon style, one recurring simple character", "real": "real-looking footage, close-ups, natural light"}.get(kind or "", ""),
             "sound_style": answers.get("sound", "") or "the sound director decides per scene",
             "posting_rhythm": f"{answers.get('volume') or 3} a day",
             "caption_style": "one casual line and a question",
@@ -921,18 +791,14 @@ class NpcStore:
             "off_limits": _split(answers.get("never", "")),
             "past_winners": answers.get("inspiration", ""),
             "suggested_reel_type": "",
-            "open_questions": []
-            if let_ai_decide
-            else ["Mahi wants to confirm formats before mass runs."],
+            "open_questions": [] if let_ai_decide else ["Mahi wants to confirm formats before mass runs."],
             "_source": "from the NPC setup interview",
         }
         self.pages._write_dna(page_id, dna, "approved")
         self.pages.update(page_id, template_id=MIX)
         brain = {
             "answers": {k: v for k, v in answers.items() if v},
-            "themes": []
-            if (answers.get("themes", "").lower().startswith("no"))
-            else _split(answers.get("themes", "")),
+            "themes": [] if (answers.get("themes", "").lower().startswith("no")) else _split(answers.get("themes", "")),
             "never": _split(answers.get("never", "")),
             "lessons": [],
             "let_ai_decide": let_ai_decide,
@@ -973,9 +839,7 @@ def greeting(npc: dict[str, Any], pages: list[dict[str, Any] | None]) -> str:
     )
 
 
-def next_interview_question(
-    answers: dict[str, str], asked_deeper: int = 0
-) -> dict[str, Any] | None:
+def next_interview_question(answers: dict[str, str], asked_deeper: int = 0) -> dict[str, Any] | None:
     for q in INTERVIEW:
         if q["id"] not in answers:
             return q
@@ -995,9 +859,7 @@ def suggest_angles(topic: str, count: int, niche: str | None = None) -> list[str
     return [a.format(t=t) for a in pool][: max(4, min(count, len(pool)))]
 
 
-def split_count(
-    count: int, template_ids: list[str], scores: dict[str, float] | None = None
-) -> list[tuple[str, int]]:
+def split_count(count: int, template_ids: list[str], scores: dict[str, float] | None = None) -> list[tuple[str, int]]:
     """Share a batch across templates. Learned scores (from approvals, kills and results)
     give better templates a bigger share; every template still gets at least one when the
     batch is big enough, so new formats keep being tried."""
@@ -1030,10 +892,7 @@ def estimate(
         kind = template_kind(db, row) if row else "real"
         typical += KIND_COST_GBP.get(kind, 0.06) * n
     count = sum(n for _, n in plan)
-    return {
-        "typical_gbp": round(min(typical, count * cap_gbp), 2),
-        "most_gbp": round(count * cap_gbp, 2),
-    }
+    return {"typical_gbp": round(min(typical, count * cap_gbp), 2), "most_gbp": round(count * cap_gbp, 2)}
 
 
 def _split(text: str) -> list[str]:
@@ -1053,21 +912,7 @@ def _merge(a: list[str], b: list[str]) -> list[str]:
 
 def _slug(text: str) -> str:
     words = re.findall(r"[a-z]+", text.lower())
-    stop = {
-        "the",
-        "a",
-        "an",
-        "about",
-        "and",
-        "for",
-        "of",
-        "my",
-        "page",
-        "videos",
-        "reels",
-        "with",
-        "on",
-    }
+    stop = {"the", "a", "an", "about", "and", "for", "of", "my", "page", "videos", "reels", "with", "on"}
     keep = [w for w in words if w not in stop]
     return (keep[0] if keep else "general")[:30]
 

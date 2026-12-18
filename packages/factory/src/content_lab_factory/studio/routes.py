@@ -76,11 +76,8 @@ def _watching(store: NpcStore, niches: set[str], limit: int = 2) -> list[dict[st
         "SELECT id, file, reading, status FROM sightings WHERE status = 'read'"
         " ORDER BY created_at DESC LIMIT 300"
     )
-
     def niche_of(r: dict[str, Any]) -> str:
-        reading = (
-            r["reading"] if isinstance(r["reading"], dict) else json.loads(r["reading"] or "{}")
-        )
+        reading = r["reading"] if isinstance(r["reading"], dict) else json.loads(r["reading"] or "{}")
         r["_reading"] = reading
         return str(reading.get("niche") or "").lower()
 
@@ -193,9 +190,7 @@ def chat(npc_id: str, body: ChatIn) -> dict[str, Any]:
     try:
         messages = _brain().chat(npc_id, body.text)
     except SpendBlocked as exc:
-        raise HTTPException(
-            status_code=402, detail={"message": str(exc), "reason": exc.reason}
-        ) from exc
+        raise HTTPException(status_code=402, detail={"message": str(exc), "reason": exc.reason}) from exc
     return {"messages": messages}
 
 
@@ -238,8 +233,7 @@ def _make(body: MakeIn, npc_id: str | None) -> dict[str, Any]:
             count=body.count,
             topic=body.topic,
             themes=body.themes,
-            kind=[k for k in body.kinds if k in KINDS]
-            or (body.kind if body.kind in KINDS else None),
+            kind=[k for k in body.kinds if k in KINDS] or (body.kind if body.kind in KINDS else None),
             template_ids=body.template_ids or None,
             angles=body.angles or None,
             npc_id=npc_id,
@@ -250,25 +244,17 @@ def _make(body: MakeIn, npc_id: str | None) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if npc_id:
         if body.message_id:
-            row = store.db.one(
-                "SELECT meta FROM npc_messages WHERE id = ? AND npc_id = ?",
-                (body.message_id, npc_id),
-            )
+            row = store.db.one("SELECT meta FROM npc_messages WHERE id = ? AND npc_id = ?", (body.message_id, npc_id))
             if row:
                 import json
 
-                meta = (
-                    json.loads(row["meta"]) if isinstance(row["meta"], str) else (row["meta"] or {})
-                )
+                meta = json.loads(row["meta"]) if isinstance(row["meta"], str) else (row["meta"] or {})
                 if isinstance(meta.get("proposal"), dict):
                     meta["proposal"]["status"] = "made"
                     meta["proposal"]["reel_ids"] = out["reel_ids"][:100]
                     from content_lab_factory.db import dumps
 
-                    store.db.execute(
-                        "UPDATE npc_messages SET meta = ? WHERE id = ?",
-                        (dumps(meta), body.message_id),
-                    )
+                    store.db.execute("UPDATE npc_messages SET meta = ? WHERE id = ?", (dumps(meta), body.message_id))
         n = len(out["reel_ids"])
         store.say(
             npc_id,
@@ -306,8 +292,7 @@ def studio_preview(body: MakeIn) -> dict[str, Any]:
             count=body.count,
             topic=body.topic,
             themes=body.themes,
-            kind=[k for k in body.kinds if k in KINDS]
-            or (body.kind if body.kind in KINDS else None),
+            kind=[k for k in body.kinds if k in KINDS] or (body.kind if body.kind in KINDS else None),
             template_ids=body.template_ids or None,
             angles=body.angles or None,
             npc_id=owner["id"] if owner else None,
@@ -545,45 +530,15 @@ def _learning_cost(store: NpcStore) -> dict[str, Any]:
         parts[key] += float(r["gbp"] or 0)
         calls += int(r["calls"] or 0)
     total = sum(parts.values())
-    return {
-        "month": month,
-        "total_gbp": round(total, 4),
-        "calls": calls,
-        **{k: round(v, 4) for k, v in parts.items()},
-    }
+    return {"month": month, "total_gbp": round(total, 4), "calls": calls, **{k: round(v, 4) for k, v in parts.items()}}
 
 
 MODES = [
-    {
-        "id": "exploit",
-        "label": "Exploit",
-        "status": "works",
-        "what": "About 70% of videos copy the shapes and formats that are proven to work (from your approvals, results and the Eyes).",
-    },
-    {
-        "id": "explore",
-        "label": "Explore",
-        "status": "works",
-        "what": "About 30% try shapes and formats that aren't proven yet, so the page doesn't get stuck.",
-    },
-    {
-        "id": "mutation",
-        "label": "Mutation",
-        "status": "not built",
-        "what": "Take a winning video and make small changes (new hook, new ending, new colour) to find an even better version.",
-    },
-    {
-        "id": "chaos",
-        "label": "Chaos",
-        "status": "not built",
-        "what": "A small slice of deliberately weird videos: odd formats and mash-ups no one is making yet, to find the next big shape.",
-    },
-    {
-        "id": "remix",
-        "label": "Remix across NPCs",
-        "status": "not built",
-        "what": "NPCs swap what works: a hook shape winning on the cooking page gets tried on the Marvel page.",
-    },
+    {"id": "exploit", "label": "Exploit", "status": "works", "what": "About 70% of videos copy the shapes and formats that are proven to work (from your approvals, results and the Eyes)."},
+    {"id": "explore", "label": "Explore", "status": "works", "what": "About 30% try shapes and formats that aren't proven yet, so the page doesn't get stuck."},
+    {"id": "mutation", "label": "Mutation", "status": "not built", "what": "Take a winning video and make small changes (new hook, new ending, new colour) to find an even better version."},
+    {"id": "chaos", "label": "Chaos", "status": "not built", "what": "A small slice of deliberately weird videos: odd formats and mash-ups no one is making yet, to find the next big shape."},
+    {"id": "remix", "label": "Remix across NPCs", "status": "not built", "what": "NPCs swap what works: a hook shape winning on the cooking page gets tried on the Marvel page."},
 ]
 
 

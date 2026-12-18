@@ -50,98 +50,26 @@ SHAPES: dict[str, dict[str, Any]] = {
 # Rule-of-thumb reader, checked in order; first match wins. Free and instant.
 _RULES: list[tuple[str, re.Pattern[str]]] = [
     ("pov", re.compile(r"^\s*pov\b|\bpov:", re.IGNORECASE)),
-    (
-        "warning",
-        re.compile(
-            r"\b(stop|never|don'?t|quit|avoid)\b.*\b(doing|using|making|buying|eating|this|these)\b|\bwarning\b|\bbiggest mistake",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "secret",
-        re.compile(
-            r"nobody (tells|talks)|no one (tells|talks)|secret|they don'?t want you|hidden|the trick|hack\b|what (they|nobody)",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "confession",
-        re.compile(
-            r"^\s*(i|i've|i'm|i was)\b.*\b(wrong|years|confess|admit|regret|finally)\b|\bconfession\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "before_after",
-        re.compile(
-            r"before\s*(vs?|and|&|/)\s*after|then\s*(vs?|and|&)\s*now|\bday 1\b|\bglow.?up",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "how_to",
-        re.compile(
-            r"^\s*how (to|i)\b|\brecipe\b|\bstep by step\b|\btutorial\b|\bin \d+ (min|minutes|seconds|steps)",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "list",
-        re.compile(
-            r"^\s*(top )?\d+\s+\w+|\branked\b|\branking\b|\btier list\b|\bworst to best\b|\bthings (you|i)\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "hot_take",
-        re.compile(
-            r"unpopular opinion|hot take|controversial|overrated|underrated|i said what i said|fight me",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "dialogue",
-        re.compile(
-            r"^\s*(me|him|her|my (mum|mom|dad|bf|gf|boyfriend|girlfriend|friend))\s*:",
-            re.IGNORECASE,
-        ),
-    ),
+    ("warning", re.compile(r"\b(stop|never|don'?t|quit|avoid)\b.*\b(doing|using|making|buying|eating|this|these)\b|\bwarning\b|\bbiggest mistake", re.IGNORECASE)),
+    ("secret", re.compile(r"nobody (tells|talks)|no one (tells|talks)|secret|they don'?t want you|hidden|the trick|hack\b|what (they|nobody)", re.IGNORECASE)),
+    ("confession", re.compile(r"^\s*(i|i've|i'm|i was)\b.*\b(wrong|years|confess|admit|regret|finally)\b|\bconfession\b", re.IGNORECASE)),
+    ("before_after", re.compile(r"before\s*(vs?|and|&|/)\s*after|then\s*(vs?|and|&)\s*now|\bday 1\b|\bglow.?up", re.IGNORECASE)),
+    ("how_to", re.compile(r"^\s*how (to|i)\b|\brecipe\b|\bstep by step\b|\btutorial\b|\bin \d+ (min|minutes|seconds|steps)", re.IGNORECASE)),
+    ("list", re.compile(r"^\s*(top )?\d+\s+\w+|\branked\b|\branking\b|\btier list\b|\bworst to best\b|\bthings (you|i)\b", re.IGNORECASE)),
+    ("hot_take", re.compile(r"unpopular opinion|hot take|controversial|overrated|underrated|i said what i said|fight me", re.IGNORECASE)),
+    ("dialogue", re.compile(r"^\s*(me|him|her|my (mum|mom|dad|bf|gf|boyfriend|girlfriend|friend))\s*:", re.IGNORECASE)),
     ("challenge", re.compile(r"\btrend\b|\bchallenge\b|\btrying the\b|\bviral\b", re.IGNORECASE)),
-    (
-        "story",
-        re.compile(
-            r"\bstorytime\b|\bthe day\b|\bthe time\b|\bso (this|i)\b|\bwhat happened\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "relatable",
-        re.compile(r"^\s*(when|that moment|that feeling|me when|nobody:)\b", re.IGNORECASE),
-    ),
-    (
-        "question",
-        re.compile(
-            r"\?\s*$|^\s*(why|what|who|which|would you|have you|do you|did you|is it|are you)\b",
-            re.IGNORECASE,
-        ),
-    ),
+    ("story", re.compile(r"\bstorytime\b|\bthe day\b|\bthe time\b|\bso (this|i)\b|\bwhat happened\b", re.IGNORECASE)),
+    ("relatable", re.compile(r"^\s*(when|that moment|that feeling|me when|nobody:)\b", re.IGNORECASE)),
+    ("question", re.compile(r"\?\s*$|^\s*(why|what|who|which|would you|have you|do you|did you|is it|are you)\b", re.IGNORECASE)),
 ]
 
 
 # When a pile is for "every NPC", each hook's topic is guessed from its words (free).
 NICHE_WORDS: dict[str, re.Pattern[str]] = {
-    "cooking": re.compile(
-        r"\b(recipe|cook\w*|taco|rice|pasta|pan|eggs?|steak|fries|bread|sauce|food|kitchen|chef|bak\w+|focaccia|pancakes?|air ?fryer|dinner|lunch|breakfast|salt|garlic|chicken|beef|feta|supermarket|meal)\b",
-        re.I,
-    ),
-    "comics": re.compile(
-        r"\b(marvel|dc|batman|joker|superman|villains?|heroes|hero|comics?|thanos|darkseid|spider-?man|avengers|x-men|wolverine|mcu)\b",
-        re.I,
-    ),
-    "visionary": re.compile(
-        r"\b(founders?|5am|routine|visionar\w*|startup|entrepreneur\w*|ceo|permission|success|discipline|building in public|ambition|mindset|millionaire)\b",
-        re.I,
-    ),
+    "cooking": re.compile(r"\b(recipe|cook\w*|taco|rice|pasta|pan|eggs?|steak|fries|bread|sauce|food|kitchen|chef|bak\w+|focaccia|pancakes?|air ?fryer|dinner|lunch|breakfast|salt|garlic|chicken|beef|feta|supermarket|meal)\b", re.I),
+    "comics": re.compile(r"\b(marvel|dc|batman|joker|superman|villains?|heroes|hero|comics?|thanos|darkseid|spider-?man|avengers|x-men|wolverine|mcu)\b", re.I),
+    "visionary": re.compile(r"\b(founders?|5am|routine|visionar\w*|startup|entrepreneur\w*|ceo|permission|success|discipline|building in public|ambition|mindset|millionaire)\b", re.I),
 }
 
 
@@ -168,15 +96,9 @@ def split_hooks(text: str) -> list[str]:
         line = raw.strip()
         line = re.sub(r"^\s*(?:[-*•·]|\d{1,3}[.)])\s+", "", line)
         line = line.strip(" \t\"'“”‘’")
-        line = re.sub(
-            r"\s*[|·-]\s*[\d.,]+\s*[km]?\s*(likes|views|❤️?)?\s*$", "", line, flags=re.IGNORECASE
-        )
+        line = re.sub(r"\s*[|·-]\s*[\d.,]+\s*[km]?\s*(likes|views|❤️?)?\s*$", "", line, flags=re.IGNORECASE)
         line = re.sub(r"\s+", " ", line).strip()
-        if (
-            len(line) < 4
-            or line.startswith("@")
-            or re.fullmatch(r"[\d.,\s]+[km]?", line, re.IGNORECASE)
-        ):
+        if len(line) < 4 or line.startswith("@") or re.fullmatch(r"[\d.,\s]+[km]?", line, re.IGNORECASE):
             continue
         key = line.lower()
         if key in seen:
@@ -230,9 +152,7 @@ class HookDrop:
                 (sid, (note or drop_id)[:200], dumps(reading), stamp, stamp),
             )
         counts = Counter(shapes[h] for h in fresh)
-        self.db.log_event(
-            drop_id, "hooks_dropped", {"added": len(fresh), "niche": niche, "shapes": dict(counts)}
-        )
+        self.db.log_event(drop_id, "hooks_dropped", {"added": len(fresh), "niche": niche, "shapes": dict(counts)})
         return {
             "drop_id": drop_id,
             "added": len(fresh),
@@ -272,9 +192,7 @@ class HookDrop:
             return {}
 
     # ---- what it learned ------------------------------------------------------------------
-    def rows(
-        self, niches: list[str] | None = None, since: str | None = None
-    ) -> list[dict[str, Any]]:
+    def rows(self, niches: list[str] | None = None, since: str | None = None) -> list[dict[str, Any]]:
         rows = self.db.all(
             "SELECT id, source, reading, created_at FROM sightings WHERE status = 'read'"
             + (" AND created_at > ?" if since else "")
@@ -292,9 +210,7 @@ class HookDrop:
             out.append({**r, "reading": reading})
         return out
 
-    def digest(
-        self, niches: list[str] | None = None, *, next_count: int = 20, since: str | None = None
-    ) -> dict[str, Any]:
+    def digest(self, niches: list[str] | None = None, *, next_count: int = 20, since: str | None = None) -> dict[str, Any]:
         """What the hooks taught, compared with before, and how the next videos will open."""
 
         all_rows = self.rows(niches)
@@ -307,14 +223,7 @@ class HookDrop:
         for s, pct in now_share.items():
             b = before_share.get(s, 0)
             if old and abs(pct - b) >= 5:
-                moves.append(
-                    {
-                        "id": s,
-                        "label": SHAPES.get(s, SHAPES["other"])["label"],
-                        "before": b,
-                        "after": pct,
-                    }
-                )
+                moves.append({"id": s, "label": SHAPES.get(s, SHAPES["other"])["label"], "before": b, "after": pct})
         moves.sort(key=lambda m: -abs(m["after"] - m["before"]))
         plan = next_shapes(now_share, next_count)
         examples: dict[str, list[str]] = {}
@@ -323,35 +232,24 @@ class HookDrop:
             if len(examples.setdefault(s, [])) < 3:
                 examples[s].append(r["reading"]["hook_text"])
         top = [
-            {
-                "id": s,
-                "label": SHAPES.get(s, SHAPES["other"])["label"],
-                "pct": pct,
-                "examples": examples.get(s, []),
-            }
+            {"id": s, "label": SHAPES.get(s, SHAPES["other"])["label"], "pct": pct, "examples": examples.get(s, [])}
             for s, pct in sorted(now_share.items(), key=lambda p: -p[1])
         ][:6]
         lengths = [len(r["reading"]["hook_text"].split()) for r in all_rows]
         findings: list[str] = []
         if top:
-            findings.append(
-                f"{top[0]['label']} hooks are the most common shape right now ({top[0]['pct']}% of {len(all_rows)})."
-            )
+            findings.append(f"{top[0]['label']} hooks are the most common shape right now ({top[0]['pct']}% of {len(all_rows)}).")
         if len(top) > 1:
             findings.append(f"next is {top[1]['label']} ({top[1]['pct']}%).")
         if lengths:
             avg = sum(lengths) / len(lengths)
-            findings.append(
-                f"winning hooks are short: about {round(avg)} words on average, so i'll keep mine under {max(6, round(avg) + 2)}."
-            )
+            findings.append(f"winning hooks are short: about {round(avg)} words on average, so i'll keep mine under {max(6, round(avg) + 2)}.")
         q = sum(1 for r in all_rows if r["reading"]["hook_text"].rstrip().endswith("?"))
         if all_rows and q / len(all_rows) >= 0.2:
             findings.append(f"{round(100 * q / len(all_rows))}% end on a question.")
         for m in moves[:2]:
             word = "up" if m["after"] > m["before"] else "down"
-            findings.append(
-                f"{m['label']} is {word} from {m['before']}% to {m['after']}% since the last pile."
-            )
+            findings.append(f"{m['label']} is {word} from {m['before']}% to {m['after']}% since the last pile.")
         return {
             "total": len(all_rows),
             "new": len(new),
@@ -384,22 +282,12 @@ def next_shapes(shares: dict[str, int], count: int) -> list[dict[str, Any]]:
     plan = _spread(exploit_n, proven)
     others = {s: 1 for s in SHAPES if s not in proven and s != "other"}
     explore = _spread(count - exploit_n, others) if others else {}
-    out = [
-        {"id": s, "label": SHAPES[s]["label"], "count": n, "why": "proven"}
-        for s, n in plan.items()
-        if n
-    ]
-    out += [
-        {"id": s, "label": SHAPES[s]["label"], "count": n, "why": "explore"}
-        for s, n in explore.items()
-        if n
-    ]
+    out = [{"id": s, "label": SHAPES[s]["label"], "count": n, "why": "proven"} for s, n in plan.items() if n]
+    out += [{"id": s, "label": SHAPES[s]["label"], "count": n, "why": "explore"} for s, n in explore.items() if n]
     return sorted(out, key=lambda x: (x["why"] != "proven", -x["count"]))
 
 
-def shaped_angles(
-    topic: str, plan: list[dict[str, Any]], base: list[str], seed: str = ""
-) -> list[str]:
+def shaped_angles(topic: str, plan: list[dict[str, Any]], base: list[str], seed: str = "") -> list[str]:
     """One angle per video: a learned hook shape opening a varied angle on the topic
     ("Secret hook: the cheap version of tacos"), so a batch varies in both."""
 

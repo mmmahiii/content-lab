@@ -187,14 +187,10 @@ class NpcBrain:
             "topic": p.get("topic") or "",
             "themes": themes,
             "kind": kind,
-            "templates": [
-                {"id": t["id"], "name": t["name"], "kind": t["kind"]} for t in templates[:12]
-            ],
+            "templates": [{"id": t["id"], "name": t["name"], "kind": t["kind"]} for t in templates[:12]],
             "kinds": sorted({t["kind"] for t in templates}),
             "angles": suggest_angles(
-                p.get("topic") or "",
-                p["count"],
-                self.store.pages.niche_of(page_id) if page_id else None,
+                p.get("topic") or "", p["count"], self.store.pages.niche_of(page_id) if page_id else None
             )[:6],
             "status": "proposed",
         }
@@ -222,11 +218,7 @@ class NpcBrain:
                 " same. tap Make them when you're happy, or change anything first.",
                 meta,
             )
-        rem = re.search(
-            r"\b(?:always|every (?:video|reel)|remember to|from now on)\b\s*(?:include|add|have|use|put|mention)?\s*(?P<t>.+)",
-            text,
-            re.IGNORECASE,
-        )
+        rem = re.search(r"\b(?:always|every (?:video|reel)|remember to|from now on)\b\s*(?:include|add|have|use|put|mention)?\s*(?P<t>.+)", text, re.IGNORECASE)
         if rem:
             items = _split(rem.group("t"))
             brain["themes"] = _merge(brain["themes"], items)
@@ -251,11 +243,7 @@ class NpcBrain:
                     f"{p['handle']}: {s['made']} made, {s['waiting']} waiting for you,"
                     f" {s['approved']} approved, {s['killed']} killed, {s['posted']} posted{views}"
                 )
-            tail = (
-                ""
-                if any(p["stats"]["results"] for p in ctx["pages"])
-                else " no real numbers yet, so i'm judging by your approvals."
-            )
+            tail = "" if any(p["stats"]["results"] for p in ctx["pages"]) else " no real numbers yet, so i'm judging by your approvals."
             return ("; ".join(lines) + "." + tail, meta)
         if re.search(r"video|reel|post|made|show", low):
             reels = ctx["reels"][:5]
@@ -267,15 +255,10 @@ class NpcBrain:
         if re.search(r"\bwhy\b", low) and ctx["reels"]:
             r = ctx["reels"][0]
             why = r.get("sound_why")
-            sound = (
-                f" sound: {why if isinstance(why, str) else '; '.join(why or [])}." if why else ""
-            )
+            sound = f" sound: {why if isinstance(why, str) else '; '.join(why or [])}." if why else ""
             src = r.get("visual_sources")
             vis = f" visuals: {src}." if src else ""
-            return (
-                f"for “{r['hook'] or r['id']}” i used template {r['template_id']}.{vis}{sound}",
-                meta,
-            )
+            return (f"for “{r['hook'] or r['id']}” i used template {r['template_id']}.{vis}{sound}", meta)
         if re.search(r"trend|eyes|feed|viral", low):
             return (self._eyes_line(), {"by": "built-in", "link": "/eyes"})
         if re.search(r"sound|music|audio|ears", low):
@@ -298,22 +281,12 @@ class NpcBrain:
         top = (board.get("templates") or [])[:2]
         if not top:
             return "the eyes haven't seen enough reels yet. drop a few screenshots in Eyes and i'll copy their shapes, never their words."
-        return (
-            "from the eyes: "
-            + ", ".join(f"{t['name']} keeps showing up" for t in top)
-            + ". i lean my formats that way."
-        )
+        return "from the eyes: " + ", ".join(f"{t['name']} keeps showing up" for t in top) + ". i lean my formats that way."
 
     def _ears_line(self) -> str:
         db = self.store.db
-        sounds = int(
-            db.scalar("SELECT COUNT(*) FROM assets WHERE kind = 'sound' AND status = 'approved'")
-            or 0
-        )
-        tracks = int(
-            db.scalar("SELECT COUNT(*) FROM assets WHERE kind = 'music' AND status = 'approved'")
-            or 0
-        )
+        sounds = int(db.scalar("SELECT COUNT(*) FROM assets WHERE kind = 'sound' AND status = 'approved'") or 0)
+        tracks = int(db.scalar("SELECT COUNT(*) FROM assets WHERE kind = 'music' AND status = 'approved'") or 0)
         return (
             f"my ears have {sounds} real sounds and {tracks} music tracks. i look at what's on screen"
             " and pick the sound for it: sizzles for a pan, pings for chats, typing for notes."
@@ -348,11 +321,7 @@ class NpcBrain:
         names = {t["id"]: t["name"] for t in self.store.templates.list()}
         scores: dict[str, float] = {}
         lessons: list[str] = []
-        avg_all = (
-            (sum(sum(v) for v in views.values()) / max(1, sum(len(v) for v in views.values())))
-            if views
-            else 0
-        )
+        avg_all = (sum(sum(v) for v in views.values()) / max(1, sum(len(v) for v in views.values()))) if views else 0
         for tid, c in by_template.items():
             liked = c["approved"] + c["posted"]
             judged = liked + c["killed"]
@@ -363,32 +332,22 @@ class NpcBrain:
                 score += min(1.0, (sum(views[tid]) / len(views[tid]) / avg_all) - 1)
             scores[tid] = round(score, 2)
             if judged >= 2 and c["killed"] / judged >= 0.6:
-                lessons.append(
-                    f"you kill most of my {names.get(tid, tid)} videos, so i'll make fewer of those."
-                )
+                lessons.append(f"you kill most of my {names.get(tid, tid)} videos, so i'll make fewer of those.")
             elif judged >= 2 and liked / judged >= 0.7:
-                lessons.append(
-                    f"you like my {names.get(tid, tid)} videos, so i'll make more of them."
-                )
+                lessons.append(f"you like my {names.get(tid, tid)} videos, so i'll make more of them.")
         if views:
             best = max(views, key=lambda t: sum(views[t]) / len(views[t]))
-            lessons.append(
-                f"{names.get(best, best)} gets the most views so far (about {round(sum(views[best]) / len(views[best])):,})."
-            )
+            lessons.append(f"{names.get(best, best)} gets the most views so far (about {round(sum(views[best]) / len(views[best])):,}).")
         answers = [k for k in brain["answers"] if k.startswith("kill:")]
         reasons = Counter(brain["answers"][k].lower() for k in answers)
         if reasons:
             reason, n = reasons.most_common(1)[0]
-            lessons.append(
-                f"the most common reason you kill my videos is “{reason}” ({n}x). i'll be stricter on it."
-            )
+            lessons.append(f"the most common reason you kill my videos is “{reason}” ({n}x). i'll be stricter on it.")
         # Hooks at volume: what the pile of hooks says, and how the next videos will open.
         niches = [n for n in (self.store.pages.niche_of(p) for p in npc["page_ids"]) if n]
         seen_new = self._seen_new(since, niches)
         if seen_new and self.eyes is not None:
-            lessons.append(
-                f"the eyes saw {seen_new} new reels; their hook shapes now feed my next scripts."
-            )
+            lessons.append(f"the eyes saw {seen_new} new reels; their hook shapes now feed my next scripts.")
         drop = HookDrop(db)
         hooks = drop.digest(niches, since=since if since != "1970" else None)
         if hooks["total"]:
@@ -405,9 +364,7 @@ class NpcBrain:
                     ),
                     prompt=dumps(
                         {
-                            "template_stats": {
-                                names.get(k, k): dict(v) for k, v in by_template.items()
-                            },
+                            "template_stats": {names.get(k, k): dict(v) for k, v in by_template.items()},
                             "views_by_template": {names.get(k, k): v for k, v in views.items()},
                             "kill_reasons": dict(reasons),
                             "draft_lessons": lessons,
@@ -426,45 +383,26 @@ class NpcBrain:
             except Exception:  # noqa: BLE001
                 pass
         if not lessons:
-            lessons = (
-                [
-                    "nothing new to learn from yet. approve or kill a few videos, or type in results, and press Learn again."
-                ]
-                if not new
-                else [
-                    f"looked at {len(new)} new videos; not enough approvals or results yet to change anything."
-                ]
-            )
+            lessons = [
+                "nothing new to learn from yet. approve or kill a few videos, or type in results, and press Learn again."
+            ] if not new else [f"looked at {len(new)} new videos; not enough approvals or results yet to change anything."]
         stamp = now_iso()
         before_scores = brain.get("template_scores") or {}
-        report = self._report(
-            npc, brain, before_scores, scores, hooks, lessons, new, results, seen_new, stamp
-        )
+        report = self._report(npc, brain, before_scores, scores, hooks, lessons, new, results, seen_new, stamp)
         brain["hook_shares"] = hooks.get("shares") or brain.get("hook_shares") or {}
         brain["last_report"] = report
         brain["template_scores"] = scores
-        brain["lessons"] = brain["lessons"] + [
-            {"text": t, "from": "learn", "at": stamp} for t in lessons
-        ]
+        brain["lessons"] = brain["lessons"] + [{"text": t, "from": "learn", "at": stamp} for t in lessons]
         brain["last_learned_at"] = stamp
         brain["learn_count"] = int(brain.get("learn_count", 0)) + 1
         self.store.save_brain(npc_id, brain)
-        summary = (
-            f"studied {len(new)} new videos, {len(results)} results and {seen_new} new eyes sightings. "
-            + " ".join(lessons[:3])
-        )
+        summary = f"studied {len(new)} new videos, {len(results)} results and {seen_new} new eyes sightings. " + " ".join(lessons[:3])
         if question:
             summary += f" question: {question}"
         if not quiet:
             self.store.say(npc_id, "npc", summary, {"lessons": lessons, "by": "learn"})
         db.log_event(npc_id, "npc_learned", {"lessons": lessons, "scores": scores})
-        return {
-            "summary": summary,
-            "lessons": lessons,
-            "scores": scores,
-            "new_reels": len(new),
-            "report": report,
-        }
+        return {"summary": summary, "lessons": lessons, "scores": scores, "new_reels": len(new), "report": report}
 
     def _seen_new(self, since: str, niches: list[str]) -> int:
         """New screenshots the Eyes read that matter to this NPC: its own topic, or no topic
@@ -479,9 +417,7 @@ class NpcBrain:
         wanted = [n.lower() for n in niches if n]
         count = 0
         for r in rows:
-            reading = (
-                r["reading"] if isinstance(r["reading"], dict) else json.loads(r["reading"] or "{}")
-            )
+            reading = r["reading"] if isinstance(r["reading"], dict) else json.loads(r["reading"] or "{}")
             niche = str(reading.get("niche") or "").lower()
             if not niche or not wanted or any(n in niche for n in wanted):
                 count += 1
@@ -511,14 +447,7 @@ class NpcBrain:
             now = dict(split_count(20, ids, after))
             for tid in ids:
                 if was.get(tid, 0) or now.get(tid, 0):
-                    formats.append(
-                        {
-                            "id": tid,
-                            "name": names.get(tid, tid),
-                            "before": was.get(tid, 0),
-                            "after": now.get(tid, 0),
-                        }
-                    )
+                    formats.append({"id": tid, "name": names.get(tid, tid), "before": was.get(tid, 0), "after": now.get(tid, 0)})
             formats.sort(key=lambda f: -(f["after"]))
         prev = brain.get("hook_shares") or {}
         shapes = hooks["next"]["shapes"] if hooks["total"] else []

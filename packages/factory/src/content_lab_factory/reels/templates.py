@@ -210,9 +210,7 @@ class TemplateStore:
             ),
         )
         if source in ("starter", "library"):
-            self.db.set_setting(
-                f"builtin_spec:{template_id}", _fingerprint(name, spec.model_dump())
-            )
+            self.db.set_setting(f"builtin_spec:{template_id}", _fingerprint(name, spec.model_dump()))
         self.db.log_event(template_id, "created", {"source": source, "name": name})
         return self.require(template_id)
 

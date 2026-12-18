@@ -96,9 +96,7 @@ class Factory:
             claude,
             OpenAIWriter(
                 spend=spend,
-                api_key=None
-                if llm_client is not None
-                else (config.env.get("OPENAI_API_KEY") or None),
+                api_key=None if llm_client is not None else (config.env.get("OPENAI_API_KEY") or None),
             ),
             db,
         )
