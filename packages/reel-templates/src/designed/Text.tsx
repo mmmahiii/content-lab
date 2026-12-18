@@ -35,9 +35,13 @@ export function fitText(layer: TextLayer): Fitted {
   // Lines that each carry their own plate need air between them, or the plates overlap.
   const linePlate = ['box', 'highlight', 'brush', 'tape'].includes(plate);
   const lh = Math.max(layer.line_height ?? 1.08, linePlate ? 1.28 : 0.82);
-  const padX = ['box', 'pill', 'card', 'sticker', 'glass', 'outline-box', 'stamp-frame', 'bar', 'speech', 'thought', 'shout'].includes(plate)
-    ? 0.9
-    : 0.15;
+  // Horizontal padding each plate draws around the words (in ems, per side), so wrapping
+  // leaves room for it and the browser never has to break a line on its own.
+  const PAD: Record<string, number> = {
+    box: 0.28, pill: 0.7, highlight: 0.1, brush: 0.25, bar: 0.5, tape: 0.5, glass: 0.6, 'outline-box': 0.58,
+    sticker: 0.62, card: 0.6, speech: 0.6, thought: 0.6, shout: 0.6, 'stamp-frame': 0.6,
+  };
+  const padX = (PAD[plate] ?? 0) + 0.06;
   const maxH = layer.max_h ?? 900;
   let size = Math.max(18, layer.size);
   for (;;) {
