@@ -219,3 +219,41 @@ def test_gemini_shares_two_slots_across_callers():
         for job in jobs:
             job.result()
     assert peak == 2
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "429 RESOURCE_EXHAUSTED quota exceeded for metric free_tier_requests, limit: 0",
+        "429 RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel",
+    ],
+)
+def test_lasting_quota_limits_are_not_waited_out(message):
+    from content_lab_factory.providers import gemini
+
+    # No picture quota at all (billing off) or a used-up daily quota: retrying won't help,
+    # so the reel should say so instead of waiting as "busy" for ever.
+    assert not gemini.is_busy(RuntimeError(message))
+    assert gemini.is_busy(RuntimeError("429 RESOURCE_EXHAUSTED requests per minute"))
+
+
+def test_request_that_never_got_a_slot_is_busy_not_charged(monkeypatch):
+    import threading
+
+    from content_lab_factory.providers import gemini
+    from content_lab_factory.providers.images import ImageBusy
+
+    release = threading.Event()
+    blockers = [gemini._pool.submit(release.wait, 10) for _ in range(2)]
+    fake = Mock()
+    provider = _provider(fake)
+    monkeypatch.setattr(provider, "DEADLINE_S", 0.2)
+    try:
+        with pytest.raises(ImageBusy) as caught:
+            provider.generate("a cafe")
+    finally:
+        release.set()
+        for b in blockers:
+            b.result()
+    assert not caught.value.maybe_charged
+    assert fake.create.call_count == 0

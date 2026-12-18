@@ -19,8 +19,16 @@ retry_notice: ContextVar[Callable[[str | None], None] | None] = ContextVar(
 )
 
 
+# Quota that will not come back within minutes: a key with no picture quota at all
+# ("limit: 0", usually billing is off) or a used-up daily quota. Waiting won't help.
+_LASTING_LIMIT = re.compile(r"limit:\s*0\b|per[ _]?day", re.IGNORECASE)
+
+
 def is_busy(exc: Exception) -> bool:
-    if isinstance(exc, TimeoutError):
+    """A passing overload or per-minute rate limit: nothing was made or billed, and trying
+    again soon can work. A timeout is not one, since that request may still be billed."""
+
+    if isinstance(exc, TimeoutError) or _LASTING_LIMIT.search(str(exc)):
         return False
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     if str(status).isdigit():
@@ -30,9 +38,13 @@ def is_busy(exc: Exception) -> bool:
             r"\b(?:429|503)\b|service[ _]unavailable|high demand|overload|resource[ _]exhausted"
             r"|rate[ _-]?limit|too many requests|client has been closed",
             str(exc),
-            re.I,
+            re.IGNORECASE,
         )
     )
+
+
+class SlotsBusy(RuntimeError):
+    """Gave up waiting for a free slot before the request was sent (nothing billed)."""
 
 
 def request(
@@ -43,7 +55,9 @@ def request(
         try:
             return future.result(timeout=deadline)
         except FutureTimeout:
-            future.cancel()
+            if future.cancel():
+                # Still waiting for a free slot: never sent, so nothing can be billed.
+                raise SlotsBusy(f"no free Gemini slot within {deadline:.0f}s") from None
             raise
         except Exception as exc:
             if wait is None or not is_busy(exc):

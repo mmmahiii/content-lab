@@ -127,7 +127,7 @@ class GeminiImageProvider:
             response_format["background"] = "transparent"
         try:
             interaction = self._create(content, response_format)
-        except ImageTimedOut:
+        except (ImageTimedOut, ImageBusy):
             raise
         except Exception as exc:  # the SDK raises several unrelated error types
             if gemini.is_busy(exc):
@@ -179,6 +179,8 @@ class GeminiImageProvider:
                 waits=self.BUSY_WAITS_S,
                 deadline=self.DEADLINE_S,
             )
+        except gemini.SlotsBusy as exc:
+            raise ImageBusy(str(exc)) from None
         except FutureTimeout as exc:
             raise ImageTimedOut(
                 f"no picture after {int(self.DEADLINE_S)}s: usually the key has no picture quota"
