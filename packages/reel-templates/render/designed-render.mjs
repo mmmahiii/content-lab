@@ -12,8 +12,9 @@
  * render after an update pays the ~15 s bundling step. Prints one JSON line when done.
  */
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readdirSync, readFileSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,6 +33,9 @@ const TYPES = {
   '.json': 'application/json',
 };
 
+// Job ports change between reels. Keep immutable font bytes in the Node
+// module cache and let all tabs in this job reuse their HTTP responses.
+const fonts = new Map();
 function serve(dir) {
   const server = http.createServer((req, res) => {
     const url = decodeURIComponent((req.url || '/').split('?')[0]);
@@ -47,6 +51,12 @@ function serve(dir) {
     const type = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
     const range = req.headers.range;
     const headers = { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', 'Accept-Ranges': 'bytes' };
+    if (root === fontsDir && !range) {
+      if (!fonts.has(file)) fonts.set(file, readFileSync(file));
+      res.writeHead(200, { ...headers, 'Content-Length': size, 'Cache-Control': 'public, max-age=86400, immutable' });
+      res.end(fonts.get(file));
+      return;
+    }
     if (range) {
       const [a, b] = range.replace('bytes=', '').split('-');
       const start = Number(a) || 0;
@@ -67,40 +77,57 @@ function sourceHash() {
     for (const name of readdirSync(d).sort()) {
       const p = path.join(d, name);
       if (statSync(p).isDirectory()) walk(p);
-      else if (/\.(tsx?|json)$/.test(name)) h.update(name).update(readFileSync(p));
+      else if (/\.(tsx?|jsx?|css|json)$/.test(name)) h.update(path.relative(pkg, p)).update(readFileSync(p));
     }
   };
   walk(path.join(pkg, 'src'));
   h.update(readFileSync(path.join(fontsDir, 'catalog.json')));
+  h.update(readFileSync(path.join(pkg, 'package.json')));
+  h.update(readFileSync(path.join(pkg, 'tsconfig.json')));
   return h.digest('hex').slice(0, 16);
 }
 
 async function main() {
   const job = JSON.parse(readFileSync(process.argv[2], 'utf8'));
   const started = Date.now();
-  const [{ bundle }, renderer] = await Promise.all([import('@remotion/bundler'), import('@remotion/renderer')]);
+  const renderer = await import('@remotion/renderer');
   const cacheRoot = job.cache || path.join(pkg, '.bundle-cache');
   const bundleDir = path.join(cacheRoot, sourceHash());
   if (!existsSync(path.join(bundleDir, 'index.html'))) {
     mkdirSync(cacheRoot, { recursive: true });
-    await bundle({ entryPoint: entry, outDir: bundleDir });
+    const { bundle } = await import('@remotion/bundler');
+    // Publish only complete bundles. A different process may finish first.
+    const staging = mkdtempSync(path.join(cacheRoot, 'building-'));
+    try {
+      await bundle({ entryPoint: entry, outDir: staging });
+      try {
+        renameSync(staging, bundleDir);
+      } catch (error) {
+        if (!existsSync(path.join(bundleDir, 'index.html'))) throw error;
+      }
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
   }
   const browser = job.browser || process.env.REMOTION_BROWSER_EXECUTABLE || null;
   if (!browser) await renderer.ensureBrowser();
+  const puppeteerInstance = await renderer.openBrowser('chrome', { browserExecutable: browser });
   const server = await serve(job.dir);
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const inputProps = { ...job.props, assetBase: base };
-    const composition = await renderer.selectComposition({ serveUrl: bundleDir, id: 'DesignedReel', inputProps, browserExecutable: browser, timeoutInMilliseconds: 120000 });
+    const composition = await renderer.selectComposition({ puppeteerInstance, serveUrl: bundleDir, id: 'DesignedReel', inputProps, browserExecutable: browser, timeoutInMilliseconds: 120000 });
     let last = 0;
     await renderer.renderMedia({
       composition,
+      puppeteerInstance,
       serveUrl: bundleDir,
       codec: 'h264',
       outputLocation: job.out,
       inputProps,
       browserExecutable: browser,
-      concurrency: job.concurrency ?? null,
+      concurrency: job.concurrency ?? Math.min(4, Math.ceil(availableParallelism() / 2)),
+      offthreadVideoCacheSizeInBytes: 512 * 1024 * 1024,
       crf: 18,
       x264Preset: 'fast',
       jpegQuality: 92,
@@ -118,6 +145,7 @@ async function main() {
     });
   } finally {
     server.close();
+    await puppeteerInstance.close({ silent: true });
   }
   const result = { ok: true, out: job.out, ms: Date.now() - started };
   if (job.result) writeFileSync(job.result, JSON.stringify(result));

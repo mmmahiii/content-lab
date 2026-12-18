@@ -93,3 +93,104 @@ def test_exactly_one_redo(factory, monkeypatch, outcome):
             factory.line.set_status(rid, "approved")
         factory.line.set_status(rid, "killed")
         assert factory.line.set_status(rid, "ready")["status"] == "needs_look"
+
+
+def test_reel_0019_samples_encoded_frames_not_planned_length(tmp_path):
+    import subprocess
+
+    from content_lab_factory.media import probe_av
+
+    # Like a designed export, the MP4 has H.264 video and a longer AAC stream.
+    video = tmp_path / "designed reel.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=360x640:r=30:d=2.7",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=stereo:d=3",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-colorspace",
+            "bt709",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            str(video),
+        ],
+        check=True,
+    )
+    info = probe_av(video)
+    assert info["video_frames"] == 81 and info["duration"] == 3
+    work = tmp_path / "frames"
+    args = (
+        video,
+        work,
+        info["video_duration"],
+        CaptionTrack([]),
+        SimpleNamespace(beats=[]),
+        [],
+        SimpleNamespace(enabled=False),
+        "REEL_0019",
+        "ffmpeg",
+    )
+    findings, report = frame_check.inspect(*args, video_frames=info["video_frames"])
+    assert not [f for f in findings if f.severity == "blocker"]
+    assert report["frames"] == 6 and len(report["signature"]) == 6 * 8 * 12 * 3
+    assert len({path.read_bytes() for path in work.glob("*.jpg")}) == 6
+    # Older builds can fail the JPEG sequence but still support timestamp seeks.
+    findings, report = frame_check.inspect(*args, video_frames=81, seek=True)
+    assert not [f for f in findings if f.severity == "blocker"]
+    assert len({path.read_bytes() for path in work.glob("*.png")}) == 6
+    # Stale frames must never turn a broken movie into a pass.
+    video.write_bytes(b"broken")
+    findings, report = frame_check.inspect(*args, video_frames=81)
+    assert findings[0].check == "frames" and findings[0].severity == "blocker"
+    assert report["decoder_error"]
+
+
+def test_decoder_retry_keeps_the_movie(factory, monkeypatch):
+    render = Mock(side_effect=lambda cuts, track, path, **kw: path.write_bytes(b"movie"))
+    monkeypatch.setattr(line, "render_reel", render)
+    monkeypatch.setattr(factory.line, "_soundtrack", lambda *a, **kw: (None, {}))
+    monkeypatch.setattr(line.qa, "check_media", lambda *a, **kw: ([], {}))
+    checks = Mock(
+        side_effect=[([Finding("frames", "blocker", "decoder busy")], {}), ([], {"frames": 6})]
+    )
+    monkeypatch.setattr(frame_check, "inspect", checks)
+    template = factory.templates.create(name="Check again", spec=SOFT_LUXURY_POV)
+    [rid] = factory.line.queue(template_id=template["id"], run=False)
+    reel = factory.line.make(rid)
+    assert reel["status"] == "ready" and reel["qa"]["frames"]["frames"] == 6
+    assert checks.call_count == 2
+    assert checks.call_args.kwargs["seek"]
+    render.assert_called_once()
+
+
+def test_sound_only_redo_does_not_render_picture_again(factory, monkeypatch, tmp_path):
+    render = Mock(side_effect=lambda cuts, track, path, **kw: path.write_bytes(b"original"))
+    remux = Mock(side_effect=lambda video, sound, out, *a: out.write_bytes(b"fixed audio"))
+    monkeypatch.setattr(line, "render_reel", render)
+    monkeypatch.setattr(line, "remux", remux)
+    monkeypatch.setattr(factory.line, "_soundtrack", lambda *a, **kw: (tmp_path / "mix.wav", {}))
+    check = Mock(side_effect=[([Finding("sound", "blocker", "no sound track")], {}), ([], {})])
+    monkeypatch.setattr(line.qa, "check_media", check)
+    monkeypatch.setattr(frame_check, "inspect", Mock(return_value=([], {})))
+    template = factory.templates.create(name="Fix audio", spec=SOFT_LUXURY_POV)
+    [rid] = factory.line.queue(template_id=template["id"], run=False)
+    reel = factory.line.make(rid)
+    assert reel["status"] == "ready" and check.call_count == 2
+    assert (
+        factory.config.files_dir / reel["package_dir"] / "reel.mp4"
+    ).read_bytes() == b"fixed audio"
+    render.assert_called_once()
+    remux.assert_called_once()

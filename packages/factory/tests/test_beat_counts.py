@@ -118,14 +118,20 @@ def test_all_lines_reach_design(template, factory, monkeypatch, tmp_path, too_ma
         for _ in clean.beats
     ]
     cuts, _, records = factory.line._edit(
-        clean, template, visuals, beat=0.5, reel_id="test", work=tmp_path
+        clean,
+        template,
+        visuals,
+        beat=0.5,
+        reel_id="test",
+        work=tmp_path,
+        hearing=Mock(result=Mock(return_value=[([], "planned") for _ in visuals])),
     )
     monkeypatch.setattr(designed, "available", lambda: True)
     # Return an empty design to exercise the real missing-line repair as well.
     director = Mock(return_value=({"scenes": []}, "fake", {}))
     monkeypatch.setattr(design, "design_reel", director)
     monkeypatch.setattr(
-        line, "render_plates", lambda *a, **kw: [{"src": "test.mp4"} for _ in visuals]
+        factory.line._plates, "render", lambda *a, **kw: ([{"src": "test.mp4"} for _ in visuals], 0)
     )
     monkeypatch.setattr(line, "render_designed", lambda *a, **kw: {})
     result = factory.line._designed(
@@ -139,7 +145,7 @@ def test_all_lines_reach_design(template, factory, monkeypatch, tmp_path, too_ma
         records,
         tmp_path,
         tmp_path / "test.mp4",
-        None,
+        Mock(result=Mock(return_value=(None, {}))),
     )
     assert result["rendered"], result
     scenes = director.call_args.kwargs["scenes"]

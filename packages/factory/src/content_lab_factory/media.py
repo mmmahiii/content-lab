@@ -66,7 +66,7 @@ def probe_av(path: Path, ffprobe_bin: str = "ffprobe") -> dict[str, Any]:
                 "-v",
                 "error",
                 "-show_entries",
-                "format=duration:stream=codec_type,codec_name,width,height,r_frame_rate",
+                "format=duration:stream=codec_type,codec_name,width,height,r_frame_rate,nb_frames,duration",
                 "-of",
                 "json",
                 str(path),
@@ -87,6 +87,10 @@ def probe_av(path: Path, ffprobe_bin: str = "ffprobe") -> dict[str, Any]:
         if stream.get("codec_type") == "video" and "width" not in info:
             info.update(width=stream.get("width"), height=stream.get("height"))
             info["video_codec"] = stream.get("codec_name")
+            if str(stream.get("nb_frames", "")).isdigit():
+                info["video_frames"] = int(stream["nb_frames"])
+            if stream.get("duration") not in (None, "N/A"):
+                info["video_duration"] = float(stream["duration"])
         if stream.get("codec_type") == "audio":
             info["has_audio"] = True
             info["audio_codec"] = stream.get("codec_name")

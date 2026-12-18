@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
 from typing import Literal
 
@@ -33,13 +34,23 @@ class TextStyle:
     color: str = "#FFFFFF"
 
 
+@lru_cache(maxsize=4)
+def _font_bytes(filename: str) -> bytes:
+    return (FONTS_DIR / filename).read_bytes()
+
+
+def load_font(filename: str, size: int) -> ImageFont.FreeTypeFont:
+    # Share immutable font data across sizes, captions, covers and reel workers.
+    return ImageFont.truetype(BytesIO(_font_bytes(filename)), size)
+
+
 @lru_cache(maxsize=32)
 def font_for(look: Look, size: int) -> ImageFont.FreeTypeFont:
     if look == "serif":
-        font = ImageFont.truetype(str(FONTS_DIR / "PlayfairDisplay-Italic.ttf"), size)
+        font = load_font("PlayfairDisplay-Italic.ttf", size)
         font.set_variation_by_name("Medium Italic")
     else:
-        font = ImageFont.truetype(str(FONTS_DIR / "Inter.ttf"), size)
+        font = load_font("Inter.ttf", size)
         font.set_variation_by_name("SemiBold")
     return font
 

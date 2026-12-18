@@ -41,9 +41,11 @@ class Inspection(BaseModel):
     defects: list[Defect]
 
 
-def _frames(video: Path, duration: float, work: Path, ffmpeg: str) -> list[Path]:
+def _frames(video: Path, marks: list[int], work: Path, ffmpeg: str) -> list[Path]:
     # One decode. Sample inside each sixth, away from the opening and final fade.
-    marks = [int(duration * FPS * (i + 0.65) / 6) for i in range(6)]
+    paths = [work / f"{n}.jpg" for n in range(1, 7)]
+    for path in paths:
+        path.unlink(missing_ok=True)
     select = "+".join(f"eq(n\\,{n})" for n in marks)
     subprocess.run(
         [
@@ -53,11 +55,17 @@ def _frames(video: Path, duration: float, work: Path, ffmpeg: str) -> list[Path]
             "-y",
             "-i",
             str(video),
+            "-map",
+            "0:v:0",
             "-an",
             "-vf",
             f"select={select},scale=360:640",
-            "-fps_mode",
-            "vfr",
+            # Passthrough works on older FFmpeg too. Avoid frame-threaded MJPEG
+            # encoder startup failures when a second reel is rendering.
+            "-vsync",
+            "0",
+            "-threads:v",
+            "1",
             "-frames:v",
             "6",
             str(work / "%d.jpg"),
@@ -66,7 +74,46 @@ def _frames(video: Path, duration: float, work: Path, ffmpeg: str) -> list[Path]
         capture_output=True,
         timeout=90,
     )
-    return [work / f"{n}.jpg" for n in range(1, 7)]
+    if not all(path.is_file() for path in paths):
+        raise OSError("decoder returned fewer than six frames")
+    return paths
+
+
+def _seek_frames(video: Path, times: list[float], work: Path, ffmpeg: str) -> list[Path]:
+    """Fallback for missing frame counts, bad timestamps or an unavailable JPEG encoder."""
+    paths = []
+    for i, seconds in enumerate(times, 1):
+        path = work / f"seek-{i}.png"
+        path.unlink(missing_ok=True)
+        subprocess.run(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-y",
+                "-ss",
+                f"{seconds:.6f}",
+                "-i",
+                str(video),
+                "-map",
+                "0:v:0",
+                "-an",
+                "-vf",
+                "scale=360:640",
+                "-threads:v",
+                "1",
+                "-frames:v",
+                "1",
+                str(path),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
+        if not path.is_file():
+            raise OSError(f"No picture at {seconds:.3f}s")
+        paths.append(path)
+    return paths
 
 
 def _script(plan: ReelPlan) -> list[str]:
@@ -87,7 +134,7 @@ def _layout(track: CaptionTrack, plan: ReelPlan) -> list[Finding]:
         problems.append(Finding("caption", "blocker", "A script line is missing or repeated"))
     for i, (cap, sprites, _) in enumerate(track.items):
         if i < len(script) and cap.text != _line(script[i], cap):
-            problems.append(Finding("caption", "blocker", f"Line {i+1} differs from the script"))
+            problems.append(Finding("caption", "blocker", f"Line {i + 1} differs from the script"))
         if cap.start < end - 0.001:
             problems.append(Finding("overlap", "blocker", f"Captions overlap at {cap.start:.1f}s"))
         end = cap.end
@@ -100,7 +147,7 @@ def _layout(track: CaptionTrack, plan: ReelPlan) -> list[Finding]:
                 or sprite.x + box[2] > WIDTH
                 or sprite.y + box[3] > HEIGHT
             ):
-                problems.append(Finding("clipped", "blocker", f"Line {i+1} runs off the screen"))
+                problems.append(Finding("clipped", "blocker", f"Line {i + 1} runs off the screen"))
                 break
     return problems
 
@@ -138,14 +185,27 @@ def inspect(
     subject: str,
     ffmpeg: str,
     budget: float = PASS_LIMIT,
+    video_frames: int | None = None,
+    seek: bool = False,
 ) -> tuple[list[Finding], dict[str, Any]]:
     findings = _layout(track, plan)
     report: dict[str, Any] = {"vision": False}
+    # Designed scenes round independently and the audio can outlast the picture.
+    count = video_frames or round(duration * FPS)
+    marks = [int(count * (i + 0.65) / 6) for i in range(6)]
     try:
         work.mkdir(exist_ok=True)
-        paths = _frames(video, duration, work, ffmpeg)
+        if count < 6:
+            raise OSError("The video contains fewer than six frames")
+        times = [mark * duration / count for mark in marks]
+        if seek:
+            paths = _seek_frames(video, times, work, ffmpeg)
+        else:
+            paths = _frames(video, marks, work, ffmpeg)
         local, signature = _pictures(paths, recent)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
+        stderr = getattr(exc, "stderr", None)
+        report["decoder_error"] = (stderr.decode(errors="replace") if stderr else str(exc))[-500:]
         findings.append(Finding("frames", "blocker", "Could not read six frames of the video"))
         return findings, report
     report.update(signature=signature, frames=len(paths))
@@ -156,9 +216,9 @@ def inspect(
     # Compare what is actually visible to the line due at each timestamp.
     expected = []
     for i in range(6):
-        t = int(duration * FPS * (i + 0.65) / 6) / FPS
+        t = times[i]
         text = next((c.text for c, _, _ in track.items if c.start <= t < c.end), "")
-        expected.append(f"{i+1}. {text[:300] or '(no new caption)'}")
+        expected.append(f"{i + 1}. {text[:300] or '(no new caption)'}")
     system = """Check six frames in order. Report only clear defects using 1-based frame numbers:
 clipped text, text illegible over busy details, overlapping words, a blank/black image or
 a different caption from the expected line. Allow chat history, partial word reveals,

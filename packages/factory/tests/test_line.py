@@ -137,7 +137,7 @@ def test_failed_reel_cannot_sneak_back_to_approval(factory):
         factory.line.set_status(reel_id, "approved")
 
 
-def test_reel_stops_cleanly_at_the_cap(config):
+def test_reel_draws_missing_places_at_the_monthly_cap(config):
     from content_lab_factory.factory import Factory
     from content_lab_factory.providers.images import GeneratedImage, PlaceholderImageProvider
 
@@ -159,9 +159,10 @@ def test_reel_stops_cleanly_at_the_cap(config):
     [reel_id] = f.line.queue(template_id=t["id"])
     f.line.wait_idle()
     reel = f.line.require(reel_id)
-    assert reel["status"] == "failed" and "cap" in reel["error"]
+    assert reel["status"] == "ready", reel["error"]
+    assert any(d["decision"] == "draw" for b in reel["recipe"]["beats"] for d in b["decisions"])
     status = f.spend.status()
-    assert status.spent_gbp <= status.cap_gbp  # it stopped before going over
+    assert status.spent_gbp <= status.cap_gbp
     assert f.spend.reserved_gbp() == 0
     f.db.close()
 
@@ -205,7 +206,7 @@ def test_reel_never_goes_over_its_limit(config):
     f.db.close()
 
 
-def test_reel_stops_rather_than_overspend(config):
+def test_reel_draws_instead_of_overspending(config):
     from content_lab_factory.factory import Factory
 
     f = Factory.build(config, image_provider=_paid_provider(0.0336))
@@ -217,14 +218,16 @@ def test_reel_stops_rather_than_overspend(config):
     # spend plus starter pictures bought for it stay inside it (real-key QA found 10.6p).
     st = f.spend.status()
     assert f.spend.spent_on(first) + st.setup_gbp <= 0.03 + 1e-9
-    # Once the starter set exists, a reel that would need more stops instead.
+    # Without a usable bank or any budget, every new shot should be drawn locally.
     f.spend.set_reel_cap(0.0)
     f.db.execute("UPDATE assets SET status = 'retired' WHERE kind IN ('scene', 'background')")
     [second] = f.line.queue(template_id=t["id"])
     f.line.wait_idle()
     reel = f.line.require(second)
     assert f.spend.spent_on(second) == 0
-    assert reel["status"] == "failed" and "limit" in reel["error"]
+    assert reel["status"] == "ready", reel["error"]
+    assert all(b["decisions"][-1]["decision"] == "draw" for b in reel["recipe"]["beats"])
+    assert any(f["check"] == "assets" for f in reel["qa"]["findings"])
     f.db.close()
 
 
@@ -331,13 +334,15 @@ def test_ten_reels_finish_after_eight_wait_for_gemini(factory, monkeypatch):
 
     def delay(reel_id):
         delayed.append(reel_id)
-        if len(delayed) == 8:
-            factory.maker.provider = original
 
     monkeypatch.setattr(factory.line, "_retry_later", delay)
-    ids = factory.line.queue(template_id=_template(factory)["id"], count=10)
+    template_id = _template(factory)["id"]
+    ids = factory.line.queue(template_id=template_id, count=8)
     factory.line.wait_idle()
-    assert delayed == ids[:8]
+    assert sorted(delayed) == ids
+    factory.maker.provider = original
+    ids.extend(factory.line.queue(template_id=template_id, count=2))
+    factory.line.wait_idle()
     assert len({factory.line.require(i)["plan"]["hook"] for i in ids}) == 10
     assert client.interactions.create.call_count >= 8 * 3
     assert factory.spend.reserved_gbp() == 0
@@ -373,3 +378,32 @@ def test_busy_requeues_wait_longer_each_time(factory, monkeypatch):
     for _ in range(7):
         factory.line._retry_later("REEL_X")
     assert waits == [1, 2, 5, 10, 15, 15, 15]
+
+
+def test_reel_0018_stock_misses_nearly_beat_and_budget_is_tight(factory, monkeypatch):
+    from content_lab_factory.reels import line
+    from content_lab_factory.reels.clips import ClipSource
+    from content_lab_factory.reels.cooking import COOKING_LIBRARY
+
+    spec = dict(COOKING_LIBRARY)["5-minute timeline"].model_copy(deep=True)
+    template = factory.templates.create(name="Nearly", spec=spec)
+    factory.maker.provider = _paid_provider(0.06)  # one picture fits, two would fit without script
+    monkeypatch.setitem(factory.config.env, "PIXABAY_API_KEY", "fake")
+    monkeypatch.setattr(ClipSource, "from_stock", lambda *a, **kw: None)
+    monkeypatch.setattr(line, "render_reel", lambda c, t, path, **kw: path.write_bytes(b"movie"))
+    monkeypatch.setattr(line.qa, "check_media", lambda *a, **kw: ([], {}))
+    monkeypatch.setattr(line.frame_check, "inspect", lambda *a, **kw: ([], {"frames": 6}))
+    monkeypatch.setattr(factory.line, "_soundtrack", lambda *a, **kw: (None, {}))
+    [rid] = factory.line.queue(template_id=template["id"], brief={"kind": "real"}, run=False)
+    factory.spend.record(
+        provider="test", model="fake", purpose="plan_reel", subject=rid, cost_usd=0.02
+    )
+    reel = factory.line.make(rid)
+    assert reel["status"] == "ready", reel["error"]
+    beats = reel["recipe"]["beats"]
+    assert beats[2]["role"] == "nearly"
+    assert beats[2]["decisions"][0]["decision"] == "reuse"
+    assert beats[3]["decisions"][-1]["decision"] == "draw"
+    assert 0 < reel["cost_gbp"] <= 0.10
+    assert factory.spend.status().blocked_calls == factory.spend.reserved_gbp() == 0
+    assert sum(r["purpose"] == "make_asset" for r in factory.spend.ledger()) == 1
