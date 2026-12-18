@@ -148,3 +148,29 @@ def test_plate_without_colour_and_border_plates() -> None:
     framed = {"kind": "text", "text": "hi", "plate": "outline-box", "color": ink}
     colour._fix_text(framed, [bg], palette)
     assert colour.ratio(framed["color"], bg) >= 4.5
+
+
+def test_unreadable_highlight_becomes_a_full_box() -> None:
+    palette = ["#1f2a22", "#2e3a30", "#f2efe6", "#e0b020", "#3d6b4f", "#c0392b"]
+    la = {"kind": "text", "text": "drain a tin", "plate": "highlight", "plate_color": "#e0b020"}
+    colour._fix_text(la, ["#1f2a22"], palette)
+    assert la["plate"] == "box"
+    assert colour.ratio(la["color"], la["plate_color"]) >= 4.5
+
+
+def test_words_never_sit_on_a_drawn_person() -> None:
+    text = {
+        "kind": "text",
+        "text": "use it like egg white",
+        "x": 80,
+        "y": 900,
+        "w": 900,
+        "size": 80,
+    }
+    person = {"kind": "character", "x": 100, "y": 800, "w": 420, "h": 820}
+    layers = [text, person]
+    colour.declutter(layers, notes := [], 0)
+    assert layers.index(person) < layers.index(text)
+    lifted = text["y"] < 800 - 80
+    assert lifted or text.get("plate") == "box"
+    assert notes or text.get("plate") == "box"

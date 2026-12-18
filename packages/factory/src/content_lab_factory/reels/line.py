@@ -1399,10 +1399,19 @@ class ReelLine:
         """Use the same reading time and cut boundaries for stock selection and playback."""
         # 1. Durations: every cut is a whole number of beats, at least one.
         counts = [max(len(p.cuts), 1) for p in plan.beats]
-        # Never shorter than the words on screen take to read (about 4 words a second).
+        # Never shorter than the words on screen take to read: about 3 words a second on a
+        # moving reel, plus a moment to land. The last beat holds a little longer so the
+        # payoff sits before the loop.
+        last = len(plan.beats) - 1
         floors = [
-            max(n, math.ceil((len(p.text.split()) / 4.0 + 0.3) / beat))
-            for p, n in zip(plan.beats, counts, strict=True)
+            max(
+                n,
+                math.ceil(
+                    (len(p.text.split()) / 3.0 + (0.6 if i else 0.3) + (0.7 if i == last else 0))
+                    / beat
+                ),
+            )
+            for i, (p, n) in enumerate(zip(plan.beats, counts, strict=True))
         ]
         lo, hi = template.min_seconds / beat, template.max_seconds / beat
         # The template's longest length wins over reading time.
