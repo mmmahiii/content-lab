@@ -65,6 +65,7 @@ from content_lab_factory.render.motion import (
 )
 from content_lab_factory.render.music import beat_seconds
 from content_lab_factory.render.plates import PlateCache
+from content_lab_factory.render.prewarm import BundleWarmup
 from content_lab_factory.render.text import TextStyle, render_text_layer
 from content_lab_factory.sounds import SoundShelf
 from content_lab_factory.spend import SpendBlocked
@@ -177,6 +178,7 @@ class ReelLine:
         self._browser = threading.Lock()
         self._checking = threading.Lock()
         self._plates = PlateCache()
+        self._bundle = BundleWarmup()
         self._lock = threading.Lock()
         self._busy_tries: dict[str, int] = {}
 
@@ -359,6 +361,8 @@ class ReelLine:
         self._set(reel_id, status="planning", error=None)
         if template.cards:
             return self._make_cards(reel, template_row, template, page)
+        if self.db.get_setting("designed_reels") is not False:
+            self._bundle.start()
         # Reserve the script's hook before the next planner reads recent hooks.
         with self._planning, patterns.capture(self.db) as selected:
             ctx = self._context(template, page, reel_id)
@@ -2058,6 +2062,7 @@ class ReelLine:
             # One browser render at a time. Other reels can plan, fetch, mix,
             # prepare plates and check their finished movies meanwhile.
             with self._browser:
+                self._bundle.wait()
                 timing = render_designed(
                     props, plates, video, audio=sound, ffmpeg=self.config.ffmpeg_bin
                 )

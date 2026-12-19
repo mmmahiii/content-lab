@@ -8,8 +8,8 @@
  * reel's media, "out": output .mp4, "concurrency"?: n, "browser"?: path, "cache"?: folder }
  *
  * The page loads media and fonts from a tiny local web server (Chrome won't read file://),
- * and the webpack bundle is cached by a hash of the composition's source, so only the first
- * render after an update pays the ~15 s bundling step. Prints one JSON line when done.
+ * and the browser bundle is cached by a hash of the composition's source, so only the first
+ * render after an update pays the bundling cost. Use --prepare to warm only this cache.
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -72,7 +72,7 @@ function serve(dir) {
 }
 
 function sourceHash() {
-  const h = createHash('sha256');
+  const h = createHash('sha256').update('rspack-v1');
   const walk = (d) => {
     for (const name of readdirSync(d).sort()) {
       const p = path.join(d, name);
@@ -88,9 +88,9 @@ function sourceHash() {
 }
 
 async function main() {
-  const job = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+  const prepareOnly = process.argv[2] === '--prepare';
+  const job = prepareOnly ? {} : JSON.parse(readFileSync(process.argv[2], 'utf8'));
   const started = Date.now();
-  const renderer = await import('@remotion/renderer');
   const cacheRoot = job.cache || path.join(pkg, '.bundle-cache');
   const bundleDir = path.join(cacheRoot, sourceHash());
   if (!existsSync(path.join(bundleDir, 'index.html'))) {
@@ -99,7 +99,19 @@ async function main() {
     // Publish only complete bundles. A different process may finish first.
     const staging = mkdtempSync(path.join(cacheRoot, 'building-'));
     try {
-      await bundle({ entryPoint: entry, outDir: staging });
+      // The hash above already caches the complete bundle. A second compiler
+      // cache and source maps are expensive and unused by the rendered movie.
+      const options = { entryPoint: entry, outDir: staging, enableCaching: false };
+      const noMaps = (config) => ({ ...config, devtool: false });
+      try {
+        await bundle({ ...options, rspack: true, rspackOverride: noMaps });
+      } catch (error) {
+        // The native compiler may be absent on some laptop architectures.
+        process.stderr.write(`Trying webpack after bundle failure: ${String(error).slice(0, 250)}\n`);
+        rmSync(staging, { recursive: true, force: true });
+        mkdirSync(staging);
+        await bundle({ ...options, webpackOverride: noMaps });
+      }
       try {
         renameSync(staging, bundleDir);
       } catch (error) {
@@ -109,6 +121,10 @@ async function main() {
       rmSync(staging, { recursive: true, force: true });
     }
   }
+  // The factory can start this while it is waiting for writing and pictures.
+  // Recheck the source hash in every real job, including after a failed warm-up.
+  if (prepareOnly) return;
+  const renderer = await import('@remotion/renderer');
   const browser = job.browser || process.env.REMOTION_BROWSER_EXECUTABLE || null;
   if (!browser) await renderer.ensureBrowser();
   const puppeteerInstance = await renderer.openBrowser('chrome', { browserExecutable: browser });
