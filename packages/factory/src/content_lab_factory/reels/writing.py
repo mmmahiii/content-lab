@@ -159,6 +159,31 @@ hate, deception, undisclosed promotion or engagement bait. No hashtags or emojis
 Never copy or lightly reword a recent or learned hook. Prefer existing places when they fit."""
 
 
+STORY = """Narration and story. A narrator speaks over the whole reel: write `say` for
+EVERY beat. It's a creator telling one friend something they can't wait to share. The screen
+line is the punchy headline of that moment (2-8 words). `say` is the full spoken thought,
+6-22 words, and never just reads the screen line out. Together they must work with the
+sound off (screen lines) and with eyes off (narration).
+
+Give even a 15-second reel a story spine:
+1. Hook, first 2 seconds: a specific, surprising claim, a stake, or a problem the viewer
+   has right now. Under 12 spoken words. Never a greeting, topic label or "did you know".
+2. Open a loop: make them need the answer, without giving it away yet.
+3. Development: every beat changes something. Add a clue, a complication, a mistake, a
+   higher stake or a twist. Follow someone with a want and an obstacle (you, an everyday
+   person, or the page's character).
+4. Turn: the moment it clicks, or goes wrong.
+5. Payoff: close the loop with a concrete, satisfying answer or visible result, ideally
+   calling back to the hook's own words. End on a line worth rewatching, not a CTA.
+Interpret a vague brief boldly: pick the most interesting angle inside it, a specific
+situation and a specific person, rather than a general overview.
+Spoken rhythm: short sentences, one longer build, then a short punch. Specific numbers,
+names of things, sounds and textures. Contractions. No "let's dive in", "in this video",
+"stay tuned", "here's the thing", "you won't believe", and no rhetorical filler.
+In animation the shot shows what the narrator says at that moment, and the character reacts
+to it: surprise, frustration, a plan, triumph. Set voice_style to match the story."""
+
+
 def writing_notes(template: TemplateSpec, ctx: PlanContext) -> str:
     kind = ctx.brief.get("kind")
     medium = {

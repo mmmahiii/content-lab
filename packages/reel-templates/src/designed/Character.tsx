@@ -266,6 +266,20 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
   }
   pose.x = travel * (layer.facing === 'left' ? -1 : 1);
 
+  // Lip sync: the mouth follows the narrator's voice, with a small head and hand beat on
+  // the louder syllables, so the character is really the one speaking.
+  if (layer.voice && layer.voice.length) {
+    const f = Math.max(0, Math.min(layer.voice.length - 1, Math.floor(t * 30)));
+    const v = layer.voice[f] ?? 0;
+    const near = ((layer.voice[f - 2] ?? 0) + (layer.voice[f + 2] ?? 0)) / 2;
+    pose.mouth = Math.max(pose.mouth * 0.25, 0.12 + 0.8 * v);
+    if (v < 0.05 && near < 0.05) pose.mouth = Math.min(pose.mouth, expr.mouth ?? 0);
+    pose.head += 2.5 * v * Math.sin(t * 7);
+    pose.nod += 3 * v;
+    pose.armR += -10 * near;
+    pose.foreR += -18 * near;
+  }
+
   // Blinks: every ~3.2s, unless eyes are already shut.
   const blinkPhase = (since + index * 0.7) % 3.2;
   const blink = blinkPhase < 0.12 ? Math.abs(blinkPhase - 0.06) / 0.06 : 1;

@@ -257,6 +257,8 @@ export interface MediaLayer extends Motion {
 
 export interface CharacterLayer extends Motion {
   kind: 'character';
+  /** Set by code, not the designer: mouth openness per frame (0..1) from the narration. */
+  voice?: number[];
   x: number;
   y: number;
   w: number;

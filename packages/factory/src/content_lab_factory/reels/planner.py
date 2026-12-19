@@ -65,6 +65,11 @@ class PlannedBeat(BaseModel):
     role: str
     seconds: float
     text: str = Field(description="On-screen text for this beat ('' when the beat has none)")
+    say: str = Field(
+        default="",
+        description="What the narrator SAYS aloud over this beat: the full spoken thought "
+        "behind the screen line, 6-22 words, never just the screen line repeated",
+    )
     shot: PlannedShot
     cuts: list[PlannedCut] = Field(
         default_factory=list,
@@ -112,6 +117,11 @@ class ReelPlan(BaseModel):
         "(sizzling, chopping) should carry the reel"
     )
     posting_note: str = Field(description="When/how to post it, one sentence")
+    voice_style: str = Field(
+        default="",
+        description="How the narrator sounds for this reel, one short line, e.g. "
+        "'conspiratorial and amused' or 'deadpan, then delighted at the end'",
+    )
 
 
 @dataclass
@@ -168,6 +178,7 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
     }
     parts = [
         writing.writing_notes(template, ctx),
+        writing.STORY,
         f"Template:\n{dumps(format_notes)}",
         f"Page DNA:\n{dumps((ctx.page or {}).get('dna') or {})}" if ctx.page else "Page: none yet",
         f"Recurring cast by role:\n{dumps(cast)}" if cast else "Cast: describe roles generically",
@@ -535,6 +546,7 @@ def police(
         if spec.shot.route == "background_only":
             shot["cast_roles"] = []
         beat["text"] = _clean(beat["text"])
+        beat["say"] = _spoken(beat.get("say", ""))
         beat["seconds"] = min(max(float(beat["seconds"]), 0.8), 15.0)
         if len(beat["cuts"]) > spec.cuts and spec.text not in ("hook", "none"):
             source = [PlannedCut.model_validate(c) for c in beat["cuts"]]
@@ -632,6 +644,15 @@ def police(
     if not data["cover_text"].strip():
         data["cover_text"] = _cover_words(data["hook"])
     return ReelPlan.model_validate(data), findings
+
+
+def _spoken(text: str) -> str:
+    """A narration line as the voice should read it: no emoji, hashtags or stage directions,
+    and never a monologue (at most 40 words)."""
+
+    text = re.sub(r"\[[^\]]*\]|\*[^*]*\*", " ", _EMOJI.sub("", text).replace("#", ""))
+    words = text.split()
+    return " ".join(words[:40])
 
 
 def _clean(text: str) -> str:

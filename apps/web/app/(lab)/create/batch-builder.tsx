@@ -73,7 +73,7 @@ export function BatchBuilder() {
   const kindsData = useFactory<KindsResponse>(
     pageId ? `/studio/kinds?page_id=${pageId}` : '/studio/kinds',
   );
-  const [kinds, setKinds] = useState<Set<CreationKind>>(new Set(['text', 'animation', 'real']));
+  const [kinds, setKinds] = useState<Set<CreationKind>>(new Set(['text', 'animation']));
   const toggleKind = (k: CreationKind) => {
     const next = new Set(kinds);
     if (next.has(k) && next.size > 1) next.delete(k);
@@ -299,21 +299,24 @@ export function BatchBuilder() {
             <Step
               n={2}
               title="What kinds of video?"
-              hint="pick one, two or all three: same topic, every style"
+              hint="pick one or both: same topic, every style"
             >
               <div className="grid gap-3 sm:grid-cols-3">
                 {kindInfo.map((k) => (
                   <button
                     key={k.id}
                     type="button"
-                    onClick={() => toggleKind(k.id)}
+                    onClick={() => k.status !== 'not built' && toggleKind(k.id)}
+                    disabled={k.status === 'not built'}
                     aria-pressed={kinds.has(k.id)}
                     className={cn(
                       'group relative overflow-hidden rounded-2xl border bg-gradient-to-b p-4 text-left transition-colors',
                       KIND_STYLE[k.id].tint,
-                      kinds.has(k.id)
-                        ? `${KIND_STYLE[k.id].ring} ring-2 ring-white/30`
-                        : 'border-line opacity-55 hover:opacity-90',
+                      k.status === 'not built'
+                        ? 'cursor-not-allowed border-line opacity-35'
+                        : kinds.has(k.id)
+                          ? `${KIND_STYLE[k.id].ring} ring-2 ring-white/30`
+                          : 'border-line opacity-55 hover:opacity-90',
                     )}
                   >
                     <span
@@ -336,19 +339,14 @@ export function BatchBuilder() {
               </div>
               <div className="mt-2 flex items-center gap-3 text-xs text-fg-subtle">
                 <Chip
-                  on={kinds.size === 3}
-                  onClick={() => setKinds(new Set(['text', 'animation', 'real']))}
+                  on={kinds.has('text') && kinds.has('animation')}
+                  onClick={() => setKinds(new Set(['text', 'animation']))}
                 >
-                  <Shuffle className="h-3 w-3" /> All three
+                  <Shuffle className="h-3 w-3" /> Both
                 </Chip>
                 <span>
-                  {npc ? `${npc.name} can make all three about the same topic. ` : ''}
-                  {kinds.has('real')
-                    ? 'Real-life uses bank clips, free Pixabay footage (add the free key in Settings) or moving pictures. '
-                    : ''}
-                  {kinds.has('animation')
-                    ? 'Animation is cartoon-style pictures with camera moves for now.'
-                    : ''}
+                  {npc ? `${npc.name} can make both about the same topic. ` : ''}
+                  Every reel is narrated. Real-life video isn't built yet.
                 </span>
               </div>
             </Step>

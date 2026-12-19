@@ -540,11 +540,17 @@ def mix(
     reel_id: str,
     niche: str = "",
     ffmpeg: str = "ffmpeg",
+    voice: list[tuple[float, Path]] | None = None,
 ) -> tuple[Path | None, list[dict[str, Any]]]:
-    """Render the design to a levelled WAV. Returns it and the sounds used (for the record)."""
+    """Render the design to a levelled WAV. Returns it and the sounds used (for the record).
 
-    if d.mode == "silent":
+    ``voice``: narration clips and where each starts. The narrator then sets the level and
+    everything else sits well under it."""
+
+    if d.mode == "silent" and not voice:
         return None, []
+    if d.mode == "silent":
+        d = replace(d, layers=[], room_db=None, music_db=-80.0)
     n = int(total * SR)
     buf = np.zeros((n, 2))
     air_buf = np.zeros((n, 2))  # room tone and world beds: heard, but never set the level
@@ -646,7 +652,19 @@ def mix(
         dip = np.convolve(duck, kernel, mode="same")
         buf += m * (10 ** ((gain - dip) / 20))[:, None]
 
-    return _master(buf, out, ffmpeg, air=air_buf), used
+    if voice:
+        vbuf = np.zeros((n, 2))
+        for start_s, path in voice:
+            x = _load(path, ffmpeg, cache)
+            start = max(0, int(start_s * SR))
+            if start >= n:
+                continue
+            seg = x[: n - start]
+            vbuf[start : start + len(seg)] += seg
+        return _master_voiced(vbuf, buf, air_buf, out, ffmpeg), used
+    # Without a narrator or music, real sounds are a quiet backdrop, not the show.
+    quiet = d.mode not in ("music", "music_and_sounds")
+    return _master(buf, out, ffmpeg, air=air_buf, target=QUIET_LUFS if quiet else TARGET_LUFS), used
 
 
 def _loudness(buf: np.ndarray, work: Path, ffmpeg: str) -> float | None:
@@ -697,7 +715,43 @@ MAX_LIFT_DB = 12.0
 AIR_LIFT_DB = 3.0
 
 
-def _master(buf: np.ndarray, out: Path, ffmpeg: str, *, air: np.ndarray | None = None) -> Path:
+# Real sounds alone sit well below normal loudness; under a narrator they sit lower still.
+QUIET_LUFS = -24.0
+BED_UNDER_VOICE_LU = 17.0  # how far below the narrator the sounds and music sit
+DUCK_UNDER_SPEECH_DB = 7.0  # and the extra dip while words are being spoken
+
+
+def _master_voiced(
+    voice: np.ndarray, bed: np.ndarray, air: np.ndarray, out: Path, ffmpeg: str
+) -> Path:
+    """The narrator at normal loudness; music and sounds far under it, dipping further while
+    words are spoken, then the usual peak catch."""
+
+    measured_v = _loudness(voice, out.with_suffix(".v.wav"), ffmpeg)
+    gain_v = 0.0 if measured_v is None else max(-20.0, min(TARGET_LUFS - measured_v, 20.0))
+    voice = voice * (10 ** (gain_v / 20))
+    rest = bed + air
+    measured_b = _loudness(rest, out.with_suffix(".b.wav"), ffmpeg)
+    if measured_b is not None:
+        gain_b = min(TARGET_LUFS - BED_UNDER_VOICE_LU - measured_b, 6.0)
+        rest = rest * (10 ** (gain_b / 20))
+        # Speech envelope: 1 while talking, easing in and out over ~0.25 s.
+        level = np.abs(voice).max(axis=1)
+        win = max(1, int(0.25 * SR))
+        env = np.convolve((level > 0.02).astype(float), np.ones(win) / win, mode="same")
+        rest = rest * (10 ** (-DUCK_UNDER_SPEECH_DB * np.clip(env, 0, 1) / 20))[:, None]
+    return _master(voice + rest, out, ffmpeg, target=TARGET_LUFS, lift=0.0)
+
+
+def _master(
+    buf: np.ndarray,
+    out: Path,
+    ffmpeg: str,
+    *,
+    air: np.ndarray | None = None,
+    target: float = TARGET_LUFS,
+    lift: float | None = None,
+) -> Path:
     """Level the reel by what you're meant to hear, then catch the peaks.
 
     ``buf`` is the foreground (the scene's sounds, the edit's sounds, music); ``air`` is room
@@ -710,7 +764,10 @@ def _master(buf: np.ndarray, out: Path, ffmpeg: str, *, air: np.ndarray | None =
     measured = _loudness(buf, out.with_suffix(".fg.wav"), ffmpeg)
     if measured is None and air is not None:
         measured = _loudness(air, out.with_suffix(".air.wav"), ffmpeg)
-    gain_db = 0.0 if measured is None else min(TARGET_LUFS - measured, MAX_LIFT_DB)
+    if lift == 0.0:
+        gain_db = 0.0  # already levelled by the caller
+    else:
+        gain_db = 0.0 if measured is None else min(target - measured, MAX_LIFT_DB)
     buf = buf * (10 ** (gain_db / 20))
     if air is not None:
         buf = buf + air * (10 ** (min(gain_db, AIR_LIFT_DB) / 20))
