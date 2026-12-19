@@ -410,7 +410,9 @@ class ReelLine:
         stock = kind == "real" and bool(self._clips().stock_sources())
         _, beat_counts = self._timing(plan, template, beat)
         # The narrator records while the pictures are made.
-        narration = self._voice_pool.submit(self._narrate, plan, page, reel_id, kind, folder)
+        narration = self._voice_pool.submit(
+            self._narrate, plan, page, reel_id, kind, folder, source
+        )
         visuals, chosen = self._pictures(
             plan, template, ctx, page, reel_id, beat_counts, beat, stock
         )
@@ -1496,6 +1498,7 @@ class ReelLine:
         reel_id: str,
         kind: str,
         folder: Path,
+        source: str = "claude",
     ) -> list[dict[str, Any] | None]:
         """Record each beat's spoken line. Any failure leaves the reel unnarrated (captions
         still tell the story), never half-narrated."""
@@ -1506,10 +1509,12 @@ class ReelLine:
         speaker = voice_provider.build_voice(self.config)
         if speaker is None:
             return silent
-        # Beats with nothing to say play on sound alone; a plan with no spoken lines at all
-        # (an older or built-in draft) is narrated from its screen lines.
+        # Beats with nothing to say play on sound alone, and a written script with no spoken
+        # lines at all stays unnarrated on purpose. Only the built-in drafter (which writes
+        # no `say`) is narrated from its screen lines.
         spoken = [b.say.strip() for b in plan.beats]
-        lines = spoken if any(spoken) else [b.text.strip() for b in plan.beats]
+        drafted = source == "built-in" and not any(spoken)
+        lines = [b.text.strip() for b in plan.beats] if drafted else spoken
         if not any(lines):
             return silent
         seed = (page or {}).get("id") or reel_id

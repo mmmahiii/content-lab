@@ -209,3 +209,13 @@ def test_animation_reels_choose_their_own_structure():
     shaped = canvas.fit(free, plan)
     assert len(shaped.beats) == 7 and shaped.max_seconds >= 14
     assert canvas.fit(FAST, plan) is FAST  # a real template keeps its own beats
+
+
+def test_written_script_with_no_spoken_lines_stays_silent(factory, monkeypatch, tmp_path):
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+
+    monkeypatch.setattr(voice_provider, "build_voice", lambda config: _speaker(1.0))
+    plan = draft_plan(FAST, PlanContext())
+    assert not any(b.say for b in plan.beats)
+    silent = factory.line._narrate(plan, None, "REEL_x", "animation", tmp_path, "claude")
+    assert silent == [None] * len(plan.beats)
