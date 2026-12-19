@@ -16,6 +16,7 @@ import {
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { PatternLibrary } from '@/components/lab/patterns';
 import { LearnReportCard } from '@/components/npc/learn-report';
 import { NpcAvatar } from '@/components/npc/avatar';
 import {
@@ -133,6 +134,8 @@ export function LearnView() {
               ) : null}
             </Card>
           ) : null}
+
+          <PatternLibrary refresh={d} />
 
           {!result && d ? (
             <Card>

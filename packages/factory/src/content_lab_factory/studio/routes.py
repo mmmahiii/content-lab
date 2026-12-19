@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from content_lab_factory.pilot.pages import PageError
+from content_lab_factory.reels import patterns
 from content_lab_factory.spend import SpendBlocked
 from content_lab_factory.studio.chat import NpcBrain
 from content_lab_factory.studio.formats import KINDS, ensure_demo_templates, template_kind
@@ -482,6 +483,14 @@ def drop_hooks(body: HooksIn) -> dict[str, Any]:
             reports.append({"npc_id": npc["id"], "name": npc["name"], "report": out["report"]})
     result["reports"] = reports
     return result
+
+
+@router.get("/studio/patterns")
+def script_patterns(page_id: str | None = None) -> dict[str, Any]:
+    store = _store()
+    if page_id and not store.pages.get(page_id):
+        raise HTTPException(404, "Page not found")
+    return {"patterns": patterns.library(store.db, page_id)}
 
 
 @router.get("/studio/learning")

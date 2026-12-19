@@ -36,7 +36,7 @@ from content_lab_factory.pilot.pages import MIX, page_niche
 from content_lab_factory.providers import gemini
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
-from content_lab_factory.reels import builder, frame_check, qa
+from content_lab_factory.reels import builder, frame_check, patterns, qa
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
@@ -355,9 +355,10 @@ class ReelLine:
         if template.cards:
             return self._make_cards(reel, template_row, template, page)
         # Reserve the script's hook before the next planner reads recent hooks.
-        with self._planning:
+        with self._planning, patterns.capture(self.db) as selected:
             ctx = self._context(template, page, reel_id)
-            if reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]:
+            retrying = reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]
+            if retrying:
                 # A picture retry should not buy a second script.
                 saved = dict(reel["plan"])
                 source = saved.pop("source")
@@ -365,7 +366,9 @@ class ReelLine:
             else:
                 plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
             plan, findings = police(plan, template, ctx)
-            self._set(reel_id, plan=plan.model_dump() | {"source": source})
+            if not retrying:
+                reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
+            self._set(reel_id, plan=plan.model_dump() | {"source": source}, recipe=reel["recipe"])
         if any(f.severity == "blocker" for f in findings):
             self._set(
                 reel_id,
@@ -568,7 +571,7 @@ class ReelLine:
         deck = template.cards
         assert deck is not None
         reel_id = reel["id"]
-        with self._planning:
+        with self._planning, patterns.capture(self.db) as selected:
             ctx = self._context(template, page, reel_id)
             recent = self.db.all(
                 "SELECT plan FROM reels WHERE template_id = ? AND id != ? AND plan != '{}'"
@@ -584,7 +587,11 @@ class ReelLine:
                 for r in recent if len(r["plan"].get("beats", [])) > answer
             ]
             plan = builder.write_copy(self.writer, deck, ctx)
-            self._set(reel_id, status="rendering", plan=plan.model_dump() | {"source": "builder"})
+            reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
+            self._set(
+                reel_id, status="rendering", plan=plan.model_dump() | {"source": "builder"},
+                recipe=reel["recipe"],
+            )
         folder = self.config.files_dir / "reels" / reel_id
         folder.mkdir(parents=True, exist_ok=True)
         cuts = [builder.card_cut(deck, i, beat.text) for i, beat in enumerate(plan.beats)]
@@ -1948,6 +1955,7 @@ class ReelLine:
                 "reel_type": template.reel_type,
             },
             "plan_source": source,
+            "patterns": (reel.get("recipe") or {}).get("patterns", []),
             "models": {
                 "writer": self.writer.model if source == "claude" else "built-in drafts",
                 "images": f"{self.maker.provider.name} · {self.maker.provider.model}",
