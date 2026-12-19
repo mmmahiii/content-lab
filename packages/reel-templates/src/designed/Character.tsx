@@ -1,5 +1,5 @@
 import React from 'react';
-import { combine, enter, exit, idle, lifecycle, toStyle } from './motion';
+import { backOut, combine, enter, exit, idle, lifecycle, toStyle } from './motion';
 import type { CharacterLayer } from './schema';
 
 /**
@@ -249,7 +249,8 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
     }
   }
   const u = Math.max(0, since - cur.at);
-  const blend = Math.min(1, u / 0.25);
+  // Moves settle with a little overshoot (follow-through) instead of sliding linearly.
+  const blend = prev ? backOut(Math.min(1, u / 0.32)) : 1;
   const expr = EXPRESSIONS[cur.expression ?? layer.expression ?? 'neutral'] ?? {};
   const target: Pose = { ...REST, ...expr, ...act(cur.action, u) };
   const before: Pose = prev ? { ...REST, ...expr, ...act(prev.action, since - prev.at) } : target;
@@ -266,10 +267,36 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
   }
   pose.x = travel * (layer.facing === 'left' ? -1 : 1);
 
+  // Alive between moves: breathing, a slow weight shift, and the head lagging the body.
+  pose.scaleY *= 1 + 0.014 * Math.sin(since * 2.3 + index);
+  pose.lean += 1.2 * Math.sin(since * 0.9 + index * 1.7);
+  pose.armL += 2.5 * Math.sin(since * 2.3 + index);
+  pose.armR -= 2.5 * Math.sin(since * 2.3 + index + 0.6);
+  pose.head += -0.35 * pose.lean + 1.5 * Math.sin(since * 1.1 + index);
+  // Anticipation: a quick crouch as each new move starts, so actions read with energy.
+  if (prev && u < 0.2) pose.scaleY *= 1 - 0.07 * Math.sin(Math.PI * (u / 0.2));
+
+  // Lip sync: the mouth follows the narrator's voice, with a small head and hand beat on
+  // the louder syllables, so the character is really the one speaking.
+  if (layer.voice && layer.voice.length) {
+    const f = Math.max(0, Math.min(layer.voice.length - 1, Math.floor(t * 30)));
+    const v = layer.voice[f] ?? 0;
+    const near = ((layer.voice[f - 2] ?? 0) + (layer.voice[f + 2] ?? 0)) / 2;
+    pose.mouth = Math.max(pose.mouth * 0.25, 0.12 + 0.8 * v);
+    if (v < 0.05 && near < 0.05) pose.mouth = Math.min(pose.mouth, expr.mouth ?? 0);
+    pose.head += 2.5 * v * Math.sin(t * 7);
+    pose.nod += 3 * v;
+    pose.armR += -10 * near;
+    pose.foreR += -18 * near;
+  }
+
   // Blinks: every ~3.2s, unless eyes are already shut.
   const blinkPhase = (since + index * 0.7) % 3.2;
   const blink = blinkPhase < 0.12 ? Math.abs(blinkPhase - 0.06) / 0.06 : 1;
   const eyes = pose.eyes * blink;
+  // Eyes glance around now and then instead of staring straight ahead.
+  const glance = Math.sin(since * 0.7 + index * 2.1);
+  const gaze = Math.abs(glance) > 0.8 ? Math.sign(glance) * 5 : 0;
 
   const skin = layer.skin ?? '#f1c27d';
   const hair = layer.hair_color ?? '#2b1d14';
@@ -312,6 +339,7 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
             ) : (
               <path d="M-70 320 Q-78 470 -60 540 L60 540 Q78 470 70 320 Q0 290 -70 320Z" fill={top} stroke={ink} strokeWidth={6} />
             )}
+            <path d="M-70 320 Q-78 470 -60 540 L-28 540 Q-44 470 -36 312 Q-56 314 -70 320Z" fill="rgba(0,0,0,0.12)" />
             {outfit === 'hoodie' && <path d="M-40 450 h80 v50 h-80z" fill="none" stroke={ink} strokeWidth={4} opacity={0.5} />}
             {outfit === 'suit' && (
               <g>
@@ -326,10 +354,16 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
           </g>
           {layer.accessory === 'scarf' && <path d="M-50 318 Q0 350 50 318 L46 300 Q0 324 -46 300Z" fill={layer.accent ?? '#e53935'} />}
           {/* neck + head */}
-          <rect x={-16} y={278} width={32} height={44} fill={skin} />
-          <g transform={`translate(0 ${200 + pose.nod}) rotate(${pose.head})`}>
+          <rect x={-16} y={284} width={32} height={38} fill={skin} />
+          <rect x={-16} y={284} width={32} height={14} fill="rgba(0,0,0,0.12)" />
+          <g transform={`translate(0 ${214 + pose.nod}) rotate(${pose.head})`}>
             {style === 'long' || style === 'bob' || style === 'afro' ? hairShape(style, hair) : null}
-            <ellipse cx={0} cy={0} rx={66} ry={78} fill={skin} stroke={ink} strokeWidth={6} />
+            <ellipse cx={0} cy={0} rx={66} ry={78} fill={skin} />
+            <clipPath id={`face${index}`}><ellipse cx={0} cy={0} rx={66} ry={78} /></clipPath>
+            <g clipPath={`url(#face${index})`}>
+              <ellipse cx={-74} cy={6} rx={70} ry={86} fill="rgba(0,0,0,0.09)" />
+            </g>
+            <ellipse cx={0} cy={0} rx={66} ry={78} fill="none" stroke={ink} strokeWidth={6} />
             <ellipse cx={-66} cy={8} rx={10} ry={16} fill={skin} />
             {style !== 'long' && style !== 'bob' && style !== 'afro' && hairShape(style, hair)}
             {style === 'afro' ? <path d="M-62 -24 Q-60 -90 0 -92 Q60 -90 62 -24 Q30 -50 0 -52 Q-30 -50 -62 -24Z" fill={hair} /> : null}
@@ -345,8 +379,14 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
               </>
             ) : (
               <>
-                <ellipse cx={-26} cy={-8} rx={8} ry={11 * eyes} fill={ink} />
-                <ellipse cx={26} cy={-8} rx={8} ry={11 * eyes} fill={ink} />
+                <ellipse cx={-26 + gaze} cy={-8} rx={9} ry={12 * eyes} fill={ink} />
+                <ellipse cx={26 + gaze} cy={-8} rx={9} ry={12 * eyes} fill={ink} />
+                {eyes > 0.6 && (
+                  <>
+                    <circle cx={-23 + gaze} cy={-13} r={3.4} fill="#fff" />
+                    <circle cx={29 + gaze} cy={-13} r={3.4} fill="#fff" />
+                  </>
+                )}
               </>
             )}
             {layer.accessory === 'glasses' && (

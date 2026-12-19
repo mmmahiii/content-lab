@@ -34,6 +34,7 @@ from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.eyes import EyesStore
 from content_lab_factory.pilot.pages import MIX, page_niche
 from content_lab_factory.providers import gemini
+from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels import design as art
@@ -159,6 +160,10 @@ class ReelLine:
         self.eyes = eyes
         # Per reel being made: the sound design, so a designed render can re-score it.
         self._sound_state: dict[str, dict[str, Any]] = {}
+        # Per reel being made: each beat's narration ({"path", "seconds", ...} or None).
+        self._voices: dict[str, list[dict[str, Any] | None]] = {}
+        self._voice_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice")
+        self._line_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice-line")
         self.db = db
         self.bank = bank
         self.resolver = resolver
@@ -385,9 +390,21 @@ class ReelLine:
         kind = ctx.brief.get("kind") or template_kind(self.db, template_row)
         stock = kind == "real" and bool(self._clips().stock_sources())
         _, beat_counts = self._timing(plan, template, beat)
+        # The narrator records while the pictures are made.
+        narration = self._voice_pool.submit(self._narrate, plan, page, reel_id, kind, folder)
         visuals, chosen = self._pictures(
             plan, template, ctx, page, reel_id, beat_counts, beat, stock
         )
+        voices = narration.result()
+        self._voices[reel_id] = voices
+        spoken = [v["seconds"] if v else 0.0 for v in voices]
+        if any(spoken):
+            # A narrated reel runs as long as its narration needs (the template's longest
+            # length is for silent reading). QA then checks the length the edit really has.
+            _, per = self._timing(plan, template, beat, spoken)
+            need = math.ceil(sum(per) * beat) + 1
+            if need > template.max_seconds:
+                template = template.model_copy(update={"max_seconds": float(need)})
         hook_asset = self._hook_asset(plan, page, reel_id)
         with (
             tempfile.TemporaryDirectory(prefix="reel-") as tmp,
@@ -567,6 +584,7 @@ class ReelLine:
         )
         recipe["design"] = design_record
         self._sound_state.pop(reel_id, None)
+        recipe["narration"] = self._narration_record(self._voices.pop(reel_id, None), plan)
         (folder / "recipe.json").write_text(
             json.dumps(recipe, indent=2, ensure_ascii=False), encoding="utf-8"
         )
@@ -1361,6 +1379,7 @@ class ReelLine:
             reel_id=reel_id,
             niche=template.niche,
             ffmpeg=self.config.ffmpeg_bin,
+            voice=self._voice_track(reel_id, spans),
         )
         record = director.describe(design, used, [how for _w, how in heard])
         result = {**music, **record, "sounds": used, "note": template.sound.note}
@@ -1374,8 +1393,131 @@ class ReelLine:
             "heard_by": [how for _w, how in heard],
             "work": work,
             "record": result,
+            "spans": spans,
         }
         return out, result
+
+    # ---- narration -------------------------------------------------------------------
+    def _narrate(
+        self,
+        plan: ReelPlan,
+        page: dict[str, Any] | None,
+        reel_id: str,
+        kind: str,
+        folder: Path,
+    ) -> list[dict[str, Any] | None]:
+        """Record each beat's spoken line. Any failure leaves the reel unnarrated (captions
+        still tell the story), never half-narrated."""
+
+        silent: list[dict[str, Any] | None] = [None] * len(plan.beats)
+        if kind == "real" or self.db.get_setting("narration") == "off":
+            return silent
+        speaker = voice_provider.build_voice(self.config)
+        if speaker is None:
+            return silent
+        lines = [(b.say or b.text).strip() for b in plan.beats]
+        if not any(lines):
+            return silent
+        seed = (page or {}).get("id") or reel_id
+        name = self.db.get_setting(f"narrator_voice:{seed}") or voice_provider.pick_voice(seed)
+        style = plan.voice_style or "a creator telling a friend, natural and lively"
+        spend = self.maker.spend
+
+        def one(i: int, text: str) -> dict[str, Any] | None:
+            if not text:
+                return None
+            token = spend.authorize(
+                provider="gemini",
+                model=speaker.models[0],
+                purpose="narration",
+                estimate_gbp=spend.to_gbp(voice_provider.estimate_usd(text)),
+                subject=reel_id,
+            )
+            try:
+                said = speaker.speak(text, voice=name, style=style)
+            except Exception:
+                spend.release(token)
+                raise
+            spend.record(
+                provider="gemini",
+                model=said.model,
+                purpose="narration",
+                cost_usd=said.cost_usd,
+                units={"seconds": round(said.seconds, 2), "input_tokens": said.input_tokens},
+                subject=reel_id,
+                reservation=token,
+            )
+            path = folder / f"voice-{i}.wav"
+            path.write_bytes(said.wav)
+            return {"path": str(path), "seconds": said.seconds, "text": text, "model": said.model}
+
+        try:
+            jobs = [self._line_pool.submit(one, i, t) for i, t in enumerate(lines)]
+            voices = [j.result() for j in jobs]
+        except (voice_provider.VoiceError, SpendBlocked) as exc:
+            self.db.log_event(reel_id, "narration_failed", {"error": str(exc)[:400]})
+            return silent
+        for v in voices:
+            if v:
+                v["voice"] = name
+        return voices
+
+    def _spoken(self, reel_id: str) -> list[float] | None:
+        voices = self._voices.get(reel_id)
+        if not voices or not any(voices):
+            return None
+        return [v["seconds"] if v else 0.0 for v in voices]
+
+    def _voice_track(
+        self, reel_id: str, spans: list[tuple[float, float]]
+    ) -> list[tuple[float, Path]] | None:
+        """Where each narration line starts: just after its beat begins."""
+
+        voices = self._voices.get(reel_id)
+        if not voices or not any(voices):
+            return None
+        return [
+            (start + 0.15, Path(v["path"]))
+            for (start, _end), v in zip(spans, voices, strict=False)
+            if v
+        ]
+
+    def _lip_sync(self, props: dict[str, Any], reel_id: str) -> None:
+        """The first drawn person in each narrated scene speaks the narration: their mouth
+        follows the voice frame by frame."""
+
+        voices = self._voices.get(reel_id) or []
+        for scene, v in zip(props.get("scenes") or [], voices, strict=False):
+            if not v:
+                continue
+            speaker = next(
+                (la for la in scene.get("layers") or [] if la.get("kind") == "character"),
+                None,
+            )
+            if speaker is None:
+                continue
+            try:
+                speaker["voice"] = voice_provider.mouth_envelope(
+                    v["path"], seconds=float(scene.get("seconds") or v["seconds"])
+                )
+            except (OSError, EOFError, ValueError) as exc:
+                self.db.log_event(reel_id, "lip_sync_failed", {"error": str(exc)[:300]})
+
+    @staticmethod
+    def _narration_record(
+        voices: list[dict[str, Any] | None] | None, plan: ReelPlan
+    ) -> dict[str, Any]:
+        if not voices or not any(voices):
+            return {"on": False}
+        first = next(v for v in voices if v)
+        return {
+            "on": True,
+            "voice": first.get("voice"),
+            "model": first.get("model"),
+            "style": plan.voice_style,
+            "lines": [v["text"] if v else "" for v in voices],
+            "seconds": round(sum(v["seconds"] for v in voices if v), 2),
+        }
 
     def _score_sound(
         self, reel_id: str, design_doc: dict[str, Any], base: Path | None
@@ -1402,6 +1544,7 @@ class ReelLine:
                 reel_id=reel_id,
                 niche=state["niche"],
                 ffmpeg=self.config.ffmpeg_bin,
+                voice=self._voice_track(reel_id, state.get("spans") or []),
             )
         except Exception as exc:  # noqa: BLE001 - the first mix still fits the reel
             self.db.log_event(reel_id, "sound_score_failed", {"error": str(exc)[:400]})
@@ -1470,7 +1613,9 @@ class ReelLine:
 
     # ---- the edit ------------------------------------------------------------------------
     @staticmethod
-    def _timing(plan: ReelPlan, template: TemplateSpec, beat: float) -> tuple[list[int], list[int]]:
+    def _timing(
+        plan: ReelPlan, template: TemplateSpec, beat: float, voice: list[float] | None = None
+    ) -> tuple[list[int], list[int]]:
         """Use the same reading time and cut boundaries for stock selection and playback."""
         # 1. Durations: every cut is a whole number of beats, at least one.
         counts = [max(len(p.cuts), 1) for p in plan.beats]
@@ -1488,7 +1633,15 @@ class ReelLine:
             )
             for i, (p, n) in enumerate(zip(plan.beats, counts, strict=True))
         ]
+        if voice and any(voice):
+            # A narrated beat lasts as long as its line takes to say, plus a breath.
+            floors = [
+                max(f, math.ceil((v + (0.35 if i < last else 0.8)) / beat)) if v else f
+                for i, (f, v) in enumerate(zip(floors, voice, strict=True))
+            ]
         lo, hi = template.min_seconds / beat, template.max_seconds / beat
+        if voice and any(voice):
+            hi = max(hi, sum(floors))  # never cut the narrator off
         # The template's longest length wins over reading time.
         while sum(floors) > hi and any(f > n for f, n in zip(floors, counts, strict=True)):
             i = max(range(len(floors)), key=lambda k: floors[k] - counts[k])
@@ -1519,7 +1672,7 @@ class ReelLine:
     ) -> tuple[list[Cut], list[Caption], list[list[dict[str, Any]]]]:
         """Beats -> cuts on the music's beat grid, each framed and moved; text -> captions."""
 
-        counts, beats_per = self._timing(plan, template, beat)
+        counts, beats_per = self._timing(plan, template, beat, self._spoken(reel_id))
         # 2. Framings: one look per picture for all its cuts (remembered on the asset).
         wanted: dict[int, list[tuple[str, str]]] = {}
         for planned, visual in zip(plan.beats, visuals, strict=True):
@@ -1746,6 +1899,7 @@ class ReelLine:
                     "role": planned.role,
                     "seconds": round(sum(c.duration for c in cuts_by_scene[i]), 3),
                     "lines": lines,
+                    "said": planned.say,
                     "media": i,
                     "has_media": True,
                     "picture": (
@@ -1806,6 +1960,7 @@ class ReelLine:
                 media=media,
                 handle=str((page or {}).get("handle") or ""),
             )
+            self._lip_sync(props, reel_id)
             base_sound, _ = mix.result()
             # The same mix future serves both attempts. Compare everything the browser
             # actually sees, including the bytes behind each referenced filename.

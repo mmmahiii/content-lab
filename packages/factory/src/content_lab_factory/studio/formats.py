@@ -44,9 +44,9 @@ KINDS: dict[str, dict[str, str]] = {
     },
     "real": {
         "label": "Real-life video",
-        "short": "Looks filmed: hands cooking, places, objects, moving footage.",
-        "cost": "Up to the 10p per-reel limit; footage is re-used across reels.",
-        "status": "experimental",
+        "short": "Not built yet: switched off while animation and text formats get better.",
+        "cost": "Comes back later.",
+        "status": "not built",
     },
 }
 

@@ -512,8 +512,9 @@ class NpcStore:
         rows = [t for t in self.templates.list(status="active")]
         for t in rows:
             t["kind"] = template_kind(self.db, t)
-        wanted = [kind] if isinstance(kind, str) else list(kind or KINDS)
-        wanted = [k for k in wanted if k in KINDS] or list(KINDS)
+        built = [k for k in KINDS if KINDS[k]["status"] != "not built"]
+        wanted = [kind] if isinstance(kind, str) else list(kind or built)
+        wanted = [k for k in wanted if k in built] or built
         out: list[dict[str, Any]] = []
         for k in wanted:
             of_kind = [t for t in rows if t["kind"] == k]
@@ -522,7 +523,11 @@ class NpcStore:
         return out
 
     def kinds_for(self, page_id: str) -> dict[str, int]:
-        return {k: len(self.templates_for(page_id, k)) for k in KINDS}
+        # Every kind is listed, so the screen can show what isn't built yet.
+        return {
+            k: 0 if KINDS[k]["status"] == "not built" else len(self.templates_for(page_id, k))
+            for k in KINDS
+        }
 
     def make(
         self,
@@ -554,6 +559,11 @@ class NpcStore:
             themes = _merge(themes, brain["themes"])
         if template_ids:
             chosen = [self.templates.require(t) for t in template_ids]
+            # Kinds that aren't built yet (real-life video) are switched off.
+            unbuilt = {k for k, v in KINDS.items() if v["status"] == "not built"}
+            chosen = [t for t in chosen if template_kind(self.db, t) not in unbuilt]
+            if not chosen:
+                raise NpcError("real-life video isn't built yet: pick text or animation formats")
         else:
             chosen = self.templates_for(page_id, kind)
         if not chosen:

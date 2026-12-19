@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+import base64
+import io
+import json
+import math
+import struct
+import wave
+from types import SimpleNamespace
+
+import pytest
+
+from content_lab_factory.providers import voice as voice_provider
+from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+
+FAST = SOFT_LUXURY_POV.model_copy(deep=True)
+for beat in FAST.beats:
+    beat.seconds = 1.2
+FAST.min_seconds, FAST.max_seconds = 3, 5
+
+
+def _tone(seconds: float, rate: int = 24000) -> bytes:
+    frames = b"".join(
+        struct.pack("<h", int(8000 * math.sin(2 * math.pi * 220 * i / rate)))
+        for i in range(int(seconds * rate))
+    )
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(frames)
+    return out.getvalue()
+
+
+class FakeClient:
+    def __init__(self, seconds: float = 1.0, fail_models: tuple[str, ...] = ()):
+        self.calls: list[dict] = []
+        self.seconds = seconds
+        self.fail_models = fail_models
+        self.interactions = self
+
+    def create(self, **kw):
+        self.calls.append(kw)
+        if kw["model"] in self.fail_models:
+            raise RuntimeError("404 model not found")
+        pcm = _tone(self.seconds)[44:]  # raw PCM, as the API sends it
+        item = SimpleNamespace(
+            type="audio", data=base64.b64encode(pcm).decode(), mime_type="audio/L16;rate=24000"
+        )
+        return SimpleNamespace(
+            steps=[SimpleNamespace(content=[item])],
+            usage=SimpleNamespace(total_input_tokens=40),
+        )
+
+
+def test_voice_speaks_and_prices():
+    client = FakeClient(seconds=2.0)
+    spoken = voice_provider.GeminiVoice("k", client=client).speak(
+        "hello there", voice="Kore", style="warm"
+    )
+    assert spoken.seconds == pytest.approx(2.0, abs=0.01)
+    assert spoken.wav[:4] == b"RIFF"
+    call = client.calls[0]
+    assert call["generation_config"] == {"speech_config": [{"voice": "Kore"}]}
+    assert call["input"][0]["annotations"][0]["style"] == "warm"
+    # 2s of audio = 50 output tokens: pennies, far under the per-reel limit
+    assert 0 < spoken.cost_usd < 0.01
+
+
+def test_voice_skips_a_model_it_cannot_use():
+    first, second = voice_provider.MODELS[:2]
+    client = FakeClient(fail_models=(first,))
+    speaker = voice_provider.GeminiVoice("k", client=client)
+    assert speaker.speak("hi").model == second
+    assert first not in speaker.models
+
+
+def test_mouth_follows_the_voice(tmp_path):
+    path = tmp_path / "v.wav"
+    path.write_bytes(_tone(1.0))
+    env = voice_provider.mouth_envelope(path, seconds=2.0)
+    assert len(env) == 60
+    assert env[0] == 0.0  # before the line starts
+    assert max(env[10:30]) > 0.5  # talking
+    assert max(env[45:]) < 0.1  # finished
+
+
+def _speaker(seconds: float):
+    class Speaker:
+        def __init__(self):
+            self.models = list(voice_provider.MODELS)
+
+        def speak(self, text, *, voice="Puck", style=""):
+            return voice_provider.Spoken(
+                wav=_tone(seconds),
+                seconds=seconds,
+                model=self.models[0],
+                cost_usd=0.0003,
+                input_tokens=20,
+            )
+
+    return Speaker()
+
+
+def _template(factory, kind: str):
+    t = factory.templates.create(name=f"Fast {kind}", spec=FAST)
+    factory.db.set_setting(f"template_kind:{t['id']}", kind)
+    return t
+
+
+def test_narrated_reel_is_timed_to_the_voice(factory, monkeypatch):
+    monkeypatch.setattr(voice_provider, "build_voice", lambda config: _speaker(2.5))
+    t = _template(factory, "text")
+    [reel_id] = factory.line.queue(template_id=t["id"], run=False)
+    reel = factory.line.make(reel_id)
+    assert reel["status"] == "ready", reel["error"]
+    folder = factory.config.files_dir / reel["package_dir"]
+    recipe = json.loads((folder / "recipe.json").read_text())
+    narration = recipe["narration"]
+    assert narration["on"] is True
+    beats = len(reel["plan"]["beats"])
+    assert narration["seconds"] == pytest.approx(2.5 * beats)
+    # Every line gets heard in full: the reel outlasts the narration, even past the template's 5s.
+    import subprocess
+
+    length = float(
+        subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "csv=p=0",
+                str(folder / "reel.mp4"),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+    assert length >= 2.5 * beats
+    spent = factory.db.all("SELECT * FROM spend")
+    assert any(r["purpose"] == "narration" for r in spent), spent
+
+
+def test_real_video_and_switched_off_reels_stay_silent(factory, monkeypatch):
+    monkeypatch.setattr(voice_provider, "build_voice", lambda config: _speaker(2.5))
+    factory.db.set_setting("narration", "off")
+    t = _template(factory, "text")
+    [reel_id] = factory.line.queue(template_id=t["id"], run=False)
+    reel = factory.line.make(reel_id)
+    assert reel["status"] == "ready", reel["error"]
+    recipe = json.loads(
+        (factory.config.files_dir / reel["package_dir"] / "recipe.json").read_text()
+    )
+    assert recipe["narration"] == {"on": False}
+
+
+def test_failed_voice_leaves_reel_unnarrated(factory, monkeypatch):
+    class Broken:
+        def __init__(self):
+            self.models = list(voice_provider.MODELS)
+
+        def speak(self, *a, **k):
+            raise voice_provider.VoiceError("busy")
+
+    monkeypatch.setattr(voice_provider, "build_voice", lambda config: Broken())
+    t = _template(factory, "animation")
+    [reel_id] = factory.line.queue(template_id=t["id"], run=False)
+    reel = factory.line.make(reel_id)
+    assert reel["status"] == "ready", reel["error"]
+    recipe = json.loads(
+        (factory.config.files_dir / reel["package_dir"] / "recipe.json").read_text()
+    )
+    assert recipe["narration"] == {"on": False}
+
+
+def test_voice_fallback_survives_another_call_pruning_the_model():
+    first, second = voice_provider.MODELS[:2]
+    client = FakeClient(fail_models=(first,))
+    speaker = voice_provider.GeminiVoice("k", client=client)
+    real_create = client.create
+
+    def create(**kw):
+        if kw["model"] == first:
+            speaker.models.remove(first)  # a parallel narration line got there first
+        return real_create(**kw)
+
+    client.create = create
+    assert speaker.speak("hi").model == second
+    assert speaker.models == [second]

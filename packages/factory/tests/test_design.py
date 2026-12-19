@@ -446,3 +446,44 @@ def test_animals_keep_known_actions_and_stay_in_frame() -> None:
     )
     assert pet and pet["species"] == "dog" and pet["x"] <= 1080 - 400 + 40
     assert [a["action"] for a in pet["actions"]] == ["wag"]
+
+
+def test_narrated_facts_may_be_shown_and_close_ups_need_a_figure() -> None:
+    scenes = [
+        {
+            "beat": 0,
+            "seconds": 5.0,
+            "lines": ["the crown went back"],
+            "media": 0,
+            "said": "Avatar climbed to 2.92 billion in March 2021, past Endgame's 2.79, and took the crown back.",
+        },
+        {"beat": 1, "seconds": 3.0, "lines": ["so who deserves it"], "media": 0},
+    ]
+    card = {
+        "kind": "card",
+        "skin": "headline",
+        "title": "avatar climbed to 2.92 billion",
+        "lines": ["march 2021 box office"],
+    }
+    chart = {"kind": "chart", "skin": "bar", "items": ["avatar", "endgame"], "values": [2.92, 2.79]}
+    raw = {
+        "scenes": [
+            {
+                "beat": 0,
+                "background": {"kind": "solid"},
+                "camera": "close-up",
+                "layers": [{"kind": "text", "text": "the crown went back"}, card, chart],
+            },
+            {
+                "beat": 1,
+                "background": {"kind": "solid"},
+                "camera": "reaction-zoom",
+                "layers": [{"kind": "text", "text": "so who deserves it"}, {"kind": "character"}],
+            },
+        ]
+    }
+    design, _ = art.police_design(raw, scenes, media_count=0)
+    kinds = [layer["kind"] for layer in design["scenes"][0]["layers"]]
+    assert "card" in kinds and "chart" in kinds
+    assert design["scenes"][0]["camera"] == "push"  # nobody to frame
+    assert design["scenes"][1]["camera"] == "reaction-zoom"

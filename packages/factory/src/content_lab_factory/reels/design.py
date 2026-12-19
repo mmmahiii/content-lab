@@ -402,7 +402,11 @@ CAMERAS = [
     "crash-zoom",
     "dolly",
     "whip-pan",
+    "close-up",
+    "reaction-zoom",
 ]
+# Shot sizes that frame a drawn character or animal (words stay put; the camera moves in).
+FIGURE_CAMERAS = {"close-up", "reaction-zoom"}
 TEXTURES = ["none", "grain", "halftone", "scanlines", "paper", "vhs", "dust", "risograph", "crt"]
 FURNITURE = [
     "none",
@@ -804,7 +808,11 @@ def _catalogue() -> str:
             f"MEDIA FRAMES (layer kind 'media'): {', '.join(FRAMES)}",
             f"MEDIA FILTERS: {', '.join(FILTERS)} (duo: 2 colours for duotone)",
             f"MEDIA MOVES: {', '.join(MOVES)}",
-            f"SCENE CAMERA: {', '.join(CAMERAS)}",
+            (
+                f"SCENE CAMERA: {', '.join(CAMERAS)} (close-up = hold on the character's face; "
+                "reaction-zoom = snap in on their face just after the scene starts, for the turn "
+                "or a reaction; both need a character or animal layer, and words stay in place)"
+            ),
             f"TRANSITIONS (into a scene): {', '.join(TRANSITIONS)}",
             f"TEXTURE (whole reel): {', '.join(TEXTURES)}",
             f"FURNITURE (whole reel): {', '.join(FURNITURE)}",
@@ -844,7 +852,12 @@ KIND_GUIDE = {
         "atmosphere, animated CHARACTER layers acting the story out (talking, reacting, "
         "walking), self-drawing shapes, your own animated SVG illustrations (objects, icons "
         "with @keyframes), kinetic letter effects and idle motion. Use the "
-        "illustrated pictures only inside frames or with strong atmosphere/camera on them."
+        "illustrated pictures only inside frames or with strong atmosphere/camera on them. "
+        "Direct it like a cartoon short: the SAME main character (same look every scene) acts "
+        "out what the narrator says in that beat, with `actions` timed across the scene "
+        "(react on the turn, celebrate or deadpan on the payoff). Vary shot sizes like an edit: "
+        "a wide shot to set the place, then close-up or reaction-zoom for feelings and the "
+        "turn, then wide again. Keep screen words short and up top when a character is in shot."
     ),
     "real": (
         "This is a REAL-LIFE VIDEO reel: the footage is the star. Mostly full-bleed media "
@@ -868,7 +881,12 @@ def design_prompt(
     for i, s in enumerate(scenes):
         rows.append(
             f"Beat {i} ({s['role']}, {s['seconds']:.1f}s): lines: {json.dumps(s['lines'], ensure_ascii=False)}"
-            f" | media {s['media']}: {s['picture']}"
+            + (
+                f" | narrator says: {json.dumps(s['said'], ensure_ascii=False)}"
+                if s.get("said")
+                else ""
+            )
+            + f" | media {s['media']}: {s['picture']}"
         )
     dna = (page or {}).get("dna") or {}
     return "\n\n".join(
@@ -896,7 +914,11 @@ def design_prompt(
             + "\n".join(rows),
             (
                 "Return the direction and one scene per beat. Vary layout and treatment between "
-                "scenes while keeping one coherent look."
+                "scenes while keeping one coherent look. A scene longer than about 3.5 seconds "
+                "(narrated scenes often are) needs something new halfway through: a second "
+                "layer arriving with a delay (a card, chart, sticker or reaction), a character "
+                "action change, or a camera move, so the screen never sits still while the "
+                "narrator talks. Show what the narrator says at that moment."
             ),
         ]
     )
@@ -1311,9 +1333,7 @@ def procedural_design(
             "why": "procedural design from the reel's creative seed",
             "palette": pal,
             "texture": rng.choice(["none", "grain", "none", "halftone", "dust"]),
-            "furniture": rng.choice(
-                ["none", "none", "progress-bar", "corner-marks", "border"]
-            ),
+            "furniture": rng.choice(["none", "none", "progress-bar", "corner-marks", "border"]),
         },
         "scenes": out_scenes,
     }
@@ -1608,6 +1628,10 @@ def _police_scene(
         "transition": _pick(sc.get("transition"), TRANSITIONS, "cut") if index else "cut",
         "camera": _pick(sc.get("camera"), CAMERAS, "none"),
     }
+    if out["camera"] in FIGURE_CAMERAS and not any(
+        lay.get("kind") in ("character", "animal") for lay in layers
+    ):
+        out["camera"] = "push"  # nobody to frame
     if _colour(sc.get("tint")):
         out["tint"] = _colour(sc.get("tint"))
     return out
@@ -2039,9 +2063,12 @@ def _keep_script(
     """Every word on screen comes from the script, and every script line is on screen."""
 
     # A chat or notes page may keep showing what earlier scenes said.
-    script_words = set(_words(" ".join(list(spec.get("earlier") or []) + list(spec["lines"]))))
+    # What the narrator says over this scene counts as script too: a fact it speaks may be
+    # shown (a headline card, a chart of the numbers it says).
+    source = list(spec.get("earlier") or []) + list(spec["lines"]) + [str(spec.get("said") or "")]
+    script_words = set(_words(" ".join(source)))
     allowance = {"pov", "vs", "fact", "me", "them", "you", "the", "a", "and", "of", "to"}
-    said = _script_numbers(" ".join(list(spec.get("earlier") or []) + list(spec["lines"])))
+    said = _script_numbers(" ".join(source))
     for layer in list(layers):
         if layer["kind"] == "chart" and not all(_number_said(v, said) for v in layer["values"]):
             notes.append(f"scene {index}: removed a chart with numbers the script never gives")

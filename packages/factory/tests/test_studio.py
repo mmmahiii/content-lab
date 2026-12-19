@@ -42,7 +42,7 @@ def test_demo_npcs_and_pages(client, factory):
 def test_kinds_split_templates(client):
     data = client.get("/studio/kinds").json()
     kinds = {t["kind"] for t in data["templates"]}
-    assert kinds == {"text", "animation", "real"}
+    assert kinds == {"text", "animation", "real"}  # listed; the screen greys out "real"
     assert [k["id"] for k in data["kinds"]] == ["text", "animation", "real"]
 
 
@@ -123,7 +123,9 @@ def test_helpers():
 def test_one_npc_makes_every_kind(client, factory):
     basil = client.get("/npcs").json()["npcs"][0]
     page = basil["pages"][0]
-    assert all(n > 0 for n in page["kinds"].values()), page["kinds"]
+    # Real-life video is switched off until it's built: listed, but with no formats.
+    assert page["kinds"]["real"] == 0
+    assert all(n > 0 for k, n in page["kinds"].items() if k != "real"), page["kinds"]
     made = client.post(
         f"/npcs/{basil['id']}/make",
         json={"page_id": page["id"], "count": 12, "topic": "crispy tacos"},
@@ -131,7 +133,7 @@ def test_one_npc_makes_every_kind(client, factory):
     from content_lab_factory.studio.formats import template_kind
 
     kinds = {template_kind(factory.db, factory.templates.require(t["id"])) for t in made["templates"]}
-    assert kinds == {"text", "animation", "real"}
+    assert kinds == {"text", "animation"}
 
 
 HOOKS = """1. nobody tells you this about the joker
@@ -211,7 +213,7 @@ def test_batch_preview_spreads_kinds(client, factory):
         json={"page_id": pip["pages"][0]["id"], "count": 6, "topic": "villain origin stories"},
     ).json()
     assert out["count"] == 6
-    assert {v["kind"] for v in out["videos"]} == {"text", "animation", "real"}
+    assert {v["kind"] for v in out["videos"]} == {"text", "animation"}
     assert len({v["angle"] for v in out["videos"]}) == 6
     assert not factory.line.queue_calls  # nothing was made
 

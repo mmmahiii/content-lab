@@ -51,7 +51,8 @@ def _short_template(client, factory, page_id, kind):
     return spec
 
 
-@pytest.mark.parametrize("kind", ["text", "animation", "real"])
+# Real-life video is switched off until it is built.
+@pytest.mark.parametrize("kind", ["text", "animation"])
 def test_kitchen_provider_paths(providers, monkeypatch, kind):
     client, factory, parse, create = providers
     openai, stock = Mock(side_effect=AssertionError), Mock(side_effect=AssertionError)
