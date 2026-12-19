@@ -176,3 +176,19 @@ def test_failed_voice_leaves_reel_unnarrated(factory, monkeypatch):
         (factory.config.files_dir / reel["package_dir"] / "recipe.json").read_text()
     )
     assert recipe["narration"] == {"on": False}
+
+
+def test_voice_fallback_survives_another_call_pruning_the_model():
+    first, second = voice_provider.MODELS[:2]
+    client = FakeClient(fail_models=(first,))
+    speaker = voice_provider.GeminiVoice("k", client=client)
+    real_create = client.create
+
+    def create(**kw):
+        if kw["model"] == first:
+            speaker.models.remove(first)  # a parallel narration line got there first
+        return real_create(**kw)
+
+    client.create = create
+    assert speaker.speak("hi").model == second
+    assert speaker.models == [second]

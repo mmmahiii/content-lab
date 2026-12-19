@@ -400,11 +400,11 @@ class ReelLine:
         spoken = [v["seconds"] if v else 0.0 for v in voices]
         if any(spoken):
             # A narrated reel runs as long as its narration needs (the template's longest
-            # length is for silent reading). Cap it at a minute.
+            # length is for silent reading). QA then checks the length the edit really has.
             _, per = self._timing(plan, template, beat, spoken)
             need = math.ceil(sum(per) * beat) + 1
             if need > template.max_seconds:
-                template = template.model_copy(update={"max_seconds": float(min(need, 60))})
+                template = template.model_copy(update={"max_seconds": float(need)})
         hook_asset = self._hook_asset(plan, page, reel_id)
         with (
             tempfile.TemporaryDirectory(prefix="reel-") as tmp,

@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import io
 import re
+import threading
 import wave
 from dataclasses import dataclass
 from typing import Any
@@ -72,6 +73,7 @@ class GeminiVoice:
         self._api_key = api_key
         self._client = client
         self.models = list(models)
+        self._lock = threading.Lock()
 
     @property
     def client(self) -> Any:
@@ -89,7 +91,8 @@ class GeminiVoice:
         if style:
             item["annotations"] = [{"type": "speech_metadata", "style": style[:200]}]
         last: Exception | None = None
-        for model in list(self.models):
+        candidates = list(self.models)  # this call's own list: other calls may be pruning
+        for n, model in enumerate(candidates):
             try:
                 result = gemini.request(
                     lambda model=model: self.client.interactions.create(
@@ -104,8 +107,10 @@ class GeminiVoice:
                 )
             except Exception as exc:  # try the next model, then give up
                 last = exc
-                if _unknown_model(exc) and len(self.models) > 1:
-                    self.models.remove(model)  # don't ask for it again this session
+                if _unknown_model(exc) and n + 1 < len(candidates):
+                    with self._lock:  # don't ask for it again this session
+                        if model in self.models and len(self.models) > 1:
+                            self.models.remove(model)
                     continue
                 raise VoiceError(f"narration failed: {str(exc)[:300]}") from exc
             audio, mime = _audio(result)

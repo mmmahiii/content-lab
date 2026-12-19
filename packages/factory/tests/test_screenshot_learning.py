@@ -116,7 +116,7 @@ def test_screenshots_change_the_next_ten_queued_briefs(factory, monkeypatch):
     assert [call.args[1] for call in submit.call_args_list] == reel_ids
     briefs = [factory.db.get_setting(f"reel_brief:{rid}") for rid in reel_ids]
     assert {b["topic"] for b in briefs} == {batch["topic"]}
-    assert {b["kind"] for b in briefs} == {"text", "animation", "real"}
+    assert {b["kind"] for b in briefs} == {"text", "animation"}  # real-life video is switched off
     assert [b["angle"] for b in briefs] == queued["angles"]
     # Preview and queue shuffle independently, but must honour the same allocations.
     allocation = {v["label"]: v["count"] for v in plan}
