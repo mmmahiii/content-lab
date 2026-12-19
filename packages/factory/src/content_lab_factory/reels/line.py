@@ -36,8 +36,8 @@ from content_lab_factory.pilot.pages import MIX, page_niche
 from content_lab_factory.providers import gemini
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
+from content_lab_factory.reels import builder, frame_check, qa
 from content_lab_factory.reels import design as art
-from content_lab_factory.reels import frame_check, qa
 from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
 from content_lab_factory.reels.framing import frame_cuts
@@ -191,7 +191,10 @@ class ReelLine:
         "real", informational for now) and optional ``angles`` (one per reel, cycled)."""
 
         if template_id != MIX:
-            self.templates.require(template_id)
+            row = self.templates.require(template_id)
+            if row["spec"].get("cards"):
+                # Pin the saved version so later edits don't alter a running batch.
+                brief = {**(brief or {}), "card_template": row}
         ids = []
         angles = [str(a) for a in (brief or {}).get("angles") or [] if str(a).strip()]
         for n in range(max(1, min(count, 50))):
@@ -223,7 +226,7 @@ class ReelLine:
         """Active templates that fit the page's kind (cooking, couples...): its own kind first,
         else templates made for any kind of page."""
 
-        rows = self.templates.list(status="active")
+        rows = [t for t in self.templates.list(status="active") if not t["spec"].get("cards")]
         niche = self.page_niche(page_id)
         if niche:
             own = [t for t in rows if (t["spec"] or {}).get("niche") == niche]
@@ -333,7 +336,8 @@ class ReelLine:
     # ---- one reel ------------------------------------------------------------------------
     def make(self, reel_id: str) -> dict[str, Any]:
         reel = self.require(reel_id)
-        template_row = self.templates.require(reel["template_id"])
+        brief = self.db.get_setting(f"reel_brief:{reel_id}") or {}
+        template_row = brief.get("card_template") or self.templates.require(reel["template_id"])
         template = TemplateSpec.model_validate(template_row["spec"])
         page = (
             self.db.one("SELECT * FROM pages WHERE id = ?", (reel["page_id"],))
@@ -348,6 +352,8 @@ class ReelLine:
             page = self.db.one("SELECT * FROM pages WHERE id = ?", (world,)) or page
 
         self._set(reel_id, status="planning", error=None)
+        if template.cards:
+            return self._make_cards(reel, template_row, template, page)
         # Reserve the script's hook before the next planner reads recent hooks.
         with self._planning:
             ctx = self._context(template, page, reel_id)
@@ -548,6 +554,72 @@ class ReelLine:
                 visual.clip = None
                 visual.visual_source = "still"
 
+        return self._package(
+            reel, template_row, template, plan, source, folder, visuals,
+            music_record=music_record, hook_asset=hook_asset, design_record=design_record,
+            findings=findings + media_findings, media_info=media_info,
+            frames={**frame_report, "attempts": attempts}, needs_look=bool(problems),
+        )
+
+    def _make_cards(
+        self, reel: dict[str, Any], row: dict[str, Any], template: TemplateSpec,
+        page: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        deck = template.cards
+        assert deck is not None
+        reel_id = reel["id"]
+        with self._planning:
+            ctx = self._context(template, page, reel_id)
+            recent = self.db.all(
+                "SELECT plan FROM reels WHERE template_id = ? AND id != ? AND plan != '{}'"
+                " ORDER BY created_at DESC, id DESC LIMIT 50", (row["id"], reel_id),
+            )
+            # A closing call to action may be fixed. Remember the actual reveal instead.
+            answer = next(
+                (i for i, s in enumerate(deck.scenes) if s.kind == "reveal" and not s.fixed),
+                max(i for i, s in enumerate(deck.scenes) if not s.fixed),
+            )
+            ctx.brief["avoid_answers"] = [
+                r["plan"]["beats"][answer]["text"][:105]
+                for r in recent if len(r["plan"].get("beats", [])) > answer
+            ]
+            plan = builder.write_copy(self.writer, deck, ctx)
+            self._set(reel_id, status="rendering", plan=plan.model_dump() | {"source": "builder"})
+        folder = self.config.files_dir / "reels" / reel_id
+        folder.mkdir(parents=True, exist_ok=True)
+        cuts = [builder.card_cut(deck, i, beat.text) for i, beat in enumerate(plan.beats)]
+        video = folder / "reel.mp4"
+        render_reel(cuts, CaptionTrack([]), video, overlays=(), ffmpeg=self.config.ffmpeg_bin,
+                    first_frame=folder / "cover.jpg")
+        checks, info = qa.check_media(
+            video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
+        )
+        visuals = [BeatVisual(c.image, "card") for c in cuts]
+        return self._package(
+            reel, row, template, plan, "builder", folder, visuals,
+            music_record={"mode": "none"}, design_record={"cards": deck.model_dump()},
+            findings=checks, media_info=info,
+        )
+
+    def _package(
+        self,
+        reel: dict[str, Any],
+        template_row: dict[str, Any],
+        template: TemplateSpec,
+        plan: ReelPlan,
+        source: str,
+        folder: Path,
+        visuals: list[BeatVisual],
+        *,
+        music_record: dict[str, Any],
+        design_record: dict[str, Any],
+        findings: list[Finding],
+        media_info: dict[str, Any],
+        hook_asset: dict[str, Any] | None = None,
+        frames: dict[str, Any] | None = None,
+        needs_look: bool = False,
+    ) -> dict[str, Any]:
+        reel_id = reel["id"]
         placeholders = sorted(
             {
                 u["asset_id"]
@@ -565,19 +637,21 @@ class ReelLine:
         recipe = self._recipe(
             reel, template_row, template, plan, source, visuals, hook_asset, music_record
         )
+        if source == "builder":
+            recipe["models"] = {"writer": self.writer.model, "images": "local typography"}
         recipe["design"] = design_record
         self._sound_state.pop(reel_id, None)
         (folder / "recipe.json").write_text(
             json.dumps(recipe, indent=2, ensure_ascii=False), encoding="utf-8"
         )
-        findings += media_findings + qa.check_package(
+        findings += qa.check_package(
             folder, plan, placeholders=placeholders, weak_matches=weak
         )
         blockers = [f for f in findings if f.severity == "blocker"]
         report = {
             "findings": [f.as_dict() for f in findings],
             "media": media_info,
-            "frames": {**frame_report, "attempts": attempts},
+            "frames": frames or {},
             "postable": not blockers and not placeholders,
         }
         recipe["qa"] = report
@@ -623,7 +697,7 @@ class ReelLine:
                 decision="reuse",
                 transform={"trim": music_record.get("section")},
             )
-        status = "needs_look" if problems else "failed" if blockers else "ready"
+        status = "needs_look" if needs_look else "failed" if blockers else "ready"
         self._set(
             reel_id,
             status=status,

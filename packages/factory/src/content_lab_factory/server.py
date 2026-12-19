@@ -9,6 +9,8 @@ command runs everything.
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
 import json
 import logging
 import shutil
@@ -37,8 +39,11 @@ from content_lab_factory.money import KINDS as CREDIT_KINDS
 from content_lab_factory.pilot.pages import MIX, PageError
 from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.providers.images import ImageProviderError
+from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.reels import builder
 from content_lab_factory.reels.imports import ImportError_, import_video
 from content_lab_factory.reels.line import ReelError
+from content_lab_factory.reels.spec import CardDeck
 from content_lab_factory.reels.templates import TemplateError, draft_from_english
 from content_lab_factory.spend import SpendBlocked
 
@@ -527,6 +532,53 @@ def resolve_preview(body: ResolveIn) -> dict[str, Any]:
 # ---- templates -------------------------------------------------------------------------
 
 
+class RevisionIn(BaseModel):
+    deck: CardDeck
+    messages: list[Annotated[str, Field(min_length=1, max_length=1000)]] = Field(
+        min_length=1, max_length=6
+    )
+
+
+@app.post("/builder/chat")
+def builder_chat(body: RevisionIn) -> builder.Revision:
+    writer = factory().writer
+    if not writer.enabled:
+        raise HTTPException(409, "Add a writer key in Settings for chat. Direct edits are free.")
+    try:
+        return builder.revise(writer, body.deck, body.messages)
+    except SpendBlocked as exc:
+        raise _blocked(exc) from exc
+    except WriterUnavailable as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@app.post("/builder/preview")
+def builder_preview(deck: CardDeck, scene: int = Query(ge=0)) -> dict[str, str]:
+    if scene >= len(deck.scenes):
+        raise HTTPException(422, "Choose an existing scene.")
+    buf = io.BytesIO()
+    try:
+        builder.preview(deck, scene).save(buf, "PNG")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"image": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}
+
+
+@app.post("/builder/save")
+def builder_save(deck: CardDeck, template_id: str | None = None) -> dict[str, Any]:
+    store = factory().templates
+    try:
+        spec = builder.template(deck)
+        if template_id:
+            row = store.get(template_id)
+            if not row or not row["spec"].get("cards"):
+                raise _not_found("builder template")
+            return store.update(template_id, name=deck.name, spec=spec)
+        return store.create(name=deck.name, spec=spec, source="builder")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.get("/templates")
 def list_templates(status: str | None = None, page_id: str | None = None) -> dict[str, Any]:
     f = factory()
@@ -636,8 +688,15 @@ class BatchIn(BaseModel):
 @app.post("/reels/batch", status_code=202)
 def make_reels(body: BatchIn) -> dict[str, Any]:
     f = factory()
-    if body.template_id != MIX and f.templates.get(body.template_id) is None:
-        raise _not_found("template")
+    if body.template_id != MIX:
+        template = f.templates.get(body.template_id)
+        if template is None:
+            raise _not_found("template")
+        if template["spec"].get("cards"):
+            if not body.brief or not body.brief.topic.strip():
+                raise HTTPException(422, "Give the batch a topic.")
+            if not f.writer.enabled:
+                raise HTTPException(409, "Add a writer key in Settings for fresh batch writing.")
     if f.spend.paused:
         raise HTTPException(
             status_code=409, detail="Everything is paused. Resume on the control panel first."

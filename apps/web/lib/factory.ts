@@ -251,7 +251,27 @@ export interface BeatSpec {
   shot: ShotSpec;
 }
 
+export interface CardScene {
+  layout: string;
+  kind: string;
+  label: string;
+  text: string;
+  fixed: boolean;
+  seconds: number;
+}
+
+export interface CardDeck {
+  name: string;
+  direction: string;
+  font: string;
+  paper: string;
+  ink: string;
+  accent: string;
+  scenes: CardScene[];
+}
+
 export interface TemplateSpec {
+  cards?: CardDeck;
   reel_type: string;
   summary: string;
   hook_style: string;

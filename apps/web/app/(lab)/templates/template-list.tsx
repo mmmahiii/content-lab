@@ -17,11 +17,16 @@ export function TemplateList() {
         title="Templates"
         subtitle="Define a reel type once and the factory makes it in bulk. Describe it in plain English, or edit one that's already here. Any format, style or genre can be a template."
         actions={
-          <Button asChild size="sm" variant="primary">
-            <Link href="/templates/new">
-              <Plus className="h-4 w-4" /> New template
-            </Link>
-          </Button>
+          <>
+            <Button asChild size="sm" variant="accent">
+              <Link href="/templates/builder">Template builder</Link>
+            </Button>
+            <Button asChild size="sm">
+              <Link href="/templates/new">
+                <Plus className="h-4 w-4" /> New template
+              </Link>
+            </Button>
+          </>
         }
       />
       {error ? <Notice tone="danger">{error}</Notice> : null}

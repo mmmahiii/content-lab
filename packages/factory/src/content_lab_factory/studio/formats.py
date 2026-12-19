@@ -88,6 +88,8 @@ def kind_of(spec: dict[str, Any] | TemplateSpec, override: str | None = None) ->
     if override in KINDS:
         return str(override)
     data = spec.model_dump() if isinstance(spec, TemplateSpec) else dict(spec or {})
+    if data.get("cards"):
+        return "text"
     style = f"{data.get('visual_style', '')} {data.get('reel_type', '')}".lower()
     if any(w in style for w in _ANIMATION_WORDS):
         return "animation"
