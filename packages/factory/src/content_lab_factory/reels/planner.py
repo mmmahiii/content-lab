@@ -82,8 +82,9 @@ class ReelPlan(BaseModel):
     story: str = Field(
         default="",
         description=(
-            "Write this FIRST: the whole mini-story in 2-3 plain sentences: the situation, the "
-            "turn, and why the ending pays off the hook."
+            "Write this FIRST: the whole mini-story in 2-3 plain sentences: who it's about and "
+            "what they want, what gets in the way, the turn, and why the ending pays off the "
+            "hook. Pick the most surprising specific angle the brief allows, not an overview."
         ),
     )
     payoff: str = Field(default="", description="The specific answer viewers get on screen")
