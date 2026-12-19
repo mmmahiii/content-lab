@@ -292,7 +292,9 @@ class StillMotion:
         np.clip(sy, 0, HEIGHT - 1, out=sy)
         idx = sy.astype(np.int32) * WIDTH + sx.astype(np.int32)
         arr = np.asarray(frame).reshape(-1, 3)
-        return Image.fromarray(arr[idx].reshape(HEIGHT, WIDTH, 3))
+        # The coordinates are already clamped. Gather whole RGB pixels without
+        # NumPy's general multidimensional advanced-indexing loop.
+        return Image.fromarray(np.take(arr, idx, axis=0, mode="clip"))
 
     def _sweep(self, frame: Image.Image, t: float) -> Image.Image:
         """A soft diagonal light sweep every few seconds."""
@@ -351,12 +353,23 @@ class StillMotion:
 
     @staticmethod
     def _shimmer(frame: Image.Image, t: float) -> Image.Image:
-        arr = np.asarray(frame)
         y0, y1 = int(HEIGHT * 0.42), int(HEIGHT * 0.8)
         rows = np.arange(y0, y1)
         taper = np.sin(np.pi * (rows - y0) / (y1 - y0))
         dx = np.round(2.4 * taper * np.sin(2 * np.pi * (rows / 37.0 + t * 1.7))).astype(np.int32)
-        cols = np.clip(np.arange(WIDTH)[None, :] + dx[:, None], 0, WIDTH - 1)
-        out = arr.copy()
-        out[y0:y1] = arr[rows[:, None], cols]
-        return Image.fromarray(out)
+        # Rows with the same displacement can move as one strip. Keep the
+        # clamped edge pixel instead of building a full array of pixel indices.
+        out = frame.copy()
+        start = 0
+        for stop in (np.flatnonzero(np.diff(dx)) + 1).tolist() + [len(dx)]:
+            shift = int(dx[start])
+            if shift:
+                top, bottom = y0 + start, y0 + stop
+                out.paste(frame.crop((0, top, WIDTH, bottom)), (-shift, top))
+                if abs(shift) > 1:
+                    x = WIDTH - 1 if shift > 0 else 0
+                    edge = frame.crop((x, top, x + 1, bottom))
+                    for offset in range(1, abs(shift)):
+                        out.paste(edge, (x - offset if shift > 0 else offset, top))
+            start = stop
+        return out
