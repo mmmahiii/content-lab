@@ -102,6 +102,7 @@ class Factory:
         )
         templates = TemplateStore(db)
         templates.ensure_starters()
+        templates.archive_non_text()
         eyes = EyesStore(db=db, files_dir=config.files_dir, writer=writer, templates=templates)
         line = ReelLine(
             config=config,

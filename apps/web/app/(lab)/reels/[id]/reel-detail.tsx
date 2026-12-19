@@ -155,7 +155,7 @@ export function ReelDetailView({ id }: { id: string }) {
           <span className="flex flex-wrap items-center gap-2">
             <Pill tone={REEL_STATUS_TONES[data.status]}>{REEL_STATUS_LABELS[data.status]}</Pill>
             <span className="font-mono">{data.id}</span>
-            {data.template_name ? (
+            {data.template_name && data.template_id ? (
               <>
                 ·
                 <Link

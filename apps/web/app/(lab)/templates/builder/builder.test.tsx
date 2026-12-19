@@ -57,3 +57,19 @@ it('carries manual edits through chat and only queues the last saved version', a
     }),
   );
 });
+
+it('updates the scene label while editing and previews the remaining screen', async () => {
+  const fetch = vi.fn(async () => Response.json({ image: 'data:image/png;base64,AAA' }));
+  vi.stubGlobal('fetch', fetch);
+  render(<Builder />);
+  expect(screen.getByText(/Multi-scene/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Remove scene'));
+  fireEvent.click(screen.getByLabelText('Remove scene'));
+  expect(screen.getByText(/Single-scene/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Layout'), { target: { value: 'split' } });
+  await screen.findByAltText('Rendered frame for scene 1');
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/factory/builder/preview?scene=0',
+    expect.objectContaining({ body: expect.stringContaining('"layout":"split"') }),
+  );
+});

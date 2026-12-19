@@ -23,6 +23,8 @@ export function MakeReelsDialog({
   const pages = useFactory<{ pages: Page[] }>(open ? '/pages' : null);
   const [templateId, setTemplateId] = useState(MIX);
   const [pageId, setPageId] = useState<string | null>(null);
+  const [topic, setTopic] = useState('');
+  const needsTopic = !!data?.templates.find((t) => t.id === templateId)?.spec.cards;
   const [count, setCount] = useState(3);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +47,7 @@ export function MakeReelsDialog({
       await sendJson('/reels/batch', 'POST', {
         template_id: templateId,
         count,
+        ...(needsTopic ? { brief: { topic: topic.trim(), kind: 'text' } } : {}),
         page_id: pageId || null,
       });
       notify(`Making ${count} reel${count > 1 ? 's' : ''}`, 'success');
@@ -66,7 +69,7 @@ export function MakeReelsDialog({
             value={templateId}
             onChange={(e) => setTemplateId(e.target.value)}
           >
-            <option value={MIX}>A mix of every template (one each, in turn)</option>
+            <option value={MIX}>Let the system choose a text template</option>
             {data?.templates.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name} ({t.id})
@@ -74,6 +77,16 @@ export function MakeReelsDialog({
             ))}
           </select>
         </Field>
+        {needsTopic && (
+          <Field label="Topic">
+            <input
+              className={inputClass}
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              maxLength={300}
+            />
+          </Field>
+        )}
         <Field label="For" hint="A page's reels use its couple, places and voice.">
           <select
             className={inputClass}
@@ -108,7 +121,11 @@ export function MakeReelsDialog({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="accent" onClick={submit} disabled={busy || !templateId}>
+          <Button
+            variant="accent"
+            onClick={submit}
+            disabled={busy || !templateId || (needsTopic && !topic.trim())}
+          >
             {busy ? 'Starting…' : 'Make them'}
           </Button>
         </div>

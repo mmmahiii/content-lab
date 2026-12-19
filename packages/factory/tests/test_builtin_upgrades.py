@@ -10,7 +10,7 @@ from content_lab_factory.reels.templates import (
     STARTER_NAME,
     TemplateStore,
 )
-from content_lab_factory.studio.formats import demo_templates, ensure_demo_templates
+from content_lab_factory.studio.formats import demo_templates, ensure_demo_templates, template_kind
 
 
 @pytest.fixture
@@ -109,7 +109,8 @@ def test_fresh_library_has_original_ids_specs_and_kinds(store):
         tid = f"TPL_{i:03}"
         row = store.require(tid)
         assert row["name"] == name and row["spec"] == spec.model_dump()
-        assert row["version"] == 1 and row["status"] == "active"
+        status = "active" if template_kind(store.db, row) == "text" else "archived"
+        assert row["version"] == 1 and row["status"] == status
         assert store.db.get_setting(f"builtin_spec:{tid}")
     assert store.db.get_setting("template_kind:TPL_052") == "animation"
     restart(store)

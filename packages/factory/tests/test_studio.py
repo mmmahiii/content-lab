@@ -42,7 +42,8 @@ def test_demo_npcs_and_pages(client, factory):
 def test_kinds_split_templates(client):
     data = client.get("/studio/kinds").json()
     kinds = {t["kind"] for t in data["templates"]}
-    assert kinds == {"text", "animation", "real"}  # listed; the screen greys out "real"
+    assert kinds == {"text"}
+    assert data["kinds"][-1]["status"] == "not built"
     assert [k["id"] for k in data["kinds"]] == ["text", "animation", "real"]
 
 
@@ -125,7 +126,7 @@ def test_one_npc_makes_every_kind(client, factory):
     page = basil["pages"][0]
     # Real-life video is switched off until it's built: listed, but with no formats.
     assert page["kinds"]["real"] == 0
-    assert all(n > 0 for k, n in page["kinds"].items() if k != "real"), page["kinds"]
+    assert page["kinds"]["text"] > 0 and page["kinds"]["animation"] == 0
     made = client.post(
         f"/npcs/{basil['id']}/make",
         json={"page_id": page["id"], "count": 12, "topic": "crispy tacos"},
@@ -133,7 +134,8 @@ def test_one_npc_makes_every_kind(client, factory):
     from content_lab_factory.studio.formats import template_kind
 
     kinds = {template_kind(factory.db, factory.templates.require(t["id"])) for t in made["templates"]}
-    assert kinds == {"text", "animation"}
+    assert kinds == {"text"}
+    assert any(call["template_id"] is None for call in factory.line.queue_calls)
 
 
 HOOKS = """1. nobody tells you this about the joker
@@ -283,3 +285,21 @@ def test_learning_refreshes_old_plans(client):
     data = client.get("/studio/learning", params={"npc_id": npc["id"]}).json()
     assert data["hooks"]["shares"] == {"list": 100}
     assert data["npcs"][0]["report"]["hook_plan"] == next_shapes({"list": 100}, 20)
+
+
+def test_non_text_history_is_hidden_and_cannot_be_picked(client, factory):
+    from content_lab_factory.studio.formats import template_kind
+
+    page = client.get("/npcs").json()["npcs"][0]["pages"][0]["id"]
+    visible = {row["id"] for row in client.get("/templates").json()["templates"]}
+    hidden = {template_kind(factory.db, t): t for t in factory.templates.list()
+              if template_kind(factory.db, t) != "text"}
+    assert set(hidden) == {"animation", "real"}
+    for row in hidden.values():
+        tid = row["id"]
+        assert row["status"] == "archived" and tid not in visible
+        assert client.get(f"/templates/{tid}").status_code == 404
+        assert client.post("/reels/batch", json={"template_id": tid}).status_code == 409
+        payload = {"page_id": page, "count": 1, "template_ids": [tid]}
+        assert client.post("/studio/batch", json=payload).status_code == 409
+    assert not factory.line.queue_calls

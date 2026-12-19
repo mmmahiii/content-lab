@@ -46,6 +46,7 @@ from content_lab_factory.reels.line import ReelError
 from content_lab_factory.reels.spec import CardDeck
 from content_lab_factory.reels.templates import TemplateError, draft_from_english
 from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.studio.formats import template_kind
 
 
 async def _daily_checks() -> None:
@@ -582,7 +583,7 @@ def builder_save(deck: CardDeck, template_id: str | None = None) -> dict[str, An
 @app.get("/templates")
 def list_templates(status: str | None = None, page_id: str | None = None) -> dict[str, Any]:
     f = factory()
-    rows = f.templates.list(status=status, page_id=page_id)
+    rows = f.templates.text_templates(status=status, page_id=page_id)
     counts = {
         r["template_id"]: int(r["n"])
         for r in f.db.all("SELECT template_id, COUNT(*) AS n FROM reels GROUP BY 1")
@@ -602,13 +603,17 @@ class TemplateIn(BaseModel):
 @app.post("/templates", status_code=201)
 def create_template(body: TemplateIn) -> dict[str, Any]:
     try:
-        return factory().templates.create(
+        store = factory().templates
+        row = store.create(
             name=body.name,
             spec=body.spec,
             description=body.description,
             page_id=body.page_id,
             status=body.status,
         )
+        if template_kind(store.db, row) != "text":
+            return store.update(row["id"], status="archived")
+        return row
     except TemplateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -641,7 +646,7 @@ async def draft_template(body: DraftIn) -> dict[str, Any]:
 def get_template(template_id: str) -> dict[str, Any]:
     f = factory()
     row = f.templates.get(template_id)
-    if row is None:
+    if row is None or template_kind(f.db, row) != "text":
         raise _not_found("template")
     return {**row, "events": f.db.events_for(template_id)}
 
@@ -658,10 +663,15 @@ class TemplatePatch(BaseModel):
 @app.patch("/templates/{template_id}")
 def patch_template(template_id: str, body: TemplatePatch) -> dict[str, Any]:
     f = factory()
-    if f.templates.get(template_id) is None:
+    row = f.templates.get(template_id)
+    if row is None or template_kind(f.db, row) != "text":
         raise _not_found("template")
     try:
-        return f.templates.update(template_id, **body.model_dump(exclude_unset=True))
+        with f.db.tx():
+            updated = f.templates.update(template_id, **body.model_dump(exclude_unset=True))
+            if template_kind(f.db, updated) != "text":
+                raise TemplateError("Only text reels use templates.")
+            return updated
     except TemplateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -688,10 +698,14 @@ class BatchIn(BaseModel):
 @app.post("/reels/batch", status_code=202)
 def make_reels(body: BatchIn) -> dict[str, Any]:
     f = factory()
+    if body.brief and body.brief.kind not in ("", "text"):
+        raise HTTPException(422, "Only text reels use templates.")
     if body.template_id != MIX:
         template = f.templates.get(body.template_id)
         if template is None:
             raise _not_found("template")
+        if template["status"] != "active" or template_kind(f.db, template) != "text":
+            raise HTTPException(409, "Choose an active text template.")
         if template["spec"].get("cards"):
             if not body.brief or not body.brief.topic.strip():
                 raise HTTPException(422, "Give the batch a topic.")
@@ -1024,7 +1038,7 @@ def get_page(page_id: str) -> dict[str, Any]:
     return page | {
         "template_name": template["name"]
         if template
-        else ("A mix of every template" if page["template_id"] == MIX else None),
+        else ("Automatic text template selection" if page["template_id"] == MIX else None),
         "sources": f.pages.sources(page_id),
         "characters": f.pages.characters(page_id),
         "events": f.db.events_for(page_id, limit=30),
@@ -1038,7 +1052,7 @@ def patch_page(page_id: str, body: PagePatch) -> dict[str, Any]:
     if (
         body.template_id is not None
         and body.template_id != MIX
-        and f.templates.get(body.template_id) is None
+        and body.template_id not in f.line.mix_templates(None)
     ):
         raise _not_found("template")
     try:

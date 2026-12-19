@@ -131,3 +131,33 @@ def test_quiz_names_the_answer_even_when_writer_only_gives_a_clue(factory, deck,
     monkeypatch.setattr(factory.writer, "structured", respond)
     plan = builder.write_copy(factory.writer, deck, PlanContext(seed="REEL_0001"))
     assert plan.beats[-1].text == "Neptune! Its winds can top 1,000 mph."
+
+
+def test_single_scene_batch_from_saved_layout(client, deck, factory, monkeypatch):
+    deck.scenes = deck.scenes[:1]
+    deck.scenes[0].seconds = 3
+    deck.scenes[0].layout = "ticket"
+    saved = client.post("/builder/save", json=deck.model_dump()).json()
+    monkeypatch.setattr(factory.writer.claude, "enabled", True)
+
+    def write(**kwargs):
+        assert kwargs["purpose"] == "template_copy"
+        return builder.Copy(lines=[f"Sky {kwargs['subject']}"], caption="Stars", comment="Why?")
+
+    monkeypatch.setattr(factory.writer, "structured", write)
+    response = client.post("/reels/batch", json={
+        "template_id": saved["id"], "count": 2, "brief": {"topic": "Space", "kind": "text"},
+    })
+    assert response.status_code == 202, response.text
+    factory.line.wait_idle()
+    first, second = [factory.line.require(rid) for rid in response.json()["reel_ids"]]
+    assert first["plan"]["hook"] != second["plan"]["hook"]
+    for reel in (first, second):
+        assert reel["status"] == "ready", reel["error"]
+        assert reel["recipe"]["design"]["cards"] == deck.model_dump()
+        assert not reel["qa"]["media"].get("has_audio")
+        cover = factory.config.files_dir / reel["package_dir"] / "cover.jpg"
+        with Image.open(cover) as frame:
+            # The ticket's perforation uses the saved red accent.
+            red, green, blue = frame.getpixel((74, 495))
+            assert red > green + 50 and red > blue + 50

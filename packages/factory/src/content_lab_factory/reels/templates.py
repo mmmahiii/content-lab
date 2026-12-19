@@ -107,6 +107,20 @@ class TemplateStore:
                 library[STARTER_NAME] = SOFT_LUXURY_POV_V2
             self.ensure_builtins(library, "library_templates_added")
 
+    def text_templates(self, **filters: Any) -> list[dict[str, Any]]:
+        from content_lab_factory.studio.formats import template_kind
+
+        return [row for row in self.list(**filters) if template_kind(self.db, row) == "text"]
+
+    def archive_non_text(self) -> None:
+        """Keep historical specs and reel references intact. Safe to repeat on startup."""
+        from content_lab_factory.studio.formats import template_kind
+
+        with self.db.tx():
+            for row in self.list():
+                if row["status"] != "archived" and template_kind(self.db, row) != "text":
+                    self.update(row["id"], status="archived")
+
     def ensure_builtins(self, library: dict[str, TemplateSpec], setting: str) -> list[str]:
         """Check existing copies even when their names are already marked as installed."""
         made = []

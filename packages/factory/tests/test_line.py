@@ -15,7 +15,9 @@ FAST.min_seconds, FAST.max_seconds = 3, 5
 
 
 def _template(factory):
-    return factory.templates.create(name="Fast POV", spec=FAST)
+    row = factory.templates.create(name="Fast POV", spec=FAST)
+    factory.db.set_setting(f"template_kind:{row['id']}", "text")
+    return row
 
 
 def test_make_reel_end_to_end(factory):

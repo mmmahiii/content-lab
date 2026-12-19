@@ -11,12 +11,25 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
+from content_lab_factory.reels.spec import BeatSpec, ShotSpec, SoundSpec, TemplateSpec
 
 if TYPE_CHECKING:
     from content_lab_factory.reels.planner import ReelPlan
 
 MAX_SCENES = 10
+
+
+def blank_animation() -> TemplateSpec:
+    """The look and sound an animation reel starts from when no saved format is involved."""
+
+    return TemplateSpec(
+        reel_type="Animated story (open canvas)",
+        visual_style="animated cartoon, illustrated scenes",
+        beats=[BeatSpec(role="hook", seconds=3.0, text="hook", shot=ShotSpec(route="scene_still"))],
+        sound=SoundSpec(mode="auto", mood="no music"),
+        min_seconds=3,
+        max_seconds=90,
+    )
 
 
 def open_canvas(template: TemplateSpec) -> TemplateSpec:

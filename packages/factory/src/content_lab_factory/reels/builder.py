@@ -86,6 +86,7 @@ def template(deck: CardDeck) -> TemplateSpec:
 def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPlan:
     prompt = json.dumps(
         {
+            "themes": ctx.brief.get("themes", []),
             "angle": ctx.brief.get("angle", ""),
             "direction": deck.direction,
             # The sample is a visual aid. Including it verbatim can pull the writer
@@ -232,7 +233,7 @@ def card_cut(deck: CardDeck, index: int, text: str) -> Cut:
         width = 720 / len(deck.scenes)
         start = 145 + width * i
         draw.rectangle((start, 1390, start + width - 12, 1402), fill=accent if i <= index else ink)
-    return Cut(image=image, duration=scene.seconds, camera="push_slow")
+    return Cut(image=image, duration=scene.seconds, camera="locked")
 
 
 def preview(deck: CardDeck, index: int) -> Image.Image:
