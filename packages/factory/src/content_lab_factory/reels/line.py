@@ -37,7 +37,7 @@ from content_lab_factory.providers import gemini
 from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
-from content_lab_factory.reels import builder, frame_check, patterns, qa
+from content_lab_factory.reels import builder, canvas, frame_check, patterns, qa
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
@@ -46,11 +46,10 @@ from content_lab_factory.reels.planner import (
     Finding,
     PlanContext,
     ReelPlan,
-    _review,
     plan_reel,
     police,
 )
-from content_lab_factory.reels.spec import BeatSpec, ShotSpec, SoundSpec, TemplateSpec
+from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
 from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.render.audio import fit_track, remux
 from content_lab_factory.render.captions import Caption, CaptionTrack
@@ -377,6 +376,14 @@ class ReelLine:
             self._bundle.start()
         # Reserve the script's hook before the next planner reads recent hooks.
         with self._planning, patterns.capture(self.db) as selected:
+            from content_lab_factory.studio.formats import template_kind as _kind_of_row
+
+            if template is None:
+                # Animation reels come from a brief alone: an open canvas with no saved format.
+                template = canvas.open_canvas(canvas.blank_animation())
+            elif (brief.get("kind") or _kind_of_row(self.db, template_row)) == "animation":
+                # Animation has no template: the writer decides the whole structure.
+                template = canvas.open_canvas(template)
             ctx = self._context(template, page, reel_id)
             retrying = reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]
             if retrying:
@@ -384,40 +391,11 @@ class ReelLine:
                 saved = dict(reel["plan"])
                 source = saved.pop("source")
                 plan = ReelPlan.model_validate(saved)
-            elif template is None:
-                plan = self.writer.structured(
-                    purpose="plan_reel",
-                    model="claude-sonnet-5-5" if self.writer.model == "claude-haiku-5-5" else self.writer.model,
-                    system=(
-                        "Write an original animated reel from this brief. Choose your own story, "
-                        "visuals, structure and timing. Return 1–10 beats of 0.8–15 seconds each, "
-                        "up to four cuts each. Include a hook, captions and no music."
-                    ),
-                    prompt=dumps({"brief": brief, "page": (page or {}).get("dna"),
-                                  "recent_hooks": ctx.recent_hooks[:12]}),
-                    output=ReelPlan,
-                    subject=reel_id,
-                    max_tokens=5600,
-                )
-                plan.review = None
-                source = "brief"
             else:
                 plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
-            if template is None:
-                # The existing editor needs timing and camera metadata. Derive it
-                # from the finished script, never from a saved format.
-                template = TemplateSpec(
-                    reel_type="Animation", min_seconds=3, max_seconds=90,
-                    sound=SoundSpec(mode="auto", mood="no music"),
-                    beats=[
-                        BeatSpec(role=b.role[:40] or "scene", seconds=b.seconds,
-                                 text="hook" if i == 0 else "line" if b.text else "none",
-                                 cuts=max(1, len(b.cuts)), shot=ShotSpec(cameras=[b.shot.camera]))
-                        for i, b in enumerate(plan.beats)
-                    ],
-                )
-                if not retrying:
-                    plan.review, _ = _review(plan, template, ctx, self.writer, self.writer.model, reel_id)
+                if template_row is None and source == "claude":
+                    source = "brief"  # written from the brief alone, no saved format
+            template = canvas.fit(template, plan)
             plan, findings = police(plan, template, ctx)
             if not retrying:
                 reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
@@ -448,7 +426,9 @@ class ReelLine:
         stock = kind == "real" and bool(self._clips().stock_sources())
         _, beat_counts = self._timing(plan, template, beat)
         # The narrator records while the pictures are made.
-        narration = self._voice_pool.submit(self._narrate, plan, page, reel_id, kind, folder)
+        narration = self._voice_pool.submit(
+            self._narrate, plan, page, reel_id, kind, folder, source
+        )
         visuals, chosen = self._pictures(
             plan, template, ctx, page, reel_id, beat_counts, beat, stock
         )
@@ -1534,6 +1514,7 @@ class ReelLine:
         reel_id: str,
         kind: str,
         folder: Path,
+        source: str = "claude",
     ) -> list[dict[str, Any] | None]:
         """Record each beat's spoken line. Any failure leaves the reel unnarrated (captions
         still tell the story), never half-narrated."""
@@ -1544,7 +1525,12 @@ class ReelLine:
         speaker = voice_provider.build_voice(self.config)
         if speaker is None:
             return silent
-        lines = [(b.say or b.text).strip() for b in plan.beats]
+        # Beats with nothing to say play on sound alone, and a written script with no spoken
+        # lines at all stays unnarrated on purpose. Only the built-in drafter (which writes
+        # no `say`) is narrated from its screen lines.
+        spoken = [b.say.strip() for b in plan.beats]
+        drafted = source == "built-in" and not any(spoken)
+        lines = [b.text.strip() for b in plan.beats] if drafted else spoken
         if not any(lines):
             return silent
         seed = (page or {}).get("id") or reel_id
