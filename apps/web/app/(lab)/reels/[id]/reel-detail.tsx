@@ -15,6 +15,7 @@ import {
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { ReelPatterns } from '@/components/lab/patterns';
 import { PostedDialog, ResultsDialog } from '@/components/lab/pilot-dialogs';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle, Notice, PageHeader, Pill, Skeleton } from '@/components/lab/ui';
@@ -320,6 +321,8 @@ export function ReelDetailView({ id }: { id: string }) {
               </div>
             </Card>
           ) : null}
+
+          <ReelPatterns patterns={data.recipe?.patterns} />
 
           {data.recipe?.beats?.length ? (
             <Card>

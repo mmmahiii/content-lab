@@ -355,6 +355,16 @@ export interface Decision {
   considered: Resolution['considered'];
 }
 
+export interface ScriptPattern {
+  id: string;
+  kind: 'hook' | 'pacing' | 'payoff' | 'retention';
+  label: string;
+  guide: string;
+  examples: string[];
+  count: number;
+  posted: number;
+}
+
 export interface ReelDetail extends ReelSummary {
   template_name: string | null;
   post_url: string | null;
@@ -372,6 +382,7 @@ export interface ReelDetail extends ReelSummary {
     posting_note: string;
   };
   recipe: {
+    patterns?: (ScriptPattern & { supplied: boolean; cue: string })[];
     template?: { id: string; name: string; version: number };
     models?: { writer: string; images: string };
     beats?: {

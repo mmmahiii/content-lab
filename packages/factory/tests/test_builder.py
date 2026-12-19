@@ -9,9 +9,11 @@ from PIL import Image
 
 from content_lab_factory import server
 from content_lab_factory.reels import builder
+from content_lab_factory.reels.patterns import get_patterns
 from content_lab_factory.reels.planner import PlanContext
 from content_lab_factory.reels.spec import CardDeck, TemplateSpec
 from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.studio.hookdrop import HookDrop
 
 
 @pytest.fixture()
@@ -83,7 +85,10 @@ def test_saved_batch_is_versioned_silent_and_respects_fixed_text(
     changed = client.post("/builder/save?template_id=" + row["id"], json=deck.model_dump()).json()
     assert changed["version"] == 2
 
+    HookDrop(factory.db).drop("Why do eggs float?")
+
     def respond(**args):
+        get_patterns(None, "hook", 1)
         assert "Fireflies" in args["prompt"]
         assert "What glows?" not in args["prompt"]
         assert "Your turn." in args["prompt"]
@@ -96,6 +101,9 @@ def test_saved_batch_is_versioned_silent_and_respects_fixed_text(
     reel = factory.line.make(rid)
     assert reel["status"] == "ready", reel["error"]
     assert reel["recipe"]["template"]["version"] == 1
+    factory.db.execute("DELETE FROM sightings")
+    matches = client.get(f"/reels/{rid}").json()["recipe"]["patterns"]
+    assert [p["id"] for p in matches if p["supplied"]] == ["hook:question"]
     assert reel["plan"]["beats"][1]["text"] == "Your turn."
     assert not reel["qa"]["media"].get("has_audio")
     assert client.get(f"/reels/{rid}/video").status_code == 200
