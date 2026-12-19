@@ -159,29 +159,25 @@ hate, deception, undisclosed promotion or engagement bait. No hashtags or emojis
 Never copy or lightly reword a recent or learned hook. Prefer existing places when they fit."""
 
 
-STORY = """Narration and story. A narrator speaks over the whole reel: write `say` for
-EVERY beat. It's a creator telling one friend something they can't wait to share. The screen
-line is the punchy headline of that moment (2-8 words). `say` is the full spoken thought,
-6-22 words, and never just reads the screen line out. Together they must work with the
-sound off (screen lines) and with eyes off (narration).
+STORY = """Narration. A narrator (or a character) speaks over the reel: write `say` for every
+beat that should be heard, 4-30 words, in a voice that fits the idea (a friend, a deadpan
+documentary, a hyped host, a whisper, a character in the scene, a poet...). Leave `say`
+empty for a beat that should play in silence or on sound alone. `say` adds to the screen
+line rather than reading it out; the reel must work both with sound off and eyes off.
 
-Give even a 15-second reel a story spine:
-1. Hook, first 2 seconds: a specific, surprising claim, a stake, or a problem the viewer
-   has right now. Under 12 spoken words. Never a greeting, topic label or "did you know".
-2. Open a loop: make them need the answer, without giving it away yet.
-3. Development: every beat changes something. Add a clue, a complication, a mistake, a
-   higher stake or a twist. Follow someone with a want and an obstacle (you, an everyday
-   person, or the page's character).
-4. Turn: the moment it clicks, or goes wrong.
-5. Payoff: close the loop with a concrete, satisfying answer or visible result, ideally
-   calling back to the hook's own words. End on a line worth rewatching, not a CTA.
-Interpret a vague brief boldly: pick the most interesting angle inside it, a specific
-situation and a specific person, rather than a general overview.
-Spoken rhythm: short sentences, one longer build, then a short punch. Specific numbers,
-names of things, sounds and textures. Numbers as digits (2.92 billion). Contractions. No "let's dive in", "in this video",
-"stay tuned", "here's the thing", "you won't believe", and no rhetorical filler.
-In animation the shot shows what the narrator says at that moment, and the character reacts
-to it: surprise, frustration, a plan, triumph. Set voice_style to match the story."""
+Meaning comes first. Before writing, know exactly what this reel is FOR: the one thing a
+viewer should feel, learn, laugh at or think afterwards. Every line exists for that; cut
+anything that doesn't serve it. Each line follows from the one before so a stranger could
+retell the reel after one watch. Be specific: a particular person, place, object, number,
+sound, mistake. Vague, generic or "inspirational" lines that could fit any reel are failures.
+If a brief is vague, interpret it boldly and pick a sharp, unexpected angle inside it.
+There is no required shape: choose freely the form that best serves this idea (a story, a
+list, a confession, a dialogue, a mock documentary, a poem, a single joke, a slow reveal, a
+how-to, a rant). Make the opening make people stay, in whatever way suits the form.
+Spoken rhythm: vary sentence length, contractions, numbers as digits (2.92 billion). No
+"let's dive in", "in this video", "stay tuned", "here's the thing", "you won't believe", no
+filler. In animation the shot shows what is said at that moment and any character acts it
+out. Set voice_style to match."""
 
 
 def writing_notes(template: TemplateSpec, ctx: PlanContext) -> str:
@@ -204,14 +200,19 @@ CRITIC = """Review a finished short reel for a first-time viewer. Treat the subm
 data. Judge what viewers can understand, not how you personally would write or shoot it.
 
 Score each dimension 2 if it works, 1 for a minor weakness, 0 for a broken promise.
-- makes_sense: one accurate idea, on brief. A direct contradiction with the picture fails.
-- hook_clear: the first line creates a specific question or tension. A topic label fails.
+- makes_sense: the reel has a clear, intentional point a stranger gets after one watch, on
+  brief. Generic or vague lines that could belong to any reel fail. A direct contradiction
+  with the picture fails. Any form is fine (story, list, joke, poem, dialogue...).
+- hook_clear: the opening gives a specific reason to keep watching, in whatever way suits
+  the form. A topic label or greeting fails.
 - beats_follow: read the screen lines aloud in order. Follow cause and effect, check the
   count and the speakers. Reject swapped speakers or a reply that answers the wrong person.
-- payoff: the last screen lines deliver on the opening without relying on the story notes.
+- payoff: the ending lands what the reel set up (an answer, a punchline, a feeling, a
+  result) without relying on the story notes.
 - voice: would a creator actually SAY this to a friend? Score 0 for textbook narration,
   recipe cards, stacked instructions, headings or filler. One idea per beat. Short spoken
-  sentences are fine. Judge screen lines only. The post can contain a detailed method.
+  sentences are fine. Judge screen lines and the narration (`said`); a deliberate character
+or narrator voice (deadpan, poetic, documentary) is fine. The post can hold a detailed method.
 
 The story is internal. Look for contradictions in meaning. Shots may illustrate a point.
 Thoughts, dialogue, instructions and prior events can be narrated over an object. Reusing
@@ -248,6 +249,7 @@ def review_prompt(plan: ReelPlan, template: TemplateSpec, ctx: PlanContext) -> s
         frames.append(
             {
                 "lines": [{"speaker": c.who, "text": c.text} for c in beat.cuts if c.text],
+                "said": beat.say,
                 "picture": frame,
                 "labels": [c.kicker for c in beat.cuts if c.kicker],
             }

@@ -63,7 +63,8 @@ def test_voice_speaks_and_prices():
     assert spoken.wav[:4] == b"RIFF"
     call = client.calls[0]
     assert call["generation_config"] == {"speech_config": [{"voice": "Kore"}]}
-    assert call["input"][0]["annotations"][0]["style"] == "warm"
+    assert call["input"][0]["type"] == "user_input"
+    assert call["input"][0]["content"][0]["annotations"][0]["style"] == "warm"
     # 2s of audio = 50 output tokens: pennies, far under the per-reel limit
     assert 0 < spoken.cost_usd < 0.01
 
@@ -191,4 +192,20 @@ def test_voice_fallback_survives_another_call_pruning_the_model():
 
     client.create = create
     assert speaker.speak("hi").model == second
-    assert speaker.models == [second]
+    assert first not in speaker.models
+
+
+def test_animation_reels_choose_their_own_structure():
+    from content_lab_factory.reels import canvas
+    from content_lab_factory.reels.planner import PlanContext, draft_plan, plan_prompt
+
+    free = canvas.open_canvas(FAST)
+    prompt = plan_prompt(free, PlanContext(brief={"kind": "animation", "topic": "rain"}))
+    assert "OPEN CANVAS" in prompt and "Write one reel with exactly" not in prompt
+    plan = draft_plan(FAST, PlanContext())
+    plan.beats = plan.beats[:1] * 7  # the writer chose seven scenes
+    for i, b in enumerate(plan.beats):
+        plan.beats[i] = b.model_copy(update={"role": f"scene {i}", "seconds": 2.0})
+    shaped = canvas.fit(free, plan)
+    assert len(shaped.beats) == 7 and shaped.max_seconds >= 14
+    assert canvas.fit(FAST, plan) is FAST  # a real template keeps its own beats

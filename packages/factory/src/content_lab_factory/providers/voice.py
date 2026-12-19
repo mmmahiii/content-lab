@@ -18,11 +18,15 @@ from typing import Any
 from content_lab_factory.providers import gemini
 
 # Newest first. A model the key can't use is skipped for the next one.
-MODELS = ("gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts")
-# USD per million tokens: (text in, audio out).
+# Gemini 3.8 TTS is current (the 3.1 preview and 2.5 previews are being retired); the lite
+# model is the cheaper fallback, the old preview the last resort.
+MODELS = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview")
+# USD per million tokens: (text in, audio out). Google hasn't published 3.8 TTS prices yet:
+# use the 3.1 preview's, which is the safe (higher) side for the spending limits.
 PRICES = {
+    "gemini-3.8-flash-tts": (1.00, 20.00),
+    "gemini-3.8-flash-lite-tts": (1.00, 20.00),
     "gemini-3.1-flash-tts-preview": (1.00, 20.00),
-    "gemini-2.5-flash-preview-tts": (0.50, 10.00),
 }
 AUDIO_TOKENS_PER_S = 25
 SAMPLE_RATE = 24000
@@ -97,7 +101,7 @@ class GeminiVoice:
                 result = gemini.request(
                     lambda model=model: self.client.interactions.create(
                         model=model,
-                        input=[item],
+                        input=[{"type": "user_input", "content": [item]}],
                         response_format={"type": "audio"},
                         generation_config={"speech_config": [{"voice": voice}]},
                         store=False,

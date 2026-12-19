@@ -662,9 +662,9 @@ def mix(
             seg = x[: n - start]
             vbuf[start : start + len(seg)] += seg
         return _master_voiced(vbuf, buf, air_buf, out, ffmpeg), used
-    # Without a narrator or music, real sounds are a quiet backdrop, not the show.
-    quiet = d.mode not in ("music", "music_and_sounds")
-    return _master(buf, out, ffmpeg, air=air_buf, target=QUIET_LUFS if quiet else TARGET_LUFS), used
+    # Without a narrator the sounds are all there is: level them as before (a quieter
+    # target left sparse sound designs near silent).
+    return _master(buf, out, ffmpeg, air=air_buf), used
 
 
 def _loudness(buf: np.ndarray, work: Path, ffmpeg: str) -> float | None:

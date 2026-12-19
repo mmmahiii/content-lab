@@ -37,7 +37,7 @@ from content_lab_factory.providers import gemini
 from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
-from content_lab_factory.reels import builder, frame_check, patterns, qa
+from content_lab_factory.reels import builder, canvas, frame_check, patterns, qa
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
@@ -366,6 +366,11 @@ class ReelLine:
         # Reserve the script's hook before the next planner reads recent hooks.
         with self._planning, patterns.capture(self.db) as selected:
             ctx = self._context(template, page, reel_id)
+            from content_lab_factory.studio.formats import template_kind as _kind_of_row
+
+            if (ctx.brief.get("kind") or _kind_of_row(self.db, template_row)) == "animation":
+                # Animation has no template: the writer decides the whole structure.
+                template = canvas.open_canvas(template)
             retrying = reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]
             if retrying:
                 # A picture retry should not buy a second script.
@@ -374,6 +379,7 @@ class ReelLine:
                 plan = ReelPlan.model_validate(saved)
             else:
                 plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
+            template = canvas.fit(template, plan)
             plan, findings = police(plan, template, ctx)
             if not retrying:
                 reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
@@ -1500,7 +1506,10 @@ class ReelLine:
         speaker = voice_provider.build_voice(self.config)
         if speaker is None:
             return silent
-        lines = [(b.say or b.text).strip() for b in plan.beats]
+        # Beats with nothing to say play on sound alone; a plan with no spoken lines at all
+        # (an older or built-in draft) is narrated from its screen lines.
+        spoken = [b.say.strip() for b in plan.beats]
+        lines = spoken if any(spoken) else [b.text.strip() for b in plan.beats]
         if not any(lines):
             return silent
         seed = (page or {}).get("id") or reel_id

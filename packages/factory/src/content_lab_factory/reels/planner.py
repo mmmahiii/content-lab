@@ -16,7 +16,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import writing
+from content_lab_factory.reels import canvas, writing
 from content_lab_factory.reels.spec import TemplateSpec
 from content_lab_factory.sounds import WORDS as _SOUND_WORDS
 from content_lab_factory.spend import SpendBlocked
@@ -67,8 +67,8 @@ class PlannedBeat(BaseModel):
     text: str = Field(description="On-screen text for this beat ('' when the beat has none)")
     say: str = Field(
         default="",
-        description="What the narrator SAYS aloud over this beat: the full spoken thought "
-        "behind the screen line, 6-22 words, never just the screen line repeated",
+        description="What is SAID aloud over this beat (narrator or character), adding to the "
+        "screen line rather than repeating it; '' for a beat that plays without words",
     )
     shot: PlannedShot
     cuts: list[PlannedCut] = Field(
@@ -82,9 +82,9 @@ class ReelPlan(BaseModel):
     story: str = Field(
         default="",
         description=(
-            "Write this FIRST: the whole mini-story in 2-3 plain sentences: who it's about and "
-            "what they want, what gets in the way, the turn, and why the ending pays off the "
-            "hook. Pick the most surprising specific angle the brief allows, not an overview."
+            "Write this FIRST, in 2-3 plain sentences: what this reel IS (its form and idea), the "
+            "one thing the viewer should be left with, and how the scenes get there. Pick the "
+            "most surprising specific angle the brief allows, not an overview."
         ),
     )
     payoff: str = Field(default="", description="The specific answer viewers get on screen")
@@ -197,35 +197,58 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
             else []
         ),
         *(_brief_lines(ctx.brief) if ctx.brief else []),
-        _beat_guide(
-            template,
-            use_example=not ctx.brief.get("topic"),
-            cooking=writing.niche(template, ctx) == "cooking",
-        ),
-        (
-            f"Write one reel with exactly {len(template.beats)} beats, in the template's order,"
-            f" with these roles in order: {', '.join(b.role for b in template.beats)}."
-            f" The last beat (beat {len(template.beats)}, {template.beats[-1].role}) must"
-            " show the complete payoff on screen, even for a CTA. Never save the answer"
-            " for an extra beat or the post caption. Give each text beat a distinct line."
-            " Total length"
-            f" {template.min_seconds:g}-{template.max_seconds:g}s."
-            f" {template.caption.variants} caption variants,"
-            f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
-            " Fill `story`, `payoff` and `logic` before writing any captions."
-            f" Give exactly {len(template.beats)} entries in logic, including hook and closer."
-            " For each beat, give exactly the number of cuts listed above."
-            " One idea per beat. Max 8 words on EACH cut, even in chat."
-            " Put the beat's line on its first cut and leave later cuts' text empty unless the"
-            " beat really needs a second line. `text` on the beat = the beat's lines joined."
-            " Copy the setting AND action verbatim on reused pictures. Choose a single"
-            " moment that supports all the lines over it. Never introduce a new action"
-            " in a repeated shot. If a template count conflicts with the brief, use the"
-            " spare beat for context or a verdict. Use [] for unsure_facts unless a"
-            " claim actually in your script cannot be verified."
+        *([canvas.GUIDE, _free_rules(template)] if template.freeform else []),
+        *(
+            []
+            if template.freeform
+            else [
+                _beat_guide(
+                    template,
+                    use_example=not ctx.brief.get("topic"),
+                    cooking=writing.niche(template, ctx) == "cooking",
+                ),
+                _fixed_rules(template),
+            ]
         ),
     ]
     return "\n\n".join(parts)
+
+
+def _free_rules(template: TemplateSpec) -> str:
+    return (
+        f"{template.caption.variants} caption variants,"
+        f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
+        " Fill `story`, `payoff` and `logic` (one reason per scene) before any captions;"
+        " `payoff` is what the viewer is left with, whatever the shape."
+        " Max 8 words on EACH cut. Put a scene's line on its first cut; later cuts may be"
+        " empty. `text` on the beat = the beat's lines joined ('' for a scene with no words)."
+        " Use [] for unsure_facts unless a claim actually in your script cannot be verified."
+    )
+
+
+def _fixed_rules(template: TemplateSpec) -> str:
+    return (
+        f"Write one reel with exactly {len(template.beats)} beats, in the template's order,"
+        f" with these roles in order: {', '.join(b.role for b in template.beats)}."
+        f" The last beat (beat {len(template.beats)}, {template.beats[-1].role}) must"
+        " show the complete payoff on screen, even for a CTA. Never save the answer"
+        " for an extra beat or the post caption. Give each text beat a distinct line."
+        " Total length"
+        f" {template.min_seconds:g}-{template.max_seconds:g}s."
+        f" {template.caption.variants} caption variants,"
+        f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
+        " Fill `story`, `payoff` and `logic` before writing any captions."
+        f" Give exactly {len(template.beats)} entries in logic, including hook and closer."
+        " For each beat, give exactly the number of cuts listed above."
+        " One idea per beat. Max 8 words on EACH cut, even in chat."
+        " Put the beat's line on its first cut and leave later cuts' text empty unless the"
+        " beat really needs a second line. `text` on the beat = the beat's lines joined."
+        " Copy the setting AND action verbatim on reused pictures. Choose a single"
+        " moment that supports all the lines over it. Never introduce a new action"
+        " in a repeated shot. If a template count conflicts with the brief, use the"
+        " spare beat for context or a verdict. Use [] for unsure_facts unless a"
+        " claim actually in your script cannot be verified."
+    )
 
 
 def _beat_guide(template: TemplateSpec, *, use_example: bool = True, cooking: bool = False) -> str:
@@ -316,7 +339,11 @@ def plan_reel(
     try:
         for attempt in range(3):
             # At most two low-cost edits. Only the latest draft goes back to the writer.
-            prompt = brief if plan is None else brief + writing.revision_notes(plan, template, ctx)
+            prompt = (
+                brief
+                if plan is None
+                else brief + writing.revision_notes(plan, canvas.fit(template, plan), ctx)
+            )
             plan = writer.structured(
                 purpose="rewrite_script" if attempt else "plan_reel",
                 system=SYSTEM,
@@ -329,8 +356,9 @@ def plan_reel(
                 estimate_input_tokens=max(8000, len(prompt.encode()) // 2 + 2500),
             )
             plan.review = None
-            plan = _merge_extra_beats(plan, template)
-            if len(plan.beats) != len(template.beats):
+            shaped = canvas.fit(template, plan)
+            plan = _merge_extra_beats(plan, shaped)
+            if len(plan.beats) != len(shaped.beats):
                 plan.review = writing.rejection(
                     f"Expected exactly {len(template.beats)} beats, got {len(plan.beats)}."
                     " Match the roles above with distinct steps before the ending."
@@ -340,7 +368,7 @@ def plan_reel(
                     break
                 retried_count = True
                 continue
-            plan.review, voice_failed = _review(plan, template, ctx, writer, editor, subject)
+            plan.review, voice_failed = _review(plan, shaped, ctx, writer, editor, subject)
             if plan.review.passed or retried_voice:
                 break
             retried_voice = voice_failed
