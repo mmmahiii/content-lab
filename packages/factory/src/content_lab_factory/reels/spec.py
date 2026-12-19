@@ -7,9 +7,10 @@ new reel type is added by writing a new template, never by changing the factory.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.render.edit import CAMERAS, TRANSITIONS
 
@@ -131,8 +132,34 @@ class CastRole(BaseModel):
     description: str = Field(default="", max_length=240)
 
 
+HexColour = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+
+
+class CardScene(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    layout: Literal["poster", "split", "ticket"]
+    kind: Literal["hook", "question", "fact", "tip", "quote", "story", "reveal", "cta"]
+    label: str = Field(max_length=26)
+    text: str = Field(min_length=1, max_length=105)
+    fixed: bool
+    seconds: float = Field(ge=1, le=9)
+
+
+class CardDeck(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=2, max_length=70)
+    direction: str = Field(min_length=1, max_length=300)
+    paper: HexColour
+    ink: HexColour
+    accent: HexColour
+    font: Literal["Inter", "Playfair", "Playfair Italic"]
+    scenes: list[CardScene] = Field(min_length=1, max_length=10)
+
+
 class TemplateSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    # Only the live builder creates these. Keep older templates and writer schemas intact.
+    cards: SkipJsonSchema[CardDeck | None] = Field(default=None, exclude_if=lambda v: v is None)
     reel_type: str = Field(min_length=2, max_length=120)
     summary: str = Field(default="", max_length=500)
     niche: str = Field(

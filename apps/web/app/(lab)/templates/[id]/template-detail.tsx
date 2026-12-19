@@ -11,6 +11,7 @@ import { Card, Field, Notice, PageHeader, Pill, Skeleton, inputClass } from '@/c
 import { useToast } from '@/components/ui/toast';
 import { sendJson, useFactory, type Template, type TemplateSpec } from '@/lib/factory';
 
+import { Builder } from '../builder/builder';
 import { TemplateEditor } from '../editor';
 
 export function TemplateDetail({ id }: { id: string }) {
@@ -30,6 +31,7 @@ export function TemplateDetail({ id }: { id: string }) {
 
   if (error && !data) return <Notice tone="danger">{error}</Notice>;
   if (!data || !spec) return <Skeleton className="h-96" />;
+  if (data.spec.cards) return <Builder initial={data.spec.cards} saved={data} />;
   const dirty = name !== data.name || JSON.stringify(spec) !== JSON.stringify(data.spec);
 
   const save = async () => {
