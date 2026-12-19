@@ -178,7 +178,7 @@ Give even a 15-second reel a story spine:
 Interpret a vague brief boldly: pick the most interesting angle inside it, a specific
 situation and a specific person, rather than a general overview.
 Spoken rhythm: short sentences, one longer build, then a short punch. Specific numbers,
-names of things, sounds and textures. Contractions. No "let's dive in", "in this video",
+names of things, sounds and textures. Numbers as digits (2.92 billion). Contractions. No "let's dive in", "in this video",
 "stay tuned", "here's the thing", "you won't believe", and no rhetorical filler.
 In animation the shot shows what the narrator says at that moment, and the character reacts
 to it: surprise, frustration, a plan, triumph. Set voice_style to match the story."""

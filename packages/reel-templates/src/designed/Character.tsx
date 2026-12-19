@@ -1,5 +1,5 @@
 import React from 'react';
-import { combine, enter, exit, idle, lifecycle, toStyle } from './motion';
+import { backOut, combine, enter, exit, idle, lifecycle, toStyle } from './motion';
 import type { CharacterLayer } from './schema';
 
 /**
@@ -249,7 +249,8 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
     }
   }
   const u = Math.max(0, since - cur.at);
-  const blend = Math.min(1, u / 0.25);
+  // Moves settle with a little overshoot (follow-through) instead of sliding linearly.
+  const blend = prev ? backOut(Math.min(1, u / 0.32)) : 1;
   const expr = EXPRESSIONS[cur.expression ?? layer.expression ?? 'neutral'] ?? {};
   const target: Pose = { ...REST, ...expr, ...act(cur.action, u) };
   const before: Pose = prev ? { ...REST, ...expr, ...act(prev.action, since - prev.at) } : target;
@@ -265,6 +266,15 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
     if (a.action === 'walk' || a.action === 'run') travel += (act(a.action, dur).x ?? 0);
   }
   pose.x = travel * (layer.facing === 'left' ? -1 : 1);
+
+  // Alive between moves: breathing, a slow weight shift, and the head lagging the body.
+  pose.scaleY *= 1 + 0.014 * Math.sin(since * 2.3 + index);
+  pose.lean += 1.2 * Math.sin(since * 0.9 + index * 1.7);
+  pose.armL += 2.5 * Math.sin(since * 2.3 + index);
+  pose.armR -= 2.5 * Math.sin(since * 2.3 + index + 0.6);
+  pose.head += -0.35 * pose.lean + 1.5 * Math.sin(since * 1.1 + index);
+  // Anticipation: a quick crouch as each new move starts, so actions read with energy.
+  if (prev && u < 0.2) pose.scaleY *= 1 - 0.07 * Math.sin(Math.PI * (u / 0.2));
 
   // Lip sync: the mouth follows the narrator's voice, with a small head and hand beat on
   // the louder syllables, so the character is really the one speaking.
@@ -284,6 +294,9 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
   const blinkPhase = (since + index * 0.7) % 3.2;
   const blink = blinkPhase < 0.12 ? Math.abs(blinkPhase - 0.06) / 0.06 : 1;
   const eyes = pose.eyes * blink;
+  // Eyes glance around now and then instead of staring straight ahead.
+  const glance = Math.sin(since * 0.7 + index * 2.1);
+  const gaze = Math.abs(glance) > 0.8 ? Math.sign(glance) * 5 : 0;
 
   const skin = layer.skin ?? '#f1c27d';
   const hair = layer.hair_color ?? '#2b1d14';
@@ -359,8 +372,14 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
               </>
             ) : (
               <>
-                <ellipse cx={-26} cy={-8} rx={8} ry={11 * eyes} fill={ink} />
-                <ellipse cx={26} cy={-8} rx={8} ry={11 * eyes} fill={ink} />
+                <ellipse cx={-26 + gaze} cy={-8} rx={9} ry={12 * eyes} fill={ink} />
+                <ellipse cx={26 + gaze} cy={-8} rx={9} ry={12 * eyes} fill={ink} />
+                {eyes > 0.6 && (
+                  <>
+                    <circle cx={-23 + gaze} cy={-13} r={3.4} fill="#fff" />
+                    <circle cx={29 + gaze} cy={-13} r={3.4} fill="#fff" />
+                  </>
+                )}
               </>
             )}
             {layer.accessory === 'glasses' && (

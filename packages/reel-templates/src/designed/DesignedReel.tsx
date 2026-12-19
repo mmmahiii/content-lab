@@ -189,6 +189,37 @@ function sceneCamera(kind: string | undefined, t: number, seconds: number): stri
   }
 }
 
+const FIGURES = new Set<string>(['character', 'animal']);
+
+/** Shot sizes on the drawn cast: a close-up holds on the face, a reaction-zoom snaps in on
+ * the turn (like a sitcom cut to someone's reaction). */
+function closeUp(scene: Scene, t: number): { transform: string; origin: string } | null {
+  if (scene.camera !== 'close-up' && scene.camera !== 'reaction-zoom') return null;
+  const who = scene.layers.find((l) => FIGURES.has(l.kind)) as { x: number; y: number; w?: number; h?: number; kind: string } | undefined;
+  if (!who) return null;
+  const w = who.w ?? 400;
+  const h = who.kind === 'character' ? who.h ?? 820 : w * 0.8; // animals are drawn w x 0.8w
+  const fx = who.x + w / 2;
+  const fy = who.y + h * (who.kind === 'character' ? 0.24 : 0.4);
+  if (!Number.isFinite(fx) || !Number.isFinite(fy)) return null;
+  const p = clamp01(t / Math.max(0.1, scene.seconds));
+  const full = who.kind === 'character' ? 2.1 : 1.8;
+  // How far in we are (0 = wide, 1 = full close-up).
+  const k = scene.camera === 'close-up' ? 1 : t < 0.35 ? 0 : easeOut(clamp01((t - 0.35) / 0.18));
+  const zoom = 1 + (full - 1) * k + (scene.camera === 'close-up' ? 0.08 * p : 0);
+  // Where the face ends up: centred, in the lower-middle, clear of the words up top, and
+  // never so far that the edge of the scene shows.
+  const clampTo = (want: number, focus: number, size: number) =>
+    Math.min(zoom * focus, Math.max(size - zoom * (size - focus), want));
+  const goX = clampTo(540, fx, 1080);
+  const goY = clampTo(1060, fy, 1920);
+  const nowX = fx + (goX - fx) * k;
+  const nowY = fy + (goY - fy) * k;
+  const tx = (nowX - fx) / zoom;
+  const ty = (nowY - fy) / zoom;
+  return { transform: `scale(${zoom}) translate(${tx}px, ${ty}px)`, origin: `${fx}px ${fy}px` };
+}
+
 const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: number; props: DesignedReelProps; frame: number }> = ({ layer, t, seconds, index, props, frame }) => {
   switch (layer.kind) {
     case 'text':
@@ -229,20 +260,28 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
   const t = frame / props.fps;
   const seconds = scene.seconds;
   const trans = index > 0 ? transitionStyle(scene.transition, t / TRANSITION_S, index) : null;
-  const cam = sceneCamera(scene.camera, t, seconds);
+  const shot = closeUp(scene, t);
+  const cam = shot ? shot.transform : sceneCamera(scene.camera, t, seconds);
   const seed = `s${index}`;
+  // In a close-up the camera moves in on the character while the words stay put on screen.
+  const words = shot ? scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !FIGURES.has(l.kind)) : [];
   return (
     <AbsoluteFill style={{ overflow: 'hidden', ...trans }}>
-      <AbsoluteFill style={{ transform: cam }}>
+      <AbsoluteFill style={{ transform: cam, transformOrigin: shot?.origin }}>
         <BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={t} seconds={seconds} seed={seed} palette={props.direction.palette} />
         {(scene.atmosphere ?? []).map((a, i) => (
           <AtmosphereView key={`a${i}`} kind={a.kind} t={t} seed={`${seed}${i}`} intensity={a.intensity ?? 0.6} color={a.color} sceneSeconds={seconds} />
         ))}
         {scene.tint ? <AbsoluteFill style={{ background: scene.tint, mixBlendMode: 'soft-light' }} /> : null}
-        {scene.layers.map((layer, i) => (
-          <LayerView key={i} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
-        ))}
+        {scene.layers.map((layer, i) =>
+          shot && !FIGURES.has(layer.kind) ? null : (
+            <LayerView key={i} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+          ),
+        )}
       </AbsoluteFill>
+      {words.map(([layer, i]) => (
+        <LayerView key={`w${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+      ))}
       {scene.transition === 'flash' && index > 0 && t < 0.2 ? <AbsoluteFill style={{ background: '#fff', opacity: 1 - t / 0.2 }} /> : null}
       {scene.transition === 'dip-black' && index > 0 && t < TRANSITION_S ? <AbsoluteFill style={{ background: '#000', opacity: 1 - clamp01(t / TRANSITION_S) }} /> : null}
     </AbsoluteFill>

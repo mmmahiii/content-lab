@@ -1899,6 +1899,7 @@ class ReelLine:
                     "role": planned.role,
                     "seconds": round(sum(c.duration for c in cuts_by_scene[i]), 3),
                     "lines": lines,
+                    "said": planned.say,
                     "media": i,
                     "has_media": True,
                     "picture": (
