@@ -37,7 +37,7 @@ from content_lab_factory.providers import gemini
 from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
-from content_lab_factory.reels import builder, frame_check, patterns, qa
+from content_lab_factory.reels import builder, canvas, frame_check, patterns, qa
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
@@ -366,6 +366,11 @@ class ReelLine:
         # Reserve the script's hook before the next planner reads recent hooks.
         with self._planning, patterns.capture(self.db) as selected:
             ctx = self._context(template, page, reel_id)
+            from content_lab_factory.studio.formats import template_kind as _kind_of_row
+
+            if (ctx.brief.get("kind") or _kind_of_row(self.db, template_row)) == "animation":
+                # Animation has no template: the writer decides the whole structure.
+                template = canvas.open_canvas(template)
             retrying = reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]
             if retrying:
                 # A picture retry should not buy a second script.
@@ -374,6 +379,7 @@ class ReelLine:
                 plan = ReelPlan.model_validate(saved)
             else:
                 plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
+            template = canvas.fit(template, plan)
             plan, findings = police(plan, template, ctx)
             if not retrying:
                 reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
@@ -404,7 +410,9 @@ class ReelLine:
         stock = kind == "real" and bool(self._clips().stock_sources())
         _, beat_counts = self._timing(plan, template, beat)
         # The narrator records while the pictures are made.
-        narration = self._voice_pool.submit(self._narrate, plan, page, reel_id, kind, folder)
+        narration = self._voice_pool.submit(
+            self._narrate, plan, page, reel_id, kind, folder, source
+        )
         visuals, chosen = self._pictures(
             plan, template, ctx, page, reel_id, beat_counts, beat, stock
         )
@@ -1490,6 +1498,7 @@ class ReelLine:
         reel_id: str,
         kind: str,
         folder: Path,
+        source: str = "claude",
     ) -> list[dict[str, Any] | None]:
         """Record each beat's spoken line. Any failure leaves the reel unnarrated (captions
         still tell the story), never half-narrated."""
@@ -1500,7 +1509,12 @@ class ReelLine:
         speaker = voice_provider.build_voice(self.config)
         if speaker is None:
             return silent
-        lines = [(b.say or b.text).strip() for b in plan.beats]
+        # Beats with nothing to say play on sound alone, and a written script with no spoken
+        # lines at all stays unnarrated on purpose. Only the built-in drafter (which writes
+        # no `say`) is narrated from its screen lines.
+        spoken = [b.say.strip() for b in plan.beats]
+        drafted = source == "built-in" and not any(spoken)
+        lines = [b.text.strip() for b in plan.beats] if drafted else spoken
         if not any(lines):
             return silent
         seed = (page or {}).get("id") or reel_id

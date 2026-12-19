@@ -160,6 +160,9 @@ class TemplateSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
     # Only the live builder creates these. Keep older templates and writer schemas intact.
     cards: SkipJsonSchema[CardDeck | None] = Field(default=None, exclude_if=lambda v: v is None)
+    # An open canvas (animation reels): the writer decides how many scenes, what each does and
+    # how long it lasts; the template only lends its look, sound and picture style.
+    freeform: SkipJsonSchema[bool] = Field(default=False, exclude_if=lambda v: not v)
     reel_type: str = Field(min_length=2, max_length=120)
     summary: str = Field(default="", max_length=500)
     niche: str = Field(
