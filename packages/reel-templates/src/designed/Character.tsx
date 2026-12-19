@@ -339,6 +339,7 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
             ) : (
               <path d="M-70 320 Q-78 470 -60 540 L60 540 Q78 470 70 320 Q0 290 -70 320Z" fill={top} stroke={ink} strokeWidth={6} />
             )}
+            <path d="M-70 320 Q-78 470 -60 540 L-28 540 Q-44 470 -36 312 Q-56 314 -70 320Z" fill="rgba(0,0,0,0.12)" />
             {outfit === 'hoodie' && <path d="M-40 450 h80 v50 h-80z" fill="none" stroke={ink} strokeWidth={4} opacity={0.5} />}
             {outfit === 'suit' && (
               <g>
@@ -353,10 +354,16 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
           </g>
           {layer.accessory === 'scarf' && <path d="M-50 318 Q0 350 50 318 L46 300 Q0 324 -46 300Z" fill={layer.accent ?? '#e53935'} />}
           {/* neck + head */}
-          <rect x={-16} y={278} width={32} height={44} fill={skin} />
-          <g transform={`translate(0 ${200 + pose.nod}) rotate(${pose.head})`}>
+          <rect x={-16} y={284} width={32} height={38} fill={skin} />
+          <rect x={-16} y={284} width={32} height={14} fill="rgba(0,0,0,0.12)" />
+          <g transform={`translate(0 ${214 + pose.nod}) rotate(${pose.head})`}>
             {style === 'long' || style === 'bob' || style === 'afro' ? hairShape(style, hair) : null}
-            <ellipse cx={0} cy={0} rx={66} ry={78} fill={skin} stroke={ink} strokeWidth={6} />
+            <ellipse cx={0} cy={0} rx={66} ry={78} fill={skin} />
+            <clipPath id={`face${index}`}><ellipse cx={0} cy={0} rx={66} ry={78} /></clipPath>
+            <g clipPath={`url(#face${index})`}>
+              <ellipse cx={-74} cy={6} rx={70} ry={86} fill="rgba(0,0,0,0.09)" />
+            </g>
+            <ellipse cx={0} cy={0} rx={66} ry={78} fill="none" stroke={ink} strokeWidth={6} />
             <ellipse cx={-66} cy={8} rx={10} ry={16} fill={skin} />
             {style !== 'long' && style !== 'bob' && style !== 'afro' && hairShape(style, hair)}
             {style === 'afro' ? <path d="M-62 -24 Q-60 -90 0 -92 Q60 -90 62 -24 Q30 -50 0 -52 Q-30 -50 -62 -24Z" fill={hair} /> : null}
