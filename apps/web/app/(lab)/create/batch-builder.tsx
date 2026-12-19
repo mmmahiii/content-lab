@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { NpcAvatar } from '@/components/npc/avatar';
 import { HookPlanBar } from '@/components/npc/learn-report';
@@ -85,8 +85,7 @@ export function BatchBuilder() {
     params.get('themes')?.split('|').filter(Boolean) ?? [],
   );
   const [theme, setTheme] = useState('');
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [showAll, setShowAll] = useState(false);
+  const [templateId, setTemplateId] = useState('');
   const [angles, setAngles] = useState<string[]>([]);
   const [hookPlan, setHookPlan] = useState<{ plan: HookPlanItem[]; npc: string } | null>(null);
   const [angle, setAngle] = useState('');
@@ -112,15 +111,14 @@ export function BatchBuilder() {
     setNpcDefaults(next);
   }, [npc?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const templates = useMemo(() => {
-    const all = kindsData.data?.templates ?? [];
-    return all.filter((t) => kinds.has(t.kind) && (showAll || t.recommended));
-  }, [kindsData.data, kinds, showAll]);
-  useEffect(() => {
-    setPicked(new Set(templates.filter((t) => t.recommended).map((t) => t.id)));
-  }, [templates]);
+  const templates = kindsData.data?.templates.filter((t) => t.kind === 'text') ?? [];
+  const chosen = kinds.has('text') ? templates.find((t) => t.id === templateId) : undefined;
+  const textOnly = !kinds.has('animation');
+  useEffect(() => setTemplateId(''), [pageId]);
 
+  const angleRequest = useRef(0);
   async function suggestAngles() {
+    const request = ++angleRequest.current;
     if (!topic.trim()) return;
     try {
       const out = await sendJson<{
@@ -130,79 +128,77 @@ export function BatchBuilder() {
         npc?: string;
       }>('/studio/angles', 'POST', {
         topic,
-        count: Math.max(count, 12),
+        count: Math.min(60, Math.max(count, 12)),
         page_id: pageId,
       });
+      if (request !== angleRequest.current) return;
       setAngles(out.angles);
       setHookPlan(
         out.by === 'learned' && out.hook_plan ? { plan: out.hook_plan, npc: out.npc ?? '' } : null,
       );
     } catch (err) {
-      notify((err as Error).message, 'danger');
+      if (request === angleRequest.current) notify((err as Error).message, 'danger');
     }
   }
   useEffect(() => {
+    angleRequest.current++;
+    setAngles([]);
+    setHookPlan(null);
+    if (!textOnly) return;
     const t = setTimeout(() => {
       if (topic.trim().length > 2) suggestAngles();
     }, 600);
     return () => clearTimeout(t);
-  }, [topic]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [topic, textOnly, pageId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const chosen = templates.filter((t) => picked.has(t.id));
-  const kindInfo = useMemo(() => kindsData.data?.kinds ?? [], [kindsData.data]);
-  const typicalEach = useMemo(() => {
-    if (!chosen.length) return 0.03;
-    const costs = chosen.map((t) => kindInfo.find((k) => k.id === t.kind)?.typical_gbp ?? 0.06);
-    return costs.reduce((a, b) => a + b, 0) / costs.length;
-  }, [chosen, kindInfo]);
+  const kindInfo = kindsData.data?.kinds ?? [];
+  const animationCount = textOnly ? 0 : kinds.has('text') ? Math.floor(count / 2) : count;
+  const typicalCost = (id: CreationKind) => kindInfo.find((k) => k.id === id)?.typical_gbp ?? 0.06;
+  const typical =
+    animationCount * typicalCost('animation') + (count - animationCount) * typicalCost('text');
   const cap = kindsData.data?.reel_cap_gbp ?? 0.1;
   const spend = kindsData.data?.spend;
   const left = spend ? Math.max(0, spend.cap_gbp - spend.spent_gbp) : null;
 
-  // A free preview of the batch, video by video, so you can see the spread before making it.
+  // Send exactly the same choices for the free preview and the actual batch.
   const [preview, setPreview] = useState<BatchPreview | null>(null);
-  const previewKey = JSON.stringify([
-    pageId,
-    count,
-    topic,
-    themes,
-    chosen.map((t) => t.id),
-    angles,
-  ]);
+  const brief = useMemo(
+    () => ({
+      page_id: pageId,
+      count,
+      topic: topic.trim(),
+      themes,
+      kinds: Array.from(kinds),
+      ...(chosen ? { template_ids: [chosen.id] } : {}),
+      ...(textOnly && angles.length ? { angles } : {}),
+    }),
+    [pageId, count, topic, themes, kinds, chosen, textOnly, angles],
+  );
+
   useEffect(() => {
-    if (!pageId || !chosen.length) {
-      setPreview(null);
-      return;
-    }
-    const t = setTimeout(() => {
-      sendJson<BatchPreview>('/studio/preview', 'POST', {
-        page_id: pageId,
-        count,
-        topic,
-        themes,
-        kinds: Array.from(kinds),
-        template_ids: chosen.map((x) => x.id),
-        angles,
-      })
-        .then(setPreview)
-        .catch(() => setPreview(null));
+    setPreview(null);
+    if (!brief.page_id || !brief.topic) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      sendJson<BatchPreview>('/studio/preview', 'POST', brief)
+        .then((data) => {
+          if (current) setPreview(data);
+        })
+        .catch(() => {
+          if (current) setPreview(null);
+        });
     }, 500);
-    return () => clearTimeout(t);
-  }, [previewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [brief]);
 
   async function make() {
-    if (!pageId) return;
+    if (!brief.page_id || !brief.topic) return;
     setBusy(true);
     try {
-      const out = await sendJson<BatchResult>('/studio/batch', 'POST', {
-        page_id: pageId,
-        count,
-        topic,
-        themes,
-        kinds: Array.from(kinds),
-        template_ids: chosen.map((t) => t.id),
-        angles,
-      });
+      const out = await sendJson<BatchResult>('/studio/batch', 'POST', brief);
       setDone(out);
       notify(`${out.reel_ids.length} videos started`, 'success');
     } catch (err) {
@@ -223,8 +219,7 @@ export function BatchBuilder() {
           {pence(done.estimate_gbp.most_gbp)}. They land in Reels as each one finishes.
         </p>
         <p className="mt-2 text-xs text-fg-subtle">
-          Spread over {done.templates.length} format{done.templates.length === 1 ? '' : 's'}
-          {done.angles.length ? ` and ${done.angles.length} angles` : ''}.
+          {done.angles.length ? `Exploring ${done.angles.length} angles.` : ''}
           {done.themes.length ? ` In every one: ${done.themes.join(', ')}.` : ''}
         </p>
         <div className="mt-5 flex justify-center gap-2">
@@ -250,9 +245,8 @@ export function BatchBuilder() {
         <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-accent">Create</p>
         <h1 className="text-2xl font-bold tracking-tight md:text-[30px]">Make a batch of videos</h1>
         <p className="mt-1 max-w-2xl text-sm text-fg-muted">
-          Pick who makes it, the kind of video, a topic and anything that must be in every one. The
-          factory spreads the batch over different formats and angles, so you get lots of different
-          videos on the same topic, cheaply.
+          Choose a page and describe your idea. Animations start from your brief. For text reels,
+          you can choose a saved template or let the system choose.
         </p>
       </header>
       {npcs.error && !npcs.data ? <Notice tone="danger">{npcs.error}</Notice> : null}
@@ -346,13 +340,31 @@ export function BatchBuilder() {
                 </Chip>
                 <span>
                   {npc ? `${npc.name} can make both about the same topic. ` : ''}
-                  Every reel is narrated. Real-life video isn't built yet.
+                  Real-life video isn't built yet.
                 </span>
               </div>
+              {kinds.has('text') && (
+                <label className="mt-4 block text-sm font-medium">
+                  Text template
+                  <select
+                    className={cn(inputClass, 'mt-1')}
+                    value={chosen?.id ?? ''}
+                    onChange={(e) => setTemplateId(e.target.value)}
+                  >
+                    <option value="">Let the system choose</option>
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} · {t.beats === 1 ? 'Single-scene' : 'Multi-scene'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </Step>
 
             <Step n={3} title="What's it about?">
               <input
+                maxLength={200}
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 placeholder="e.g. crispy chipotle beef tacos"
@@ -422,149 +434,73 @@ export function BatchBuilder() {
               </div>
             </Step>
 
-            <Step
-              n={5}
-              title="Formats to use"
-              hint={
-                <button type="button" onClick={() => setShowAll(!showAll)} className="underline">
-                  {showAll ? 'Only formats for this page' : 'Show formats made for other pages too'}
-                </button>
-              }
-            >
-              {!kindsData.data ? <Skeleton className="h-32" /> : null}
-              {kindsData.data && !templates.length ? (
-                <Notice>
-                  No formats of this kind fit this page yet. Try “Show formats made for other pages
-                  too”, or another kind.
-                </Notice>
-              ) : null}
-              {(['text', 'animation', 'real'] as const)
-                .filter((k) => templates.some((t) => t.kind === k))
-                .map((k) => (
-                  <div key={k} className="mb-3">
-                    <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
-                      {{ text: 'Text formats', animation: 'Animation', real: 'Real-life video' }[k]}
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {templates
-                        .filter((t) => t.kind === k)
-                        .map((t) => {
-                          const on = picked.has(t.id);
-                          return (
-                            <button
-                              key={t.id}
-                              type="button"
-                              onClick={() => {
-                                const next = new Set(picked);
-                                if (on) next.delete(t.id);
-                                else next.add(t.id);
-                                setPicked(next);
-                              }}
-                              className={cn(
-                                'rounded-2xl border p-3 text-left transition-colors',
-                                on
-                                  ? 'border-fg/70 bg-white/6'
-                                  : 'border-line opacity-70 hover:opacity-100',
-                              )}
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <span className="text-sm font-semibold leading-snug">{t.name}</span>
-                                <span
-                                  className={cn(
-                                    'flex h-5 w-5 shrink-0 items-center justify-center rounded-md border',
-                                    on ? 'border-fg bg-fg text-ink' : 'border-line-strong',
-                                  )}
-                                >
-                                  {on ? <Check className="h-3.5 w-3.5" /> : null}
-                                </span>
-                              </div>
-                              <p className="mt-1 line-clamp-2 text-xs text-fg-muted">{t.summary}</p>
-                              <div className="mt-1.5 flex flex-wrap gap-1 text-[10px] text-fg-subtle">
-                                <span
-                                  className={cn(
-                                    'rounded-full border px-1.5',
-                                    KIND_STYLE[t.kind].ring,
-                                  )}
-                                >
-                                  {t.kind === 'real' ? 'real-life' : t.kind}
-                                </span>
-                                <span>{t.beats} beats</span>
-                                <span>
-                                  {t.seconds[0]}-{t.seconds[1]}s
-                                </span>
-                                {t.niche ? <span>for {t.niche} pages</span> : <span>any page</span>}
-                              </div>
-                            </button>
-                          );
-                        })}
-                    </div>
-                  </div>
-                ))}
-            </Step>
-
-            <Step
-              n={6}
-              title="Angles, so no two videos feel the same"
-              hint={
-                <button
-                  type="button"
-                  onClick={suggestAngles}
-                  className="inline-flex items-center gap-1 underline"
-                >
-                  <RefreshCw className="h-3 w-3" /> new ideas
-                </button>
-              }
-            >
-              {hookPlan ? (
-                <div className="mb-3 rounded-xl border border-accent/30 bg-accent/5 p-3">
-                  <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-accent">
-                    <GraduationCap className="h-3.5 w-3.5" /> Learned: how{' '}
-                    {hookPlan.npc || 'the NPC'} will open these videos
-                  </div>
-                  <HookPlanBar plan={hookPlan.plan} />
-                </div>
-              ) : null}
-              {angles.length ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {angles.map((a, i) => (
-                    <span
-                      key={`${a}-${i}`}
-                      className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs"
-                    >
-                      {a}
-                      <button
-                        type="button"
-                        onClick={() => setAngles(angles.filter((x) => x !== a))}
-                        aria-label={`Remove ${a}`}
-                      >
-                        <X className="h-3 w-3 text-fg-subtle" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-fg-muted">
-                  Type a topic and angle ideas appear here. Each video gets a different one.
-                </p>
-              )}
-              <form
-                className="mt-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (angle.trim()) setAngles([...angles, angle.trim()]);
-                  setAngle('');
-                }}
+            {textOnly && (
+              <Step
+                n={5}
+                title="Angles, so no two videos feel the same"
+                hint={
+                  <button
+                    type="button"
+                    onClick={suggestAngles}
+                    className="inline-flex items-center gap-1 underline"
+                  >
+                    <RefreshCw className="h-3 w-3" /> new ideas
+                  </button>
+                }
               >
-                <input
-                  value={angle}
-                  onChange={(e) => setAngle(e.target.value)}
-                  placeholder="Add your own angle and press Enter"
-                  className={cn(inputClass, 'py-1.5')}
-                />
-              </form>
-            </Step>
+                {hookPlan ? (
+                  <div className="mb-3 rounded-xl border border-accent/30 bg-accent/5 p-3">
+                    <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-accent">
+                      <GraduationCap className="h-3.5 w-3.5" /> Learned: how{' '}
+                      {hookPlan.npc || 'the NPC'} will open these videos
+                    </div>
+                    <HookPlanBar plan={hookPlan.plan} />
+                  </div>
+                ) : null}
+                {angles.length ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {angles.map((a, i) => (
+                      <span
+                        key={`${a}-${i}`}
+                        className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs"
+                      >
+                        {a}
+                        <button
+                          type="button"
+                          onClick={() => setAngles(angles.filter((x) => x !== a))}
+                          aria-label={`Remove ${a}`}
+                        >
+                          <X className="h-3 w-3 text-fg-subtle" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-fg-muted">
+                    Type a topic and angle ideas appear here. Each video gets a different one.
+                  </p>
+                )}
+                <form
+                  className="mt-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (angles.length >= 60) return;
+                    if (angle.trim()) setAngles([...angles, angle.trim()]);
+                    setAngle('');
+                  }}
+                >
+                  <input
+                    value={angle}
+                    onChange={(e) => setAngle(e.target.value)}
+                    disabled={angles.length >= 60}
+                    placeholder="Add your own angle and press Enter"
+                    className={cn(inputClass, 'py-1.5')}
+                  />
+                </form>
+              </Step>
+            )}
 
-            <Step n={7} title="How many?">
+            <Step n={textOnly ? 6 : 5} title="How many?">
               <div className="flex flex-wrap items-center gap-3">
                 <input
                   type="range"
@@ -591,7 +527,7 @@ export function BatchBuilder() {
 
             {preview?.videos.length ? (
               <Step
-                n={8}
+                n={textOnly ? 7 : 6}
                 title="Preview: how the batch will look"
                 hint={`first ${Math.min(12, preview.count)} of ${preview.count}, free`}
               >
@@ -611,7 +547,7 @@ export function BatchBuilder() {
                           <span>{ks.emoji}</span>
                           <span className="tabular-nums">#{i + 1}</span>
                           <span className="min-w-0 flex-1 truncate normal-case tracking-normal">
-                            {v.template}
+                            {v.kind === 'animation' ? 'Animation from brief' : v.template}
                           </span>
                         </div>
                         <p className="mt-1 line-clamp-2 text-sm leading-snug">
@@ -622,7 +558,6 @@ export function BatchBuilder() {
                   })}
                 </div>
                 <p className="mt-2 text-xs text-fg-subtle">
-                  {new Set(preview.videos.map((v) => v.template)).size} formats ·{' '}
                   {new Set(preview.videos.map((v) => v.angle)).size} different angles
                   {preview.themes.length ? ` · in every one: ${preview.themes.join(', ')}` : ''}
                 </p>
@@ -643,29 +578,20 @@ export function BatchBuilder() {
               </div>
               <p className="text-sm leading-relaxed">
                 <b className="text-lg">{count}</b>{' '}
-                {kinds.size === 3
-                  ? 'mixed (text, animated and real-life)'
-                  : Array.from(kinds)
-                      .map(
-                        (k) =>
-                          ({ text: 'text-format', animation: 'animated', real: 'real-life' })[k],
-                      )
-                      .join(' + ')}{' '}
-                videos
+                {textOnly ? 'text' : kinds.has('text') ? 'text and animated' : 'animated'} videos
                 {topic ? (
                   <>
                     {' '}
                     about <b>{topic}</b>
                   </>
                 ) : null}
-                , spread over <b>{chosen.length}</b> format{chosen.length === 1 ? '' : 's'}
-                {angles.length ? (
+                .
+                {chosen && (
                   <>
                     {' '}
-                    and <b>{angles.length}</b> angles
+                    Text reels use <b>{chosen.name}</b>.
                   </>
-                ) : null}
-                .
+                )}
               </p>
               {themes.length ? (
                 <p className="text-xs text-fg-muted">
@@ -675,9 +601,7 @@ export function BatchBuilder() {
               <div className="rounded-2xl border border-line p-3 text-sm">
                 <div className="flex justify-between">
                   <span className="text-fg-muted">Typical cost</span>
-                  <b className="tabular-nums">
-                    {pence(Math.min(count * typicalEach, count * cap))}
-                  </b>
+                  <b className="tabular-nums">{pence(Math.min(typical, count * cap))}</b>
                 </div>
                 <div className="flex justify-between text-xs text-fg-subtle">
                   <span>Never more than</span>
@@ -698,7 +622,7 @@ export function BatchBuilder() {
                 size="lg"
                 className="w-full"
                 onClick={make}
-                disabled={busy || !pageId || !topic.trim() || !chosen.length || spend?.paused}
+                disabled={busy || !pageId || !topic.trim() || !kindsData.data || spend?.paused}
               >
                 {busy ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
