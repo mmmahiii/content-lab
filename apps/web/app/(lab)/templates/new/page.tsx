@@ -1,9 +1,5 @@
-import type { Metadata } from 'next';
-
-import { NewTemplate } from './new-template';
-
-export const metadata: Metadata = { title: 'New template · Content Lab' };
+import { redirect } from 'next/navigation';
 
 export default function NewTemplatePage() {
-  return <NewTemplate />;
+  redirect('/templates/builder');
 }

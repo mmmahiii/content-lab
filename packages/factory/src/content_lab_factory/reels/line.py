@@ -42,8 +42,15 @@ from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
 from content_lab_factory.reels.framing import frame_cuts
-from content_lab_factory.reels.planner import Finding, PlanContext, ReelPlan, plan_reel, police
-from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
+from content_lab_factory.reels.planner import (
+    Finding,
+    PlanContext,
+    ReelPlan,
+    _review,
+    plan_reel,
+    police,
+)
+from content_lab_factory.reels.spec import BeatSpec, ShotSpec, SoundSpec, TemplateSpec
 from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.render.audio import fit_track, remux
 from content_lab_factory.render.captions import Caption, CaptionTrack
@@ -186,19 +193,19 @@ class ReelLine:
     def queue(
         self,
         *,
-        template_id: str,
+        template_id: str | None,
         page_id: str | None = None,
         count: int = 1,
         for_date: str | None = None,
         run: bool = True,
         brief: dict[str, Any] | None = None,
     ) -> list[str]:
-        """Queue ``count`` reels (at most 50). ``brief`` steers a batch: ``topic`` (str),
-        ``themes`` (recurring elements, list of str), ``kind`` ("text" | "animation" |
-        "real", informational for now) and optional ``angles`` (one per reel, cycled)."""
+        """Queue up to 50 reels. Brief-led animations have no template ID."""
 
-        if template_id != MIX:
+        if template_id is not None and template_id != MIX:
             row = self.templates.require(template_id)
+            if row["status"] != "active":
+                raise ReelError("Choose an active text template.")
             if row["spec"].get("cards"):
                 # Pin the saved version so later edits don't alter a running batch.
                 brief = {**(brief or {}), "card_template": row}
@@ -233,7 +240,7 @@ class ReelLine:
         """Active templates that fit the page's kind (cooking, couples...): its own kind first,
         else templates made for any kind of page."""
 
-        rows = [t for t in self.templates.list(status="active") if not t["spec"].get("cards")]
+        rows = [t for t in self.templates.text_templates(status="active") if not t["spec"].get("cards")]
         niche = self.page_niche(page_id)
         if niche:
             own = [t for t in rows if (t["spec"] or {}).get("niche") == niche]
@@ -344,8 +351,13 @@ class ReelLine:
     def make(self, reel_id: str) -> dict[str, Any]:
         reel = self.require(reel_id)
         brief = self.db.get_setting(f"reel_brief:{reel_id}") or {}
-        template_row = brief.get("card_template") or self.templates.require(reel["template_id"])
-        template = TemplateSpec.model_validate(template_row["spec"])
+        template_row = None
+        template = None
+        if reel["template_id"] is not None:
+            template_row = brief.get("card_template") or self.templates.require(reel["template_id"])
+            template = TemplateSpec.model_validate(template_row["spec"])
+        elif brief.get("kind") != "animation":
+            raise ReelError("Missing text template")
         page = (
             self.db.one("SELECT * FROM pages WHERE id = ?", (reel["page_id"],))
             if reel["page_id"]
@@ -359,7 +371,7 @@ class ReelLine:
             page = self.db.one("SELECT * FROM pages WHERE id = ?", (world,)) or page
 
         self._set(reel_id, status="planning", error=None)
-        if template.cards:
+        if template and template.cards:
             return self._make_cards(reel, template_row, template, page)
         if self.db.get_setting("designed_reels") is not False:
             self._bundle.start()
@@ -372,8 +384,40 @@ class ReelLine:
                 saved = dict(reel["plan"])
                 source = saved.pop("source")
                 plan = ReelPlan.model_validate(saved)
+            elif template is None:
+                plan = self.writer.structured(
+                    purpose="plan_reel",
+                    model="claude-sonnet-5-5" if self.writer.model == "claude-haiku-5-5" else self.writer.model,
+                    system=(
+                        "Write an original animated reel from this brief. Choose your own story, "
+                        "visuals, structure and timing. Return 1–10 beats of 0.8–15 seconds each, "
+                        "up to four cuts each. Include a hook, captions and no music."
+                    ),
+                    prompt=dumps({"brief": brief, "page": (page or {}).get("dna"),
+                                  "recent_hooks": ctx.recent_hooks[:12]}),
+                    output=ReelPlan,
+                    subject=reel_id,
+                    max_tokens=5600,
+                )
+                plan.review = None
+                source = "brief"
             else:
                 plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
+            if template is None:
+                # The existing editor needs timing and camera metadata. Derive it
+                # from the finished script, never from a saved format.
+                template = TemplateSpec(
+                    reel_type="Animation", min_seconds=3, max_seconds=90,
+                    sound=SoundSpec(mode="auto", mood="no music"),
+                    beats=[
+                        BeatSpec(role=b.role[:40] or "scene", seconds=b.seconds,
+                                 text="hook" if i == 0 else "line" if b.text else "none",
+                                 cuts=max(1, len(b.cuts)), shot=ShotSpec(cameras=[b.shot.camera]))
+                        for i, b in enumerate(plan.beats)
+                    ],
+                )
+                if not retrying:
+                    plan.review, _ = _review(plan, template, ctx, self.writer, self.writer.model, reel_id)
             plan, findings = police(plan, template, ctx)
             if not retrying:
                 reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
@@ -632,7 +676,7 @@ class ReelLine:
     def _package(
         self,
         reel: dict[str, Any],
-        template_row: dict[str, Any],
+        template_row: dict[str, Any] | None,
         template: TemplateSpec,
         plan: ReelPlan,
         source: str,
@@ -745,10 +789,10 @@ class ReelLine:
 
     # ---- parts -------------------------------------------------------------------------
     def _context(
-        self, template: TemplateSpec, page: dict[str, Any] | None, reel_id: str
+        self, template: TemplateSpec | None, page: dict[str, Any] | None, reel_id: str
     ) -> PlanContext:
         cast: dict[str, dict[str, Any]] = {}
-        if page:
+        if page and template:
             for row in self.db.all(
                 "SELECT * FROM characters WHERE page_id = ? AND status = 'approved'", (page["id"],)
             ):
@@ -789,7 +833,7 @@ class ReelLine:
                 if isinstance(r["plan"], dict) and r["plan"].get("hook")
             ],
             bank_hooks=[h for h in bank_hooks if h],
-            feed_hooks=self._feed_hooks(template, reel_id),
+            feed_hooks=self._feed_hooks(template, reel_id) if template else [],
             brief=dict(self.db.get_setting(f"reel_brief:{reel_id}") or {}),
             seed=reel_id,
         )
@@ -2097,7 +2141,7 @@ class ReelLine:
     def _recipe(
         self,
         reel: dict[str, Any],
-        template_row: dict[str, Any],
+        template_row: dict[str, Any] | None,
         template: TemplateSpec,
         plan: ReelPlan,
         source: str,
@@ -2113,11 +2157,11 @@ class ReelLine:
                 "name": template_row["name"],
                 "version": template_row["version"],
                 "reel_type": template.reel_type,
-            },
+            } if template_row else None,
             "plan_source": source,
             "patterns": (reel.get("recipe") or {}).get("patterns", []),
             "models": {
-                "writer": self.writer.model if source == "claude" else "built-in drafts",
+                "writer": self.writer.model if source in ("claude", "brief") else "built-in drafts",
                 "images": f"{self.maker.provider.name} · {self.maker.provider.model}",
             },
             "beats": [

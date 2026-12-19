@@ -321,7 +321,7 @@ export type ReelStatus =
 export interface ReelSummary {
   id: string;
   page_id: string | null;
-  template_id: string;
+  template_id: string | null;
   status: ReelStatus;
   hook: string | null;
   plan_source: string | null;

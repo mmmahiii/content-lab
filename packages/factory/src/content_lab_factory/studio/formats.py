@@ -1,17 +1,4 @@
-"""The three kinds of creation, and the templates added for the NPC demo pages.
-
-Every template belongs to one creation kind, shown apart in the builder:
-
-* ``text``: text formats (notes app, chat, rankings, quizzes...). The words carry the reel;
-  pictures are a re-used backdrop, so these are the cheapest reels to make in bulk.
-* ``animation``: illustrated or cartoon-style reels. Experimental: today they are made from
-  cartoon-style pictures with camera moves, not true character animation.
-* ``real``: real-life-looking video (cooking hands, places, people). The reel line turns
-  these into moving video where it can (stock clips, AI video within the per-reel limit,
-  moving stills as the free fallback).
-
-A template's kind is read from its spec (its look and style words) unless set by hand.
-"""
+"""Creation kinds and historical template definitions. Only text templates are selectable."""
 
 from __future__ import annotations
 
@@ -745,4 +732,5 @@ def ensure_demo_templates(templates: TemplateStore, db: Database) -> list[str]:
         tid = by_name.get(name)
         if tid and not db.get_setting(f"template_kind:{tid}"):
             db.set_setting(f"template_kind:{tid}", demo_kind(name))
+    templates.archive_non_text()
     return made

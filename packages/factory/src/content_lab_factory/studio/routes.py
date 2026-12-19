@@ -103,7 +103,7 @@ def _summary(npc: dict[str, Any]) -> dict[str, Any]:
     kinds = {}
     for r in reels:
         row = store.templates.get(r["template_id"])
-        kinds[r["id"]] = template_kind(store.db, row) if row else "real"
+        kinds[r["id"]] = template_kind(store.db, row) if row else "animation"
     last = store.messages(npc["id"], limit=1)
     brain = store.brain(npc["id"])
     return {
@@ -308,7 +308,7 @@ def studio_preview(body: MakeIn) -> dict[str, Any]:
 @router.get("/studio/kinds")
 def kinds(page_id: str | None = None) -> dict[str, Any]:
     store = _store()
-    f_templates = store.templates.list(status="active")
+    f_templates = store.templates.text_templates(status="active")
     niche = store.pages.niche_of(page_id) if page_id else None
     recommended = {t["id"] for t in store.templates_for(page_id, None)} if page_id else set()
     out = []

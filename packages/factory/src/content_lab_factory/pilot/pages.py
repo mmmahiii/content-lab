@@ -127,7 +127,12 @@ class PageStore:
     def get(self, page_id: str) -> dict[str, Any] | None:
         row = self.db.one("SELECT * FROM pages WHERE id = ?", (page_id,))
         if row:
-            row["template_id"] = self.db.get_setting(f"page_template:{page_id}", "TPL_001")
+            selected = self.db.get_setting(f"page_template:{page_id}", MIX)
+            if selected != MIX and not self.db.scalar(
+                "SELECT 1 FROM templates WHERE id = ? AND status = 'active'", (selected,)
+            ):
+                selected = MIX
+            row["template_id"] = selected
             row["pilot_start"] = self.db.get_setting(f"pilot_start:{page_id}")
             world = self.world_of(page_id)
             source = (

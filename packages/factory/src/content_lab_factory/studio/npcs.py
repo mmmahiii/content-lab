@@ -503,24 +503,15 @@ class NpcStore:
     def templates_for(
         self, page_id: str | None, kind: str | list[str] | None
     ) -> list[dict[str, Any]]:
-        """Formats for a page, for one kind, several kinds, or all three (None).
-
-        Per kind: the page's own-niche formats of that kind, else the ones made for any page,
-        so every NPC can make text, animation and real-life reels about the same topic."""
-
+        """Prefer text templates written for this page, falling back to general ones."""
+        if kind and "text" not in kind:
+            return []
         niche = self.pages.niche_of(page_id) if page_id else None
-        rows = [t for t in self.templates.list(status="active")]
-        for t in rows:
-            t["kind"] = template_kind(self.db, t)
-        built = [k for k in KINDS if KINDS[k]["status"] != "not built"]
-        wanted = [kind] if isinstance(kind, str) else list(kind or built)
-        wanted = [k for k in wanted if k in built] or built
-        out: list[dict[str, Any]] = []
-        for k in wanted:
-            of_kind = [t for t in rows if t["kind"] == k]
-            own = [t for t in of_kind if (t["spec"] or {}).get("niche") == niche] if niche else []
-            out += own or [t for t in of_kind if not (t["spec"] or {}).get("niche")]
-        return out
+        rows = self.templates.text_templates(status="active")
+        for row in rows:
+            row["kind"] = "text"
+        own = [t for t in rows if niche and t["spec"].get("niche") == niche]
+        return own or [t for t in rows if not t["spec"].get("niche")]
 
     def kinds_for(self, page_id: str) -> dict[str, int]:
         # Every kind is listed, so the screen can show what isn't built yet.
@@ -557,29 +548,29 @@ class NpcStore:
         if npc_id:
             brain = self.brain(npc_id)
             themes = _merge(themes, brain["themes"])
-        if template_ids:
-            chosen = [self.templates.require(t) for t in template_ids]
-            # Kinds that aren't built yet (real-life video) are switched off.
-            unbuilt = {k for k, v in KINDS.items() if v["status"] == "not built"}
-            chosen = [t for t in chosen if template_kind(self.db, t) not in unbuilt]
-            if not chosen:
-                raise NpcError("real-life video isn't built yet: pick text or animation formats")
-        else:
-            chosen = self.templates_for(page_id, kind)
-        if not chosen:
-            raise NpcError("no templates of that kind fit this page yet")
-        # Interleave kinds (text, animation, real, text, …) so a small batch still gets
-        # every kind that was asked for, not just the kind with the most formats.
-        by_kind: dict[str, list[str]] = {}
-        for t in chosen:
-            by_kind.setdefault(template_kind(self.db, t), []).append(t["id"])
-        ids = []
-        while any(by_kind.values()):
-            for lst in by_kind.values():
-                if lst:
-                    ids.append(lst.pop(0))
-        scores = self.brain(npc_id)["template_scores"] if npc_id else {}
-        plan = split_count(count, ids, scores)
+        default = ["text"] if template_ids else ["text", "animation"]
+        wanted = {kind} if isinstance(kind, str) else set(kind or default)
+        if "real" in wanted:
+            raise NpcError("Real-life video is not built yet.")
+        if template_ids and "text" not in wanted:
+            raise NpcError("Only text reels use templates.")
+        animations = count if "text" not in wanted else count // 2 if "animation" in wanted else 0
+        plan: list[tuple[str | None, int]] = []
+        if count > animations:
+            chosen = (
+                [self.templates.require(t) for t in template_ids]
+                if template_ids else self.templates_for(page_id, "text")
+            )
+            if not chosen or any(t["status"] != "active" or template_kind(self.db, t) != "text"
+                                 for t in chosen):
+                raise NpcError("Choose an active text template.")
+            if not topic and any(t["spec"].get("cards") for t in chosen):
+                raise NpcError("Give the batch a topic.")
+            scores = self.brain(npc_id)["template_scores"] if npc_id else {}
+            plan.extend(split_count(count - animations, [t["id"] for t in chosen], scores))
+        if animations:
+            plan.append((None, animations))
+        used = [{"id": t, "count": n} for t, n in plan if t]
         all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()]
         if not all_angles:
             all_angles = suggest_angles(topic, count, self.pages.niche_of(page_id))
@@ -594,19 +585,19 @@ class NpcStore:
             rows: list[dict[str, Any]] = []
             offset = 0
             for template_id, n in plan:
-                row = self.templates.require(template_id)
+                row = self.templates.require(template_id) if template_id else None
                 for i in range(n):
                     rows.append(
                         {
                             "template_id": template_id,
-                            "template": row["name"],
-                            "kind": template_kind(self.db, row),
+                            "template": row["name"] if row else "Animation from brief",
+                            "kind": "text" if row else "animation",
                             "angle": all_angles[(offset + i) % len(all_angles)] if all_angles else "",
                         }
                     )
                 offset += n
             # interleave formats so the preview shows the spread, like a feed would
-            by_t: dict[str, list[dict[str, Any]]] = {}
+            by_t: dict[str | None, list[dict[str, Any]]] = {}
             for r in rows:
                 by_t.setdefault(r["template_id"], []).append(r)
             mixed: list[dict[str, Any]] = []
@@ -617,7 +608,7 @@ class NpcStore:
             return {
                 "videos": mixed,
                 "count": len(mixed),
-                "templates": [{"id": t, "count": n} for t, n in plan],
+                "templates": used,
                 "themes": themes,
                 "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp),
             }
@@ -631,7 +622,7 @@ class NpcStore:
                 brief = {
                     "topic": topic,
                     "themes": themes,
-                    "kind": template_kind(self.db, self.templates.require(template_id)),
+                    "kind": "text" if template_id else "animation",
                     "angles": mine,
                 }
                 if supports_brief:
@@ -652,7 +643,7 @@ class NpcStore:
         )
         return {
             "reel_ids": queued,
-            "templates": [{"id": t, "count": n} for t, n in plan],
+            "templates": used,
             "themes": themes,
             "angles": all_angles[: min(len(all_angles), 20)],
             "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp),
@@ -901,12 +892,12 @@ def split_count(count: int, template_ids: list[str], scores: dict[str, float] | 
 
 
 def estimate(
-    db: Database, templates: TemplateStore, plan: list[tuple[str, int]], cap_gbp: float = 0.10
+    db: Database, templates: TemplateStore, plan: list[tuple[str | None, int]], cap_gbp: float = 0.10
 ) -> dict[str, float]:
     typical = 0.0
     for template_id, n in plan:
-        row = templates.get(template_id)
-        kind = template_kind(db, row) if row else "real"
+        row = templates.get(template_id) if template_id else None
+        kind = template_kind(db, row) if row else "animation"
         typical += KIND_COST_GBP.get(kind, 0.06) * n
     count = sum(n for _, n in plan)
     return {"typical_gbp": round(min(typical, count * cap_gbp), 2), "most_gbp": round(count * cap_gbp, 2)}

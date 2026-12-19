@@ -15,6 +15,8 @@ import {
   type Template,
 } from '@/lib/factory';
 
+import { sceneLabel } from '../scenes';
+
 const starter: CardDeck = {
   name: 'Small mysteries',
   direction: 'Open with an everyday mystery. Give a clue, then reveal the unexpected explanation.',
@@ -29,7 +31,7 @@ const starter: CardDeck = {
       label: 'Small mysteries',
       text: 'Why do we knock on watermelons?',
       fixed: false,
-      seconds: 2.5,
+      seconds: 3,
     },
     {
       kind: 'fact',
@@ -149,7 +151,12 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
           messages: [...chat.slice(-5).map((t) => t.request), message.trim()],
         });
         setDeck(result.deck);
-        setScene(Math.min(scene, result.deck.scenes.length - 1));
+        const changed = result.deck.scenes.findIndex((s, i) =>
+          Object.entries(s).some(
+            ([key, value]) => deck.scenes[i]?.[key as keyof CardScene] !== value,
+          ),
+        );
+        setScene(changed >= 0 ? changed : Math.min(scene, result.deck.scenes.length - 1));
         setChat([...chat, { request: message, reply: result.reply }]);
         setMessage('');
       } else if (action === 'save') {
@@ -187,7 +194,7 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
       </Link>
       <PageHeader
         title="Template builder"
-        subtitle="Describe a format, refine each scene, then reuse it with a new topic."
+        subtitle="Describe a text reel or edit it directly. Use one screen for a quote or list, or add scenes to play in order."
         actions={
           <>
             {record && (
@@ -259,7 +266,13 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
             )}
           </Card>
           <Card className="space-y-4">
-            <CardTitle hint="All scenes">Template</CardTitle>
+            <CardTitle
+              hint={
+                deck.scenes.length === 1 ? 'One screen' : `${deck.scenes.length} screens in order`
+              }
+            >
+              Template
+            </CardTitle>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Name">
                 <input
@@ -410,7 +423,7 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
         </fieldset>
         <div className="row-start-1 min-w-0 space-y-4 lg:sticky lg:top-4 lg:col-start-2">
           <Card>
-            <CardTitle hint={`${deck.scenes.length} scenes · ${duration.toFixed(1)}s`}>
+            <CardTitle hint={`${sceneLabel(deck.scenes.length)} · ${duration.toFixed(1)}s`}>
               <span className="text-signal">Live preview</span>
             </CardTitle>
             <Frame deck={deck} scene={scene} onReady={setReady} />

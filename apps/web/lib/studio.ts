@@ -174,7 +174,7 @@ export interface HookDropResult {
 export interface NpcReel {
   id: string;
   page_id: string;
-  template_id: string;
+  template_id: string | null;
   status: string;
   hook: string | null;
   cost_gbp: number;
@@ -292,7 +292,7 @@ export function describeSources(src: NpcReel['visual_sources']): string | null {
 }
 
 export interface BatchPreview {
-  videos: { template_id: string; template: string; kind: string; angle: string }[];
+  videos: { template_id: string | null; template: string; kind: string; angle: string }[];
   count: number;
   templates: { id: string; count: number }[];
   themes: string[];

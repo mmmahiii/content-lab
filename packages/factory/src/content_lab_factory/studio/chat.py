@@ -136,8 +136,8 @@ class NpcBrain:
             " invent results. If asked to make videos, fill `proposal` (count, topic, themes)"
             " and say what you'd make; the user approves it with a button. If they say something"
             " should be in every video, put it in `remember`; if they say never do something, put"
-            " it in `never`. You can make all three kinds on any topic: text formats, animation"
-            " and real-life video; leave `kind` empty for a mix unless they ask for one. When asked"
+            " it in `never`. You can make text reels from templates and animations from a brief."
+            " Real-life video is not built. Leave `kind` empty for a mix unless they ask for one. When asked"
             " what you learned, use `last_report` in your brain: what you studied, what you"
             " learned and how your next 20 videos change. End with at most one useful question."
         )
@@ -176,7 +176,7 @@ class NpcBrain:
 
     def _proposal(self, npc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         page_id = npc["page_ids"][0] if npc["page_ids"] else None
-        kind = p.get("kind") or ""  # empty: every kind (text, animation, real-life)
+        kind = p.get("kind") or ""
         themes = _merge(p.get("themes") or [], self.store.brain(npc["id"])["themes"])
         templates = self.store.templates_for(page_id, kind or None) if page_id else []
         return {
@@ -188,7 +188,7 @@ class NpcBrain:
             "themes": themes,
             "kind": kind,
             "templates": [{"id": t["id"], "name": t["name"], "kind": t["kind"]} for t in templates[:12]],
-            "kinds": sorted({t["kind"] for t in templates}),
+            "kinds": [kind] if kind else ["text", "animation"],
             "angles": suggest_angles(
                 p.get("topic") or "", p["count"], self.store.pages.niche_of(page_id) if page_id else None
             )[:6],
@@ -213,9 +213,8 @@ class NpcBrain:
                 else ""
             )
             return (
-                f"on it. {p['count']} videos about {p['topic']}{extra}. i'll spread them over"
-                f" {len(p['templates']) or 'my'} formats and different angles so no two feel the"
-                " same. tap Make them when you're happy, or change anything first.",
+                f"on it. {p['count']} videos about {p['topic']}{extra}. i'll use a different angle"
+                " for each one. tap Make them when you're happy, or change anything first.",
                 meta,
             )
         rem = re.search(r"\b(?:always|every (?:video|reel)|remember to|from now on)\b\s*(?:include|add|have|use|put|mention)?\s*(?P<t>.+)", text, re.IGNORECASE)
@@ -258,6 +257,8 @@ class NpcBrain:
             sound = f" sound: {why if isinstance(why, str) else '; '.join(why or [])}." if why else ""
             src = r.get("visual_sources")
             vis = f" visuals: {src}." if src else ""
+            if not r["template_id"]:
+                return (f"i made that animation from your brief.{vis}{sound}", meta)
             return (f"for “{r['hook'] or r['id']}” i used template {r['template_id']}.{vis}{sound}", meta)
         if re.search(r"trend|eyes|feed|viral", low):
             return (self._eyes_line(), {"by": "built-in", "link": "/eyes"})
@@ -308,7 +309,8 @@ class NpcBrain:
         new = [r for r in reels if (r["updated_at"] or "") > since]
         by_template: dict[str, Counter[str]] = defaultdict(Counter)
         for r in reels:
-            by_template[r["template_id"]][r["status"]] += 1
+            if r["template_id"]:
+                by_template[r["template_id"]][r["status"]] += 1
         results = db.all(
             f"SELECT x.template_id, r.views, r.shares, r.saves FROM results r JOIN reels x ON"
             f" x.id = r.reel_id WHERE x.page_id IN ({marks})",
@@ -316,7 +318,7 @@ class NpcBrain:
         )
         views: dict[str, list[int]] = defaultdict(list)
         for r in results:
-            if r.get("views") is not None:
+            if r["template_id"] and r.get("views") is not None:
                 views[r["template_id"]].append(int(r["views"]))
         names = {t["id"]: t["name"] for t in self.store.templates.list()}
         scores: dict[str, float] = {}

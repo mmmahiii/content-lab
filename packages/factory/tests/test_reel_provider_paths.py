@@ -65,8 +65,8 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
 
     pages = client.get("/pages").json()["pages"]
     page = next(p["id"] for p in pages if p["handle"] == "@faceless.kitchen")
-    spec = _short_template(client, factory, page, kind)
-    template = factory.templates.create(name=f"Short {kind}", spec=spec)
+    spec = _short_template(client, factory, page, "text")
+
     plan = draft_plan(spec, PlanContext())
     plan.hook = "  crispy potatoes. "
     plan.beats[0].shot.camera = "invalid"
@@ -95,7 +95,11 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
         )
 
     parse.side_effect = reply
-    data = {"page_id": page, "template_ids": [template["id"]], "count": 1, "kind": kind}
+    data = {"page_id": page, "count": 1, "kind": kind, "topic": "crispy potatoes"}
+    if kind == "text":
+        template = factory.templates.create(name="Short text", spec=spec)
+        factory.db.set_setting(f"template_kind:{template['id']}", "text")
+        data["template_ids"] = [template["id"]]
     response = client.post("/studio/batch", json=data)
     assert response.status_code == 202, response.text
     [rid] = response.json()["reel_ids"]
@@ -115,9 +119,14 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
         if request.kwargs["output_format"] in (Heard, Framings):
             assert request.kwargs["messages"][0]["content"][0]["type"] == "image"
 
-    assert reel["plan_source"] == "claude" and reel["hook"] == "crispy potatoes"
+    if kind == "animation":
+        assert reel["template_id"] is None and reel["recipe"]["template"] is None
+        assert reel["plan_source"] == "brief"
+    else:
+        assert reel["plan_source"] == "claude"
+    assert reel["hook"] == "crispy potatoes"
     beat = reel["recipe"]["beats"][0]
-    assert beat["camera"] in spec.beats[0].shot.cameras
+    assert beat["camera"] != "invalid"
     cut = beat["cuts"][0]
     assert cut["text"] == reel["hook"] and cut["framed_by"] == "claude"
     assert beat["visual_source"] == "moving_still" and "steam" in cut["life"]

@@ -13,6 +13,7 @@ import { sendJson, useFactory, type Template, type TemplateSpec } from '@/lib/fa
 
 import { Builder } from '../builder/builder';
 import { TemplateEditor } from '../editor';
+import { sceneLabel } from '../scenes';
 
 export function TemplateDetail({ id }: { id: string }) {
   const router = useRouter();
@@ -70,6 +71,7 @@ export function TemplateDetail({ id }: { id: string }) {
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             <span className="font-mono">{data.id}</span> · version {data.version}
+            <Pill>{sceneLabel(spec.beats.length)}</Pill>
             {data.status !== 'active' ? <Pill>{data.status}</Pill> : null}
           </span>
         }
