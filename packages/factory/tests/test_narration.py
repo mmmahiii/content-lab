@@ -219,3 +219,17 @@ def test_written_script_with_no_spoken_lines_stays_silent(factory, monkeypatch, 
     assert not any(b.say for b in plan.beats)
     silent = factory.line._narrate(plan, None, "REEL_x", "animation", tmp_path, "claude")
     assert silent == [None] * len(plan.beats)
+
+
+def test_voice_client_uses_the_beta_api(monkeypatch):
+    seen = {}
+
+    class Client:
+        def __init__(self, **kw):
+            seen.update(kw)
+
+    from google import genai
+
+    monkeypatch.setattr(genai, "Client", Client)
+    voice_provider.GeminiVoice("k").client  # noqa: B018 - builds the client
+    assert seen["http_options"]["api_version"] == "v1beta"

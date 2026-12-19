@@ -84,7 +84,11 @@ class GeminiVoice:
         if self._client is None:
             from google import genai
 
-            self._client = genai.Client(api_key=self._api_key)
+            # The speech models are only served on the v1beta API (v1 answers 404).
+            self._client = genai.Client(
+                api_key=self._api_key,
+                http_options={"api_version": "v1beta", "timeout": 90_000},
+            )
         return self._client
 
     def speak(self, text: str, *, voice: str = "Puck", style: str = "") -> Spoken:
