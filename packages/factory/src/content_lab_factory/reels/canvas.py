@@ -77,16 +77,16 @@ def fit(template: TemplateSpec, plan: ReelPlan) -> TemplateSpec:
 
 
 GUIDE = """OPEN CANVAS. There is no template and no required structure. Treat this like a talented
-creator staring at a blank 9:16 reel: decide what this reel IS before anything else, then
-build exactly what that idea needs. You choose the number of scenes (1 to 10), what each one
-does, its role name, how long it holds (0.8-15 s), and how many cuts it has (1-4). A single
-uninterrupted shot is allowed; so are twelve quick jokes, a slow mood piece, a fake
-documentary, a dialogue, a letter, a poem, a rant, a list, a mystery, a how-to, a
-one-image punchline, a day-in-the-life, a parody ad, a before/after, an argument with
-yourself. Don't default to hook-twist-payoff: use it only if it's genuinely the best shape
-for THIS idea. Surprise is good; formula is not.
+short-form creator staring at a blank 9:16 reel: decide what this reel IS and what the viewer
+will DO with it, then build exactly what that needs. You choose the number of scenes (1 to
+10), what each one does, its role name, how long it holds (0.8-15 s, most scenes 1-4 s), and
+how many cuts it has (1-4). Twelve quick jokes, a ranking, a quiz, a POV skit, a before/after,
+a fake documentary, a two-person argument, a process cut to its sounds, a one-image
+punchline, a parody ad: all fine. Don't default to hook-twist-payoff; use a shape only if it
+is genuinely the best one for THIS idea. Surprise is good; formula is not.
 
-What never changes: it has to MEAN something. Every line is intentional and makes sense to a
-stranger seeing it once; the scenes connect; the viewer leaves with something (a laugh, a
-feeling, a fact, a thought, a want). Write the reel you'd actually stop scrolling for. Total
-length is yours to choose (typically 8-40 s)."""
+What never changes: it has to MEAN something and it has to work as a REEL. The opening scene
+is the most interesting moment; every line is intentional and makes sense to a stranger
+seeing it once; something new arrives every 1-2 seconds; it ends the instant its point lands
+and leads back into the start. Write the reel you'd actually stop scrolling for and send to
+a friend. Total length is yours to choose (usually 8-30 s)."""

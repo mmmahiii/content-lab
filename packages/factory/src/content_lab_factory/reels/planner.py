@@ -87,6 +87,16 @@ class ReelPlan(BaseModel):
             "most surprising specific angle the brief allows, not an overview."
         ),
     )
+    reaction: str = Field(
+        default="",
+        description="Write this SECOND: what the viewer does (sends it, watches twice, saves it,"
+        " comments) and why, e.g. 'sent to the friend who always burns garlic: this is you'",
+    )
+    first_frame: str = Field(
+        default="",
+        description="What is on screen at 0 seconds with the sound off: the reel's most"
+        " interesting picture (the result, the conflict, the odd thing, mid-action)",
+    )
     payoff: str = Field(default="", description="The specific answer viewers get on screen")
     logic: list[str] = Field(
         default_factory=list,
@@ -221,11 +231,13 @@ def _free_rules(template: TemplateSpec) -> str:
     return (
         f"{template.caption.variants} caption variants,"
         f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
-        " Fill `story` before any captions: what this reel is and what the viewer is left"
-        " with. `payoff` and `logic` are optional notes (leave them empty if the form has"
-        " no ending to land or no steps)."
+        " Fill `story`, then `reaction`, then `first_frame` before any captions: what this"
+        " reel is, what the viewer does with it, and the picture that opens it. `payoff` and"
+        " `logic` are optional notes (leave them empty if the form has no ending to land or"
+        " no steps)."
         " Max 8 words on EACH cut. Put a scene's line on its first cut; later cuts may be"
-        " empty. `text` on the beat = the beat's lines joined ('' for a scene with no words)."
+        " empty, and a spoken scene may have no line at all (its words show as captions)."
+        " `text` on the beat = the beat's lines joined ('' for a scene with no words)."
         " Use [] for unsure_facts unless a claim actually in your script cannot be verified."
     )
 
@@ -409,6 +421,12 @@ def _review(
     # or shorter than the beats once failed a good reel outright (REEL_0030).
     if not plan.story.strip():
         problems.append("Say in the story what this reel is and what the viewer is left with")
+    if template.freeform and not plan.reaction.strip():
+        problems.append("Say in `reaction` who sends this to whom, or why they watch it twice")
+    if template.freeform and plan.beats and not plan.beats[0].text.strip():
+        problems.append("Put the hook line on screen in the first scene")
+    if template.freeform and not plan.first_frame.strip():
+        problems.append("Describe in `first_frame` the picture on screen at 0 seconds")
     if any(
         spec.text != "none" and not beat.text
         for beat, spec in zip(clean.beats, template.beats, strict=True)
@@ -639,6 +657,16 @@ def police(
                 findings.append(
                     Finding("voice", "blocker", f"{b['role']} “{c['text']}” — {problem}")
                 )
+        said = str(b.get("say") or "")
+        if writing.literary(said):
+            findings.append(
+                Finding(
+                    "voice",
+                    "blocker",
+                    f"{b['role']} says “{said}” — that's book narration. Say it like a"
+                    " creator talking to a friend",
+                )
+            )
     banned = [w.lower() for w in template.avoid]
     page_banned = ((ctx.page or {}).get("dna") or {}).get("off_limits") or []
     banned += [str(w).lower() for w in page_banned]

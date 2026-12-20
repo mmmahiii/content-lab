@@ -3,6 +3,7 @@ import { StickerView } from './Stickers';
 import { AnimalView } from './Animals';
 import { WordWallView } from './WordWall';
 import { CharacterView } from './Character';
+import { CaptionsView } from './Captions';
 /** The designed reel composition: renders an art director's scene document frame by frame. */
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, Sequence, useCurrentFrame, type CalculateMetadataFunction } from 'remotion';
@@ -20,7 +21,7 @@ import {
   SvgView,
   Texture,
 } from './Pieces';
-import type { DesignedReelProps, Layer, Scene, Transition } from './schema';
+import type { CaptionsLayer, DesignedReelProps, Layer, Scene, Transition } from './schema';
 import { TextLayerView } from './Text';
 import { AtmosphereView } from './Worlds';
 
@@ -243,6 +244,37 @@ function closeUp(scene: Scene, t: number): { transform: string; origin: string; 
   return { transform: `scale(${zoom}) translate(${tx}px, ${ty}px)`, origin: `${fx}px ${fy}px`, k };
 }
 
+/** The editor's cuts inside a scene: at each edit point the frame jumps to a new framing
+ * (punched in on the subject, then back out), so a long scene never sits still. */
+function punch(scene: Scene, t: number): { transform: string; origin: string } | null {
+  const cuts = scene.cuts ?? [];
+  let n = 0;
+  let since = t;
+  for (const c of cuts) {
+    if (t >= c) {
+      n += 1;
+      since = t - c;
+    }
+  }
+  if (!n) return null;
+  // Alternate: in, out, further in, out... (never the same framing twice in a row).
+  const steps = [0, 1, 0, 2];
+  const level = steps[n % steps.length]!;
+  const prev = steps[(n - 1) % steps.length]!;
+  const scaleOf = (l: number) => (l === 0 ? 1 : l === 1 ? 1.14 : 1.24);
+  // A hard cut with a two-frame settle, the way a jump cut lands.
+  const k = easeOut(clamp01(since / 0.07));
+  const scale = scaleOf(prev) + (scaleOf(level) - scaleOf(prev)) * k;
+  const who = scene.layers.find((l) => FIGURES.has(l.kind)) as { x: number; y: number; w?: number; h?: number } | undefined;
+  // Punch towards the subject's face (or the frame's middle), never far off centre, so the
+  // words up top and the captions stay in frame.
+  const fx = who ? who.x + (who.w ?? 400) / 2 : 540;
+  const fy = who ? who.y + (who.h ?? 820) * 0.3 : 900;
+  const ox = Math.min(700, Math.max(380, fx));
+  const oy = Math.min(1150, Math.max(750, fy));
+  return { transform: `scale(${scale})`, origin: `${ox}px ${oy}px` };
+}
+
 const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: number; props: DesignedReelProps; frame: number }> = ({ layer, t, seconds, index, props, frame }) => {
   switch (layer.kind) {
     case 'text':
@@ -271,6 +303,8 @@ const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: num
       return <WordWallView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
     case 'character':
       return <CharacterView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
+    case 'captions':
+      return <CaptionsView layer={layer} t={t} />;
     case 'media':
       return <MediaLayerView layer={layer} media={props.media} base={props.assetBase} t={t} sceneSeconds={seconds} index={index} />;
     default:
@@ -288,8 +322,11 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
   const seed = `s${index}`;
   // In a close-up the camera moves in on the character while the words stay put on screen.
   const words = shot ? scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !FIGURES.has(l.kind)) : [];
+  const cut = punch(scene, t);
+  const said = scene.layers.map((l, i) => [l, i] as const).filter(([l]) => l.kind === 'captions');
   return (
     <AbsoluteFill style={{ overflow: 'hidden', ...trans }}>
+      <AbsoluteFill style={{ transform: cut?.transform, transformOrigin: cut?.origin }}>
       <AbsoluteFill style={{ transform: cam, transformOrigin: shot?.origin }}>
         <BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={t} seconds={seconds} seed={seed} palette={props.direction.palette} />
         {(scene.atmosphere ?? []).map((a, i) => (
@@ -297,7 +334,7 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
         ))}
         {scene.tint ? <AbsoluteFill style={{ background: scene.tint, mixBlendMode: 'soft-light' }} /> : null}
         {scene.layers.map((layer, i) =>
-          shot && !FIGURES.has(layer.kind) ? null : (
+          (shot && !FIGURES.has(layer.kind)) || layer.kind === 'captions' ? null : (
             <LayerView key={i} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
           ),
         )}
@@ -309,7 +346,7 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
           words
             .filter(([l]) => l.kind === 'text' || l.kind === 'counter' || l.kind === 'wordwall')
             .map(([l, i]) => {
-              const box = l as { x?: number; y?: number; w?: number; max_h?: number; size?: number; color?: string; delay?: number; duration?: number; until?: number; exit?: Layer['exit'] };
+              const box = l as { x?: number; y?: number; w?: number; max_h?: number; size?: number; color?: string; delay?: number; duration?: number; until?: number; exit?: Exclude<Layer, CaptionsLayer>['exit'] };
               // The pool comes and goes with its own line, so lines not yet (or no longer)
               // on screen leave the shot clear.
               const life = lifecycle(t, seconds, box as Parameters<typeof lifecycle>[2]);
@@ -336,8 +373,14 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
               );
             })
         : null}
-      {words.map(([layer, i]) => (
-        <LayerView key={`w${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+      {words
+        .filter(([layer]) => layer.kind !== 'captions')
+        .map(([layer, i]) => (
+          <LayerView key={`w${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+        ))}
+      </AbsoluteFill>
+      {said.map(([layer, i]) => (
+        <LayerView key={`c${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
       ))}
       {scene.transition === 'flash' && index > 0 && t < 0.2 ? <AbsoluteFill style={{ background: '#fff', opacity: 1 - t / 0.2 }} /> : null}
       {scene.transition === 'dip-black' && index > 0 && t < TRANSITION_S ? <AbsoluteFill style={{ background: '#000', opacity: 1 - clamp01(t / TRANSITION_S) }} /> : null}

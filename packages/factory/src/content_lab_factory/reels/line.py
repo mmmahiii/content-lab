@@ -38,6 +38,7 @@ from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels import builder, canvas, frame_check, patterns, qa
+from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
@@ -1654,6 +1655,22 @@ class ReelLine:
             except (OSError, EOFError, ValueError) as exc:
                 self.db.log_event(reel_id, "lip_sync_failed", {"error": str(exc)[:300]})
 
+    def _spoken_captions(self, props: dict[str, Any], reel_id: str) -> None:
+        """Each narrated scene shows its spoken words as they are said (reels are watched
+        with the sound off, and a different sentence on screen read like a book)."""
+
+        voices = self._voices.get(reel_id) or []
+        palette = list((props.get("direction") or {}).get("palette") or [])
+        for scene, v in zip(props.get("scenes") or [], voices, strict=False):
+            if not v or not v.get("text"):
+                continue
+            layers = scene.setdefault("layers", [])
+            layer = spoken_captions.layer_for(
+                str(v["text"]), float(v.get("seconds") or 0), layers, palette
+            )
+            if layer is not None:
+                layers.append(layer)
+
     @staticmethod
     def _narration_record(
         voices: list[dict[str, Any] | None] | None, plan: ReelPlan
@@ -1785,9 +1802,11 @@ class ReelLine:
             for i, (p, n) in enumerate(zip(plan.beats, counts, strict=True))
         ]
         if voice and any(voice):
-            # A narrated beat lasts as long as its line takes to say, plus a breath.
+            # A narrated beat lasts as long as its line takes to say, plus a short breath
+            # (long gaps between lines made the narration feel slow and read-aloud). The
+            # last line holds a moment longer so the point lands before the loop.
             floors = [
-                max(f, math.ceil((v + (0.35 if i < last else 0.8)) / beat)) if v else f
+                max(f, math.ceil((v + (0.15 if i < last else 0.6)) / beat)) if v else f
                 for i, (f, v) in enumerate(zip(floors, voice, strict=True))
             ]
         lo, hi = template.min_seconds / beat, template.max_seconds / beat
@@ -1797,8 +1816,12 @@ class ReelLine:
         while sum(floors) > hi and any(f > n for f, n in zip(floors, counts, strict=True)):
             i = max(range(len(floors)), key=lambda k: floors[k] - counts[k])
             floors[i] -= 1
+        spoken = voice if voice and any(voice) else [0.0] * len(floors)
         beats_per = [
-            max(f, round(p.seconds / beat)) for p, f in zip(plan.beats, floors, strict=True)
+            # A spoken beat is as long as its line: holding the picture after the words end
+            # is dead air on a reel. Silent beats keep the length the writer gave them.
+            f if v else max(f, round(p.seconds / beat))
+            for p, f, v in zip(plan.beats, floors, spoken, strict=True)
         ]
         total_beats = sum(beats_per)
         while total_beats < lo:
@@ -2117,6 +2140,7 @@ class ReelLine:
                 handle=str((page or {}).get("handle") or ""),
             )
             self._lip_sync(props, reel_id)
+            self._spoken_captions(props, reel_id)
             base_sound, _ = mix.result()
             # The same mix future serves both attempts. Compare everything the browser
             # actually sees, including the bytes behind each referenced filename.

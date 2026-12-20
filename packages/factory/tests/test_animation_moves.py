@@ -132,6 +132,8 @@ def test_free_form_plan_is_not_failed_for_missing_payoff_or_reasons() -> None:
     plan.story = "a man fights his dying laptop screen and wins with a stack of books"
     plan.payoff = ""
     plan.logic = ["a", "b", "c", "d", "e"]
+    plan.reaction = "sent to the friend whose laptop is held together with tape"
+    plan.first_frame = "the laptop screen flickering, the man mid-slap"
     seen: list[dict] = []
 
     class Writer:
