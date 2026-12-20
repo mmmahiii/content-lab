@@ -203,7 +203,9 @@ function closeUp(scene: Scene, t: number): { transform: string; origin: string; 
   const fy = who.y + h * (who.kind === 'character' ? 0.24 : 0.4);
   if (!Number.isFinite(fx) || !Number.isFinite(fy)) return null;
   const p = clamp01(t / Math.max(0.1, scene.seconds));
-  const full = who.kind === 'character' ? 2.1 : 1.8;
+  // A character close-up frames head and shoulders, cutting at the chest. (At 2.1x the frame
+  // edge fell across the shins, the classic awkward crop.)
+  const full = who.kind === 'character' ? 3.0 : 1.8;
   // How far in we are (0 = wide, 1 = full close-up).
   const k = scene.camera === 'close-up' ? 1 : t < 0.35 ? 0 : easeOut(clamp01((t - 0.35) / 0.18));
   const zoom = 1 + (full - 1) * k + (scene.camera === 'close-up' ? 0.08 * p : 0);
