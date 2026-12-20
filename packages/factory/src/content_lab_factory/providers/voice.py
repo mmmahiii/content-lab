@@ -30,6 +30,12 @@ PRICES = {
 }
 AUDIO_TOKENS_PER_S = 25
 SAMPLE_RATE = 24000
+# Reels are spoken at a brisk social pace (Mahi 2026-12-20: "the speech is really slow").
+# A take slower than SLOWEST words a second is tightened towards TARGET, pitch kept.
+PACE = "brisk, energetic social-video pace, about 3 words a second, no long pauses"
+SLOWEST_WPS = 2.7
+TARGET_WPS = 3.0
+MAX_SPEEDUP = 1.35
 
 # Prebuilt voices that suit a narrator, with the feel Google describes for each.
 VOICES = {
@@ -193,6 +199,91 @@ def _audio(result: Any) -> tuple[bytes | None, str | None]:
 def _input_tokens(result: Any) -> int:
     usage = getattr(result, "usage", None)
     return int(getattr(usage, "total_input_tokens", 0) or 0)
+
+
+def paced_style(style: str) -> str:
+    """The reel's voice style with the pace every reel uses."""
+
+    style = (style or "").strip().rstrip(".")
+    return f"{style}; {PACE}" if style else PACE
+
+
+def tighten(wav: bytes, text: str, *, ffmpeg: str = "ffmpeg") -> bytes:
+    """Trim dead air at both ends and speed up a slow take (pitch unchanged).
+
+    Returns the take unchanged when it is already brisk or ffmpeg isn't there.
+    """
+
+    import subprocess
+
+    words = len(re.findall(r"[\w'’]+", text))
+    seconds = wav_seconds(wav)
+    if not words or seconds <= 0:
+        return wav
+    trim = (
+        "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05,"
+        "areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.08,"
+        "areverse"
+    )
+    # Measure the pace on the speech itself, not on leading/trailing silence.
+    try:
+        trimmed = subprocess.run(
+            [ffmpeg, "-v", "error", "-i", "pipe:0", "-af", trim, "-f", "wav", "pipe:1"],
+            input=wav,
+            capture_output=True,
+            check=True,
+            timeout=60,
+        ).stdout
+        trimmed = _plain_wav(trimmed) if trimmed[:4] == b"RIFF" else b""
+        speech = wav_seconds(trimmed) if trimmed else 0.0
+    except (OSError, subprocess.SubprocessError, wave.Error, EOFError):
+        return wav
+    if speech <= 0.3:
+        return wav
+    wps = words / speech
+    factor = 1.0 if wps >= SLOWEST_WPS else min(MAX_SPEEDUP, TARGET_WPS / wps)
+    if factor <= 1.001:
+        return trimmed
+    try:
+        out = subprocess.run(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-i",
+                "pipe:0",
+                "-af",
+                f"atempo={factor:.3f}",
+                "-ar",
+                str(SAMPLE_RATE),
+                "-ac",
+                "1",
+                "-f",
+                "wav",
+                "pipe:1",
+            ],
+            input=trimmed,
+            capture_output=True,
+            check=True,
+            timeout=60,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return trimmed
+    return _plain_wav(out) if out[:4] == b"RIFF" else trimmed
+
+
+def _plain_wav(data: bytes) -> bytes:
+    """ffmpeg writes streaming WAV headers (unknown size); rewrite as a normal file."""
+
+    import numpy as np
+
+    with wave.open(io.BytesIO(data)) as w:
+        rate, channels, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
+        frames = w.readframes(w.getnframes())
+    if width != 2:
+        return data
+    pcm = np.frombuffer(frames[: len(frames) // 2 * 2], dtype="<i2")
+    return _wav(pcm.tobytes(), rate) if channels == 1 else data
 
 
 def mouth_envelope(

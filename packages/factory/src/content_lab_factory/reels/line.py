@@ -1535,7 +1535,9 @@ class ReelLine:
             return silent
         seed = (page or {}).get("id") or reel_id
         name = self.db.get_setting(f"narrator_voice:{seed}") or voice_provider.pick_voice(seed)
-        style = plan.voice_style or "a creator telling a friend, natural and lively"
+        style = voice_provider.paced_style(
+            plan.voice_style or "a creator telling a friend, natural and lively"
+        )
         spend = self.maker.spend
 
         takes = self.config.files_dir / "voice-takes" / reel_id
@@ -1576,9 +1578,12 @@ class ReelLine:
                 subject=reel_id,
                 reservation=token,
             )
-            path.write_bytes(said.wav)
-            _keep_take(takes, key, said.wav, {"seconds": said.seconds, "model": said.model})
-            return {"path": str(path), "seconds": said.seconds, "text": text, "model": said.model}
+            # Dead air trimmed and a slow read brought up to a brisk pace (pitch kept).
+            wav = voice_provider.tighten(said.wav, text, ffmpeg=self.config.ffmpeg_bin)
+            seconds = voice_provider.wav_seconds(wav)
+            path.write_bytes(wav)
+            _keep_take(takes, key, wav, {"seconds": seconds, "model": said.model})
+            return {"path": str(path), "seconds": seconds, "text": text, "model": said.model}
 
         try:
             jobs = [self._line_pool.submit(one, i, t) for i, t in enumerate(lines)]
@@ -2064,7 +2069,9 @@ class ReelLine:
                 recent_looks=[r for r in recent_looks if r],
                 page=page,
             )
-            design, notes = art.police_design(raw, scenes, media_count=len(scenes))
+            design, notes = art.police_design(
+                raw, scenes, media_count=len(scenes), kind=kind
+            )
             record.update(
                 name=design["direction"]["name"],
                 why=design["direction"].get("why", ""),
