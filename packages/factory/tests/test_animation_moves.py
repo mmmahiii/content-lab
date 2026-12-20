@@ -118,3 +118,43 @@ def test_slow_narration_is_brought_up_to_pace() -> None:
     brisk = voice.tighten(wav, " ".join(["word"] * 13))  # already 3+ words/s
     assert 3.8 < voice.wav_seconds(brisk) < 4.2  # only the dead air goes
     assert "3 words a second" in voice.paced_style("deadpan")
+
+
+def test_free_form_plan_is_not_failed_for_missing_payoff_or_reasons() -> None:
+    """REEL_0030 failed outright: more reasons than scenes. Free-form plans need only a story."""
+
+    from content_lab_factory.reels import canvas, writing
+    from content_lab_factory.reels.planner import PlanContext, ReelPlan, draft_plan, plan_reel
+    from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+
+    free = canvas.open_canvas(canvas.blank_animation())
+    plan = draft_plan(SOFT_LUXURY_POV, PlanContext())
+    plan.story = "a man fights his dying laptop screen and wins with a stack of books"
+    plan.payoff = ""
+    plan.logic = ["a", "b", "c", "d", "e"]
+    seen: list[dict] = []
+
+    class Writer:
+        enabled = True
+        model = "claude-haiku-5-5"
+
+        def structured(self, **kw):
+            seen.append(kw)
+            if kw["output"] is ReelPlan:
+                return plan.model_copy(deep=True)
+            return writing.ScriptReview(
+                makes_sense=2,
+                hook_clear=2,
+                beats_follow=2,
+                payoff=2,
+                voice=2,
+                problem="",
+                unsure_facts=[],
+            )
+
+    got, source = plan_reel(free, PlanContext(brief={"kind": "animation"}), writer=Writer())
+    assert source == "claude" and got.review is not None and got.review.passed
+    assert len(got.logic) == len(got.beats) < 5
+    assert seen[0]["system"] is writing.FREE_RULES
+    assert "twist" not in writing.FREE_RULES and "payoff worth" not in writing.FREE_RULES
+    assert any(kw["purpose"] == "review_script" for kw in seen)  # the critic did read it
