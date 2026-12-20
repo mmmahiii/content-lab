@@ -73,7 +73,7 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     plan.beats[0].cuts[0].framing = "detail"
     outputs = {
         ReelPlan: plan,
-        Inspection: Inspection(defects=[]),
+        Inspection: Inspection(subject_shown=True, defects=[]),
         ScriptReview: ScriptReview(
             makes_sense=2,
             hook_clear=2,

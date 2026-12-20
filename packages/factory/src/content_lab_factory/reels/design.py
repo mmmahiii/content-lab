@@ -281,6 +281,8 @@ LIST_SKINS = [
     "scoreboard",
 ]
 STICKERS = [
+    "potato",
+    "apple",
     "heart",
     "star",
     "fire",
@@ -961,6 +963,8 @@ def design_prompt(
             + (" | ".join(recent_looks[:12]) or "none"),
             f"Page: {(page or {}).get('handle', '')} {json.dumps({k: dna.get(k) for k in ('niche', 'tone', 'visual_style', 'audience') if dna.get(k)}, ensure_ascii=False)}",
             (
+                f"Show {script.get('subject', '')} immediately in words or pictures. "
+                f"Recognisable visuals: {script.get('subject_visuals', [])}. "
                 f"Script: hook {json.dumps(script.get('hook', ''), ensure_ascii=False)}; "
                 f"concept: {script.get('concept', '')}"
             ),
@@ -1026,7 +1030,17 @@ def design_reel(
             if exc.reason != "reel_cap":
                 raise
     return (
-        _themed(procedural_design(scenes, kind=kind, seed=seed, reel_id=reel_id), seed),
+        _themed(
+            procedural_design(
+                scenes,
+                kind=kind,
+                seed=seed,
+                reel_id=reel_id,
+                subject=script.get("subject", ""),
+                subject_visuals=script.get("subject_visuals"),
+            ),
+            seed,
+        ),
         "built-in",
         seed,
     )
@@ -1141,8 +1155,47 @@ def _sticker_for(text: str) -> str | None:
     return None
 
 
+def _show_subject(
+    design: dict[str, Any], subject: str, visuals: list[str] | None, *, force: bool = False
+) -> None:
+    """Keep the opening legible across short scenes, transitions and camera moves."""
+    if not subject or not design["scenes"]:
+        return
+    first = design["scenes"][0]
+    words = set(re.findall(r"\w+", subject.casefold()))
+    for layer in first["layers"]:
+        if (
+            not force
+            and words
+            and layer["kind"] == "text"
+            and layer.get("delay", 0) == 0
+            and layer.get("effect", "none") == "none"
+            and layer.get("until", first["seconds"]) >= 1
+            and words <= set(re.findall(r"\w+", layer["text"].casefold()))
+        ):
+            return
+    direction = design["direction"]
+    direction["subjectLabel"] = " ".join(subject.split())
+    for phrase in [subject, *(visuals or [])]:
+        tokens = re.findall(r"\w+", phrase.casefold())
+        for sticker in STICKERS:
+            if (
+                sticker in tokens
+                or sticker + "s" in tokens
+                or (sticker == "potato" and "potatoes" in tokens)
+            ):
+                direction["subjectSticker"] = sticker
+                return
+
+
 def procedural_design(
-    scenes: list[dict[str, Any]], *, kind: str, seed: dict[str, str], reel_id: str
+    scenes: list[dict[str, Any]],
+    *,
+    kind: str,
+    seed: dict[str, str],
+    reel_id: str,
+    subject: str = "",
+    subject_visuals: list[str] | None = None,
 ) -> dict[str, Any]:
     rng = random.Random(int(hashlib.sha256(f"design|{reel_id}".encode()).hexdigest(), 16))
     if seed.get("theme"):
@@ -1386,7 +1439,7 @@ def procedural_design(
                 "camera": rng.choice(["none", "push", "drift", "pull"]),
             }
         )
-    return {
+    design = {
         "direction": {
             "name": f"{seed['movement'].split(':')[0]} / {seed['palette']}",
             "why": "procedural design from the reel's creative seed",
@@ -1396,6 +1449,9 @@ def procedural_design(
         },
         "scenes": out_scenes,
     }
+
+    _show_subject(design, subject, subject_visuals)
+    return design
 
 
 # ---- police ----------------------------------------------------------------------------
@@ -1497,12 +1553,15 @@ def police_design(
     *,
     media_count: int,
     kind: str = "text",
+    subject: str = "",
+    subject_visuals: list[str] | None = None,
+    force_subject: bool = False,
 ) -> tuple[dict[str, Any], list[str]]:
     """Repair a design so it always renders and always shows the script. Returns notes."""
 
     notes: list[str] = []
     if kind == "animation":
-        design = make_it_move(design, scenes, notes)
+        design = make_it_move(design, scenes, notes, subject=subject)
     direction = dict(design.get("direction") or {})
     palette = [c for c in (_colour(c) for c in direction.get("palette") or []) if c][:6]
     if tuple(palette) not in colour.THEMES.values():
@@ -1555,12 +1614,19 @@ def police_design(
     _loop_end(out_scenes)
     out = {"direction": direction, "scenes": out_scenes}
     colour.harmonise(out, palette, notes, _LOUD)
+    _show_subject(out, subject, subject_visuals, force=force_subject)
+    if direction.get("subjectLabel"):
+        notes.append("Added the subject to the opening")
     return out, notes
 
 
 # Words that put an animation reel in one of the drawn places.
 _PLACE_WORDS = {
     "kitchen": (
+        "potato",
+        "potatoes",
+        "apple",
+        "roast",
         "cook",
         "pasta",
         "pan",
@@ -1659,7 +1725,7 @@ def _acting(spec: dict[str, Any], index: int, total: int) -> list[dict[str, Any]
 
 
 def make_it_move(
-    design: dict[str, Any], scenes: list[dict[str, Any]], notes: list[str]
+    design: dict[str, Any], scenes: list[dict[str, Any]], notes: list[str], *, subject: str = ""
 ) -> dict[str, Any]:
     """An animation reel always moves: every scene is a drawn, animated world or place, and
     the reel's lead character (the same person throughout) acts in every scene that has no
@@ -1695,7 +1761,7 @@ def make_it_move(
         ),
         None,
     )
-    place = used or _place_for(scenes, key)
+    place = used or _place_for([*scenes, {"lines": [subject]}], key)
     changed = 0
     for i, sc in enumerate(raw):
         try:
@@ -1766,7 +1832,7 @@ def _rhythm(asked: Any, scene: dict[str, Any]) -> list[float]:
         {
             round(float(c), 2)
             for c in (asked if isinstance(asked, list) else [])[:8]
-            if isinstance(c, (int, float)) and _CUT_EDGE <= float(c) <= seconds - _CUT_EDGE
+            if isinstance(c, int | float) and _CUT_EDGE <= float(c) <= seconds - _CUT_EDGE
         }
     )
     spaced: list[float] = []
@@ -1873,7 +1939,7 @@ def _police_scene(
         tiles = [
             int(_num(m, 0, max(0, media_count - 1), 0))
             for m in (bg.get("tiles") or [])[:4]
-            if isinstance(m, (int, float))
+            if isinstance(m, int | float)
         ]
         if media_count == 0:
             bg_out = {"kind": "gradient", "colors": palette[:3]}
@@ -2287,7 +2353,7 @@ def _screen_layer(
 
     values = []
     for v in raw.get("values") or []:
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
+        if isinstance(v, int | float) and not isinstance(v, bool):
             values.append(_num(v, 0, 1e12, 0))
     if kind == "card":
         lines = [clean(v, 140) for v in raw.get("lines") or [] if str(v).strip()][:6]
@@ -2361,7 +2427,7 @@ def _layer_words(layer: dict[str, Any]) -> list[str]:
     if layer["kind"] == "counter":
         number = layer.get("to")
         shown = [layer.get("prefix", ""), layer.get("suffix", ""), layer.get("label", "")]
-        if isinstance(number, (int, float)) and float(number).is_integer():
+        if isinstance(number, int | float) and float(number).is_integer():
             shown.append(str(int(number)))
         return _words(" ".join(str(x) for x in shown))
     return []

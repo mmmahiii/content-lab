@@ -391,6 +391,7 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
 export const DesignedReel: React.FC<DesignedReelProps> = (props) => {
   useFonts(props);
   const frame = useCurrentFrame();
+  const { subjectLabel, subjectSticker } = props.direction;
   const starts = sceneStarts(props.scenes, props.fps);
   const tail = Math.round(TRANSITION_S * props.fps);
   let current = 0;
@@ -420,6 +421,23 @@ export const DesignedReel: React.FC<DesignedReelProps> = (props) => {
         scene={current}
         scenes={props.scenes.length}
       />
+      {subjectLabel && frame < 2 * props.fps && (
+        <div style={{
+          position: 'absolute', left: 80, top: 150, background: '#151515',
+          borderRadius: 24, padding: '12px 26px', color: 'white',
+          font: 'bold 52px sans-serif', paddingLeft: subjectSticker ? 112 : 26,
+        }}>
+          {subjectSticker && (
+            <StickerView
+              layer={{ kind: 'sticker', sticker: subjectSticker, x: 54, y: 42, size: 100, effect: 'none' }}
+              t={frame / props.fps} sceneSeconds={2} index={0} seed="subject"
+            />
+          )}
+          <svg width={Math.min(subjectSticker ? 710 : 790, subjectLabel.length * 32)} height={60} style={{ display: 'block' }}>
+            <text y={48} fill="white" textLength="100%" lengthAdjust="spacingAndGlyphs">{subjectLabel}</text>
+          </svg>
+        </div>
+      )}
     </AbsoluteFill>
   );
 };

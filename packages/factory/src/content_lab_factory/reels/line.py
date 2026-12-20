@@ -529,6 +529,7 @@ class ReelLine:
                                 track,
                                 candidate,
                                 audio=sound,
+                                subject=plan.subject,
                                 overlays=template.edit.overlays,
                                 grain=template.grain,
                                 ffmpeg=self.config.ffmpeg_bin,
@@ -578,6 +579,7 @@ class ReelLine:
                         self.config.ffmpeg_bin,
                         video_frames=media_info.get("video_frames"),
                         seek=retry == "checks",
+                        expect_label=not design_record.get("rendered"),
                         budget=self.maker.spend.reel_left_gbp(reel_id),
                     )
                     media_findings.extend(checks)
@@ -645,11 +647,14 @@ class ReelLine:
         folder.mkdir(parents=True, exist_ok=True)
         cuts = [builder.card_cut(deck, i, beat.text) for i, beat in enumerate(plan.beats)]
         video = folder / "reel.mp4"
-        render_reel(cuts, CaptionTrack([]), video, overlays=(), ffmpeg=self.config.ffmpeg_bin,
-                    first_frame=folder / "cover.jpg")
+        render_reel(
+            cuts, CaptionTrack([]), video, subject=plan.subject, overlays=(),
+            ffmpeg=self.config.ffmpeg_bin, first_frame=folder / "cover.jpg",
+        )
         checks, info = qa.check_media(
             video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
         )
+        checks.extend(frame_check.check_label(folder / "cover.jpg", plan.subject))
         visuals = [BeatVisual(c.image, "card") for c in cuts]
         return self._package(
             reel, row, template, plan, "builder", folder, visuals,
@@ -2127,7 +2132,8 @@ class ReelLine:
                 page=page,
             )
             design, notes = art.police_design(
-                raw, scenes, media_count=len(scenes), kind=kind
+                raw, scenes, media_count=len(scenes), kind=kind,
+                subject=plan.subject, subject_visuals=plan.subject_visuals, force_subject=bool(previous),
             )
             record.update(
                 name=design["direction"]["name"],

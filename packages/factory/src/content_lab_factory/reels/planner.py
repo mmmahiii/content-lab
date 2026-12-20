@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.json_schema import SkipJsonSchema
@@ -79,6 +79,12 @@ class PlannedBeat(BaseModel):
 
 class ReelPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    subject: str = Field(
+        min_length=1, pattern=r"\S", description="Concrete subject in a few plain words"
+    )
+    subject_visuals: list[Annotated[str, Field(pattern=r"\S")]] = Field(
+        min_length=1, description="Things viewers must see to recognise the subject"
+    )
     story: str = Field(
         default="",
         description=(
@@ -440,6 +446,10 @@ def _review(
         problems.append("Name the primary work for each fact")
     if problems:
         return writing.rejection(". ".join(problems)), any(f.check == "voice" for f in findings)
+    if not writing.has_subject_cue(clean):
+        return writing.rejection(
+            f"subject not shown: show {clean.subject} in the first two seconds"
+        ), False
     submission = writing.review_prompt(clean, template, ctx)
     review = writer.structured(
         purpose="review_script",
@@ -452,6 +462,8 @@ def _review(
         effort="low",
         estimate_input_tokens=max(4000, len(submission.encode()) // 2 + 1500),
     )
+    if review.clear_subject == 0 and not review.problem.strip():
+        review.problem = f"Show {plan.subject} within two seconds and make the point clear on mute."
     return review, review.voice == 0
 
 

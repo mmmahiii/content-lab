@@ -10,6 +10,21 @@ const col = (c: string[], i: number, d: string) => c[i] ?? d;
 const INK = '#1b1b1b';
 
 const STICKERS: Record<string, Draw> = {
+  potato: () => (
+    <g transform="rotate(-25 100 100)">
+      <path d="M15 101 Q13 48 75 45 C120 42 181 26 186 96 Q190 155 126 157 C61 165 19 155 15 101Z" fill="#e9ad52" stroke={INK} strokeWidth={8} />
+      <path d="M40 87 Q48 65 77 66" stroke="#ffdc91" strokeWidth={12} strokeLinecap="round" fill="none" />
+      {[[61, 116], [104, 78], [135, 126], [156, 83]].map(([x, y]) => <circle key={x} cx={x} cy={y} r={6} fill="#975224" />)}
+    </g>
+  ),
+  apple: () => (
+    <g stroke={INK} strokeWidth={8}>
+      <path d="M100 69 Q98 30 80 14" fill="none" />
+      <path d="M100 49 Q108 7 159 18 Q145 56 100 49Z" fill="#83bd56" />
+      <path d="M100 65 C16 20 5 139 66 179 Q77 185 100 177 Q123 185 134 179 C195 139 184 20 100 65Z" fill="#ee5041" />
+      <path d="M55 109 Q55 90 70 85" stroke="white" strokeLinecap="round" fill="none" />
+    </g>
+  ),
   heart: (c, t) => {
     const s = 1 + 0.08 * Math.max(0, Math.sin(t * 7)) ** 8;
     return (

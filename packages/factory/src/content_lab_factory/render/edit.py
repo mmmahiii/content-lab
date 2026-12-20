@@ -20,7 +20,7 @@ from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
-from content_lab_factory.render.captions import CaptionTrack
+from content_lab_factory.render.captions import CaptionTrack, font
 from content_lab_factory.render.grade import apply_grade, blend_grain, grain_frames
 from content_lab_factory.render.motion import ClipReader, StillMotion
 from content_lab_factory.render.text import HEIGHT, WIDTH
@@ -217,6 +217,20 @@ def render_threads() -> int:
     return max(1, wanted or min(4, os.cpu_count() or 1))
 
 
+SUBJECT_POSITION = (80, 150)
+
+
+def subject_label(subject: str) -> Image.Image:
+    text = " ".join(subject.split())
+    size = min(52, int(52 * 800 / max(1, font("bold", 52).getlength(text))))
+    face = font("bold", max(1, size))
+    label = Image.new("RGBA", (int(face.getlength(text)) + 52, 84))
+    draw = ImageDraw.Draw(label)
+    draw.rounded_rectangle((0, 0, label.width - 1, 83), radius=24, fill="#151515")
+    draw.text((26, 41), text, font=face, anchor="lm", fill="white")
+    return label
+
+
 def render_reel(
     cuts: Sequence[Cut],
     captions: CaptionTrack,
@@ -227,6 +241,7 @@ def render_reel(
     grain: float = 0.0,
     ffmpeg: str = "ffmpeg",
     first_frame: Path | None = None,
+    subject: str = "",
     plate: bool = False,
 ) -> Path:
     """Draw and encode the cuts. ``plate`` marks silent footage that the designed renderer
@@ -323,6 +338,8 @@ def render_reel(
     previous: Image.Image | None = None
     written = 0
 
+    label = subject_label(subject) if subject else None
+
     def finish() -> None:
         nonlocal previous, written
         job, tg, last = pending.popleft()
@@ -333,6 +350,9 @@ def render_reel(
             frame = rgba.convert("RGB")
         if last:
             previous = frame
+        if label is not None and written < 2 * FPS:
+            frame = frame.copy()
+            frame.paste(label, SUBJECT_POSITION, label)
         if written == 0 and first_frame is not None:
             frame.save(first_frame)
         proc.stdin.write(frame.tobytes())
