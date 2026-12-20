@@ -7,6 +7,8 @@ callers then check it with deterministic rules before anything is trusted.
 from __future__ import annotations
 
 import base64
+import functools
+import json
 import mimetypes
 from collections.abc import Sequence
 from pathlib import Path
@@ -21,6 +23,12 @@ T = TypeVar("T", bound=BaseModel)
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # Models that accept server-side refusal fallbacks (Haiku 5.5 does not).
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"}
+# Structured outputs compile the schema into a grammar and refuse a request ("Schema is too
+# complex for compilation") past 24 optional fields or 16 unions. Bigger answers, such as a
+# reel's design, go through a forced tool call instead and are checked here with Pydantic.
+MAX_OPTIONAL = 24
+MAX_UNIONS = 16
+ANSWER_TOOL = "answer"
 
 
 class WriterUnavailable(RuntimeError):
@@ -111,23 +119,37 @@ class ClaudeWriter:
         content.append({"type": "text", "text": prompt})
         import anthropic
 
+        common: dict[str, Any] = {
+            "model": model,
+            "max_tokens": max_tokens,
+            # The instructions are the same for every reel, so they are cached for five
+            # minutes: later calls in a batch read them at a tenth of the input price
+            # (a model's answer is the same with or without the cache).
+            "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            "messages": [{"role": "user", "content": content}],
+            "output_config": {"effort": effort},
+            **(
+                {"betas": [FALLBACK_BETA], "fallbacks": "default"}
+                if model in FALLBACK_MODELS
+                else {}
+            ),
+        }
+        by_tool = too_complex(output)
         try:
-            response = self.client.beta.messages.parse(
-                model=model,
-                max_tokens=max_tokens,
-                # The instructions are the same for every reel, so they are cached for five
-                # minutes: later calls in a batch read them at a tenth of the input price
-                # (a model's answer is the same with or without the cache).
-                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                messages=[{"role": "user", "content": content}],
-                output_format=output,
-                output_config={"effort": effort},
-                **(
-                    {"betas": [FALLBACK_BETA], "fallbacks": "default"}
-                    if model in FALLBACK_MODELS
-                    else {}
-                ),
-            )
+            if by_tool:
+                response = self.client.beta.messages.create(
+                    **common,
+                    tools=[
+                        {
+                            "name": ANSWER_TOOL,
+                            "description": "Give the whole answer in this one call.",
+                            "input_schema": output.model_json_schema(),
+                        }
+                    ],
+                    tool_choice={"type": "tool", "name": ANSWER_TOOL},
+                )
+            else:
+                response = self.client.beta.messages.parse(**common, output_format=output)
         except ValidationError:
             # The SDK can fail parsing a truncated response before returning usage.
             # It still ran the model. Keep the reserved amount against the reel.
@@ -174,10 +196,112 @@ class ClaudeWriter:
         )
         if getattr(response, "stop_reason", None) == "refusal":
             raise WriterUnavailable("Claude declined this request")
-        parsed = getattr(response, "parsed_output", None)
+        parsed = (
+            _tool_answer(response, output) if by_tool else getattr(response, "parsed_output", None)
+        )
         if parsed is None:
             raise WriterUnavailable("Claude returned no usable answer")
         return parsed  # type: ignore[no-any-return]
+
+
+@functools.cache
+def too_complex(output: type[BaseModel]) -> bool:
+    """True when structured outputs would refuse this schema as too complex to compile."""
+
+    optional = unions = 0
+
+    def walk(node: Any) -> None:
+        nonlocal optional, unions
+        if isinstance(node, dict):
+            props = node.get("properties")
+            if isinstance(props, dict):
+                required = set(node.get("required") or ())
+                optional += sum(1 for key in props if key not in required)
+            if "anyOf" in node or "oneOf" in node:
+                unions += 1
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(output.model_json_schema())
+    return optional > MAX_OPTIONAL or unions > MAX_UNIONS
+
+
+def _tool_answer(response: Any, output: type[T]) -> T | None:
+    """The forced tool call's input as the output model, keeping every part that is valid."""
+
+    for block in getattr(response, "content", None) or ():
+        if (
+            getattr(block, "type", None) == "tool_use"
+            and getattr(block, "name", None) == ANSWER_TOOL
+        ):
+            data = getattr(block, "input", None)
+            if isinstance(data, str):
+                try:
+                    data = json.loads(data)
+                except ValueError:
+                    return None
+            return salvage(output, data) if isinstance(data, dict) else None
+    return None
+
+
+def salvage(output: type[T], data: dict[str, Any], *, rounds: int = 40) -> T | None:
+    """Validate, dropping each invalid piece (or the item that holds a missing field).
+
+    A non-strict tool call follows the schema closely but not exactly. One wrong camera
+    name should cost that one value, not the whole design: the police repairs the rest.
+    """
+
+    data = json.loads(json.dumps(data))
+    for _ in range(rounds):
+        try:
+            return output.model_validate(data)
+        except ValidationError as exc:
+            errors = exc.errors()
+        changed = False
+        for err in errors:
+            loc = list(err.get("loc") or ())
+            if err.get("type") == "missing":
+                loc = loc[:-1]
+            changed = _drop(data, _resolved(data, loc)) or changed
+            if changed:
+                break  # locations shift once a list item goes; re-validate first
+        if not changed:
+            return None
+    return None
+
+
+def _resolved(data: Any, loc: list[Any]) -> list[Any]:
+    """The longest prefix of a Pydantic error location that names real data."""
+
+    path: list[Any] = []
+    node = data
+    for part in loc:
+        in_dict = isinstance(node, dict) and part in node
+        in_list = isinstance(node, list) and isinstance(part, int) and 0 <= part < len(node)
+        if not (in_dict or in_list):
+            continue  # union branch names and model names in the location
+        node = node[part]
+        path.append(part)
+    return path
+
+
+def _drop(data: Any, path: list[Any]) -> bool:
+    if not path:
+        return False
+    parent = data
+    for part in path[:-1]:
+        parent = parent[part]
+    last = path[-1]
+    if isinstance(parent, dict) and last in parent:
+        del parent[last]
+        return True
+    if isinstance(parent, list) and isinstance(last, int) and last < len(parent):
+        parent.pop(last)
+        return True
+    return False
 
 
 def _image_block(path: Path) -> dict[str, Any]:
