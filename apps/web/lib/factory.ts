@@ -258,7 +258,13 @@ export interface CardScene {
   text: string;
   fixed: boolean;
   seconds: number;
+  /** Still pictures only: what this scene's picture shows. */
+  picture?: string;
 }
+
+/** "cards": words on coloured paper, silent. "pictures": a still picture per scene, words
+ * on top and a narrator. */
+export type DeckStyle = 'cards' | 'pictures';
 
 export interface CardDeck {
   name: string;
@@ -268,6 +274,12 @@ export interface CardDeck {
   ink: string;
   accent: string;
   scenes: CardScene[];
+  style?: DeckStyle;
+  /** Still pictures only: how every picture looks. */
+  look?: string;
+  /** Still pictures only: how the words look and where they sit. */
+  words?: 'tiktok' | 'serif' | 'sans' | 'boxed';
+  place?: 'upper' | 'center' | 'lower';
 }
 
 export interface TemplateSpec {
@@ -316,7 +328,15 @@ export interface Template {
 }
 
 export type ReelStatus =
-  'queued' | 'planning' | 'rendering' | 'ready' | 'needs_look' | 'failed' | 'approved' | 'killed' | 'posted';
+  | 'queued'
+  | 'planning'
+  | 'rendering'
+  | 'ready'
+  | 'needs_look'
+  | 'failed'
+  | 'approved'
+  | 'killed'
+  | 'posted';
 
 export interface ReelSummary {
   id: string;

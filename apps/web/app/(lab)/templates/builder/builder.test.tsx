@@ -73,3 +73,31 @@ it('updates the scene label while editing and previews the remaining screen', as
     expect.objectContaining({ body: expect.stringContaining('"layout":"split"') }),
   );
 });
+
+it('switches to still pictures and sends the picture settings to the live preview', async () => {
+  const fetch = vi.fn(async () => Response.json({ image: 'data:image/png;base64,AAA' }));
+  vi.stubGlobal('fetch', fetch);
+  render(<Builder />);
+  expect(screen.getByLabelText('Layout')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Still pictures/ }));
+  expect(screen.queryByLabelText('Layout')).toBeNull();
+  expect(screen.queryByLabelText('Font')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Picture shows'), {
+    target: { value: 'a watermelon on a market stall' },
+  });
+  fireEvent.change(screen.getByLabelText('Words position'), { target: { value: 'upper' } });
+  await screen.findByAltText('Rendered frame for scene 1');
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/factory/builder/preview?scene=0',
+      expect.objectContaining({
+        body: expect.stringMatching(
+          /"picture":"a watermelon on a market stall".*"style":"pictures".*"place":"upper"/,
+        ),
+      }),
+    ),
+  );
+  expect(screen.getByRole('button', { name: /Still pictures/ }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
+});

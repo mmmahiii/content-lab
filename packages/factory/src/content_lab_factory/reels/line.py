@@ -370,7 +370,7 @@ class ReelLine:
             page = self.db.one("SELECT * FROM pages WHERE id = ?", (world,)) or page
 
         self._set(reel_id, status="planning", error=None)
-        if template and template.cards:
+        if template and template.cards and template.cards.style == "cards":
             return self._make_cards(reel, template_row, template, page)
         if self.db.get_setting("designed_reels") is not False:
             self._bundle.start()
@@ -397,6 +397,9 @@ class ReelLine:
                     source = "brief"  # written from the brief alone, no saved format
             template = canvas.fit(template, plan)
             plan, findings = police(plan, template, ctx)
+            if template.cards is not None:
+                # A still-pictures template: its fixed words stay word for word.
+                plan = builder.keep_fixed(template.cards, plan)
             if not retrying:
                 reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
             self._set(reel_id, plan=plan.model_dump() | {"source": source}, recipe=reel["recipe"])
@@ -2007,6 +2010,9 @@ class ReelLine:
 
         if self.db.get_setting("designed_reels") is False:
             return {"rendered": False, "why": "designed reels are switched off"}
+        if template.cards is not None and template.cards.style == "pictures":
+            # Still pictures are the point: each picture with its words, never redesigned.
+            return {"rendered": False, "why": "still-pictures template"}
         from content_lab_factory.render import designed as designed_render
 
         if not designed_render.available():
