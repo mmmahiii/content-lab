@@ -6,6 +6,7 @@ import json
 import math
 import struct
 import wave
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -233,3 +234,50 @@ def test_voice_client_uses_the_beta_api(monkeypatch):
     monkeypatch.setattr(genai, "Client", Client)
     voice_provider.GeminiVoice("k").client  # noqa: B018 - builds the client
     assert seen["http_options"]["api_version"] == "v1beta"
+
+
+def test_retry_reuses_the_paid_narration_takes(factory, monkeypatch, tmp_path):
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+
+    client = FakeClient(seconds=1.5)
+    speaker = voice_provider.GeminiVoice("k", client=client)
+    monkeypatch.setattr(voice_provider, "build_voice", lambda config: speaker)
+    plan = draft_plan(FAST, PlanContext())
+    for i, beat in enumerate(plan.beats):
+        beat.say = f"line number {i}"
+    for name in "abcd":
+        (tmp_path / name).mkdir()
+    first = factory.line._narrate(plan, None, "REEL_r", "animation", tmp_path / "a", "claude")
+    paid = len(client.calls)
+    assert paid == len(plan.beats)
+    # The same reel tries again (pictures were busy): same lines, voice and style, no new calls.
+    again = factory.line._narrate(plan, None, "REEL_r", "animation", tmp_path / "b", "claude")
+    assert len(client.calls) == paid
+    for a, b in zip(first, again, strict=True):
+        assert a["seconds"] == b["seconds"] and a["model"] == b["model"]
+        assert Path(a["path"]).read_bytes() == Path(b["path"]).read_bytes()
+        assert b["path"].startswith(str(tmp_path / "b"))
+    # A changed line, or another reel, is recorded fresh.
+    plan.beats[0].say = "a new first line"
+    factory.line._narrate(plan, None, "REEL_r", "animation", tmp_path / "c", "claude")
+    assert len(client.calls) == paid + 1
+    factory.line._narrate(plan, None, "REEL_other", "animation", tmp_path / "d", "claude")
+    assert len(client.calls) == paid + 1 + len(plan.beats)
+
+
+def test_takes_are_reused_after_a_model_fallback(factory, monkeypatch, tmp_path):
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+
+    client = FakeClient(seconds=1.0, fail_models=(voice_provider.MODELS[0],))
+    monkeypatch.setattr(
+        voice_provider, "build_voice", lambda config: voice_provider.GeminiVoice("k", client=client)
+    )
+    plan = draft_plan(FAST, PlanContext())
+    for i, beat in enumerate(plan.beats):
+        beat.say = f"line number {i}"
+    for name in "ab":
+        (tmp_path / name).mkdir()
+    factory.line._narrate(plan, None, "REEL_f", "animation", tmp_path / "a", "claude")
+    paid = len(client.calls)
+    factory.line._narrate(plan, None, "REEL_f", "animation", tmp_path / "b", "claude")
+    assert len(client.calls) == paid

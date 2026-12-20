@@ -81,7 +81,13 @@ def render_plates(
             plate[0] = replace(plate[0], transition="cut")
             plate[-1] = replace(plate[-1], duration=plate[-1].duration + TAIL)
             render_reel(
-                plate, CaptionTrack([]), folder / name, overlays=(), grain=0.0, ffmpeg=ffmpeg
+                plate,
+                CaptionTrack([]),
+                folder / name,
+                overlays=(),
+                grain=0.0,
+                ffmpeg=ffmpeg,
+                plate=True,
             )
         media.append({"src": name, "type": "video"})
     return media

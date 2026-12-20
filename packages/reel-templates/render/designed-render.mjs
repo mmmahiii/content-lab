@@ -87,6 +87,16 @@ function sourceHash() {
   return h.digest('hex').slice(0, 16);
 }
 
+// Browser tabs drawing frames at once. Every tab draws the same frames it would alone, so
+// more tabs only change the speed. Measured on 4 cores: 2 tabs 48 s, 3 tabs 42 s, 4 tabs 40 s
+// for the same 19-second reel. Keep a core spare for the other reel's footage and checks.
+function tabs() {
+  const wanted = Number(process.env.CONTENT_LAB_BROWSER_TABS);
+  if (Number.isInteger(wanted) && wanted > 0) return wanted;
+  const cores = availableParallelism();
+  return cores <= 2 ? 1 : Math.min(8, Math.max(2, Math.round(cores * 0.75)));
+}
+
 async function main() {
   const prepareOnly = process.argv[2] === '--prepare';
   const job = prepareOnly ? {} : JSON.parse(readFileSync(process.argv[2], 'utf8'));
@@ -142,7 +152,7 @@ async function main() {
       outputLocation: job.out,
       inputProps,
       browserExecutable: browser,
-      concurrency: job.concurrency ?? Math.min(4, Math.ceil(availableParallelism() / 2)),
+      concurrency: job.concurrency ?? tabs(),
       offthreadVideoCacheSizeInBytes: 512 * 1024 * 1024,
       crf: 18,
       x264Preset: 'fast',
