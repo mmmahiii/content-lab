@@ -1539,6 +1539,8 @@ class ReelLine:
         spend = self.maker.spend
 
         takes = self.config.files_dir / "voice-takes" / reel_id
+        # The configured models, before any beat drops one it can't use mid-reel.
+        models = list(speaker.models)
 
         def one(i: int, text: str) -> dict[str, Any] | None:
             if not text:
@@ -1547,7 +1549,7 @@ class ReelLine:
             # A retry of this reel (pictures busy, a restart) says the same line in the same
             # voice and style: reuse the take already paid for instead of buying it again.
             key = hashlib.sha256(
-                json.dumps([list(speaker.models), name, style, text]).encode()
+                json.dumps([models, name, style, text]).encode()
             ).hexdigest()[:32]
             kept = _kept_take(takes, key)
             if kept is not None:

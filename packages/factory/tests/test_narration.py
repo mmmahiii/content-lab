@@ -263,3 +263,21 @@ def test_retry_reuses_the_paid_narration_takes(factory, monkeypatch, tmp_path):
     assert len(client.calls) == paid + 1
     factory.line._narrate(plan, None, "REEL_other", "animation", tmp_path / "d", "claude")
     assert len(client.calls) == paid + 1 + len(plan.beats)
+
+
+def test_takes_are_reused_after_a_model_fallback(factory, monkeypatch, tmp_path):
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+
+    client = FakeClient(seconds=1.0, fail_models=(voice_provider.MODELS[0],))
+    monkeypatch.setattr(
+        voice_provider, "build_voice", lambda config: voice_provider.GeminiVoice("k", client=client)
+    )
+    plan = draft_plan(FAST, PlanContext())
+    for i, beat in enumerate(plan.beats):
+        beat.say = f"line number {i}"
+    for name in "ab":
+        (tmp_path / name).mkdir()
+    factory.line._narrate(plan, None, "REEL_f", "animation", tmp_path / "a", "claude")
+    paid = len(client.calls)
+    factory.line._narrate(plan, None, "REEL_f", "animation", tmp_path / "b", "claude")
+    assert len(client.calls) == paid
