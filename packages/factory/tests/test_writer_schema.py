@@ -84,5 +84,24 @@ def test_design_uses_a_tool_call_not_structured_outputs(factory) -> None:
     assert source == "claude" and design["scenes"]
     client.beta.messages.parse.assert_not_called()
     kw = client.beta.messages.create.call_args.kwargs
-    assert kw["tool_choice"] == {"type": "tool", "name": ANSWER_TOOL}
+    # Forced tool choice is a 400 on Sonnet 5.5, Opus 5.5 and Fable: never send it.
+    assert kw["tool_choice"] == {"type": "auto"}
+    assert ANSWER_TOOL in kw["system"]
     assert "output_format" not in kw and kw["tools"][0]["input_schema"]["properties"]
+
+
+def test_answer_written_as_text_is_still_used(factory) -> None:
+    import json
+
+    client = Mock()
+    client.beta.messages.create.return_value = SimpleNamespace(
+        content=[SimpleNamespace(type="text", text="Here it is:\n" + json.dumps(_design()))],
+        usage=SimpleNamespace(input_tokens=5000, output_tokens=3000),
+        model="claude-sonnet-5-5",
+        stop_reason="end_turn",
+    )
+    writer = ClaudeWriter(
+        spend=factory.spend, model="claude-sonnet-5-5", enabled=True, client=client
+    )
+    got = writer.structured(purpose="design_reel", system="s", prompt="p", output=ReelDesign)
+    assert got.scenes

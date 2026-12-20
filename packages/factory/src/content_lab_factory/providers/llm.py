@@ -25,10 +25,16 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"}
 # Structured outputs compile the schema into a grammar and refuse a request ("Schema is too
 # complex for compilation") past 24 optional fields or 16 unions. Bigger answers, such as a
-# reel's design, go through a forced tool call instead and are checked here with Pydantic.
+# reel's design, go through a tool call instead and are checked here with Pydantic. The call
+# can't be forced: Sonnet 5.5, Opus 5.5 and Fable answer tool_choice "tool"/"any" with a 400,
+# so tool_choice stays "auto" and the system prompt says to answer only through the tool.
 MAX_OPTIONAL = 24
 MAX_UNIONS = 16
 ANSWER_TOOL = "answer"
+ANSWER_RULE = (
+    f"\n\nGive your whole answer in one call to the `{ANSWER_TOOL}` tool, with no other text. "
+    "Never answer in plain text."
+)
 
 
 class WriterUnavailable(RuntimeError):
@@ -138,7 +144,7 @@ class ClaudeWriter:
         try:
             if by_tool:
                 response = self.client.beta.messages.create(
-                    **common,
+                    **{**common, "system": system + ANSWER_RULE},
                     tools=[
                         {
                             "name": ANSWER_TOOL,
@@ -146,7 +152,7 @@ class ClaudeWriter:
                             "input_schema": output.model_json_schema(),
                         }
                     ],
-                    tool_choice={"type": "tool", "name": ANSWER_TOOL},
+                    tool_choice={"type": "auto"},
                 )
             else:
                 response = self.client.beta.messages.parse(**common, output_format=output)
@@ -230,7 +236,7 @@ def too_complex(output: type[BaseModel]) -> bool:
 
 
 def _tool_answer(response: Any, output: type[T]) -> T | None:
-    """The forced tool call's input as the output model, keeping every part that is valid."""
+    """The answer tool's input (or JSON text) as the output model, keeping every valid part."""
 
     for block in getattr(response, "content", None) or ():
         if (
@@ -244,7 +250,22 @@ def _tool_answer(response: Any, output: type[T]) -> T | None:
                 except ValueError:
                     return None
             return salvage(output, data) if isinstance(data, dict) else None
-    return None
+    # Without a forced call the model may still write the answer as JSON text.
+    text = "".join(
+        str(getattr(b, "text", ""))
+        for b in getattr(response, "content", None) or ()
+        if getattr(b, "type", None) == "text"
+    )
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        data = json.loads(text[start : end + 1])
+    except ValueError:
+        return None
+    if isinstance(data, dict) and isinstance(data.get("input"), dict) and len(data) <= 2:
+        data = data["input"]  # {"name": "answer", "input": {...}} written out as text
+    return salvage(output, data) if isinstance(data, dict) else None
 
 
 def salvage(output: type[T], data: dict[str, Any], *, rounds: int = 40) -> T | None:

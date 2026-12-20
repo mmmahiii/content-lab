@@ -129,13 +129,14 @@ def test_claude_writer_records_spend(factory, config):
         def create(self, **kwargs):
             # A template is too big for structured outputs: it comes back as a tool call.
             assert "output_format" not in kwargs
+            assert kwargs["tool_choice"] == {"type": "auto"}
             assert kwargs["tools"][0]["input_schema"] == TS.model_json_schema()
             assert kwargs["fallbacks"] == "default"
             return SimpleNamespace(
                 content=[
                     SimpleNamespace(
                         type="tool_use",
-                        name=kwargs["tool_choice"]["name"],
+                        name=kwargs["tools"][0]["name"],
                         input=SOFT_LUXURY_POV.model_dump(mode="json"),
                     )
                 ],
