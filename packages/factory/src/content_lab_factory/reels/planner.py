@@ -221,8 +221,9 @@ def _free_rules(template: TemplateSpec) -> str:
     return (
         f"{template.caption.variants} caption variants,"
         f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
-        " Fill `story`, `payoff` and `logic` (one reason per scene) before any captions;"
-        " `payoff` is what the viewer is left with, whatever the shape."
+        " Fill `story` before any captions: what this reel is and what the viewer is left"
+        " with. `payoff` and `logic` are optional notes (leave them empty if the form has"
+        " no ending to land or no steps)."
         " Max 8 words on EACH cut. Put a scene's line on its first cut; later cuts may be"
         " empty. `text` on the beat = the beat's lines joined ('' for a scene with no words)."
         " Use [] for unsure_facts unless a claim actually in your script cannot be verified."
@@ -349,7 +350,7 @@ def plan_reel(
             )
             plan = writer.structured(
                 purpose="rewrite_script" if attempt else "plan_reel",
-                system=SYSTEM,
+                system=writing.FREE_RULES if template.freeform else SYSTEM,
                 prompt=prompt,
                 output=ReelPlan,
                 subject=subject,
@@ -359,6 +360,7 @@ def plan_reel(
                 estimate_input_tokens=max(8000, len(prompt.encode()) // 2 + 2500),
             )
             plan.review = None
+            plan.logic = _logic_for(plan)
             shaped = canvas.fit(template, plan)
             plan = _merge_extra_beats(plan, shaped)
             if len(plan.beats) != len(shaped.beats):
@@ -401,13 +403,12 @@ def _review(
     # so the caller's normal police pass still reports every repair and warning.
     clean, findings = police(plan, template, ctx)
     problems = [f.message for f in findings if f.severity == "blocker"]
-    if (
-        not plan.story.strip()
-        or not plan.payoff.strip()
-        or len(plan.logic) != len(plan.beats)
-        or not all(reason.strip() for reason in plan.logic)
-    ):
-        problems.append("Supply a story, a concrete payoff and a reason per beat")
+    # Meaning first, any form: the script must say what it IS. A payoff and a reason per
+    # beat belong to one shape (hook, build, payoff) and are not required: a free-form reel
+    # (a mood piece, a poem, a single joke) may have neither, and a reason list one longer
+    # or shorter than the beats once failed a good reel outright (REEL_0030).
+    if not plan.story.strip():
+        problems.append("Say in the story what this reel is and what the viewer is left with")
     if any(
         spec.text != "none" and not beat.text
         for beat, spec in zip(clean.beats, template.beats, strict=True)
@@ -513,6 +514,19 @@ def _merge_extra_beats(plan: ReelPlan, template: TemplateSpec) -> ReelPlan:
     if len(logic) == len(plan.beats):
         logic = [*logic[: count - 1], " ".join(logic[count - 1 :])]
     return plan.model_copy(update={"beats": [*plan.beats[: count - 1], closing], "logic": logic})
+
+
+def _logic_for(plan: ReelPlan) -> list[str]:
+    """One reason per beat when the writer gave reasons: extras join the last, gaps stay
+    blank. Reasons are notes for the critic, never a rule a script can fail."""
+
+    logic = [str(r).strip() for r in plan.logic]
+    n = len(plan.beats)
+    if not logic or not n:
+        return logic
+    if len(logic) > n:
+        logic = [*logic[: n - 1], " ".join(r for r in logic[n - 1 :] if r)]
+    return logic + [""] * (n - len(logic))
 
 
 def _fit_cut_text(cuts: list[PlannedCut], limit: int) -> list[PlannedCut]:
