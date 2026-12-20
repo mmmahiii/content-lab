@@ -127,3 +127,37 @@ def test_picture_reel_is_made_with_pictures_and_keeps_fixed_words(client, deck, 
     # Pictures, not typography: each scene has its own picture.
     assert "stand_in" in {f["check"] for f in reel["qa"]["findings"]}
     assert recipe["models"].get("images") != "local typography"
+
+
+def test_direction_reaches_the_script_writer(deck):
+    from content_lab_factory.reels.planner import PlanContext, plan_prompt
+
+    deck.direction = "Always end on a question about grandparents."
+    prompt = plan_prompt(builder.template(deck), PlanContext(seed="REEL_0001"))
+    assert "Always end on a question about grandparents." in prompt
+
+
+def test_fixed_words_are_always_spoken(deck):
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+
+    plan = draft_plan(builder.template(deck), PlanContext(seed="REEL_0001"))
+    for beat in plan.beats:
+        beat.say = "" if beat is plan.beats[2] else "something else"
+    plan = builder.keep_fixed(deck, plan)
+    assert plan.beats[2].say == plan.beats[2].text == "Follow for more"
+
+
+def test_still_pictures_never_use_video_or_music(factory, deck, monkeypatch):
+    from content_lab_factory.reels import line as line_module
+
+    spec = builder.template(deck)
+    assert line_module._still_pictures(spec)
+    calls = []
+    monkeypatch.setattr(factory.line, "_clip_visual", lambda *a, **k: calls.append("clip"))
+    monkeypatch.setattr(factory.line, "_animate", lambda *a, **k: calls.append("animate"))
+    monkeypatch.setattr(factory.line, "_music", lambda *a, **k: calls.append("music"))
+    row = factory.templates.create(name=deck.name, spec=spec, source="builder")
+    [rid] = factory.line.queue(template_id=row["id"], brief={"kind": "text"}, run=False)
+    reel = factory.line.make(rid)
+    assert reel["status"] == "ready", reel["error"]
+    assert calls == []

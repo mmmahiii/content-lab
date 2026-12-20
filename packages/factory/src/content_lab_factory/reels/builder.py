@@ -159,8 +159,7 @@ def keep_fixed(deck: CardDeck, plan: ReelPlan) -> ReelPlan:
     for scene, beat in zip(deck.scenes, plan.beats, strict=False):
         if scene.fixed:
             beat.text = scene.text
-            if beat.say.strip():
-                beat.say = scene.text
+            beat.say = scene.text
             for cut in beat.cuts[:1]:
                 cut.text = scene.text
             for cut in beat.cuts[1:]:
