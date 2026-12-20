@@ -235,6 +235,20 @@ class StillMotion:
             (w * 3, h * 3), Image.Resampling.BICUBIC
         )
 
+    def prime(self) -> None:
+        """Build every lazily made part now, in the order :meth:`apply` would make them.
+
+        The random phase and star positions come from one generator, so they must be drawn
+        in the same order whatever thread draws the first frame. Call before sharing this
+        object between threads; frames are then identical to drawing them one by one.
+        """
+        if "parallax" in self.effects or "breathe" in self.effects:
+            self._fields()
+        if "sweep" in self.effects:
+            self._make_band()
+        if "sparkle" in self.effects:
+            self._make_stars()
+
     def apply(self, frame: Image.Image, t: float) -> Image.Image:
         if "parallax" in self.effects or "breathe" in self.effects:
             frame = self._warp(frame, t)
@@ -302,12 +316,7 @@ class StillMotion:
         p = ((t + 0.8) % period) / 1.4  # moves for 1.4 s, then rests
         if p > 1:
             return frame
-        if not hasattr(self, "_band"):
-            w = WIDTH // 4
-            ramp = np.sin(np.linspace(0, np.pi, w)) ** 2
-            band = np.tile((ramp * 255).astype(np.uint8), (HEIGHT // 4, 1))
-            self._band = Image.fromarray(band, "L").resize((w * 4 // 3, HEIGHT // 4 * 4))
-            self._band = self._band.rotate(18, expand=True, resample=Image.Resampling.BILINEAR)
+        self._make_band()
         band = self._band.point(lambda v: int(v * 0.16))
         x = int(-band.width + (WIDTH + band.width) * p)
         frame.paste(
@@ -317,8 +326,31 @@ class StillMotion:
         )
         return frame
 
+    def _make_band(self) -> None:
+        if not hasattr(self, "_band"):
+            w = WIDTH // 4
+            ramp = np.sin(np.linspace(0, np.pi, w)) ** 2
+            band = np.tile((ramp * 255).astype(np.uint8), (HEIGHT // 4, 1))
+            self._band = Image.fromarray(band, "L").resize((w * 4 // 3, HEIGHT // 4 * 4))
+            self._band = self._band.rotate(18, expand=True, resample=Image.Resampling.BILINEAR)
+
     def _sparkle(self, frame: Image.Image, t: float) -> Image.Image:
         """A few soft star glints that twinkle in and out."""
+        self._make_stars()
+        for x, y, phase, size in self._stars:
+            a = max(0.0, np.sin(2 * np.pi * (t / 2.2 + phase))) ** 3
+            if a < 0.05:
+                continue
+            s = max(8, int(self._star.width * size * (0.7 + 0.3 * a)))
+            m = self._star.resize((s, s)).point(lambda v, a=a: int(v * 0.85 * a))
+            frame.paste(
+                self.white.crop((0, 0, s, s)),
+                (int(WIDTH * x) - s // 2, int(HEIGHT * y) - s // 2),
+                m,
+            )
+        return frame
+
+    def _make_stars(self) -> None:
         if not hasattr(self, "_stars"):
             r = 26
             yy, xx = np.mgrid[-r : r + 1, -r : r + 1].astype(np.float32)
@@ -338,18 +370,6 @@ class StillMotion:
                 )
                 for _ in range(9)
             ]
-        for x, y, phase, size in self._stars:
-            a = max(0.0, np.sin(2 * np.pi * (t / 2.2 + phase))) ** 3
-            if a < 0.05:
-                continue
-            s = max(8, int(self._star.width * size * (0.7 + 0.3 * a)))
-            m = self._star.resize((s, s)).point(lambda v, a=a: int(v * 0.85 * a))
-            frame.paste(
-                self.white.crop((0, 0, s, s)),
-                (int(WIDTH * x) - s // 2, int(HEIGHT * y) - s // 2),
-                m,
-            )
-        return frame
 
     @staticmethod
     def _shimmer(frame: Image.Image, t: float) -> Image.Image:

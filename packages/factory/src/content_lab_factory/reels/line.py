@@ -1538,9 +1538,21 @@ class ReelLine:
         style = plan.voice_style or "a creator telling a friend, natural and lively"
         spend = self.maker.spend
 
+        takes = self.config.files_dir / "voice-takes" / reel_id
+
         def one(i: int, text: str) -> dict[str, Any] | None:
             if not text:
                 return None
+            path = folder / f"voice-{i}.wav"
+            # A retry of this reel (pictures busy, a restart) says the same line in the same
+            # voice and style: reuse the take already paid for instead of buying it again.
+            key = hashlib.sha256(
+                json.dumps([list(speaker.models), name, style, text]).encode()
+            ).hexdigest()[:32]
+            kept = _kept_take(takes, key)
+            if kept is not None:
+                shutil.copyfile(takes / f"{key}.wav", path)
+                return {"path": str(path), "text": text, **kept, "reused": True}
             token = spend.authorize(
                 provider="gemini",
                 model=speaker.models[0],
@@ -1562,8 +1574,8 @@ class ReelLine:
                 subject=reel_id,
                 reservation=token,
             )
-            path = folder / f"voice-{i}.wav"
             path.write_bytes(said.wav)
+            _keep_take(takes, key, said.wav, {"seconds": said.seconds, "model": said.model})
             return {"path": str(path), "seconds": said.seconds, "text": text, "model": said.model}
 
         try:
@@ -2247,6 +2259,36 @@ class ReelLine:
         self._set(reel_id, status=status)
         self.db.log_event(reel_id, status, {"note": note} if note else {})
         return self.require(reel_id)
+
+
+TAKE_DAYS = 3  # how long a paid narration take is kept for retries of its reel
+
+
+def _kept_take(folder: Path, key: str) -> dict[str, Any] | None:
+    try:
+        meta = json.loads((folder / f"{key}.json").read_text(encoding="utf-8"))
+        if (folder / f"{key}.wav").is_file():
+            return {"seconds": float(meta["seconds"]), "model": str(meta["model"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def _keep_take(folder: Path, key: str, wav: bytes, meta: dict[str, Any]) -> None:
+    """Keep a paid take for a few days (never needed for the reel to work)."""
+
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = folder / f".{key}.{threading.get_ident()}"
+        tmp.write_bytes(wav)
+        tmp.replace(folder / f"{key}.wav")
+        (folder / f"{key}.json").write_text(json.dumps(meta), encoding="utf-8")
+        cutoff = datetime.now(UTC).timestamp() - TAKE_DAYS * 86400
+        for old in folder.parent.iterdir():
+            if old.is_dir() and old.stat().st_mtime < cutoff:
+                shutil.rmtree(old, ignore_errors=True)
+    except OSError:
+        pass
 
 
 def _captions_text(plan: ReelPlan, template: TemplateSpec) -> str:

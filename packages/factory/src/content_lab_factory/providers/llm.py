@@ -115,7 +115,10 @@ class ClaudeWriter:
             response = self.client.beta.messages.parse(
                 model=model,
                 max_tokens=max_tokens,
-                system=system,
+                # The instructions are the same for every reel, so they are cached for five
+                # minutes: later calls in a batch read them at a tenth of the input price
+                # (a model's answer is the same with or without the cache).
+                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
                 messages=[{"role": "user", "content": content}],
                 output_format=output,
                 output_config={"effort": effort},

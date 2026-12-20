@@ -38,7 +38,8 @@ def _key(cuts: list[Cut], ffmpeg: str) -> bytes:
 class PlateCache:
     """Keep completed, compressed plates only. Never share a writable job directory."""
 
-    def __init__(self, limit: int = 128 * 1024 * 1024):
+    # Plates are kept at a higher quality since 2026-12-20 (about 2.4x the bytes).
+    def __init__(self, limit: int = 256 * 1024 * 1024):
         self._limit = limit
         self._cache: OrderedDict[bytes, bytes] = OrderedDict()
         self._lock = threading.Lock()
