@@ -1810,7 +1810,16 @@ def _loop_end(scenes: list[dict[str, Any]]) -> None:
     last = scenes[-1]
     end = float(last["seconds"])
     for la in last["layers"]:
-        if la.get("exit") and float(la.get("until") or end) >= end - 0.8:
+        until = float(la.get("until") or end)
+        if not la.get("exit") or until < end - 0.8:
+            continue
+        # A layer making way for one that arrives after it (a line replaced by the next)
+        # keeps its exit: only what would leave an empty frame at the loop stays on.
+        replaced = any(
+            other is not la and float(other.get("delay") or 0) >= until - 0.3
+            for other in last["layers"]
+        )
+        if not replaced:
             la.pop("exit", None)
             la.pop("until", None)
 

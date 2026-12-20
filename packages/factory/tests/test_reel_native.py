@@ -99,3 +99,36 @@ def test_writer_is_told_how_reels_work() -> None:
         assert "every 1-2 seconds" in rules
     assert "poem" not in writing.FREE_RULES and "poet" not in writing.STORY
     assert "Narration is optional" in writing.STORY
+
+
+def test_a_line_replaced_at_the_end_still_leaves() -> None:
+    last = _scene(
+        3.0,
+        [
+            {"kind": "text", "exit": "fade", "until": 2.3},
+            {"kind": "text", "delay": 2.4},
+        ],
+    )
+    design._loop_end([last])
+    assert last["layers"][0]["exit"] == "fade" and last["layers"][0]["until"] == 2.3
+
+
+def test_spoken_words_show_even_without_a_voice() -> None:
+    from types import SimpleNamespace
+
+    from content_lab_factory.reels.line import ReelLine
+
+    line = SimpleNamespace(_voices={"r1": [None, None]})
+    plan = SimpleNamespace(
+        beats=[SimpleNamespace(say=""), SimpleNamespace(say="drain them, then shake hard.")]
+    )
+    props = {
+        "direction": {"palette": ["#111111", "#222222", "#eeeeee", "#ff7a3d"]},
+        "scenes": [{"seconds": 1.5, "layers": []}, {"seconds": 2.5, "layers": []}],
+    }
+    ReelLine._spoken_captions(line, props, "r1", plan)
+    assert props["scenes"][0]["layers"] == []
+    [cap] = props["scenes"][1]["layers"]
+    words = [w["text"] for c in cap["chunks"] for w in c["words"]]
+    assert words == ["drain", "them", "then", "shake", "hard"]
+    assert cap["chunks"][0]["at"] == 0.15 and cap["chunks"][-1]["end"] <= 2.6

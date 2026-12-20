@@ -1655,19 +1655,28 @@ class ReelLine:
             except (OSError, EOFError, ValueError) as exc:
                 self.db.log_event(reel_id, "lip_sync_failed", {"error": str(exc)[:300]})
 
-    def _spoken_captions(self, props: dict[str, Any], reel_id: str) -> None:
+    def _spoken_captions(self, props: dict[str, Any], reel_id: str, plan: ReelPlan) -> None:
         """Each narrated scene shows its spoken words as they are said (reels are watched
-        with the sound off, and a different sentence on screen read like a book)."""
+        with the sound off, and a different sentence on screen read like a book). With no
+        voice take (narration off or failed) the script's words still show, at reading pace,
+        so a spoken beat with no screen line never loses its words."""
 
-        voices = self._voices.get(reel_id) or []
+        voices = list(self._voices.get(reel_id) or [])
         palette = list((props.get("direction") or {}).get("palette") or [])
-        for scene, v in zip(props.get("scenes") or [], voices, strict=False):
-            if not v or not v.get("text"):
+        scenes = props.get("scenes") or []
+        for i, scene in enumerate(scenes):
+            v = voices[i] if i < len(voices) else None
+            said = plan.beats[i].say.strip() if i < len(plan.beats) else ""
+            if v and v.get("text"):
+                text, seconds = str(v["text"]), float(v.get("seconds") or 0)
+            elif said:
+                text = said
+                room = float(scene.get("seconds") or 0) - spoken_captions.VOICE_START - 0.3
+                seconds = max(0.4, room)
+            else:
                 continue
             layers = scene.setdefault("layers", [])
-            layer = spoken_captions.layer_for(
-                str(v["text"]), float(v.get("seconds") or 0), layers, palette
-            )
+            layer = spoken_captions.layer_for(text, seconds, layers, palette)
             if layer is not None:
                 layers.append(layer)
 
@@ -1795,7 +1804,12 @@ class ReelLine:
             max(
                 n,
                 math.ceil(
-                    (len(p.text.split()) / 3.0 + (0.6 if i else 0.3) + (0.7 if i == last else 0))
+                    (
+                        # A spoken beat with no screen line shows its words as captions.
+                        len((p.text or p.say).split()) / 3.0
+                        + (0.6 if i else 0.3)
+                        + (0.7 if i == last else 0)
+                    )
                     / beat
                 ),
             )
@@ -2140,7 +2154,7 @@ class ReelLine:
                 handle=str((page or {}).get("handle") or ""),
             )
             self._lip_sync(props, reel_id)
-            self._spoken_captions(props, reel_id)
+            self._spoken_captions(props, reel_id, plan)
             base_sound, _ = mix.result()
             # The same mix future serves both attempts. Compare everything the browser
             # actually sees, including the bytes behind each referenced filename.
