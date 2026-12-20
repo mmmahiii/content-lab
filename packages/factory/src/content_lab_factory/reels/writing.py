@@ -14,22 +14,50 @@ if TYPE_CHECKING:
     from content_lab_factory.reels.spec import TemplateSpec
 
 
+# The reel checks (Mahi 2026-12-20: "they feel like a book or a story, not a reel"). They
+# default to a pass so code-made reviews (drafts, tests) need not spell them out, but the
+# critic must always score them.
+REEL_CHECKS = ("scroll_stop", "density", "sendable")
+
+
+def _require_reel_checks(schema: dict) -> None:
+    schema.setdefault("required", [])
+    schema["required"] += [k for k in REEL_CHECKS if k not in schema["required"]]
+
+
 class ScriptReview(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_require_reel_checks)
     makes_sense: int
     hook_clear: int
     beats_follow: int
     payoff: int
     voice: int
+    scroll_stop: int = 2
+    density: int = 2
+    sendable: int = 2
     problem: str
     unsure_facts: list[str]
 
     @property
+    def scores(self) -> tuple[int, ...]:
+        return (
+            self.makes_sense,
+            self.hook_clear,
+            self.beats_follow,
+            self.payoff,
+            self.voice,
+            self.scroll_stop,
+            self.density,
+            self.sendable,
+        )
+
+    @property
     def passed(self) -> bool:
-        scores = (self.makes_sense, self.hook_clear, self.beats_follow, self.payoff, self.voice)
+        scores = self.scores
+        # Every check works (a 0 is a broken promise); at most three minor weaknesses.
         return (
             all(n in (1, 2) for n in scores)
-            and sum(scores) >= 9
+            and sum(scores) >= 2 * len(scores) - 3
             and not self.problem.strip()
             and not self.unsure_facts
         )
@@ -58,7 +86,9 @@ _PROSE = re.compile(
     r"\b(?:in that moment|little did \w+ know|i reali[sz]ed|the little things|"
     r"unbeknownst to|quietly|softly|ethereal|unspoken|cherish|somehow|"
     r"it is worth noting|as a result|in conclusion|subsequently|furthermore|"
-    r"was first introduced|made (?:his|her|their) debut|cover[ -]dated)\b|"
+    r"was first introduced|made (?:his|her|their) debut|cover[ -]dated|"
+    r"the (?:air|silence|light|hum|room|world) (?:went|grew|got|turned|hung|settled|fell)|"
+    r"went (?:soft|still|quiet|silent)|time (?:stood still|slowed))\b|"
     r"^(?:hot take|myth|fact|why|debut|step \d+|ingredients|method|instructions)\s*:",
     re.IGNORECASE,
 )
@@ -71,6 +101,12 @@ _RECIPE = re.compile(
     r"in a (?:large|medium|small) bowl|divide evenly)\b",
     re.IGNORECASE,
 )
+
+
+def literary(text: str) -> bool:
+    """Book narration in spoken or screen words ("the hum went soft")."""
+
+    return bool(text.strip()) and bool(_PROSE.search(text))
 
 
 def voice_problem(text: str, *, cooking: bool) -> str:
@@ -162,14 +198,48 @@ Never copy or lightly reword a recent or learned hook. Prefer existing places wh
 # The open canvas (animation, any free-form reel) gets the craft and safety rules without
 # the fixed shape: no required question-first opening, payoff or middle twist (Mahi
 # 2026-12-19: "hook to a twist to a payoff is one singular way").
+# How short-form actually works (research for Mahi, 2026-12-20: reels read "like a book").
+# Platform signals are watch time (rewatches count), sends per reach and likes per reach, so
+# a reel is built around what the viewer DOES, it opens on its best moment, something new
+# lands every 1-2 seconds, and it stops the instant its point lands. A toolkit, not a shape.
+REEL_CRAFT = """How reels work (this is not a film or a book):
+- Decide the viewer's reaction FIRST and name it in `reaction`: who sends this to whom and
+  why ("this is literally you", "wait, is that true?", "we're making this tonight"), or why
+  they watch it twice or save it. A reel nobody would send or rewatch is not worth making.
+- Frame one is the best frame. Describe it in `first_frame`: what is on screen at 0 seconds
+  with the sound OFF. Open on the result, the conflict, the odd thing, the middle of the
+  action, or a situation the viewer instantly recognises. Never open on scene-setting, a
+  title, a greeting, or a character just standing there. The hook line is on screen at 0 s
+  and, if spoken, said within the first 1.5 seconds.
+- Something new every 1-2 seconds: a new word, picture, joke, step, reaction or reveal.
+  Start late (skip the setup), cut anything the viewer could guess, leave early.
+- Talk TO the viewer, in the present tense, like a creator to a friend ("you", "me", "this").
+  Never narrate a fictional character's inner life in the past tense, and never write
+  literary lines (no metaphors about air, light, hums, silence or time). If it sounds like
+  a page of a novel or a picture book, rewrite it as something you'd say out loud.
+- Moments over plot: each scene must land on its own (a laugh, a fact, a reveal, a
+  recognisable detail), so the reel works for someone who joins late or rewatches. It may
+  still tell a story, but a story told the way a reel tells it: best bit first, fast.
+- End the moment the point lands: no moral, no recap, no "and that's why", no sign-off.
+  Make the last moment lead back into the first so a rewatch feels natural (the loop).
+- Length follows density: as short as the idea allows, usually 8-30 seconds. Go longer only
+  if every 2 seconds still adds something."""
+
+REEL_TOOLS = """Tools to mix (pick what fits; there is no required shape): result first then how; an open
+loop paid off late ("the last one is the worst"); escalation (each item bigger than the
+last); a ranking or countdown; this-or-that; a quiz or "guess before I show you"; myth vs
+truth; before/after or a transformation; POV or "me when"; a two-person skit with one fast
+joke; a process cut to its sounds; a fact that sounds fake; a list of things only X do."""
+
 FREE_RULES = f"""You're a creator making ONE short reel for a stranger scrolling past. Be
-intentional: every reel means something specific and every line serves that meaning. The
-form is yours (a story, a list, a confession, a dialogue, a poem, a single joke, a mood, a
-slow reveal, a how-to, a rant). Make the opening make people stay in whatever way suits it.
-ONE idea per scene. On-screen lines: 3-8 words. Spoken lines (`say`) may be longer, said the
-way a person talks. Each line must add something new; cut any line that could fit another reel.
+intentional: every reel means something specific and every line serves it. The form is
+yours. ONE idea per scene. On-screen lines: 2-8 words. Spoken lines (`say`) are said the way
+a person talks. Each line must add something new; cut any line that could fit another reel.
 Keep private notes economical: story in 2-3 sentences, compact shot descriptions, concrete
 noun phrases for focus.
+
+{REEL_CRAFT}
+{REEL_TOOLS}
 
 Bad -> good screen lines (examples of voice only, never copy):
 {_EXAMPLES}
@@ -187,25 +257,27 @@ Use only fictional adult people in shots. Respect the page's exclusions. No impe
 hate, deception, undisclosed promotion or engagement bait. No hashtags or emojis on screen.
 Never copy or lightly reword a recent or learned hook."""
 
-STORY = """Narration. A narrator (or a character) speaks over the reel: write `say` for every
-beat that should be heard, 4-30 words, in a voice that fits the idea (a friend, a deadpan
-documentary, a hyped host, a whisper, a character in the scene, a poet...). Leave `say`
-empty for a beat that should play in silence or on sound alone. `say` adds to the screen
-line rather than reading it out; the reel must work both with sound off and eyes off.
+# Fixed-beat (text) templates keep their shape but get the same short-form craft.
+RULES = RULES + "\n\n" + REEL_CRAFT
 
-Meaning comes first. Before writing, know exactly what this reel is FOR: the one thing a
-viewer should feel, learn, laugh at or think afterwards. Every line exists for that; cut
-anything that doesn't serve it. Each line follows from the one before so a stranger could
-retell the reel after one watch. Be specific: a particular person, place, object, number,
-sound, mistake. Vague, generic or "inspirational" lines that could fit any reel are failures.
-If a brief is vague, interpret it boldly and pick a sharp, unexpected angle inside it.
-There is no required shape: choose freely the form that best serves this idea (a story, a
-list, a confession, a dialogue, a mock documentary, a poem, a single joke, a slow reveal, a
-how-to, a rant). Make the opening make people stay, in whatever way suits the form.
-Spoken rhythm: vary sentence length, contractions, numbers as digits (2.92 billion). No
-"let's dive in", "in this video", "stay tuned", "here's the thing", "you won't believe", no
-filler. In animation the shot shows what is said at that moment and any character acts it
-out. Set voice_style to match."""
+STORY = """Narration is optional. Use a voice only where it adds something the picture can't;
+plenty of great reels have one line of voice, or none, and run on pictures, words and sound.
+When a beat is spoken, write `say` (3-25 words) as a creator talks: quick, present tense,
+contractions, numbers as digits. The viewer SEES what is said as captions, word by word, so
+a spoken beat needs no second sentence on screen: leave its `text` empty, or give 1-4 words
+that land on top (a number, a name, the punchline, a label like "step 2"). The hook beat
+always has its hook line on screen. Leave `say` empty for a beat that plays on picture and
+sound alone. The reel must still work with the sound off.
+
+Know what this reel is FOR before writing: the reaction (a laugh, "same", "I didn't know
+that", "I need this") and who it gets sent to. Every line exists for that; cut anything that
+doesn't serve it. Be specific: a particular person, place, object, number, sound, mistake.
+Vague, generic or "inspirational" lines that could fit any reel are failures. If a brief is
+vague, interpret it boldly and pick a sharp, unexpected angle inside it.
+No "let's dive in", "in this video", "stay tuned", "here's the thing", "you won't believe",
+no filler, no wind-up. In animation the shot shows what is said at that moment and any
+character acts it out. Set voice_style to match (a hyped friend, deadpan, a whisper, a
+character in the scene); never a storyteller reading a book."""
 
 
 def writing_notes(template: TemplateSpec, ctx: PlanContext) -> str:
@@ -238,10 +310,20 @@ Score each dimension 2 if it works, 1 for a minor weakness, 0 for a broken promi
   count and the speakers. Reject swapped speakers or a reply that answers the wrong person.
 - payoff: the reel leaves the viewer with its point (an answer, a punchline, a feeling,
   a result, an image) without relying on the story notes. Any form may end its own way.
+- scroll_stop: picture frame one with the sound OFF (the first scene's picture, its hook
+  line, `first_frame`). Would a thumb stop? Score 0 for an opening that sets the scene,
+  greets, titles, or shows someone just standing there.
+- density: read the scenes against their seconds. Score 0 if any stretch of about 2
+  seconds or more adds nothing new (no new word, picture, joke, step or reveal), or if the
+  reel keeps going after its point has landed (a moral, a recap, a sign-off).
+- sendable: name to yourself who would send this to whom, and why, or why they'd watch it
+  twice or save it (compare `reaction`). Score 0 if nobody would.
 - voice: would a creator actually SAY this to a friend? Score 0 for textbook narration,
   recipe cards, stacked instructions, headings or filler. One idea per beat. Short spoken
   sentences are fine. Judge screen lines and the narration (`said`); a deliberate character
-or narrator voice (deadpan, poetic, documentary) is fine. The post can hold a detailed method.
+or narrator voice (deadpan, documentary, hyped) is fine, but score 0 for literary prose that
+reads like a novel or a picture book (metaphors about air, light, hums, silence; a past-tense
+storyteller describing a character's feelings). The post can hold a detailed method.
 
 The story is internal. Look for contradictions in meaning. Shots may illustrate a point.
 Thoughts, dialogue, instructions and prior events can be narrated over an object. Reusing
@@ -250,7 +332,7 @@ Never require extra shots. Post options are alternatives. Different detail is fi
 it changes the meaning. Check the actual claims, names, continuity and references. Use
 unsure_facts for specific doubtful assertions a viewer would read, [] otherwise. Opinions,
 fiction and facts the author did not assert are not doubtful claims.
-Use problem for a weak hook, bookish voice or a fault that would confuse or mislead a viewer. Quote the offending
+Use problem for a weak hook, bookish voice, a slow stretch or a fault that would confuse or mislead a viewer. Quote the offending
 words and suggest a concise correction, under 50 words. Otherwise return an empty string."""
 
 
@@ -298,6 +380,9 @@ def review_prompt(plan: ReelPlan, template: TemplateSpec, ctx: PlanContext) -> s
                 "pinned": plan.pinned_comment,
                 "alt": plan.alt_text,
                 "story": plan.story,
+                "reaction": plan.reaction,
+                "first_frame": plan.first_frame,
+                "seconds": [round(float(b.seconds), 1) for b in plan.beats],
                 "payoff": plan.payoff,
                 "logic": plan.logic,
                 "references": plan.fact_checks,
@@ -313,6 +398,9 @@ def rejection(problem: str) -> ScriptReview:
         beats_follow=0,
         payoff=0,
         voice=0,
+        scroll_stop=0,
+        density=0,
+        sendable=0,
         problem=problem,
         unsure_facts=[],
     )

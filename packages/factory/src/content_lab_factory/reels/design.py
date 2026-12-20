@@ -734,6 +734,11 @@ class DScene(BaseModel):
     layers: list[DLayer]
     transition: str = "cut"
     camera: str = "none"
+    cuts: list[float] | None = Field(
+        default=None,
+        description="Edit points: seconds into the scene where the editor cuts to a new"
+        " framing (a punch-in or back out), one every 1.5-2 s on longer scenes",
+    )
     tint: str | None = None
 
 
@@ -782,7 +787,15 @@ font per reel, occasionally a third for emphasis.
 - Text layers must use the script's own words (you may split a line across several layers \
 and choose case). Labels like a number, 'pov', '01' or a short kicker are fine.
 - Scene 0's hook must be FULLY readable on its very first frame (effect 'none' or \
-'settle'): it is the thumbnail.
+'settle'): it is the thumbnail. Scene 0 is fully built at 0 seconds (its main picture, \
+character or object is already there, mid-action), and it is the most striking frame in \
+the reel: a thumb has to stop on it with the sound off.
+- Edit rhythm: this is a reel, not a picture book. Something visibly changes at least \
+every 2 seconds: a new layer lands, a character acts, or the editor cuts (scene `cuts`: \
+seconds where the frame punches in or back out, like a jump cut). Never let a narrator talk \
+over a frame that sits still.
+- The loop: the last scene ends on a frame that flows back into scene 0 (same place, same \
+layout or the same object), with nothing fading out at the very end.
 - Act stories out: when a script is a moment between people (a conversation, a reaction, \
 a little sketch), CHARACTER layers in a drawn place, with speech bubbles, usually beat \
 text over pictures.
@@ -959,11 +972,12 @@ def design_prompt(
             + "\n".join(rows),
             (
                 "Return the direction and one scene per beat. Vary layout and treatment between "
-                "scenes while keeping one coherent look. A scene longer than about 3.5 seconds "
-                "(narrated scenes often are) needs something new halfway through: a second "
-                "layer arriving with a delay (a card, chart, sticker or reaction), a character "
-                "action change, or a camera move, so the screen never sits still while the "
-                "narrator talks. Show what the narrator says at that moment."
+                "scenes while keeping one coherent look. Something new every 2 seconds: in a "
+                "longer scene (narrated scenes often are) land a second layer with a delay (a "
+                "card, chart, sticker, prop or reaction), change the character's action, and "
+                "put `cuts` where the editor punches in or out. Show what the narrator says at "
+                "that moment. Spoken words appear automatically as captions in the lower middle "
+                "(y 1180-1420): keep that band free of other words."
             ),
         ]
     )
@@ -1535,7 +1549,10 @@ def police_design(
                 [spec], kind="text", seed=creative_seed(f"fill{i}"), reel_id=f"fill{i}"
             )["scenes"][0]
         out_scenes.append(_police_scene(sc, spec, i, palette, media_count, notes))
+        out_scenes[-1]["cuts"] = _rhythm(sc.get("cuts"), out_scenes[-1])
     _cast_continuity(out_scenes)
+    _frame_zero(out_scenes)
+    _loop_end(out_scenes)
     out = {"direction": direction, "scenes": out_scenes}
     colour.harmonise(out, palette, notes, _LOUD)
     return out, notes
@@ -1714,6 +1731,99 @@ def make_it_move(
     return design
 
 
+# The edit rhythm (research 2026-12-20): on a reel something visibly changes every 1-2
+# seconds. A scene that would sit still longer gets editor's cuts: hard punch-ins and back
+# out on the same picture, the jump cut every short-form editor uses.
+MAX_STILL = 2.2  # the longest stretch with nothing new on screen
+_CUT_EDGE = 0.6  # no cut in the first or last moments of a scene
+
+
+def _changes(scene: dict[str, Any]) -> list[float]:
+    """Moments in a scene where something new appears or moves."""
+
+    out = [0.0]
+    for la in scene["layers"]:
+        if float(la.get("delay") or 0) > 0.25:
+            out.append(float(la["delay"]))
+        for act in la.get("actions") or []:
+            if float(act.get("at") or 0) > 0.25:
+                out.append(float(act["at"]))
+        for m in la.get("messages") or []:
+            if float(m.get("at") or 0) > 0.25:
+                out.append(float(m["at"]))
+        if la.get("kind") == "list" and la.get("items"):
+            step = float(la.get("stagger") or 0.5)
+            out += [float(la.get("delay") or 0) + k * step for k in range(len(la["items"]))]
+    return sorted(out)
+
+
+def _rhythm(asked: Any, scene: dict[str, Any]) -> list[float]:
+    """The scene's edit points: the designer's (kept sane) plus any needed so nothing sits
+    still longer than MAX_STILL."""
+
+    seconds = float(scene["seconds"])
+    cuts = sorted(
+        {
+            round(float(c), 2)
+            for c in (asked if isinstance(asked, list) else [])[:8]
+            if isinstance(c, (int, float)) and _CUT_EDGE <= float(c) <= seconds - _CUT_EDGE
+        }
+    )
+    spaced: list[float] = []
+    for c in cuts:
+        if not spaced or c - spaced[-1] >= 0.9:
+            spaced.append(c)
+    marks = sorted({*_changes(scene), *spaced, seconds})
+    for a, b in itertools.pairwise(list(marks)):
+        gap = b - a
+        if gap <= MAX_STILL:
+            continue
+        n = math.ceil(gap / MAX_STILL) - 1
+        for k in range(1, n + 1):
+            at = round(a + gap * k / (n + 1), 2)
+            if _CUT_EDGE <= at <= seconds - _CUT_EDGE * 0.5:
+                spaced.append(at)
+    return sorted(set(spaced))
+
+
+def _frame_zero(scenes: list[dict[str, Any]]) -> None:
+    """The first frame is the thumbnail and the scroll-stopper: scene 0's pictures (people,
+    animals, objects, cards) are already there on frame 1, not still arriving."""
+
+    if not scenes:
+        return
+    for la in scenes[0]["layers"]:
+        pictured = la["kind"] in ("character", "animal", "sticker", "svg", "shape", "media")
+        if pictured and float(la.get("delay") or 0) < 0.6:
+            la["delay"] = 0
+            if la.get("effect") not in VISIBLE_AT_ZERO:
+                la["effect"] = "none"
+    scenes[0]["transition"] = "cut"
+
+
+def _loop_end(scenes: list[dict[str, Any]]) -> None:
+    """The reel loops: nothing fades or leaves at the very end of the last scene, so the
+    restart reads as the reel carrying on rather than a new start after an ending."""
+
+    if not scenes:
+        return
+    last = scenes[-1]
+    end = float(last["seconds"])
+    for la in last["layers"]:
+        until = float(la.get("until") or end)
+        if not la.get("exit") or until < end - 0.8:
+            continue
+        # A layer making way for one that arrives after it (a line replaced by the next)
+        # keeps its exit: only what would leave an empty frame at the loop stays on.
+        replaced = any(
+            other is not la and float(other.get("delay") or 0) >= until - 0.3
+            for other in last["layers"]
+        )
+        if not replaced:
+            la.pop("exit", None)
+            la.pop("until", None)
+
+
 def _cast_continuity(scenes: list[dict[str, Any]]) -> None:
     """A character who was already on screen in the last scene doesn't re-enter on a cut:
     same person (hair, top, skin) carries straight on, so the cast feels continuous."""
@@ -1835,7 +1945,11 @@ def _police_scene(
         )
         for layer in layers:
             plain = layer["kind"] == "text" and layer.get("plate", "none") in ("none", "underline")
-            if plain and not layer.get("stroke_width") and layer.get("shadow", "none") == "none":
+            if plain and bg_out["world"] in _SKY_PLACES:
+                # Clouds drift across an outdoor sky mid-scene, behind whatever words are
+                # there (a cream cloud swallowed cream words): a real outline, always.
+                _readable(layer, palette)
+            elif plain and not layer.get("stroke_width") and layer.get("shadow", "none") == "none":
                 layer["shadow"] = "glow"
                 layer["shadow_color"] = wall
             elif layer["kind"] == "wordwall" and not layer.get("shadow"):
@@ -2429,6 +2543,8 @@ PLACES = [
 ]
 # Drawn places whose main surface is the second palette colour (a wall), not the first.
 _WALL_FIRST = {"kitchen", "office", "park"}
+# Outdoor places whose sky has clouds drifting through it.
+_SKY_PLACES = {"park", "street", "beach"}
 # Worlds drawn in lines and specks: text crossing them stays readable whatever its colour.
 _THIN_WORLDS = {
     "stars",

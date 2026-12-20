@@ -284,6 +284,23 @@ export interface CharacterLayer extends Motion {
   shadow?: boolean;
 }
 
+/** The narrator's words as they are spoken (filled by code from the voice track). */
+export interface CaptionsLayer {
+  kind: 'captions';
+  x: number;
+  y: number;
+  w: number;
+  font?: string;
+  size?: number;
+  color?: string;
+  /** The word being spoken. */
+  accent?: string;
+  stroke?: string;
+  case?: 'upper' | 'lower' | 'as-is';
+  /** Chunks of 1-4 words; times in seconds from the scene start. */
+  chunks: Array<{ at: number; end: number; words: Array<{ text: string; at: number }> }>;
+}
+
 export interface WordWallLayer extends Motion {
   kind: 'wordwall';
   text: string;
@@ -372,7 +389,7 @@ export interface AnimalLayer extends Motion {
   actions?: Array<{ at: number; action: string }>;
 }
 
-export type Layer = WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
+export type Layer = CaptionsLayer | WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
 
 export interface Background {
   /** media | gradient | solid | pattern | world | split | grid */
@@ -424,6 +441,8 @@ export interface Scene {
   transition?: Transition;
   /** Whole-scene move: none | push | pull | drift | shake | tilt | spin-slow | bounce-beat */
   camera?: string;
+  /** Edit points (seconds into the scene): the frame punches in, then back out, like a jump cut. */
+  cuts?: number[];
   /** Optional overlay tint over everything in this scene. */
   tint?: string;
 }

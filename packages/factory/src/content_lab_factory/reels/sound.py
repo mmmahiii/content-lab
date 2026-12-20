@@ -1041,6 +1041,9 @@ def _scene_events(scene: dict[str, Any], start: float, mode: str) -> list[Layer]
                     out.append(Layer("typing", at, -14.0 + soft, end=min(end - 0.1, at + 1.5)))
                 elif act.get("action") in ("jump", "spin"):
                     out.append(Layer("swish-soft", at + 0.1, -16.0 + soft))
+    # The editor's cuts inside the scene land on a soft swish, like a jump cut in CapCut.
+    for c in scene.get("cuts") or []:
+        out.append(Layer("swish-soft", start + float(c) - 0.03, -20.0 + soft))
     # Keep it clean: in time order, inside the scene, never two hits on top of each other,
     # and only the first few (one sound per idea, not per pixel).
     out = sorted((lay for lay in out if start <= lay.start < end - 0.05), key=lambda x: x.start)
