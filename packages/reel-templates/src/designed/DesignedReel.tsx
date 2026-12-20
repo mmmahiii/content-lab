@@ -7,7 +7,7 @@ import { CharacterView } from './Character';
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, Sequence, useCurrentFrame, type CalculateMetadataFunction } from 'remotion';
 import { loadFonts } from './fonts';
-import { backOut, clamp01, easeInOut, easeOut, rng } from './motion';
+import { backOut, clamp01, easeInOut, easeOut, lifecycle, rng } from './motion';
 import {
   BackgroundView,
   ChatView,
@@ -191,9 +191,30 @@ function sceneCamera(kind: string | undefined, t: number, seconds: number): stri
 
 const FIGURES = new Set<string>(['character', 'animal']);
 
+function luminance(hex: string | undefined): number | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})/i.exec(hex ?? '');
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+  const ch = [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+
+/** The colour that sets a line of text off best: the scene's or reel's colour with the most
+ * contrast against the text itself, falling back to near-black or near-white. */
+function backingFor(text: string | undefined, choices: string[]): string {
+  const lt = luminance(text) ?? 1;
+  const ratio = (c: string) => {
+    const lc = luminance(c);
+    if (lc === null) return 0;
+    return (Math.max(lt, lc) + 0.05) / (Math.min(lt, lc) + 0.05);
+  };
+  const best = [...choices, lt > 0.4 ? '#0b0b0b' : '#f7f7f2'].reduce((a, b) => (ratio(b) > ratio(a) ? b : a));
+  return best;
+}
+
 /** Shot sizes on the drawn cast: a close-up holds on the face, a reaction-zoom snaps in on
  * the turn (like a sitcom cut to someone's reaction). */
-function closeUp(scene: Scene, t: number): { transform: string; origin: string } | null {
+function closeUp(scene: Scene, t: number): { transform: string; origin: string; k: number } | null {
   if (scene.camera !== 'close-up' && scene.camera !== 'reaction-zoom') return null;
   const who = scene.layers.find((l) => FIGURES.has(l.kind)) as { x: number; y: number; w?: number; h?: number; kind: string } | undefined;
   if (!who) return null;
@@ -203,7 +224,9 @@ function closeUp(scene: Scene, t: number): { transform: string; origin: string }
   const fy = who.y + h * (who.kind === 'character' ? 0.24 : 0.4);
   if (!Number.isFinite(fx) || !Number.isFinite(fy)) return null;
   const p = clamp01(t / Math.max(0.1, scene.seconds));
-  const full = who.kind === 'character' ? 2.1 : 1.8;
+  // A character close-up frames head and shoulders, cutting at the chest. (At 2.1x the frame
+  // edge fell across the shins, the classic awkward crop.)
+  const full = who.kind === 'character' ? 3.0 : 1.8;
   // How far in we are (0 = wide, 1 = full close-up).
   const k = scene.camera === 'close-up' ? 1 : t < 0.35 ? 0 : easeOut(clamp01((t - 0.35) / 0.18));
   const zoom = 1 + (full - 1) * k + (scene.camera === 'close-up' ? 0.08 * p : 0);
@@ -217,7 +240,7 @@ function closeUp(scene: Scene, t: number): { transform: string; origin: string }
   const nowY = fy + (goY - fy) * k;
   const tx = (nowX - fx) / zoom;
   const ty = (nowY - fy) / zoom;
-  return { transform: `scale(${zoom}) translate(${tx}px, ${ty}px)`, origin: `${fx}px ${fy}px` };
+  return { transform: `scale(${zoom}) translate(${tx}px, ${ty}px)`, origin: `${fx}px ${fy}px`, k };
 }
 
 const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: number; props: DesignedReelProps; frame: number }> = ({ layer, t, seconds, index, props, frame }) => {
@@ -279,6 +302,40 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
           ),
         )}
       </AbsoluteFill>
+      {shot && shot.k > 0
+        ? // Zoomed in, the place behind the words is a magnified bit of the scene (a cloud, a
+          // lamp) that the words were never checked against: a soft pool of the reel's
+          // background colour behind each line keeps them readable.
+          words
+            .filter(([l]) => l.kind === 'text' || l.kind === 'counter' || l.kind === 'wordwall')
+            .map(([l, i]) => {
+              const box = l as { x?: number; y?: number; w?: number; max_h?: number; size?: number; color?: string; delay?: number; duration?: number; until?: number; exit?: Layer['exit'] };
+              // The pool comes and goes with its own line, so lines not yet (or no longer)
+              // on screen leave the shot clear.
+              const life = lifecycle(t, seconds, box as Parameters<typeof lifecycle>[2]);
+              if (!life.visible) return null;
+              const shown = clamp01(life.p * 2) * (1 - clamp01(life.exitP));
+              const x = box.x ?? 90;
+              const y = box.y ?? 300;
+              const w = box.w ?? 840;
+              const h = box.max_h ?? (box.size ?? 90) * 2.6;
+              const base = backingFor(box.color, [...(scene.background.colors ?? []), ...(props.direction.palette ?? [])]);
+              return (
+                <div
+                  key={`p${i}`}
+                  style={{
+                    position: 'absolute',
+                    left: x - 70,
+                    top: y - 60,
+                    width: w + 140,
+                    height: h + 120,
+                    opacity: 0.85 * shot.k * shown,
+                    background: `radial-gradient(ellipse at 45% 45%, ${base} 0%, ${base} 45%, transparent 75%)`,
+                  }}
+                />
+              );
+            })
+        : null}
       {words.map(([layer, i]) => (
         <LayerView key={`w${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
       ))}

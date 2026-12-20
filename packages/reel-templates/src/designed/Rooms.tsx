@@ -207,19 +207,36 @@ function Stage({ t, c }: P) {
   );
 }
 
-function Park({ t, c, speed }: P) {
+/** How much of a box (0..1) is covered by the boxes kept clear for words. */
+function covered(keep: number[][] | undefined, x: number, y: number, w: number, h: number): number {
+  let most = 0;
+  for (const [kx = 0, ky = 0, kw = 0, kh = 0] of keep ?? []) {
+    const ox = Math.max(0, Math.min(x + w, kx + kw) - Math.max(x, kx));
+    const oy = Math.max(0, Math.min(y + h, ky + kh) - Math.max(y, ky));
+    most = Math.max(most, (ox * oy) / (w * h));
+  }
+  return most;
+}
+
+function Park({ t, c, speed, keep }: P) {
   const sky = col(c, 0, '#87ceeb');
   const grass = col(c, 1, '#7cb342');
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
       <rect width={W} height={H} fill={sky} />
       <circle cx={820} cy={380} r={90} fill={col(c, 3, '#fff59d')} />
-      {[0, 1, 2].map((k) => (
-        <g key={k} transform={`translate(${((t * speed * 20 + k * 420) % (W + 400)) - 200} ${260 + k * 120})`} fill="#fff" opacity={0.9}>
-          <ellipse rx={90} ry={34} />
-          <ellipse cx={60} cy={-18} rx={60} ry={30} />
-        </g>
-      ))}
+      {[0, 1, 2].map((k) => {
+        const cx = ((t * speed * 20 + k * 420) % (W + 400)) - 200;
+        const cy = 260 + k * 120;
+        // Clouds drifting behind words fade out of the way so the words stay readable.
+        const fade = 1 - Math.min(1, covered(keep, cx - 90 - 30, cy - 48 - 30, 240, 112) * 2.5);
+        return (
+          <g key={k} transform={`translate(${cx} ${cy})`} fill="#fff" opacity={0.9 * fade}>
+            <ellipse rx={90} ry={34} />
+            <ellipse cx={60} cy={-18} rx={60} ry={30} />
+          </g>
+        );
+      })}
       <path d={`M0 1200 Q270 1080 540 1180 T1080 1150 V${H} H0Z`} fill={grass} opacity={0.7} />
       {[160, 900].map((x, i) => (
         <g key={x} transform={`rotate(${2.5 * Math.sin(t * 1.3 + i)} ${x} 1420)`}>
