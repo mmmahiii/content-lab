@@ -43,6 +43,52 @@ const EXPRESSIONS: Record<string, Partial<Pose>> = {
 
 const s = Math.sin;
 
+// Arm geometry (figure units): shoulders at (+-58, 330); the upper arm reaches its elbow
+// UPPER below the shoulder, the forearm reaches the hand FORE below the elbow.
+const SHOULDER_Y = 330;
+const UPPER = 104 - 32 / 3;
+const FORE = 104 * 0.95;
+const deg = (r: number) => (r * 180) / Math.PI;
+/** Rotation (deg) that turns "straight down" toward (dx, dy). */
+const aim = (dx: number, dy: number) => deg(Math.atan2(-dx, dy));
+
+/** Two-joint reach: shoulder and elbow angles that put the hand on (tx, ty), elbow out to the
+ * side, so hands land on the face, chin, hips or each other instead of guessing angles. */
+function reach(side: -1 | 1, tx: number, ty: number, elbow: 'out' | 'down' = 'out'): { arm: number; fore: number } {
+  const sx = 58 * side;
+  const dx = tx - sx;
+  const dy = ty - SHOULDER_Y;
+  const d = Math.min(UPPER + FORE - 1, Math.max(Math.abs(UPPER - FORE) + 1, Math.hypot(dx, dy)));
+  const toward = aim(dx, dy);
+  const bend = deg(Math.acos((UPPER * UPPER + d * d - FORE * FORE) / (2 * UPPER * d)));
+  let best = { arm: toward, fore: 0, out: -Infinity };
+  for (const sign of [-1, 1]) {
+    const arm = toward + sign * bend;
+    const ex = sx - UPPER * Math.sin((arm * Math.PI) / 180);
+    const ey = SHOULDER_Y + UPPER * Math.cos((arm * Math.PI) / 180);
+    const out = elbow === 'down' ? ey : ex * side;
+    if (out > best.out) best = { arm, fore: aim(tx - ex, ty - ey) - arm, out };
+  }
+  const wrap = (a: number) => ((((a + 180) % 360) + 360) % 360) - 180;
+  return { arm: best.arm, fore: wrap(best.fore) };
+}
+
+/** Pose fields for hands placed at points: back hand (L) and/or front hand (R). */
+function hands(l?: [number, number], r?: [number, number], elbow: 'out' | 'down' = 'out'): Partial<Pose> {
+  const out: Partial<Pose> = {};
+  if (l) {
+    const k = reach(-1, l[0], l[1], elbow);
+    out.armL = k.arm;
+    out.foreL = k.fore;
+  }
+  if (r) {
+    const k = reach(1, r[0], r[1], elbow);
+    out.armR = k.arm;
+    out.foreR = k.fore;
+  }
+  return out;
+}
+
 /** Pose for one action at local time u (seconds since the action began). */
 function act(action: string, u: number): Partial<Pose> {
   switch (action) {
@@ -64,32 +110,40 @@ function act(action: string, u: number): Partial<Pose> {
     case 'shake-head':
       return { head: 10 * s(u * 12), smile: -0.4 };
     case 'shrug': {
+      // Elbows in, forearms out to the sides, palms up, shoulders raised.
       const k = Math.min(1, u / 0.3);
-      return { armL: 50 * k, armR: -50 * k, foreL: -95 * k, foreR: 95 * k, bob: -10 * k, head: 8 * k, brow: 0.8, smile: -0.1 };
+      const up = hands([-165, 340], [165, 340], 'down');
+      return { armL: 8 + ((up.armL ?? 0) - 8) * k, armR: -8 + ((up.armR ?? 0) + 8) * k, foreL: 6 + ((up.foreL ?? 0) - 6) * k, foreR: -6 + ((up.foreR ?? 0) + 6) * k, bob: -10 * k, head: 8 * k, brow: 0.8, smile: -0.1 };
     }
     case 'point':
       return { armR: -95, foreR: 0, head: -5, brow: 0.4 };
     case 'laugh':
-      return { bob: -6 * Math.abs(s(u * 14)), mouth: 0.6 + 0.3 * Math.abs(s(u * 14)), eyes: 0.15, smile: 1, lean: -4 + 3 * s(u * 14), armL: 20, armR: -20, foreL: 70, foreR: -70 };
+      // Holding the belly while laughing.
+      return { bob: -6 * Math.abs(s(u * 14)), mouth: 0.6 + 0.3 * Math.abs(s(u * 14)), eyes: 0.15, smile: 1, lean: -4 + 3 * s(u * 14), ...hands([-6, 448 + 6 * s(u * 14)], [12, 446 + 6 * s(u * 14)], 'down') };
     case 'shock': {
       const k = Math.min(1, u / 0.15);
       return { bob: -30 * k * Math.max(0, 1 - u * 2), armL: 120 * k, armR: -120 * k, foreL: 40, foreR: -40, mouth: 0.9, brow: 1, smile: 0, lean: -8 * k };
     }
     case 'think':
-      return { armR: -40, foreR: -140, head: 8 + 2 * s(u * 1.5), eyes: 0.85, smile: 0, brow: 0.5 };
+      // Hand on the chin.
+      return { ...hands(undefined, [26, 300]), head: 8 + 2 * s(u * 1.5), eyes: 0.85, smile: 0, brow: 0.5 };
     case 'cry':
-      return { head: -10, eyes: 0.2, smile: -0.9, bob: 2 * s(u * 18), armL: 30, armR: -30, foreL: 120, foreR: -120 };
+      // Hands up to the eyes.
+      return { head: -10, eyes: 0.2, smile: -0.9, bob: 2 * s(u * 18), ...hands([-34, 226], [34, 226]) };
     case 'dance':
       return { bob: -14 * Math.abs(s(u * 7)), lean: 10 * s(u * 3.5), armL: 120 + 40 * s(u * 7), armR: -120 + 40 * s(u * 7), legL: 18 * s(u * 7), legR: -18 * s(u * 7), smile: 1, head: 8 * s(u * 3.5) };
     case 'type':
-      return { armL: 55, armR: -55, foreL: 70 + 12 * s(u * 22), foreR: -70 - 12 * s(u * 19), head: -6, nod: 2 * s(u * 3), smile: 0 };
+      // Hands out in front at desk height, fingers tapping.
+      return { ...hands([98, 452 - 10 * Math.abs(s(u * 22))], [132, 452 - 10 * Math.abs(s(u * 19))], 'down'), head: -6, nod: 2 * s(u * 3), smile: 0 };
     case 'sigh':
       return { bob: 8 * Math.min(1, u), head: -8, eyes: 0.4, smile: -0.4, armL: 4, armR: -4 };
     case 'facepalm':
-      return { armR: -30, foreR: -150, head: -12, smile: -0.5, eyes: 0 };
+      // Palm on the forehead.
+      return { ...hands(undefined, [24, 186]), head: -12, smile: -0.5, eyes: 0 };
     case 'clap': {
+      // Hands meet in front of the chest.
       const c = Math.abs(s(u * 10));
-      return { armL: 70, armR: -70, foreL: 40 + 30 * c, foreR: -40 - 30 * c, smile: 0.9 };
+      return { ...hands([92 - 22 * c, 392], [112 + 22 * c, 392], 'down'), smile: 0.9 };
     }
     case 'idle':
     default:
@@ -189,10 +243,15 @@ function hairShape(style: string, color: string): React.ReactNode {
         </g>
       );
     case 'curly':
+      // A full cap (like short hair) with curls along its edge: no bald gaps between curls.
       return (
         <g fill={color}>
-          {[-56, -30, 0, 30, 56, -66, 66].map((cx, i) => (
-            <circle key={i} cx={cx} cy={i > 4 ? -30 : -72 - (i % 2) * 10} r={26} />
+          <path d="M-68 -14 Q-72 -98 0 -98 Q72 -98 68 -14 Q56 -56 0 -60 Q-56 -56 -68 -14Z" />
+          {[
+            [-60, -40], [-62, -66], [-44, -86], [-18, -96], [10, -98], [36, -90], [56, -72], [64, -46],
+            [-34, -64], [0, -70], [32, -62],
+          ].map(([cx, cy], i) => (
+            <circle key={i} cx={cx} cy={cy} r={i > 7 ? 16 : 22} />
           ))}
         </g>
       );
@@ -221,13 +280,22 @@ function hairShape(style: string, color: string): React.ReactNode {
 }
 
 function limb(x: number, y: number, a1: number, a2: number, len: number, w: number, color: string, end: React.ReactNode | ((angle: number) => React.ReactNode), ink: string) {
-  return (
-    <g transform={`translate(${x} ${y}) rotate(${a1})`}>
-      <rect x={-w / 2} y={0} width={w} height={len} rx={w / 2} fill={color} stroke={ink} strokeWidth={5} />
+  // One bent limb with a single outline: the ink pass draws both segments a little wider,
+  // the colour pass covers the inside, so the elbow/knee is a smooth bend, not two pills.
+  const pass = (width: number, fill: string, key: string, tip: boolean) => (
+    <g key={key} transform={`translate(${x} ${y}) rotate(${a1})`}>
+      <rect x={-width / 2} y={-(width - w) / 2} width={width} height={len + (width - w)} rx={width / 2} fill={fill} />
       <g transform={`translate(0 ${len - w / 3}) rotate(${a2})`}>
-        <rect x={-w / 2 + 2} y={0} width={w - 4} height={len * 0.95} rx={(w - 4) / 2} fill={color} stroke={ink} strokeWidth={5} />
-        <g transform={`translate(0 ${len * 0.95})`}>{typeof end === 'function' ? end(a1 + a2) : end}</g>
+        <circle r={width / 2} fill={fill} />
+        <rect x={-width / 2 + 2} y={-(width - w) / 2} width={width - 4} height={len * 0.95 + (width - w)} rx={(width - 4) / 2} fill={fill} />
+        {tip ? <g transform={`translate(0 ${len * 0.95})`}>{typeof end === 'function' ? end(a1 + a2) : end}</g> : null}
       </g>
+    </g>
+  );
+  return (
+    <g>
+      {pass(w + 10, ink, 'o', false)}
+      {pass(w, color, 'f', true)}
     </g>
   );
 }

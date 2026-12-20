@@ -193,7 +193,7 @@ const FIGURES = new Set<string>(['character', 'animal']);
 
 /** Shot sizes on the drawn cast: a close-up holds on the face, a reaction-zoom snaps in on
  * the turn (like a sitcom cut to someone's reaction). */
-function closeUp(scene: Scene, t: number): { transform: string; origin: string } | null {
+function closeUp(scene: Scene, t: number): { transform: string; origin: string; k: number } | null {
   if (scene.camera !== 'close-up' && scene.camera !== 'reaction-zoom') return null;
   const who = scene.layers.find((l) => FIGURES.has(l.kind)) as { x: number; y: number; w?: number; h?: number; kind: string } | undefined;
   if (!who) return null;
@@ -217,7 +217,7 @@ function closeUp(scene: Scene, t: number): { transform: string; origin: string }
   const nowY = fy + (goY - fy) * k;
   const tx = (nowX - fx) / zoom;
   const ty = (nowY - fy) / zoom;
-  return { transform: `scale(${zoom}) translate(${tx}px, ${ty}px)`, origin: `${fx}px ${fy}px` };
+  return { transform: `scale(${zoom}) translate(${tx}px, ${ty}px)`, origin: `${fx}px ${fy}px`, k };
 }
 
 const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: number; props: DesignedReelProps; frame: number }> = ({ layer, t, seconds, index, props, frame }) => {
@@ -279,6 +279,35 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
           ),
         )}
       </AbsoluteFill>
+      {shot && shot.k > 0
+        ? // Zoomed in, the place behind the words is a magnified bit of the scene (a cloud, a
+          // lamp) that the words were never checked against: a soft pool of the reel's
+          // background colour behind each line keeps them readable.
+          words
+            .filter(([l]) => l.kind === 'text' || l.kind === 'counter' || l.kind === 'wordwall')
+            .map(([l, i]) => {
+              const box = l as { x?: number; y?: number; w?: number; max_h?: number; size?: number };
+              const x = box.x ?? 90;
+              const y = box.y ?? 300;
+              const w = box.w ?? 840;
+              const h = box.max_h ?? (box.size ?? 90) * 2.6;
+              const base = props.direction.palette?.[0] ?? '#000000';
+              return (
+                <div
+                  key={`p${i}`}
+                  style={{
+                    position: 'absolute',
+                    left: x - 70,
+                    top: y - 60,
+                    width: w + 140,
+                    height: h + 120,
+                    opacity: 0.85 * shot.k,
+                    background: `radial-gradient(ellipse at 45% 45%, ${base} 0%, ${base} 45%, transparent 75%)`,
+                  }}
+                />
+              );
+            })
+        : null}
       {words.map(([layer, i]) => (
         <LayerView key={`w${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
       ))}
