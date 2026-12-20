@@ -23,7 +23,7 @@ export function TemplateList() {
     <>
       <PageHeader
         title="Templates"
-        subtitle="Design a text reel once, then reuse its layout with fresh writing for each topic."
+        subtitle="Design a reel once (text cards, or still pictures with a narrator), then reuse it with fresh writing for each topic."
         actions={
           <Button asChild size="sm" variant="accent">
             <Link href="/templates/builder">
@@ -45,7 +45,7 @@ export function TemplateList() {
           </Button>
         ))}
       </div>
-      {visible?.length === 0 && <Notice>No matching text templates yet.</Notice>}
+      {visible?.length === 0 && <Notice>No matching templates yet.</Notice>}
       {error ? <Notice tone="danger">{error}</Notice> : null}
       {!data && !error ? <Skeleton className="h-40" /> : null}
       <div className="grid gap-4 md:grid-cols-2">
@@ -58,6 +58,7 @@ export function TemplateList() {
                 </span>
                 <span className="flex gap-1.5">
                   {t.status !== 'active' ? <Pill>{t.status}</Pill> : null}
+                  {t.spec.cards?.style === 'pictures' ? <Pill>Still pictures</Pill> : null}
                   <Pill>{scenes(t)}</Pill>
                   <Pill>{t.reels ?? 0} reels</Pill>
                 </span>

@@ -177,6 +177,9 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         "words_per_hook": min(writing.SCREEN_WORDS, template.text.max_words_hook),
         "words_per_line": min(writing.SCREEN_WORDS, template.text.max_words_line),
     }
+    if template.cards is not None and template.summary:
+        # A builder template's saved writing direction, for every reel made from it.
+        format_notes["owner_direction"] = template.summary
     parts = [
         writing.writing_notes(template, ctx),
         writing.STORY,

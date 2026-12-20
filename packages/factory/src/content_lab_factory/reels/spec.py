@@ -143,6 +143,9 @@ class CardScene(BaseModel):
     text: str = Field(min_length=1, max_length=105)
     fixed: bool
     seconds: float = Field(ge=1, le=9)
+    # Still-pictures templates only: what this scene's picture shows (an example; each reel
+    # gets its own pictures for its own topic).
+    picture: str = Field(default="", max_length=200, exclude_if=lambda v: not v)
 
 
 class CardDeck(BaseModel):
@@ -154,6 +157,17 @@ class CardDeck(BaseModel):
     accent: HexColour
     font: Literal["Inter", "Playfair", "Playfair Italic"]
     scenes: list[CardScene] = Field(min_length=1, max_length=10)
+    # "cards": typography on coloured paper, silent. "pictures": a new still picture for each
+    # scene with gentle camera moves, words on screen and a narrator. Not animation.
+    style: Literal["cards", "pictures"] = Field(default="cards", exclude_if=lambda v: v == "cards")
+    # Still pictures only: how every picture looks, and how and where the words sit.
+    look: str = Field(default="", max_length=200, exclude_if=lambda v: not v)
+    words: Literal["tiktok", "serif", "sans", "boxed"] = Field(
+        default="tiktok", exclude_if=lambda v: v == "tiktok"
+    )
+    place: Literal["upper", "center", "lower"] = Field(
+        default="lower", exclude_if=lambda v: v == "lower"
+    )
 
 
 class TemplateSpec(BaseModel):

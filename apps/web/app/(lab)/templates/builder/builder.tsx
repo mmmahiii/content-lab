@@ -12,6 +12,7 @@ import {
   sendJson,
   type CardDeck,
   type CardScene,
+  type DeckStyle,
   type Template,
 } from '@/lib/factory';
 
@@ -51,6 +52,22 @@ const starter: CardDeck = {
     },
   ],
 };
+
+const types: { id: DeckStyle; label: string; hint: string }[] = [
+  { id: 'cards', label: 'Text cards', hint: 'Words on coloured paper. Silent.' },
+  {
+    id: 'pictures',
+    label: 'Still pictures',
+    hint: 'A new picture for each scene with slow camera moves, words on top and a narrator. Not animation.',
+  },
+];
+
+const wordStyles = [
+  { id: 'tiktok', label: 'Bold outline' },
+  { id: 'sans', label: 'Clean' },
+  { id: 'serif', label: 'Elegant serif' },
+  { id: 'boxed', label: 'White boxes' },
+] as const;
 
 function Frame({
   deck,
@@ -120,6 +137,7 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
   const [busy, setBusy] = useState('');
   const transcript = useRef<HTMLDivElement>(null);
   const current = deck.scenes[scene]!;
+  const pictures = deck.style === 'pictures';
   const duration = deck.scenes.reduce((sum, s) => sum + s.seconds, 0);
   const clean = record && JSON.stringify(record.spec.cards) === JSON.stringify(deck);
   const update = (patch: Partial<CardDeck>) => {
@@ -194,7 +212,7 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
       </Link>
       <PageHeader
         title="Template builder"
-        subtitle="Describe a text reel or edit it directly. Use one screen for a quote or list, or add scenes to play in order."
+        subtitle="Describe a reel or edit it directly: text cards, or still pictures with a narrator. Use one scene for a quote or list, or add scenes to play in order."
         actions={
           <>
             {record && (
@@ -220,8 +238,9 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
             >
               {chat.length === 0 && (
                 <p className="text-fg-muted">
-                  Try “Make a four-scene quiz with a midnight blue background. Keep the answer until
-                  the last scene.”
+                  {pictures
+                    ? 'Try “Five scenes about forgotten kitchen tricks, cosy film-photo pictures, words at the top.”'
+                    : 'Try “Make a four-scene quiz with a midnight blue background. Keep the answer until the last scene.”'}
                 </p>
               )}
               {chat.map((t, i) => (
@@ -273,6 +292,24 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
             >
               Template
             </CardTitle>
+            <div role="group" aria-label="Template type" className="grid grid-cols-2 gap-2">
+              {types.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={(deck.style ?? 'cards') === t.id}
+                  onClick={() => update({ style: t.id })}
+                  className={`rounded-xl border p-3 text-left text-sm transition-colors ${
+                    (deck.style ?? 'cards') === t.id
+                      ? 'border-accent bg-accent/10'
+                      : 'border-line hover:border-line-strong'
+                  }`}
+                >
+                  <span className="block font-semibold">{t.label}</span>
+                  <span className="text-xs text-fg-muted">{t.hint}</span>
+                </button>
+              ))}
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Name">
                 <input
@@ -282,34 +319,75 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
                   onChange={(e) => update({ name: e.target.value })}
                 />
               </Field>
-              <Field label="Font">
-                <select
-                  className={inputClass}
-                  value={deck.font}
-                  onChange={(e) => update({ font: e.target.value })}
-                >
-                  {['Inter', 'Playfair', 'Playfair Italic'].map((f) => (
-                    <option key={f}>{f}</option>
-                  ))}
-                </select>
-              </Field>
+              {pictures ? (
+                <Field label="Words style">
+                  <select
+                    className={inputClass}
+                    value={deck.words ?? 'tiktok'}
+                    onChange={(e) => update({ words: e.target.value as CardDeck['words'] })}
+                  >
+                    {wordStyles.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              ) : (
+                <Field label="Font">
+                  <select
+                    className={inputClass}
+                    value={deck.font}
+                    onChange={(e) => update({ font: e.target.value })}
+                  >
+                    {['Inter', 'Playfair', 'Playfair Italic'].map((f) => (
+                      <option key={f}>{f}</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {(['paper', 'ink', 'accent'] as const).map((k) => (
-                <label
-                  key={k}
-                  className="flex cursor-pointer items-center gap-2 rounded-xl border border-line p-2 text-xs font-medium"
-                >
+            {pictures ? (
+              <>
+                <Field label="How the pictures look">
                   <input
-                    type="color"
-                    className="h-7 w-8 cursor-pointer border-none bg-transparent"
-                    value={deck[k]}
-                    onChange={(e) => update({ [k]: e.target.value })}
+                    className={inputClass}
+                    maxLength={200}
+                    placeholder="e.g. soft film photo, warm window light"
+                    value={deck.look ?? ''}
+                    onChange={(e) => update({ look: e.target.value })}
                   />
-                  {{ paper: 'Paper', ink: 'Text', accent: 'Accent' }[k]}
-                </label>
-              ))}
-            </div>
+                </Field>
+                <Field label="Words position">
+                  <select
+                    className={inputClass}
+                    value={deck.place ?? 'lower'}
+                    onChange={(e) => update({ place: e.target.value as CardDeck['place'] })}
+                  >
+                    <option value="upper">Top</option>
+                    <option value="center">Middle</option>
+                    <option value="lower">Bottom</option>
+                  </select>
+                </Field>
+              </>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {(['paper', 'ink', 'accent'] as const).map((k) => (
+                  <label
+                    key={k}
+                    className="flex cursor-pointer items-center gap-2 rounded-xl border border-line p-2 text-xs font-medium"
+                  >
+                    <input
+                      type="color"
+                      className="h-7 w-8 cursor-pointer border-none bg-transparent"
+                      value={deck[k]}
+                      onChange={(e) => update({ [k]: e.target.value })}
+                    />
+                    {{ paper: 'Paper', ink: 'Text', accent: 'Accent' }[k]}
+                  </label>
+                ))}
+              </div>
+            )}
             <Field label="Writing direction">
               <textarea
                 rows={2}
@@ -358,18 +436,20 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
                 <Trash2 size={16} />
               </Button>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <Field label="Layout">
-                <select
-                  className={inputClass}
-                  value={current.layout}
-                  onChange={(e) => edit({ layout: e.target.value })}
-                >
-                  {['poster', 'split', 'ticket'].map((l) => (
-                    <option key={l}>{l}</option>
-                  ))}
-                </select>
-              </Field>
+            <div className={`grid gap-2 ${pictures ? 'grid-cols-2' : 'grid-cols-3'}`}>
+              {!pictures && (
+                <Field label="Layout">
+                  <select
+                    className={inputClass}
+                    value={current.layout}
+                    onChange={(e) => edit({ layout: e.target.value })}
+                  >
+                    {['poster', 'split', 'ticket'].map((l) => (
+                      <option key={l}>{l}</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
               <Field label="Slot type">
                 <select
                   className={inputClass}
@@ -395,14 +475,26 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
                 />
               </Field>
             </div>
-            <Field label="Permanent label">
-              <input
-                className={inputClass}
-                maxLength={26}
-                value={current.label}
-                onChange={(e) => edit({ label: e.target.value })}
-              />
-            </Field>
+            {pictures ? (
+              <Field label="Picture shows">
+                <textarea
+                  className={inputClass}
+                  maxLength={200}
+                  placeholder="An example. Each reel gets new pictures for its own topic."
+                  value={current.picture ?? ''}
+                  onChange={(e) => edit({ picture: e.target.value })}
+                />
+              </Field>
+            ) : (
+              <Field label="Permanent label">
+                <input
+                  className={inputClass}
+                  maxLength={26}
+                  value={current.label}
+                  onChange={(e) => edit({ label: e.target.value })}
+                />
+              </Field>
+            )}
             <Field label={current.fixed ? 'Fixed text' : 'Example text'}>
               <textarea
                 className={inputClass}
@@ -417,7 +509,7 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
                 checked={current.fixed}
                 onChange={(e) => edit({ fixed: e.target.checked })}
               />{' '}
-              Keep this exact text in every reel
+              Keep this exact text in every reel{pictures ? ' (and say it)' : ''}
             </label>
           </Card>
         </fieldset>
@@ -498,9 +590,11 @@ export function Builder({ initial = starter, saved }: { initial?: CardDeck; save
               {busy === 'batch' ? 'Queuing…' : 'Make batch'}
             </Button>
             <p className="text-xs text-fg-muted">
-              {clean
-                ? 'Fresh writing for each reel. Silent, ready for your own sound.'
-                : 'Save your template to start a batch.'}
+              {!clean
+                ? 'Save your template to start a batch.'
+                : pictures
+                  ? 'Fresh writing, new pictures and a narrator for each reel. No music.'
+                  : 'Fresh writing for each reel. Silent, ready for your own sound.'}
             </p>
           </Card>
         </div>

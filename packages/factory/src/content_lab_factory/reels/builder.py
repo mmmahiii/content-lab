@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import ClaudeWriter
 from content_lab_factory.reels.planner import PlanContext, PlannedBeat, PlannedShot, ReelPlan
-from content_lab_factory.reels.spec import BeatSpec, CardDeck, SoundSpec, TemplateSpec
+from content_lab_factory.reels.spec import (
+    BeatSpec,
+    CardDeck,
+    EditSpec,
+    ShotSpec,
+    SoundSpec,
+    TemplateSpec,
+    TextSpec,
+)
+from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.edit import Cut
 from content_lab_factory.render.text import HEIGHT, WIDTH, load_font, wrap
 from content_lab_factory.spend import SpendBlocked
+
+# Slow, calm camera moves over each still picture. Ken Burns, not animation.
+PICTURE_CAMERAS = ["push_slow", "drift_up", "pull_out", "pan_left", "pan_right"]
 
 
 class Revision(BaseModel):
@@ -45,7 +58,15 @@ def revise(writer: ClaudeWriter, deck: CardDeck, messages: list[str]) -> Revisio
             "of the slot, 1–105 characters, fixed only for literal wording to keep in every reel. "
             "Keep at least one variable slot. Write a specific mini-story as the example. "
             "Use direction (up to 300 characters) for repeatable style and content instructions "
-            "that should work for other topics too. Name in 2–70 characters. No music or footage."
+            "that should work for other topics too. Name in 2–70 characters. No music or footage. "
+            "There are two types. style 'cards' (the default) is typography on coloured paper "
+            "and is silent. style 'pictures' is a still-pictures reel: every scene gets its own "
+            "new still picture with a slow camera move, the words on top and a narrator reading "
+            "them; it is NOT animation. For pictures, set look (how every picture looks, e.g. "
+            "'soft film photo, warm window light'), words (tiktok bold, serif, sans or boxed), "
+            "place (upper, center or lower) and each scene's picture (what it shows, up to 200 "
+            "characters); paper, ink, accent, font, layout and label are kept but unused. Only "
+            "switch style when the person asks for the other type."
         ),
         prompt=json.dumps({"draft": deck.model_dump(), "requests": messages}),
         output=Revision,
@@ -60,6 +81,8 @@ def template(deck: CardDeck) -> TemplateSpec:
         raise ValueError("Give the reel at least 3 seconds in total.")
     if all(scene.fixed for scene in deck.scenes):
         raise ValueError("Leave at least one text slot open for new writing.")
+    if deck.style == "pictures":
+        return picture_template(deck)
     if deck.ink.lower() == deck.paper.lower():
         raise ValueError("Choose different colours for the text and paper.")
     for index, scene in enumerate(deck.scenes):
@@ -81,6 +104,69 @@ def template(deck: CardDeck) -> TemplateSpec:
         min_seconds=total,
         max_seconds=total,
     )
+
+
+def _text_role(kind: str) -> str:
+    return kind if kind in {"hook", "reveal", "cta"} else "line"
+
+
+def picture_template(deck: CardDeck) -> TemplateSpec:
+    """A still-pictures template: one new picture per scene, slow camera moves, words on
+    screen and a narrator. Made by the normal reel line (script, pictures, voice, checks),
+    rendered as pictures with words, never as animation."""
+
+    total = sum(scene.seconds for scene in deck.scenes)
+    beats = []
+    for i, s in enumerate(deck.scenes):
+        if s.fixed:
+            hint = f'Show exactly this text: "{s.text}".'
+        else:
+            hint = f"{s.kind} line, for example: {s.text}"
+        beats.append(
+            BeatSpec(
+                role=s.kind,
+                seconds=s.seconds,
+                text=_text_role(s.kind),  # type: ignore[arg-type]
+                text_hint=hint[:240],
+                shot=ShotSpec(
+                    route="scene_still",
+                    setting_hint=s.picture[:160],
+                    action_hint=s.picture,
+                    # One calm move per picture, varied from scene to scene.
+                    cameras=[PICTURE_CAMERAS[i % len(PICTURE_CAMERAS)]],
+                    picture="new",
+                ),
+            )
+        )
+    return TemplateSpec(
+        reel_type=deck.name,
+        summary=deck.direction,
+        cards=deck,
+        visual_style=(deck.look or "a beautiful still picture that fits the line")[:240],
+        beats=beats,
+        text=TextSpec(look=deck.words, position=deck.place, size="m"),
+        # Narration carries it. No music: real scene sounds only, kept under the voice.
+        sound=SoundSpec(mode="auto", mood="no music"),
+        edit=EditSpec(transitions=["fade", "cut"], caption_motion="words", opening="cut"),
+        min_seconds=max(3.0, min(total, 90.0)),
+        max_seconds=min(90.0, max(total + 6, 6.0)),
+    )
+
+
+def keep_fixed(deck: CardDeck, plan: ReelPlan) -> ReelPlan:
+    """Fixed words stay word for word on still-pictures reels (on screen and spoken)."""
+
+    for scene, beat in zip(deck.scenes, plan.beats, strict=False):
+        if scene.fixed:
+            beat.text = scene.text
+            beat.say = scene.text
+            for cut in beat.cuts[:1]:
+                cut.text = scene.text
+            for cut in beat.cuts[1:]:
+                cut.text = ""
+    if plan.beats and deck.scenes[0].fixed:
+        plan.hook = plan.cover_text = deck.scenes[0].text
+    return plan
 
 
 def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPlan:
@@ -236,6 +322,51 @@ def card_cut(deck: CardDeck, index: int, text: str) -> Cut:
     return Cut(image=image, duration=scene.seconds, camera="locked")
 
 
+def picture_frame(deck: CardDeck, index: int, text: str) -> Image.Image:
+    """A stand-in for a still-pictures scene: a soft placeholder where the reel's own picture
+    will go, with the words drawn exactly as the reel draws them."""
+
+    scene = deck.scenes[index]
+    digest = hashlib.sha256(f"{deck.look}|{scene.picture}|{index}".encode()).digest()
+    top = tuple(40 + b % 120 for b in digest[:3])
+    bottom = tuple(10 + b % 70 for b in digest[3:6])
+    small = Image.new("RGB", (1, 2))
+    small.putpixel((0, 0), top)
+    small.putpixel((0, 1), bottom)
+    image = small.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR)
+    glow = Image.new("L", (WIDTH // 4, HEIGHT // 4), 0)
+    ImageDraw.Draw(glow).ellipse((40 + digest[6] % 80, 60, 230, 260), fill=90)
+    image.paste((255, 255, 255), mask=glow.filter(ImageFilter.GaussianBlur(30)).resize(image.size))
+    draw = ImageDraw.Draw(image)
+    label = load_font("Inter.ttf", 34)
+    label.set_variation_by_name("SemiBold")
+    about = scene.picture or deck.look or "a new picture for this scene"
+    lines = wrap(f"Picture: {about}", label, 820)[:4]
+    y = 330 if deck.place != "upper" else 1180
+    for line in lines:
+        draw.text((WIDTH // 2, y), line, font=label, fill=(235, 235, 235), anchor="mm")
+        y += 46
+    # The reel's own caption renderer, shown once every word is in.
+    track = CaptionTrack(
+        [
+            Caption(
+                text=text,
+                start=0,
+                end=9,
+                look=deck.words,
+                motion="none",
+                position=deck.place,
+                size="m",
+                fade_out=False,
+            )
+        ]
+    )
+    return track.draw(image.convert("RGBA"), 1.0).convert("RGB")
+
+
 def preview(deck: CardDeck, index: int) -> Image.Image:
-    cut = card_cut(deck, index, deck.scenes[index].text)
-    return cut.image.resize((360, 640), Image.Resampling.LANCZOS)
+    if deck.style == "pictures":
+        image = picture_frame(deck, index, deck.scenes[index].text)
+    else:
+        image = card_cut(deck, index, deck.scenes[index].text).image
+    return image.resize((360, 640), Image.Resampling.LANCZOS)

@@ -370,7 +370,7 @@ class ReelLine:
             page = self.db.one("SELECT * FROM pages WHERE id = ?", (world,)) or page
 
         self._set(reel_id, status="planning", error=None)
-        if template and template.cards:
+        if template and template.cards and template.cards.style == "cards":
             return self._make_cards(reel, template_row, template, page)
         if self.db.get_setting("designed_reels") is not False:
             self._bundle.start()
@@ -397,6 +397,9 @@ class ReelLine:
                     source = "brief"  # written from the brief alone, no saved format
             template = canvas.fit(template, plan)
             plan, findings = police(plan, template, ctx)
+            if template.cards is not None:
+                # A still-pictures template: its fixed words stay word for word.
+                plan = builder.keep_fixed(template.cards, plan)
             if not retrying:
                 reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
             self._set(reel_id, plan=plan.model_dump() | {"source": source}, recipe=reel["recipe"])
@@ -934,7 +937,12 @@ class ReelLine:
                             raise
                         visual.decisions.insert(0, {"decision": "none", "reason": str(exc)})
                     chosen.extend(u["asset_id"] for u in visual.used)
-                if not stock and visual.clip is None and visual.source_asset:
+                if (
+                    not stock
+                    and visual.clip is None
+                    and visual.source_asset
+                    and not _still_pictures(template)
+                ):
                     self._animate(visual, planned, template, page, reel_id)
                 visuals.append(visual)
         return visuals, chosen
@@ -1055,7 +1063,12 @@ class ReelLine:
         route = spec.shot.route
         avoid = [*chosen]
         # Video first: a real clip beats any still, and a bank or stock clip costs nothing.
-        if not retry and (stock_seconds or route == "scene_still" or template.faceless):
+        # A still-pictures template never swaps a picture for video.
+        if (
+            not retry
+            and not _still_pictures(template)
+            and (stock_seconds or route == "scene_still" or template.faceless)
+        ):
             clip = self._clip_visual(
                 planned,
                 template,
@@ -1459,7 +1472,11 @@ class ReelLine:
             )
             energy = energy[int(start * 30) :]
             beat_peaks.append([b0 + p for p in peaks(energy) if b0 + p < b1])
-        music_path, music = self._music(plan, template, page, reel_id, work, chosen, total)
+        if _still_pictures(template):
+            # Still pictures promise no music: the narrator and real scene sounds only.
+            music_path, music = None, {}
+        else:
+            music_path, music = self._music(plan, template, page, reel_id, work, chosen, total)
         design = director.design(
             template=template,
             plan_mood=plan.music_mood,
@@ -2012,6 +2029,9 @@ class ReelLine:
 
         if self.db.get_setting("designed_reels") is False:
             return {"rendered": False, "why": "designed reels are switched off"}
+        if _still_pictures(template):
+            # Still pictures are the point: each picture with its words, never redesigned.
+            return {"rendered": False, "why": "still-pictures template"}
         from content_lab_factory.render import designed as designed_render
 
         if not designed_render.available():
@@ -2268,6 +2288,12 @@ class ReelLine:
         self._set(reel_id, status=status)
         self.db.log_event(reel_id, status, {"note": note} if note else {})
         return self.require(reel_id)
+
+
+def _still_pictures(template: TemplateSpec) -> bool:
+    """A still-pictures template (built in the template builder): pictures, never video."""
+
+    return template.cards is not None and template.cards.style == "pictures"
 
 
 TAKE_DAYS = 3  # how long a paid narration take is kept for retries of its reel
