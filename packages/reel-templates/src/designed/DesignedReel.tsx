@@ -7,7 +7,7 @@ import { CharacterView } from './Character';
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, Sequence, useCurrentFrame, type CalculateMetadataFunction } from 'remotion';
 import { loadFonts } from './fonts';
-import { backOut, clamp01, easeInOut, easeOut, rng } from './motion';
+import { backOut, clamp01, easeInOut, easeOut, lifecycle, rng } from './motion';
 import {
   BackgroundView,
   ChatView,
@@ -191,6 +191,27 @@ function sceneCamera(kind: string | undefined, t: number, seconds: number): stri
 
 const FIGURES = new Set<string>(['character', 'animal']);
 
+function luminance(hex: string | undefined): number | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})/i.exec(hex ?? '');
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+  const ch = [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+
+/** The colour that sets a line of text off best: the scene's or reel's colour with the most
+ * contrast against the text itself, falling back to near-black or near-white. */
+function backingFor(text: string | undefined, choices: string[]): string {
+  const lt = luminance(text) ?? 1;
+  const ratio = (c: string) => {
+    const lc = luminance(c);
+    if (lc === null) return 0;
+    return (Math.max(lt, lc) + 0.05) / (Math.min(lt, lc) + 0.05);
+  };
+  const best = [...choices, lt > 0.4 ? '#0b0b0b' : '#f7f7f2'].reduce((a, b) => (ratio(b) > ratio(a) ? b : a));
+  return best;
+}
+
 /** Shot sizes on the drawn cast: a close-up holds on the face, a reaction-zoom snaps in on
  * the turn (like a sitcom cut to someone's reaction). */
 function closeUp(scene: Scene, t: number): { transform: string; origin: string; k: number } | null {
@@ -288,12 +309,17 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
           words
             .filter(([l]) => l.kind === 'text' || l.kind === 'counter' || l.kind === 'wordwall')
             .map(([l, i]) => {
-              const box = l as { x?: number; y?: number; w?: number; max_h?: number; size?: number };
+              const box = l as { x?: number; y?: number; w?: number; max_h?: number; size?: number; color?: string; delay?: number; duration?: number; until?: number; exit?: Layer['exit'] };
+              // The pool comes and goes with its own line, so lines not yet (or no longer)
+              // on screen leave the shot clear.
+              const life = lifecycle(t, seconds, box as Parameters<typeof lifecycle>[2]);
+              if (!life.visible) return null;
+              const shown = clamp01(life.p * 2) * (1 - clamp01(life.exitP));
               const x = box.x ?? 90;
               const y = box.y ?? 300;
               const w = box.w ?? 840;
               const h = box.max_h ?? (box.size ?? 90) * 2.6;
-              const base = props.direction.palette?.[0] ?? '#000000';
+              const base = backingFor(box.color, [...(scene.background.colors ?? []), ...(props.direction.palette ?? [])]);
               return (
                 <div
                   key={`p${i}`}
@@ -303,7 +329,7 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
                     top: y - 60,
                     width: w + 140,
                     height: h + 120,
-                    opacity: 0.85 * shot.k,
+                    opacity: 0.85 * shot.k * shown,
                     background: `radial-gradient(ellipse at 45% 45%, ${base} 0%, ${base} 45%, transparent 75%)`,
                   }}
                 />
