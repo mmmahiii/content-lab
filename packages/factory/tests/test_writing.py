@@ -139,6 +139,7 @@ def test_no_key_cannot_turn_a_template_direction_into_a_script():
     ctx = PlanContext(brief={"topic": "an unverified rumour"})
     draft, _ = plan_reel(template, ctx, writer=None)
     _, flags = police(draft, template, ctx)
+    assert "Missing Claude key" in draft.review.problem
     assert not draft.review.passed and any(f.severity == "blocker" for f in flags)
     assert not any(
         b.text_hint and b.text_hint == x.text
@@ -173,14 +174,16 @@ def test_no_review_budget_does_not_approve_an_unchecked_paid_script(factory):
     writer = factory.writer.claude
     writer.enabled = True
     writer._client = Mock()
-    writer._client.beta.messages.parse.return_value = SimpleNamespace(
-        parsed_output=draft_plan(SPEC, PlanContext()),
+    data = draft_plan(SPEC, PlanContext()).model_dump()
+    writer._client.beta.messages.create.return_value = SimpleNamespace(
+        content=[SimpleNamespace(type="tool_use", name="answer", input=data)],
         model="claude-sonnet-5-5",
         usage=SimpleNamespace(input_tokens=8000, output_tokens=5600),
     )
     factory.spend.set_reel_cap(0.057)
     plan, _ = plan_reel(SPEC, PlanContext(), writer=writer, subject="REEL_limit")
-    assert writer._client.beta.messages.parse.call_count == 1
+    writer._client.beta.messages.create.assert_called_once()
+    writer._client.beta.messages.parse.assert_not_called()
     assert not plan.review.passed
     assert "unavailable" in plan.review.problem
     assert 0 < factory.spend.spent_on("REEL_limit") <= 0.057
@@ -275,3 +278,53 @@ def test_spoken_limit_is_per_cut_and_recipe_rules_follow_the_page():
     ctx.page = {"handle": "@dcfan.lore"}
     plan.beats[1].cuts[0].text = "check issue 38"
     assert not any(f.check == "voice" for f in police(plan, generic, ctx)[1])
+
+
+@pytest.mark.parametrize(
+    ("kind", "purpose"),
+    [("text", "plan_reel"), ("animation", "plan_reel"), ("text", "rewrite_script")],
+)
+def test_script_tool_and_api_failure(factory, kind, purpose):
+    import anthropic
+    import httpx
+
+    claude = factory.writer.claude
+    claude.enabled = True
+    claude._client = Mock()
+    error = anthropic.BadRequestError(
+        "private-request-data",
+        response=httpx.Response(400, request=httpx.Request("POST", "https://example.org")),
+        body={"error": {"message": "Schema is too complex."}},
+    )
+    call = claude.client.beta.messages.create
+    call.side_effect = error
+    if purpose == "rewrite_script":
+        with pytest.raises(WriterUnavailable, match="Schema is too complex"):
+            claude.structured(purpose=purpose, system="s", prompt="p", output=ReelPlan)
+    else:
+        template = factory.templates.create(name="Test", spec=SPEC)
+        [rid] = factory.line.queue(
+            template_id=template["id"] if kind == "text" else None,
+            brief={"kind": kind, "topic": "new topic"},
+            run=False,
+        )
+        row = factory.line.make(rid)
+        assert row["status"] == "failed" and not row["plan"]
+        assert row["error"] == "Claude (HTTP 400) — Schema is too complex."
+        assert row["qa"]["findings"][0]["message"] == row["error"]
+    call.assert_called_once()
+    assert call.call_args.kwargs["tools"][0]["input_schema"] == ReelPlan.model_json_schema()
+    claude.client.beta.messages.parse.assert_not_called()
+    assert factory.spend.reserved_gbp() == 0
+
+
+def test_budget_block_names_provider_and_limit_without_saving_a_hook(factory):
+    factory.spend.set_reel_cap(0.01)
+    factory.writer.claude.enabled = True
+    factory.writer.claude._client = Mock()
+    [rid] = factory.line.queue(template_id=None, brief={"kind": "animation"}, run=False)
+    row = factory.line.make(rid)
+    assert row["status"] == "failed" and not row["plan"]
+    assert "Claude" in row["error"] and "1.0p per-reel limit" in row["error"]
+    assert row["qa"]["findings"][0]["message"] == row["error"]
+    factory.writer.claude.client.beta.messages.create.assert_not_called()

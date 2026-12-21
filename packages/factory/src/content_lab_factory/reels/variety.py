@@ -23,7 +23,7 @@ def history(db, page_id, reel_id):
     recent = (
         db.all(
             "SELECT id,plan FROM reels WHERE page_id IS ? AND id != ? AND plan != '{}' "
-            "AND status != 'failed' ORDER BY created_at DESC,id DESC LIMIT 40",
+            "AND status NOT IN ('failed', 'killed') ORDER BY created_at DESC,id DESC LIMIT 40",
             (page_id, reel_id),
         )
         if page_id
@@ -33,7 +33,8 @@ def history(db, page_id, reel_id):
         markers = ",".join("?" for _ in batch)
         recent.extend(
             db.all(
-                f"SELECT id,plan FROM reels WHERE id IN ({markers}) AND id != ? AND plan != '{{}}'",
+                f"SELECT id,plan FROM reels WHERE id IN ({markers}) AND id != ? AND plan != '{{}}'"
+                " AND status NOT IN ('failed', 'killed')",
                 (*batch, reel_id),
             )
         )

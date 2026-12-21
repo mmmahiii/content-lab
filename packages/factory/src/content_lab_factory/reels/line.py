@@ -36,7 +36,7 @@ from content_lab_factory.pilot.pages import MIX, page_niche
 from content_lab_factory.providers import gemini
 from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
-from content_lab_factory.providers.llm import ClaudeWriter
+from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
 from content_lab_factory.reels import builder, canvas, frame_check, patterns, qa
 from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
@@ -398,9 +398,20 @@ class ReelLine:
                 source = saved.pop("source")
                 plan = ReelPlan.model_validate(saved)
             else:
-                plan, source = timer.run(
-                    "Script and review", plan_reel, template, ctx, writer=self.writer, subject=reel_id
-                )
+                try:
+                    plan, source = timer.run(
+                        "Script and review", plan_reel, template, ctx,
+                        writer=self.writer, subject=reel_id,
+                    )
+                except (WriterUnavailable, SpendBlocked) as exc:
+                    reason = str(exc)
+                    blocker = Finding("script", "blocker", reason)
+                    self._set(
+                        reel_id, status="failed", error=reason,
+                        qa={"findings": [blocker.as_dict()]}, cost_gbp=self._spent(reel_id),
+                    )
+                    self.db.log_event(reel_id, "failed", {"error": reason})
+                    return self.require(reel_id)
                 if template_row is None and source == "claude":
                     source = "brief"  # written from the brief alone, no saved format
             template = canvas.fit(template, plan)
@@ -416,7 +427,7 @@ class ReelLine:
                 reel_id,
                 status="failed",
                 qa={"findings": [f.as_dict() for f in findings]},
-                error="the plan broke a rule (see checks)",
+                error=next(f.message for f in findings if f.severity == "blocker"),
                 cost_gbp=self._spent(reel_id),
             )
             self.db.log_event(
@@ -644,6 +655,7 @@ class ReelLine:
             ctx = self._context(template, page, reel_id)
             recent = self.db.all(
                 "SELECT plan FROM reels WHERE template_id = ? AND id != ? AND plan != '{}'"
+                " AND status NOT IN ('failed', 'killed')"
                 " ORDER BY created_at DESC, id DESC LIMIT 50", (row["id"], reel_id),
             )
             # A closing call to action may be fixed. Remember the actual reveal instead.
@@ -824,7 +836,8 @@ class ReelLine:
         # A queued retry already has a script. Keep its hook reserved.
         recent = self.db.all(
             "SELECT plan FROM reels WHERE (page_id IS ? OR page_id IS ?) AND id != ?"
-            " AND plan != '{}' ORDER BY created_at DESC LIMIT 40",
+            " AND status NOT IN ('failed', 'killed') AND plan != '{}'"
+            " ORDER BY created_at DESC LIMIT 40",
             (page["id"] if page else None, own, reel_id),
         )
         from .variety import history

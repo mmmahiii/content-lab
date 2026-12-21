@@ -14,3 +14,14 @@ def test_new_hook_does_not_disguise_same_reel():
         for f in police(plan, SOFT_LUXURY_POV, ctx)[1]
     )
     assert not duplicate({"subject": old["subject"], "concept": "Another idea"}, ctx.previous)
+
+
+def test_only_live_and_finished_reels_reserve_hooks(factory):
+    line = factory.line
+    template = factory.templates.create(name="Test", spec=SOFT_LUXURY_POV)
+    *others, current = line.queue(template_id=template["id"], count=5, run=False)
+    for rid, status in zip(others, ("failed", "killed", "queued", "ready"), strict=True):
+        line._set(rid, status=status, plan={"hook": status})
+    ctx = line._context(SOFT_LUXURY_POV, None, current)
+    assert set(ctx.recent_hooks) == {"queued", "ready"}
+    assert set(ctx.previous) == set(others[2:])

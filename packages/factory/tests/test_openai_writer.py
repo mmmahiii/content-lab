@@ -56,3 +56,13 @@ def test_settings_writer_route(factory, monkeypatch):
     assert "openai" in view["keys"]
     view = client.put("/settings/writer", json={"provider": "openai"}).json()
     assert view["writer"]["preferred"] == "openai"
+
+
+def test_openai_key_alone_does_not_opt_in(factory):
+    writer = factory.writer
+    writer.use_openai_key("test")
+    assert writer.active is writer.claude and not writer.enabled
+    writer.claude.enabled = True
+    assert writer.active is writer.claude and writer.enabled
+    writer.set_preferred("openai")
+    assert writer.active is writer.openai

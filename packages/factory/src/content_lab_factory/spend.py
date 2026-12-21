@@ -307,8 +307,7 @@ class SpendGuard:
                 left = max(self._reel_left(subject), 0.0)
                 message = (
                     f"{subject} would go over the {_pence(self.reel_cap_gbp)} per-reel limit"
-                    f" ({_pence(left)} left, this call could cost up to {_pence(estimate_gbp)}),"
-                    " so it reuses what's already in the bank instead."
+                    f" ({_pence(left)} left, this call could cost up to {_pence(estimate_gbp)})."
                 )
             if reason is None:
                 token = uuid.uuid4().hex

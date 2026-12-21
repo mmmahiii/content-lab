@@ -370,7 +370,10 @@ class NpcBrain:
                             "views_by_template": {names.get(k, k): v for k, v in views.items()},
                             "kill_reasons": dict(reasons),
                             "draft_lessons": lessons,
-                            "recent_hooks": [(r.get("plan") or {}).get("hook") for r in new[:15]],
+                            "recent_hooks": [
+                                (r.get("plan") or {}).get("hook")
+                                for r in new if r["status"] not in ("failed", "killed")
+                            ][:15],
                         }
                     ),
                     output=Lessons,

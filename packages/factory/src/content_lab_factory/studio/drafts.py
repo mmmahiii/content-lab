@@ -193,7 +193,7 @@ def draft_from_brief(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
     # Unsupported briefs are for review only. Never pay for a random off-topic story.
     problem = ""
     if not matches or ctx.brief.get("themes"):
-        problem = "This brief needs a writer. Check the key and budget before making pictures."
+        problem = "The offline scripts do not cover this brief."
     lines = [b for b in template.beats if b.text != "none"]
     steps = draft.middle
     if niche == "cooking" and len(lines) < 5:

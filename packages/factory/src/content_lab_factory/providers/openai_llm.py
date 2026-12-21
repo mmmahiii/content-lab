@@ -1,6 +1,6 @@
 """ChatGPT (OpenAI) as the text and vision writer, and the switch between it and Claude.
 
-ChatGPT is an option (Claude stays the default until Mahi adds an OpenAI key, 2026-12-16). The model is GPT-6 Luna, OpenAI's model at
+ChatGPT is an option (Claude is the default). The model is GPT-6 Luna, OpenAI's model at
 the same price as Claude Haiku 5.5 ($0.10 in / $0.50 out per million tokens). Every caller
 keeps asking for "the writer" exactly as before; :class:`RoutedWriter` sends the call to
 ChatGPT when it is chosen and has a key, else to Claude, else nothing (built-in drafts).
@@ -26,7 +26,7 @@ T = TypeVar("T", bound=BaseModel)
 
 OPENAI_MODEL = "gpt-6-luna"
 PROVIDERS = ("openai", "anthropic")
-DEFAULT_PROVIDER = "anthropic"  # Mahi 2026-12-16: Claude until an OpenAI key is added
+DEFAULT_PROVIDER = "anthropic"
 SETTING = "text_provider"
 _EFFORT = {"low": "low", "medium": "medium", "high": "high", "max": "high", "xhigh": "high"}
 
@@ -204,13 +204,8 @@ class RoutedWriter:
 
     @property
     def active(self) -> Any:
-        first, second = (
-            (self.openai, self.claude) if self.preferred == "openai" else (self.claude, self.openai)
-        )
-        if first.enabled:
-            return first
-        if second.enabled:
-            return second
+        if self.preferred == "openai" and self.openai.enabled:
+            return self.openai
         return self.claude
 
     @property
@@ -219,7 +214,7 @@ class RoutedWriter:
 
     @property
     def enabled(self) -> bool:
-        return bool(self.claude.enabled or self.openai.enabled)
+        return bool(self.active.enabled)
 
     @property
     def model(self) -> str:

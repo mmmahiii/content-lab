@@ -369,7 +369,11 @@ def plan_reel(
     subject: str | None = None,
 ) -> tuple[ReelPlan, str]:
     if writer is None or not writer.enabled:
-        return draft_plan(template, ctx), "built-in"
+        draft = draft_plan(template, ctx)
+        if draft.review and not draft.review.passed:
+            name = "ChatGPT" if getattr(writer, "preferred", None) == "openai" else "Claude"
+            draft.review.problem = f"Missing {name} key. Add it in Settings to write this brief."
+        return draft, "built-in"
 
     # Keep the selected provider and model stable for this script. Do not change
     # the global writer used for page learning, vision or other queued reels.
@@ -420,15 +424,16 @@ def plan_reel(
             retried_voice = voice_failed
         return plan, "claude"
     except (WriterUnavailable, SpendBlocked) as exc:
-        if isinstance(exc, SpendBlocked) and exc.reason != "reel_cap":
-            raise
+        name = "Claude" if model.startswith("claude") else "ChatGPT"
+        reason = str(exc)
+        if isinstance(exc, SpendBlocked):
+            reason = f"{name} could not run. {reason}"
+            if exc.reason != "reel_cap" or plan is None:
+                raise SpendBlocked(reason, reason=exc.reason) from exc
         if plan is None:
-            return draft_plan(template, ctx), "built-in"
+            raise
         # A review or repair failure cannot turn the last draft into an approval.
-        if plan.review is None:
-            plan.review = writing.rejection(
-                "Script review unavailable. Try again before making pictures."
-            )
+        plan.review = writing.rejection(f"Script review unavailable. {reason}")
         return plan, "claude"
 
 

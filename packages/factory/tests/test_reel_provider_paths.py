@@ -15,7 +15,7 @@ from content_lab_factory.factory import Factory
 from content_lab_factory.providers.images import GeminiImageProvider
 from content_lab_factory.reels.frame_check import Inspection
 from content_lab_factory.reels.framing import Box, Framings
-from content_lab_factory.reels.planner import PlanContext, ReelPlan, draft_plan
+from content_lab_factory.reels.planner import PlanContext, draft_plan
 from content_lab_factory.reels.sound import Heard, PictureSounds
 from content_lab_factory.reels.spec import TemplateSpec
 from content_lab_factory.reels.writing import ScriptReview
@@ -72,7 +72,7 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     plan.beats[0].shot.camera = "invalid"
     plan.beats[0].cuts[0].framing = "detail"
     outputs = {
-        ReelPlan: plan,
+
         Inspection: Inspection(subject_shown=True, defects=[]),
         ScriptReview: ScriptReview(
             makes_sense=2,
@@ -94,6 +94,12 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
             usage=SimpleNamespace(input_tokens=1000, output_tokens=200),
         )
 
+    plan_call = factory.writer.claude.client.beta.messages.create
+    plan_call.return_value = SimpleNamespace(
+        content=[SimpleNamespace(type="tool_use", name="answer", input=plan.model_dump())],
+        usage=SimpleNamespace(input_tokens=1000, output_tokens=200),
+        model="claude-sonnet-5-5",
+    )
     parse.side_effect = reply
     data = {"page_id": page, "count": 1, "kind": kind, "topic": "crispy potatoes"}
     if kind == "text":
@@ -112,7 +118,8 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     create.assert_called_once()
     assert [part["type"] for part in create.call_args.kwargs["input"]] == ["text"]
     assert create.call_args.kwargs["response_format"]["type"] == "image"
-    assert parse.call_count == 5
+    plan_call.assert_called_once()
+    assert parse.call_count == 4
     assert reel["qa"]["frames"]["frames"] == 6
     assert reel["qa"]["frames"]["vision"] is True
     for request in parse.call_args_list:

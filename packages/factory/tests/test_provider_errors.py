@@ -56,3 +56,21 @@ def test_eyes_does_not_save_the_sdk_error(factory, image_file, monkeypatch, capl
     assert "response format" in sighting["error"]
     assert "private-request-data" not in str(sighting) + caplog.text
     assert factory.spend.reserved_gbp() == 0
+
+
+@pytest.mark.parametrize("service", ["Claude", "ChatGPT"])
+def test_writer_error_does_not_echo_private_api_details(service):
+    error = RuntimeError("private-request-data")
+    error.status_code = 400
+    error.body = {"message": "Schema is too complex. private-request-data"}
+    message = provider_message(service, error)
+    assert service in message and "private-request-data" not in message
+
+
+def test_openai_message_only_includes_the_api_diagnostic():
+    error = RuntimeError("private-request-data")
+    error.status_code = 400
+    error.body = {"message": "Unsupported parameter: 'reasoning.effort'."}
+    assert provider_message("ChatGPT", error) == (
+        "ChatGPT (HTTP 400) — Unsupported parameter: 'reasoning.effort'."
+    )
