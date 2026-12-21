@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { ReelPatterns } from '@/components/lab/patterns';
 import { PostedDialog, ResultsDialog } from '@/components/lab/pilot-dialogs';
 import { Button } from '@/components/ui/button';
+import { ReelChecks } from '@/components/lab/reel-checks';
 import { Card, CardTitle, Notice, PageHeader, Pill, Skeleton } from '@/components/lab/ui';
 import { useToast } from '@/components/ui/toast';
 import { NpcAvatar } from '@/components/npc/avatar';
@@ -73,7 +74,7 @@ function describeReelEvent(event: ActivityEvent): string {
         ? 'Made, but failed a check'
         : `Made for ${pence(Number(d.cost_gbp ?? 0))}`;
     case 'plan_rejected':
-      return 'Plan broke a template rule, so nothing was rendered';
+      return 'Script checks stopped the reel before rendering';
     case 'failed':
       return `Failed: ${String(d.error ?? 'unknown error')}`;
     case 'approved':
@@ -194,7 +195,7 @@ export function ReelDetailView({ id }: { id: string }) {
               ) : null}
               {data.status === 'posted' ? (
                 <Button size="sm" variant="accent" onClick={() => setNumbers(id)}>
-                  <BarChart3 className="h-4 w-4" /> Add numbers
+                  <BarChart3 className="h-4 w-4" /> How it did · Add numbers
                 </Button>
               ) : null}
               {data.status === 'approved' || data.status === 'killed' ? (
@@ -244,11 +245,12 @@ export function ReelDetailView({ id }: { id: string }) {
               loop
               className="aspect-[9/16] w-full rounded-card border border-line bg-black object-contain"
             />
-          ) : (
+          ) : busy ? (
             <Skeleton className="aspect-[9/16] w-full" />
-          )}
+          ) : null}
           <Card>
             <CardTitle hint={data.qa?.postable ? 'ready to post' : undefined}>Checks</CardTitle>
+            <ReelChecks report={data.report} />
             {findings.length ? (
               <ul className="space-y-2 text-sm">
                 {findings.map((f, i) => (
@@ -262,11 +264,7 @@ export function ReelDetailView({ id }: { id: string }) {
                   </li>
                 ))}
               </ul>
-            ) : (
-              <p className="text-sm text-fg-muted">
-                {busy ? 'Checks run when the reel is made.' : 'Passed every check.'}
-              </p>
-            )}
+            ) : null}
           </Card>
         </div>
 
@@ -423,7 +421,7 @@ function PostedCard({ reel }: { reel: ReelDetail }) {
   return (
     <Card>
       <CardTitle hint={reel.posted_at ? `posted ${formatWhen(reel.posted_at)}` : undefined}>
-        Results
+        How it did
       </CardTitle>
       {reel.post_url ? (
         <a
@@ -445,7 +443,9 @@ function PostedCard({ reel }: { reel: ReelDetail }) {
                   'Watched',
                   latest.retention_pct === null ? '–' : `${formatNumber(latest.retention_pct)}%`,
                 ],
-                ['Shares', formatNumber(latest.shares)],
+                ['Shares / sends', formatNumber(latest.shares)],
+                ['Likes', formatNumber(latest.likes)],
+                ['Avg. watch (s)', formatNumber(latest.avg_watch_seconds)],
                 ['Saves', formatNumber(latest.saves)],
                 ['Follows', formatNumber(latest.follows)],
               ] as const

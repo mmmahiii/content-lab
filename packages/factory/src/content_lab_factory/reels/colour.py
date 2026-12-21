@@ -511,21 +511,32 @@ def _type_system(scenes: list[dict[str, Any]], display_fonts: set[str]) -> None:
 
 
 def harmonise(
-    design: dict[str, Any], palette: list[str], notes: list[str], display_fonts: set[str]
+    design: dict[str, Any],
+    palette: list[str],
+    notes: list[str],
+    display_fonts: set[str],
+    *,
+    free: bool = False,
 ) -> None:
     """Make the whole policed design follow its theme, read clearly, and stay uncluttered."""
 
+    if free:
+        # Keep a guaranteed high-contrast repair pair even for a monochrome design.
+        palette = [*palette, "#000000", "#ffffff"]
+        if ratio(palette[1], palette[2]) < 4.5:
+            palette[2] = best_on([palette[1]], palette)[0]
     for i, sc in enumerate(design["scenes"]):
         bg = sc["background"]
-        _snap_all(bg, palette)
-        sc.pop("tint", None)
-        for a in sc.get("atmosphere") or []:
-            _snap_all(a, palette)
-        for la in sc["layers"]:
-            _snap_all(la, palette)
-            for m in la.get("messages") or []:
-                if isinstance(m, dict):
-                    _snap_all(m, palette)
+        if not free:
+            _snap_all(bg, palette)
+            sc.pop("tint", None)
+            for a in sc.get("atmosphere") or []:
+                _snap_all(a, palette)
+            for la in sc["layers"]:
+                _snap_all(la, palette)
+                for m in la.get("messages") or []:
+                    if isinstance(m, dict):
+                        _snap_all(m, palette)
         backs = backdrop(bg)
         declutter(sc["layers"], notes, i)
         for la in sc["layers"]:
@@ -542,4 +553,5 @@ def harmonise(
             ]
             if clear:
                 bg["keep_clear"] = clear
-    _type_system(design["scenes"], display_fonts)
+    if not free:
+        _type_system(design["scenes"], display_fonts)

@@ -1,4 +1,4 @@
-"""Animation reels always move: drawn places and an acting lead, never text cards on stills."""
+"""Animation preserves the director’s composition while enforcing movement."""
 
 from __future__ import annotations
 
@@ -50,31 +50,52 @@ def _card_design() -> dict:
     return {
         "direction": {"name": "butter ledger receipt", "palette": ["#fff8dc", "#ffe9a8"]},
         "scenes": [
-            scene(0, [{"kind": "counter", "to": 0, "x": 80, "y": 700}]),
+            scene(0, [{"kind": "counter", "to_number": 0, "x": 80, "y": 700}]),
             scene(1, [{"kind": "list", "items": ["phone x1", "mug x1"], "x": 80, "y": 760}]),
             scene(2, [{"kind": "media", "media": 2, "x": 90, "y": 700, "w": 840, "h": 700}]),
         ],
     }
 
 
-def test_text_cards_become_an_acted_scene_in_a_drawn_place() -> None:
-    design, notes = art.police_design(_card_design(), SCENES, media_count=3, kind="animation")
-    places = {sc["background"].get("world") for sc in design["scenes"]}
-    assert places == {"office"} or places == {"bedroom"}  # 2am / desk / lamp words
-    leads = []
-    for sc in design["scenes"]:
-        kinds = [la["kind"] for la in sc["layers"]]
-        assert sc["background"]["kind"] == "world"
-        assert "character" in kinds and "media" not in kinds
-        assert not {"list", "counter"} & set(kinds)
-        lead = next(la for la in sc["layers"] if la["kind"] == "character")
-        leads.append((lead["hair"], lead["skin"], lead["top_color"]))
-        assert len(lead["actions"]) == 2 and lead["actions"][0]["action"] == "talk"
-    assert len(set(leads)) == 1  # the same person all the way through
-    # The script is still on screen.
-    words = " ".join(la.get("text", "") for sc in design["scenes"] for la in sc["layers"])
-    assert "mug" in words and "tipped" in words
+def test_cards_and_media_keep_their_design_and_gain_motion():
+    raw = _card_design()
+    raw["scenes"][0]["camera"] = "none"
+    design, notes = art.police_design(raw, SCENES, media_count=3, kind="animation")
+    assert design["direction"]["palette"][:2] == raw["direction"]["palette"]
+    assert all(sc["background"]["colors"] == ["#1d2440"] for sc in design["scenes"])
+    kinds = {la["kind"] for sc in design["scenes"] for la in sc["layers"]}
+    assert {"list", "counter", "media"} <= kinds and "character" not in kinds
+    assert all(sc["cuts"] for sc in design["scenes"])
+    assert all(any(la.get("idle") == "float" for la in sc["layers"]) for sc in design["scenes"])
     assert any("animation:" in n for n in notes)
+
+
+def test_learning_is_optional_for_both_creatives_and_scenes_are_uncapped():
+    from content_lab_factory.reels import canvas
+    from content_lab_factory.reels.planner import PlanContext, draft_plan, plan_prompt
+    from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+
+    ctx = PlanContext(
+        learned=["try contrast"], feed_hooks=["sample"], brief={"angle": "Secret hook: trees"}
+    )
+    free = canvas.open_canvas(canvas.blank_animation())
+    prompt = art.design_prompt(
+        script={"ideas": ctx.ideas()},
+        scenes=SCENES,
+        kind="animation",
+        seed=art.creative_seed("r"),
+        recent_looks=[],
+        page=None,
+    )
+    for text in (prompt, plan_prompt(free, ctx)):
+        assert all(
+            word in text for word in ("try contrast", "sample", "trees", "Optional ideas only")
+        )
+    plan = draft_plan(SOFT_LUXURY_POV, ctx)
+    plan.beats = [plan.beats[0].model_copy(update={"seconds": 17, "text": ""})] * 12
+    fitted = canvas.fit(free, plan)
+    assert len(fitted.beats) == 12 and fitted.max_seconds == 90
+    assert fitted.beats[0].text == "none"
 
 
 def test_a_designer_who_already_animates_is_left_alone() -> None:
@@ -98,11 +119,10 @@ def test_text_reels_keep_their_cards() -> None:
     assert "character" not in kinds and {"list", "counter"} <= kinds
 
 
-def test_animation_seeds_are_cartoon_looks() -> None:
-    for n in range(30):
-        seed = art.creative_seed(f"REEL_{n}", kind="animation")
-        assert seed["layout"] in art.ANIM_LAYOUTS and seed["movement"] in art.ANIM_MOVEMENTS
-    assert art.creative_seed("REEL_1") == art.creative_seed("REEL_1", kind="text")
+def test_seeds_include_non_cartoon_looks():
+    assert any(
+        art.creative_seed(str(n), kind="animation")["movement"] in art.MOVEMENTS for n in range(30)
+    )
 
 
 def test_slow_narration_is_brought_up_to_pace() -> None:
@@ -160,3 +180,59 @@ def test_free_form_plan_is_not_failed_for_missing_payoff_or_reasons() -> None:
     assert seen[0]["system"] is writing.FREE_RULES
     assert "twist" not in writing.FREE_RULES and "payoff worth" not in writing.FREE_RULES
     assert any(kw["purpose"] == "review_script" for kw in seen)  # the critic did read it
+
+
+def test_ninety_second_limit_includes_open_canvas(monkeypatch, tmp_path):
+    from content_lab_factory.reels import canvas, qa
+
+    monkeypatch.setattr(qa, "probe_av", lambda *_: {"duration": 120})
+    monkeypatch.setattr(qa, "_black_seconds", lambda *_: 0)
+    monkeypatch.setattr(qa, "_volume_mean_db", lambda *_: None)
+    fixed = canvas.blank_animation()
+    for template in (fixed, canvas.open_canvas(fixed)):
+        checks, _ = qa.check_media(tmp_path / "reel.mp4", template)
+        assert any(f.check == "length" for f in checks)
+
+
+def test_custom_animation_palette_reaches_policing():
+    from unittest.mock import Mock
+
+    raw = _card_design()
+    writer = Mock(enabled=True)
+    writer.structured.return_value = art.ReelDesign.model_validate(raw)
+    design, _, _ = art.design_reel(
+        writer=writer,
+        script={},
+        scenes=SCENES,
+        kind="animation",
+        reel_id="REEL_T",
+        recent_looks=[],
+        page=None,
+    )
+    assert design["direction"]["palette"] == raw["direction"]["palette"]
+
+
+def test_static_svg_moves_without_replacing_the_scene():
+    raw = _card_design()
+    raw["scenes"][0]["layers"].append({"kind": "svg", "markup": '<svg><circle r="40"/></svg>'})
+    design, _ = art.police_design(raw, SCENES, media_count=3, kind="animation")
+    scene = design["scenes"][0]
+    assert scene["background"]["kind"] == "solid"
+    assert next(la for la in scene["layers"] if la["kind"] == "svg")["idle"] == "float"
+
+
+def test_animation_timing_cannot_override_cap_or_clip_voice():
+    import pytest
+
+    from content_lab_factory.reels import canvas
+    from content_lab_factory.reels.line import ReelError, ReelLine
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+    from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+
+    plan = draft_plan(SOFT_LUXURY_POV, PlanContext())
+    plan.beats = [plan.beats[0].model_copy(update={"seconds": 50}) for _ in range(2)]
+    fitted = canvas.fit(canvas.open_canvas(canvas.blank_animation()), plan)
+    _, counts = ReelLine._timing(plan, fitted, 0.5)
+    assert sum(counts) * 0.5 == 90
+    with pytest.raises(ReelError, match="90 seconds"):
+        ReelLine._timing(plan, fitted, 0.5, [50, 50])

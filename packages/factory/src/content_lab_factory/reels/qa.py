@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from content_lab_factory.media import probe_av
+from content_lab_factory.reels.canvas import MAX_SECONDS
 from content_lab_factory.reels.planner import Finding, ReelPlan
 from content_lab_factory.reels.spec import TemplateSpec
 
@@ -90,7 +91,12 @@ def check_media(
             Finding("format", "blocker", f"video codec {info.get('video_codec')} is not H.264")
         )
     duration = float(info.get("duration") or 0)
-    if duration < template.min_seconds - 0.5 or duration > template.max_seconds + 0.5:
+    if template.freeform and duration > MAX_SECONDS:
+        findings.append(Finding("length", "blocker", "Animation exceeds 90 seconds"))
+    elif duration <= 0 or (
+        not template.freeform
+        and not template.min_seconds - 0.5 <= duration <= template.max_seconds + 0.5
+    ):
         findings.append(
             Finding(
                 "length",

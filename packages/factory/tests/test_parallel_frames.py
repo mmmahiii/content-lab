@@ -105,3 +105,24 @@ def test_render_threads_setting(monkeypatch, value, expected):
 def test_ffmpeg_is_real():
     # Sanity: the sink above replaced only Popen inside the editor.
     assert subprocess.Popen is not RawSink
+
+
+def test_locked_picture_is_drawn_once_with_timed_captions(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(edit.subprocess, "Popen", RawSink)
+    draw = Mock(wraps=edit.render_cut_frame)
+    monkeypatch.setattr(edit, "render_cut_frame", draw)
+    cut = Cut(_picture(2), 0.3, camera="locked")
+
+    def render():
+        track = CaptionTrack([Caption("toast", 0.1, 0.3)])
+        render_reel([cut], track, Path("unused.mp4"), subject="bread")
+        return RawSink.runs.pop().data
+
+    result = render()
+    assert draw.call_count == 1
+    # The default camera transform is identical but exercises the uncached path.
+    cut.camera = "reference"
+    assert result == render()
+    assert draw.call_count == 10

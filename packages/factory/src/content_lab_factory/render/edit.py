@@ -390,27 +390,38 @@ def render_reel(
                 # A fade starts from the finished last frame of the cut before.
                 while pending:
                     finish()
+            # Only share the immutable picture below the captions. finish() still
+            # draws each timed caption and the opening label on a separate copy.
+            static = (
+                cut.camera == "locked"
+                and cut.transition == "cut"
+                and clip is None
+                and life is None
+                and not leak
+                and not grains
+            )
+            still = None
             for i in range(frames):
                 t = i / FPS
                 if clip is not None:
                     base = next(clip)  # read in order, here; graded with the frame
-                pending.append(
-                    (
-                        pool.submit(
-                            picture,
-                            base,
-                            cut,
-                            t,
-                            start + t,
-                            clip is not None,
-                            life,
-                            previous,
-                            frame_index,
-                        ),
+                if still is None:
+                    job = pool.submit(
+                        picture,
+                        base,
+                        cut,
+                        t,
                         start + t,
-                        i == frames - 1,
+                        clip is not None,
+                        life,
+                        previous,
+                        frame_index,
                     )
-                )
+                    if static:
+                        still = job
+                else:
+                    job = still
+                pending.append((job, start + t, i == frames - 1))
                 frame_index += 1
                 while len(pending) >= window:
                     finish()

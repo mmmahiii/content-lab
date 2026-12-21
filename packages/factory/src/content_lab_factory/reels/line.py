@@ -50,6 +50,7 @@ from content_lab_factory.reels.planner import (
     plan_reel,
     police,
 )
+from content_lab_factory.reels.report import StepTimer
 from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
 from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.render.audio import fit_track, remux
@@ -351,6 +352,7 @@ class ReelLine:
 
     # ---- one reel ------------------------------------------------------------------------
     def make(self, reel_id: str) -> dict[str, Any]:
+        timer = StepTimer(self.db, reel_id)
         reel = self.require(reel_id)
         brief = self.db.get_setting(f"reel_brief:{reel_id}") or {}
         template_row = None
@@ -388,6 +390,7 @@ class ReelLine:
                 # Animation has no template: the writer decides the whole structure.
                 template = canvas.open_canvas(template)
             ctx = self._context(template, page, reel_id)
+            ctx.learned = [item["guide"] for item in patterns.get_patterns(page, "all", 4)]
             retrying = reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]
             if retrying:
                 # A picture retry should not buy a second script.
@@ -395,7 +398,9 @@ class ReelLine:
                 source = saved.pop("source")
                 plan = ReelPlan.model_validate(saved)
             else:
-                plan, source = plan_reel(template, ctx, writer=self.writer, subject=reel_id)
+                plan, source = timer.run(
+                    "Script and review", plan_reel, template, ctx, writer=self.writer, subject=reel_id
+                )
                 if template_row is None and source == "claude":
                     source = "brief"  # written from the brief alone, no saved format
             template = canvas.fit(template, plan)
@@ -433,9 +438,10 @@ class ReelLine:
         _, beat_counts = self._timing(plan, template, beat)
         # The narrator records while the pictures are made.
         narration = self._voice_pool.submit(
-            self._narrate, plan, page, reel_id, kind, folder, source
+            timer.run, "Narration", self._narrate, plan, page, reel_id, kind, folder, source
         )
-        visuals, chosen = self._pictures(
+        visuals, chosen = timer.run(
+            "Pictures and clips", self._pictures,
             plan, template, ctx, page, reel_id, beat_counts, beat, stock
         )
         voices = narration.result()
@@ -446,7 +452,7 @@ class ReelLine:
             # length is for silent reading). QA then checks the length the edit really has.
             _, per = self._timing(plan, template, beat, spoken)
             need = math.ceil(sum(per) * beat) + 1
-            if need > template.max_seconds:
+            if not template.freeform and need > template.max_seconds:
                 template = template.model_copy(update={"max_seconds": float(need)})
         hook_asset = self._hook_asset(plan, page, reel_id)
         with (
@@ -454,8 +460,9 @@ class ReelLine:
             ThreadPoolExecutor(max_workers=1, thread_name_prefix="sound") as audio,
         ):
             work = Path(tmp)
-            hearing = audio.submit(self._hear, plan, visuals, reel_id, work)
-            cuts, captions, cut_records = self._edit(
+            hearing = audio.submit(timer.run, "Sound", self._hear, plan, visuals, reel_id, work)
+            cuts, captions, cut_records = timer.run(
+                "Editing", self._edit,
                 plan,
                 template,
                 visuals,
@@ -471,7 +478,7 @@ class ReelLine:
                     visual.visual_source = "moving_still" if moving else "still"
             total = sum(c.duration for c in cuts)
             mix = audio.submit(
-                self._soundtrack,
+                timer.run, "Sound", self._soundtrack,
                 plan,
                 template,
                 page,
@@ -494,13 +501,16 @@ class ReelLine:
             original_cuts = cuts
             media_findings: list[Finding] = []
             design_record: dict[str, Any] = {}
+            vision_cache: frame_check.VisionCache = {}
             for attempt in range(2):
                 candidate = work / "redo.mp4" if attempt else video
                 try:
                     track = CaptionTrack(captions)
                     if retry == "sound":
                         assert sound is not None
-                        remux(video, sound, candidate, total, self.config.ffmpeg_bin)
+                        timer.run(
+                            "Rendering", remux, video, sound, candidate, total, self.config.ffmpeg_bin
+                        )
                     elif retry == "render":
                         # Designed first; a redo designs again from the fixed cuts and captions.
                         result = self._designed(
@@ -526,7 +536,8 @@ class ReelLine:
                         design_record = result
                         sound, music_record = mix.result()
                         if not design_record.get("rendered"):
-                            render_reel(
+                            timer.run(
+                                "Rendering", render_reel,
                                 cuts,
                                 track,
                                 candidate,
@@ -553,7 +564,8 @@ class ReelLine:
                         record.update(transition=cut.transition, box=list(cut.box))
                         if cut.video is None:
                             record.pop("clip_start", None)
-                media_findings, media_info = qa.check_media(
+                media_findings, media_info = timer.run(
+                    "Video checks", qa.check_media,
                     video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
                 )
                 # Compare with the latest completed sibling, even when both
@@ -569,7 +581,8 @@ class ReelLine:
                             (reel["page_id"], reel_id),
                         )
                     ]
-                    checks, frame_report = frame_check.inspect(
+                    checks, frame_report = timer.run(
+                        "Video checks", frame_check.inspect,
                         video,
                         work / f"frames-{attempt}",
                         media_info.get("video_duration") or total,
@@ -580,6 +593,7 @@ class ReelLine:
                         reel_id,
                         self.config.ffmpeg_bin,
                         video_frames=media_info.get("video_frames"),
+                        vision_cache=vision_cache,
                         seek=retry == "checks",
                         expect_label=not design_record.get("rendered"),
                         budget=self.maker.spend.reel_left_gbp(reel_id),
@@ -610,7 +624,8 @@ class ReelLine:
                 visual.clip = None
                 visual.visual_source = "still"
 
-        return self._package(
+        return timer.run(
+            "Packaging", self._package,
             reel, template_row, template, plan, source, folder, visuals,
             music_record=music_record, hook_asset=hook_asset, design_record=design_record,
             findings=findings + media_findings, media_info=media_info,
@@ -624,6 +639,7 @@ class ReelLine:
         deck = template.cards
         assert deck is not None
         reel_id = reel["id"]
+        timer = StepTimer(self.db, reel_id)
         with self._planning, patterns.capture(self.db) as selected:
             ctx = self._context(template, page, reel_id)
             recent = self.db.all(
@@ -639,7 +655,7 @@ class ReelLine:
                 r["plan"]["beats"][answer]["text"][:105]
                 for r in recent if len(r["plan"].get("beats", [])) > answer
             ]
-            plan = builder.write_copy(self.writer, deck, ctx)
+            plan = timer.run("Script and review", builder.write_copy, self.writer, deck, ctx)
             reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
             self._set(
                 reel_id, status="rendering", plan=plan.model_dump() | {"source": "builder"},
@@ -649,16 +665,19 @@ class ReelLine:
         folder.mkdir(parents=True, exist_ok=True)
         cuts = [builder.card_cut(deck, i, beat.text) for i, beat in enumerate(plan.beats)]
         video = folder / "reel.mp4"
-        render_reel(
+        timer.run(
+            "Rendering", render_reel,
             cuts, CaptionTrack([]), video, subject=plan.subject, overlays=(),
             ffmpeg=self.config.ffmpeg_bin, first_frame=folder / "cover.jpg",
         )
-        checks, info = qa.check_media(
+        checks, info = timer.run(
+            "Video checks", qa.check_media,
             video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
         )
         checks.extend(frame_check.check_label(folder / "cover.jpg", plan.subject))
         visuals = [BeatVisual(c.image, "card") for c in cuts]
-        return self._package(
+        return timer.run(
+            "Packaging", self._package,
             reel, row, template, plan, "builder", folder, visuals,
             music_record={"mode": "none"}, design_record={"cards": deck.model_dump()},
             findings=checks, media_info=info,
@@ -816,7 +835,10 @@ class ReelLine:
                 kind="hook", status="approved", page_id=page["id"] if page else None
             )
         ]
+        from .outcomes import ideas
+
         return PlanContext(
+            result_ideas=ideas(self.db, page["id"]) if page else [],
             page=page,
             cast=cast,
             known_settings=sorted(settings, key=lambda s: -settings[s]),
@@ -1834,6 +1856,8 @@ class ReelLine:
                 for i, (f, v) in enumerate(zip(floors, voice, strict=True))
             ]
         lo, hi = template.min_seconds / beat, template.max_seconds / beat
+        if template.freeform and sum(floors) > hi:
+            raise ReelError("The words or cuts need more than 90 seconds. Shorten the script.")
         if voice and any(voice):
             hi = max(hi, sum(floors))  # never cut the narrator off
         # The template's longest length wins over reading time.
@@ -2125,18 +2149,21 @@ class ReelLine:
             for r in recent
             if isinstance(r.get("recipe"), dict)
         ]
+        timer = StepTimer(self.db, reel_id)
         record: dict[str, Any] = {"rendered": False, "kind": kind}
         try:
-            raw, designer, seed = art.design_reel(
+            raw, designer, seed = timer.run(
+                "Design", art.design_reel,
                 writer=self.writer,
-                script=plan.model_dump(),
+                script=plan.model_dump() | {"ideas": ctx.ideas()},
                 scenes=scenes,
                 kind=kind,
                 reel_id=reel_id,
                 recent_looks=[r for r in recent_looks if r],
                 page=page,
             )
-            design, notes = art.police_design(
+            design, notes = timer.run(
+                "Design", art.police_design,
                 raw, scenes, media_count=len(scenes), kind=kind,
                 subject=plan.subject, subject_visuals=plan.subject_visuals, force_subject=bool(previous),
             )
@@ -2152,7 +2179,8 @@ class ReelLine:
             )
             plates = folder / "plates"
             plates.mkdir(exist_ok=True)
-            media, reused = self._plates.render(
+            media, reused = timer.run(
+                "Rendering", self._plates.render,
                 cuts_by_scene,
                 scenes_using_media(design),
                 plates,
@@ -2183,7 +2211,8 @@ class ReelLine:
             # prepare plates and check their finished movies meanwhile.
             with self._browser:
                 self._bundle.wait()
-                timing = render_designed(
+                timing = timer.run(
+                    "Rendering", render_designed,
                     props, plates, video, audio=sound, ffmpeg=self.config.ffmpeg_bin
                 )
             shutil.rmtree(plates, ignore_errors=True)
