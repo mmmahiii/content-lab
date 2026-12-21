@@ -46,7 +46,7 @@ def test_vision_budget_and_readability(tmp_path, monkeypatch):
     writer = Mock(spec=["enabled", "estimate_gbp", "structured"], enabled=True)
     writer.estimate_gbp.return_value = 0.005
     writer.structured.return_value = frame_check.Inspection(
-        defects=[frame_check.Defect(frame=3, issue="busy")]
+        subject_shown=True, defects=[frame_check.Defect(frame=3, issue="busy")]
     )
     monkeypatch.setattr(frame_check, "_frames", lambda *_: [tmp_path] * 6)
     monkeypatch.setattr(frame_check, "_pictures", lambda *_: ([], []))
@@ -55,7 +55,7 @@ def test_vision_budget_and_readability(tmp_path, monkeypatch):
         tmp_path,
         6,
         CaptionTrack([]),
-        SimpleNamespace(beats=[]),
+        SimpleNamespace(beats=[], subject="toast", subject_visuals=["toast"]),
         [],
         writer,
         "r",
@@ -150,7 +150,7 @@ def test_reel_0019_samples_encoded_frames_not_planned_length(tmp_path):
         work,
         info["video_duration"],
         CaptionTrack([]),
-        SimpleNamespace(beats=[]),
+        SimpleNamespace(beats=[], subject="toast", subject_visuals=["toast"]),
         [],
         SimpleNamespace(enabled=False),
         "REEL_0019",

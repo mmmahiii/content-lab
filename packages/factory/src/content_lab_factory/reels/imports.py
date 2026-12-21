@@ -35,6 +35,8 @@ def _plan(hook: str, caption: str, page: dict[str, Any] | None) -> ReelPlan:
     text = _TAG.sub("", caption).strip()
     text = re.sub(r"[ \t]+\n", "\n", text).strip() or hook
     return ReelPlan(
+        subject=hook,
+        subject_visuals=[hook],
         concept=f"Made in Quick Reel: {hook}",
         hook=hook,
         beats=[],

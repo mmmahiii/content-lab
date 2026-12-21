@@ -448,6 +448,8 @@ export interface Scene {
 }
 
 export interface Direction {
+  subjectLabel?: string;
+  subjectSticker?: string;
   name: string;
   palette: string[];
   /** none | grain | halftone | scanlines | paper | vhs | dust | risograph | crt */

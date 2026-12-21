@@ -36,6 +36,8 @@ class Revision(BaseModel):
 
 class Copy(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    subject: str = Field(min_length=1, max_length=48)
+    subject_visuals: list[str] = Field(min_length=1)
     lines: list[str] = Field(min_length=1, max_length=10)
     caption: str
     comment: str
@@ -202,6 +204,7 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
         subject=ctx.seed,
         model=model,
         system=(
+            "Give a short subject label without spoiling a quiz. Show the topic in the first two seconds and the point by the end on mute. "
             "Write one short reel on the topic. Give exactly one line per scene in order. "
             "Follow each kind and permanent label. Copy fixed text exactly. Write fresh lines "
             "directly about required_topic, at most 105 characters each. Aim for three words per "
@@ -249,6 +252,8 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
     if not deck.scenes[0].fixed and hook.casefold() in {h.casefold() for h in ctx.recent_hooks}:
         raise ValueError("The writer repeated a recent opening. Try a different angle.")
     return ReelPlan(
+        subject=copy.subject,
+        subject_visuals=copy.subject_visuals,
         concept=ctx.brief.get("topic") or deck.name,
         hook=hook,
         cover_text=hook,
