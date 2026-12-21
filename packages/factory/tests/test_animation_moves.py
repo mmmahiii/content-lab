@@ -65,7 +65,8 @@ def test_cards_and_media_keep_their_design_and_gain_motion():
     assert all(sc["background"]["colors"] == ["#1d2440"] for sc in design["scenes"])
     kinds = {la["kind"] for sc in design["scenes"] for la in sc["layers"]}
     assert {"list", "counter", "media"} <= kinds and "character" not in kinds
-    assert all(sc["camera"] == "push" and sc["cuts"] for sc in design["scenes"])
+    assert all(sc["cuts"] for sc in design["scenes"])
+    assert all(any(la.get("idle") == "float" for la in sc["layers"]) for sc in design["scenes"])
     assert any("animation:" in n for n in notes)
 
 
@@ -93,7 +94,7 @@ def test_learning_is_optional_for_both_creatives_and_scenes_are_uncapped():
     plan = draft_plan(SOFT_LUXURY_POV, ctx)
     plan.beats = [plan.beats[0].model_copy(update={"seconds": 17, "text": ""})] * 12
     fitted = canvas.fit(free, plan)
-    assert len(fitted.beats) == 12 and fitted.max_seconds >= 204
+    assert len(fitted.beats) == 12 and fitted.max_seconds == 90
     assert fitted.beats[0].text == "none"
 
 
@@ -181,7 +182,7 @@ def test_free_form_plan_is_not_failed_for_missing_payoff_or_reasons() -> None:
     assert any(kw["purpose"] == "review_script" for kw in seen)  # the critic did read it
 
 
-def test_free_length_only_for_open_canvas(monkeypatch, tmp_path):
+def test_ninety_second_limit_includes_open_canvas(monkeypatch, tmp_path):
     from content_lab_factory.reels import canvas, qa
 
     monkeypatch.setattr(qa, "probe_av", lambda *_: {"duration": 120})
@@ -190,7 +191,7 @@ def test_free_length_only_for_open_canvas(monkeypatch, tmp_path):
     fixed = canvas.blank_animation()
     for template in (fixed, canvas.open_canvas(fixed)):
         checks, _ = qa.check_media(tmp_path / "reel.mp4", template)
-        assert any(f.check == "length" for f in checks) == (not template.freeform)
+        assert any(f.check == "length" for f in checks)
 
 
 def test_custom_animation_palette_reaches_policing():
@@ -209,3 +210,29 @@ def test_custom_animation_palette_reaches_policing():
         page=None,
     )
     assert design["direction"]["palette"] == raw["direction"]["palette"]
+
+
+def test_static_svg_moves_without_replacing_the_scene():
+    raw = _card_design()
+    raw["scenes"][0]["layers"].append({"kind": "svg", "markup": '<svg><circle r="40"/></svg>'})
+    design, _ = art.police_design(raw, SCENES, media_count=3, kind="animation")
+    scene = design["scenes"][0]
+    assert scene["background"]["kind"] == "solid"
+    assert next(la for la in scene["layers"] if la["kind"] == "svg")["idle"] == "float"
+
+
+def test_animation_timing_cannot_override_cap_or_clip_voice():
+    import pytest
+
+    from content_lab_factory.reels import canvas
+    from content_lab_factory.reels.line import ReelError, ReelLine
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+    from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+
+    plan = draft_plan(SOFT_LUXURY_POV, PlanContext())
+    plan.beats = [plan.beats[0].model_copy(update={"seconds": 50}) for _ in range(2)]
+    fitted = canvas.fit(canvas.open_canvas(canvas.blank_animation()), plan)
+    _, counts = ReelLine._timing(plan, fitted, 0.5)
+    assert sum(counts) * 0.5 == 90
+    with pytest.raises(ReelError, match="90 seconds"):
+        ReelLine._timing(plan, fitted, 0.5, [50, 50])

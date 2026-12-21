@@ -910,7 +910,7 @@ KIND_GUIDE = {
         "animated world."
     ),
     "animation": (
-        "Animation: make the strongest frame stop a thumb immediately. Animate in any style. "
+        "Animation: make the strongest frame stop a thumb immediately. Animate in any style. Keep visible motion throughout, beyond camera moves and cuts. "
         "Characters, typography, diagrams, illustrations, footage and abstract motion are "
         "all optional. Keep the subject clear on mute and loop naturally."
     ),
@@ -1612,30 +1612,58 @@ def police_design(
             )["scenes"][0]
         out_scenes.append(_police_scene(sc, spec, i, palette, media_count, notes))
         out_scenes[-1]["cuts"] = _rhythm(sc.get("cuts"), out_scenes[-1])
-    if kind == "animation":
-        for scene in out_scenes:
-            if (
-                scene["camera"] == "none"
-                and scene["background"]["kind"] != "world"
-                and not scene["atmosphere"]
-                and not any(
-                    la["kind"] in {"character", "animal", "svg"}
-                    or la.get("idle") not in (None, "none")
-                    for la in scene["layers"]
-                )
-            ):
-                scene["camera"] = "push"
-                notes.append("animation: added movement to a still composition")
-    else:
+    if kind != "animation":
         _cast_continuity(out_scenes)
     _frame_zero(out_scenes)
     _loop_end(out_scenes)
     out = {"direction": direction, "scenes": out_scenes}
     colour.harmonise(out, palette, notes, _LOUD, free=kind == "animation")
+    if kind == "animation":
+        make_it_move(out_scenes, notes)
     _show_subject(out, subject, subject_visuals, force=force_subject)
     if direction.get("subjectLabel"):
         notes.append("Added the subject to the opening")
     return out, notes
+
+
+def make_it_move(scenes: list[dict[str, Any]], notes: list[str]) -> None:
+    """Animate the surviving artwork after layout repairs, without replacing it."""
+    # These renderers apply continuous layer motion. A camera move alone
+    # does nothing to a solid background, and an SVG may be entirely static.
+    movable = {"shape", "svg", "media", "note", "counter", "card", "chart", "wordwall", "text"}
+    for index, scene in enumerate(scenes):
+        if scene["background"]["kind"] == "world":
+            continue
+        layers = [
+            layer
+            for layer in scene["layers"]
+            if not layer.get("delay")
+            and (layer.get("until") or scene["seconds"]) >= scene["seconds"]
+        ]
+        if any(layer["kind"] in ("character", "animal") for layer in layers):
+            continue
+        targets = [layer for layer in layers if layer["kind"] in movable]
+        if any(
+            layer.get("idle") not in (None, "none") or "@keyframes" in layer.get("markup", "")
+            for layer in targets
+        ):
+            continue
+        if targets:
+            # Prefer the illustration to the words. Keep the motion bounded
+            # even for a single long scene.
+            target = min(
+                targets,
+                key=lambda layer: (
+                    layer["kind"] not in {"svg", "shape", "media"},
+                    layer["kind"] == "text",
+                ),
+            )
+            target["idle"] = "float"
+        elif not scene["atmosphere"]:
+            scene["atmosphere"].append({"kind": "sparks", "intensity": 0.5})
+        else:
+            continue
+        notes.append(f"animation: added continuous motion to scene {index}")
 
 
 # The edit rhythm (research 2026-12-20): on a reel something visibly changes every 1-2

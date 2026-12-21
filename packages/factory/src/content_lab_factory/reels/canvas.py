@@ -17,6 +17,9 @@ if TYPE_CHECKING:
     from content_lab_factory.reels.planner import ReelPlan
 
 
+MAX_SECONDS = 90.0
+
+
 def blank_animation() -> TemplateSpec:
     """The look and sound an animation reel starts from when no saved format is involved."""
 
@@ -26,7 +29,7 @@ def blank_animation() -> TemplateSpec:
         beats=[BeatSpec(role="hook", seconds=3.0, text="hook", shot=ShotSpec(route="scene_still"))],
         sound=SoundSpec(mode="auto", mood="no music"),
         min_seconds=3,
-        max_seconds=90,
+        max_seconds=MAX_SECONDS,
     )
 
 
@@ -46,25 +49,29 @@ def fit(template: TemplateSpec, plan: ReelPlan) -> TemplateSpec:
     for i, planned in enumerate(plan.beats):
         base = looks[min(i, len(looks) - 1)]
         shot = base.shot.model_copy(update={"picture": "new"})
+        text = "line" if planned.text.strip() else "none"
+        # A written opening must use the reviewed hook, never stale draft copy.
+        # A picture-only opening stays picture-only.
+        if i == 0 and text == "line" and plan.hook.strip():
+            text = "hook"
         beats.append(
             base.model_copy(
                 update={
                     # Saved-template limits do not apply to generated scenes.
                     "role": (planned.role or f"scene {i + 1}")[:40],
                     "seconds": max(0.8, float(planned.seconds or base.seconds)),
-                    "text": "line" if planned.text.strip() else "none",
+                    "text": text,
                     "text_hint": "",
                     "shot": shot,
                     "cuts": max(1, len(planned.cuts)),
                 }
             )
         )
-    total = sum(b.seconds for b in beats)
     return template.model_copy(
         update={
             "beats": beats,
-            "min_seconds": 0.0,
-            "max_seconds": total + 2,
+            "min_seconds": min(3.0, sum(b.seconds for b in beats)),
+            "max_seconds": MAX_SECONDS,
         },
         deep=True,
     )
@@ -81,4 +88,4 @@ What never changes: it has to MEAN something and it has to work as a REEL. The o
 is the most interesting moment; every line is intentional and makes sense to a stranger
 seeing it once; something new arrives every 1-2 seconds; it ends the instant its point lands
 and leads back into the start. Write the reel you'd actually stop scrolling for and send to
-a friend. Total length is yours to choose."""
+a friend. Choose the length up to 90 seconds."""
