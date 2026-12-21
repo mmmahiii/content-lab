@@ -568,6 +568,7 @@ def creative_seed(
     looks = ANIM_MOVEMENTS + MOVEMENTS if kind == "animation" else MOVEMENTS
     fresh = [m for m in looks if not any(m.split(":")[0].lower() in r for r in recent_l)]
     return {
+        "kind": kind,
         "movement": rng.choice(fresh or looks),
         "layout": rng.choice(ANIM_LAYOUTS + LAYOUTS if kind == "animation" else LAYOUTS),
         "motion": rng.choice(MOTIONS),
@@ -748,7 +749,9 @@ class DDirection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(description="A short name for this reel's look, e.g. 'riso funk zine'")
     why: str = Field(default="", description="One sentence: why this look fits this script")
-    palette: list[str] = Field(description="the colour system's six colours, as given")
+    palette: list[str] = Field(
+        description="six hex colours for background, surface, ink, two accents and a detail"
+    )
     texture: str = "none"
     furniture: str = "none"
 
@@ -1013,9 +1016,7 @@ def design_reel(
                 estimate_input_tokens=5000,
             )
             return (
-                design.model_dump(by_alias=True, exclude_none=True)
-                if kind == "animation"
-                else _themed(design.model_dump(by_alias=True, exclude_none=True), seed),
+                _themed(design.model_dump(by_alias=True, exclude_none=True), seed),
                 "claude",
                 seed,
             )
@@ -1035,14 +1036,19 @@ def design_reel(
                 subject_visuals=script.get("subject_visuals"),
             ),
             seed,
+            procedural=True,
         ),
         "built-in",
         seed,
     )
 
 
-def _themed(design: dict[str, Any], seed: dict[str, str]) -> dict[str, Any]:
-    """The reel's colour system is the seed's theme, whatever palette the designer wrote."""
+def _themed(
+    design: dict[str, Any], seed: dict[str, str], *, procedural: bool = False
+) -> dict[str, Any]:
+    """Keep the art director's own colour system on the open canvas."""
+    if seed.get("kind") == "animation" and not procedural:
+        return design
 
     theme = seed.get("theme") or colour.pick_theme(json.dumps(seed, sort_keys=True))
     direction = dict(design.get("direction") or {})
@@ -1557,6 +1563,8 @@ def police_design(
     notes: list[str] = []
     direction = dict(design.get("direction") or {})
     palette = [c for c in (_colour(c) for c in direction.get("palette") or []) if c][:6]
+    if kind == "animation":
+        palette = [c for c in palette if colour.lum(c) is not None]
     if kind == "animation" and palette:
         palette += colour.theme_palette("newsprint")[len(palette) :]
     elif tuple(palette) not in colour.THEMES.values():

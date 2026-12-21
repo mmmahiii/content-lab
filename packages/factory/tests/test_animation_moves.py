@@ -50,7 +50,7 @@ def _card_design() -> dict:
     return {
         "direction": {"name": "butter ledger receipt", "palette": ["#fff8dc", "#ffe9a8"]},
         "scenes": [
-            scene(0, [{"kind": "counter", "to": 0, "x": 80, "y": 700}]),
+            scene(0, [{"kind": "counter", "to_number": 0, "x": 80, "y": 700}]),
             scene(1, [{"kind": "list", "items": ["phone x1", "mug x1"], "x": 80, "y": 760}]),
             scene(2, [{"kind": "media", "media": 2, "x": 90, "y": 700, "w": 840, "h": 700}]),
         ],
@@ -191,3 +191,21 @@ def test_free_length_only_for_open_canvas(monkeypatch, tmp_path):
     for template in (fixed, canvas.open_canvas(fixed)):
         checks, _ = qa.check_media(tmp_path / "reel.mp4", template)
         assert any(f.check == "length" for f in checks) == (not template.freeform)
+
+
+def test_custom_animation_palette_reaches_policing():
+    from unittest.mock import Mock
+
+    raw = _card_design()
+    writer = Mock(enabled=True)
+    writer.structured.return_value = art.ReelDesign.model_validate(raw)
+    design, _, _ = art.design_reel(
+        writer=writer,
+        script={},
+        scenes=SCENES,
+        kind="animation",
+        reel_id="REEL_T",
+        recent_looks=[],
+        page=None,
+    )
+    assert design["direction"]["palette"] == raw["direction"]["palette"]
