@@ -90,7 +90,10 @@ def check_media(
             Finding("format", "blocker", f"video codec {info.get('video_codec')} is not H.264")
         )
     duration = float(info.get("duration") or 0)
-    if duration < template.min_seconds - 0.5 or duration > template.max_seconds + 0.5:
+    if duration <= 0 or (
+        not template.freeform
+        and not template.min_seconds - 0.5 <= duration <= template.max_seconds + 0.5
+    ):
         findings.append(
             Finding(
                 "length",

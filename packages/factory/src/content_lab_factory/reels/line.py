@@ -386,6 +386,7 @@ class ReelLine:
                 # Animation has no template: the writer decides the whole structure.
                 template = canvas.open_canvas(template)
             ctx = self._context(template, page, reel_id)
+            ctx.learned = [item["guide"] for item in patterns.get_patterns(page, "all", 4)]
             retrying = reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]
             if retrying:
                 # A picture retry should not buy a second script.
@@ -1843,6 +1844,8 @@ class ReelLine:
             for p, f, v in zip(plan.beats, floors, spoken, strict=True)
         ]
         total_beats = sum(beats_per)
+        if template.freeform:
+            return counts, beats_per
         while total_beats < lo:
             beats_per[-1] += 1
             total_beats += 1
@@ -2124,7 +2127,7 @@ class ReelLine:
         try:
             raw, designer, seed = art.design_reel(
                 writer=self.writer,
-                script=plan.model_dump(),
+                script=plan.model_dump() | {"ideas": ctx.ideas()},
                 scenes=scenes,
                 kind=kind,
                 reel_id=reel_id,

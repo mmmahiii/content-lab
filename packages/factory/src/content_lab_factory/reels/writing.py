@@ -178,13 +178,13 @@ Read ONLY the screen lines aloud in sequence. They must work as the spoken scrip
 A stranger should know the subject immediately and understand the ending without reading
 the post caption. Each beat adds a cause, action, clue or result. Resolve the opening promise
 on screen. Pay off the exact number promised. Cut any line that could fit another reel.
-Use lowercase and everyday words. Avoid "quietly", "somehow", "the little things" and "in that moment".
+Use everyday words. Avoid "quietly", "somehow", "the little things" and "in that moment".
 Use the page's casual voice, simple verbs, concrete nouns and contractions. No stage directions,
 made-up slang, book narration, motivational slogans, empty questions or generic CTAs.
 Text, cover, alt text and every caption must agree with the planned shots and each other.
 A reused picture is frozen. Only describe visible details of that same moment, or explicitly
 recall another time. For a decorative backdrop the text carries the story independently.
-Treat a learned hook as a shape only. Do not include its label. End with a useful result,
+Learned hooks are optional ideas in any form. Do not include its label. End with a useful result,
 even when the template asks for a CTA. An empty "which one?" is never a payoff.
 Never invent facts, prices, personal experience or citations. For factual explainers give a
 specific, checkable claim and a concrete answer, with sources in fact_checks. Flag doubt in
@@ -211,21 +211,17 @@ REEL_CRAFT = """How reels work (this is not a film or a book):
 - Frame one is the best frame. Describe it in `first_frame`: what is on screen at 0 seconds
   with the sound OFF. Open on the result, the conflict, the odd thing, the middle of the
   action, or a situation the viewer instantly recognises. Never open on scene-setting, a
-  title, a greeting, or a character just standing there. The hook line is on screen at 0 s
-  and, if spoken, said within the first 1.5 seconds.
+  title, a greeting, or a character just standing there. The opening can be purely visual.
+  If using opening words, show them immediately.
 - Something new every 1-2 seconds: a new word, picture, joke, step, reaction or reveal.
   Start late (skip the setup), cut anything the viewer could guess, leave early.
-- Talk TO the viewer, in the present tense, like a creator to a friend ("you", "me", "this").
-  Never narrate a fictional character's inner life in the past tense, and never write
-  literary lines (no metaphors about air, light, hums, silence or time). If it sounds like
-  a page of a novel or a picture book, rewrite it as something you'd say out loud.
+- Use any voice or tense that sounds natural out loud. No book-like narration or literary prose.
 - Moments over plot: each scene must land on its own (a laugh, a fact, a reveal, a
   recognisable detail), so the reel works for someone who joins late or rewatches. It may
   still tell a story, but a story told the way a reel tells it: best bit first, fast.
 - End the moment the point lands: no moral, no recap, no "and that's why", no sign-off.
   Make the last moment lead back into the first so a rewatch feels natural (the loop).
-- Length follows density: as short as the idea allows, usually 8-30 seconds. Go longer only
-  if every 2 seconds still adds something."""
+- Length follows density: any duration if every 2 seconds still adds something."""
 
 REEL_TOOLS = """Tools to mix (pick what fits; there is no required shape): result first then how; an open
 loop paid off late ("the last one is the worst"); escalation (each item bigger than the
@@ -235,7 +231,7 @@ joke; a process cut to its sounds; a fact that sounds fake; a list of things onl
 
 FREE_RULES = f"""You're a creator making ONE short reel for a stranger scrolling past. Be
 intentional: every reel means something specific and every line serves it. The form is
-yours. ONE idea per scene. On-screen lines: 2-8 words. Spoken lines (`say`) are said the way
+yours. Keep any on-screen words easy to read. Spoken lines (`say`) are said the way
 a person talks. Each line must add something new; cut any line that could fit another reel.
 Keep private notes economical: story in 2-3 sentences, compact shot descriptions, concrete
 noun phrases for focus.
@@ -264,11 +260,10 @@ RULES = RULES + "\n\n" + REEL_CRAFT
 
 STORY = """Narration is optional. Use a voice only where it adds something the picture can't;
 plenty of great reels have one line of voice, or none, and run on pictures, words and sound.
-When a beat is spoken, write `say` (3-25 words) as a creator talks: quick, present tense,
+When a beat is spoken, write `say` as a creator talks: quick,
 contractions, numbers as digits. The viewer SEES what is said as captions, word by word, so
 a spoken beat needs no second sentence on screen: leave its `text` empty, or give 1-4 words
-that land on top (a number, a name, the punchline, a label like "step 2"). The hook beat
-always has its hook line on screen. Leave `say` empty for a beat that plays on picture and
+that land on top (a number, a name, the punchline, a label like "step 2"). A picture alone can open a free-form reel. Leave `say` empty for a beat that plays on picture and
 sound alone. The reel must still work with the sound off.
 
 Know what this reel is FOR before writing: the reaction (a laugh, "same", "I didn't know
@@ -286,12 +281,17 @@ def writing_notes(template: TemplateSpec, ctx: PlanContext) -> str:
     kind = ctx.brief.get("kind")
     medium = {
         "text": "Text format. The words alone tell the whole story, even over one background.",
-        "animation": "Animation. Drawn characters and places act out what is said: write"
-        " lines a character can perform or a picture can show.",
+        "animation": "Animation. Choose any visual language that makes the idea clear.",
         "real": "Real footage. Give each step a filmable action and name what the viewer sees.",
     }.get(kind, "")
     notes = NOTES.get(niche(template, ctx), "")
-    if template.text.look == "chat":
+    if template.freeform:
+        notes = {
+            "visionary": "Be specific. No fake success metrics or made-up quotes.",
+            "comics": "No invented trivia. Check facts against primary works and separate opinions.",
+            "cooking": "For recipes give measured quantities, safe heat, timing and doneness in each post.",
+        }.get(niche(template, ctx), "")
+    elif template.text.look == "chat":
         notes += """\nKeep speakers consistent in dialogue. Decide who asks, who answers, and
 what each knows. Do not have both speakers addressing the same absent person. Check each
 reply answers the prior line. Don't have anyone forget what they just heard. Use the last
@@ -302,7 +302,7 @@ reply for the answer. Keep story and dialogue consistent."""
         + medium
         + """
 Give subject in a few concrete words and subject_visuals as recognisable objects or details.
-Name the subject on screen or say it aloud early. Always show it in the first two seconds
+Always show it in the first two seconds
 in words or pictures. Make the point clear by the end with sound off. Never rely on the
 title, file name or page caption to explain the reel."""
     )
@@ -326,8 +326,9 @@ Score each dimension 2 if it works, 1 for a minor weakness, 0 for a broken promi
   count and the speakers. Reject swapped speakers or a reply that answers the wrong person.
 - payoff: the reel leaves the viewer with its point (an answer, a punchline, a feeling,
   a result, an image) without relying on the story notes. Any form may end its own way.
+  Score 0 if the ending breaks the loop back into the opening. No required story or text.
 - scroll_stop: picture frame one with the sound OFF (the first scene's picture, its hook
-  line, `first_frame`). Would a thumb stop? Score 0 for an opening that sets the scene,
+  line, `first_frame`). Is this the best moment first? Would a thumb stop? Score 0 for an opening that sets the scene,
   greets, titles, or shows someone just standing there.
 - density: read the scenes against their seconds. Score 0 if any stretch of about 2
   seconds or more adds nothing new (no new word, picture, joke, step or reveal), or if the
@@ -335,7 +336,7 @@ Score each dimension 2 if it works, 1 for a minor weakness, 0 for a broken promi
 - sendable: name to yourself who would send this to whom, and why, or why they'd watch it
   twice or save it (compare `reaction`). Score 0 if nobody would.
 - voice: would a creator actually SAY this to a friend? Score 0 for textbook narration,
-  recipe cards, stacked instructions, headings or filler. One idea per beat. Short spoken
+  recipe cards, stacked instructions, headings or filler. Judge clarity in the chosen form. Short spoken
   sentences are fine. Judge screen lines and the narration (`said`); a deliberate character
 or narrator voice (deadpan, documentary, hyped) is fine, but score 0 for literary prose that
 reads like a novel or a picture book (metaphors about air, light, hums, silence; a past-tense
@@ -362,7 +363,7 @@ or step on screen. A tip about one technique only needs a cause and a practical 
 continuities, ungrounded creator credits, misleading dates and ambiguous quiz answers.
 An issue's cover date is not necessarily when it went on sale. Check the references
 against the claims. Never assume a source exists merely because the author names it.""",
-    "visionary": """Look for a concrete problem, decision and visible consequence.
+    "visionary": """Look for a concrete point.
 Reject generic advice that could be dropped into any story.""",
 }
 
@@ -457,6 +458,11 @@ def rejection(problem: str) -> ScriptReview:
 
 
 def revision_notes(plan: ReelPlan, template: TemplateSpec, ctx: PlanContext) -> str:
+    if template.freeform:
+        return (
+            "\nResolve the review in any form. Keep what works, change scenes freely, "
+            "remove unsupported claims and keep the engagement goals.\n" + plan.model_dump_json()
+        )
     extra = {
         "cooking": "Preheat before cooking. Give a doneness cue. Show the finished dish on"
         " the opening shot if it returns at the end. Use one picture with all the measured"
