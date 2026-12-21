@@ -149,7 +149,7 @@ class ClaudeWriter:
                         {
                             "name": ANSWER_TOOL,
                             "description": "Give the whole answer in this one call.",
-                            "input_schema": output.model_json_schema(),
+                            "input_schema": answer_schema(output, purpose),
                         }
                     ],
                     tool_choice={"type": "auto"},
@@ -233,6 +233,40 @@ def too_complex(output: type[BaseModel]) -> bool:
 
     walk(output.model_json_schema())
     return optional > MAX_OPTIONAL or unions > MAX_UNIONS
+
+
+def answer_schema(output: type[BaseModel], purpose: str) -> dict[str, Any]:
+    """Keep the scene structure but describe sparse drawing options in plain text."""
+    schema = output.model_json_schema()
+    if purpose != "design_reel":
+        return schema
+    definitions = schema["$defs"]
+
+    def describe(field: dict[str, Any]) -> str:
+        value = field.get("anyOf", [field])[0]
+        if "items" in value:
+            return f"list of {describe(value['items'])}"
+        if "$ref" in value:
+            return value["$ref"].split("/")[-1]
+        return str(value.get("type", "value"))
+
+    for name in ("DLayer", "DBackground"):
+        obj = definitions[name]
+        props = obj["properties"]
+        obj["description"] = "Use any relevant optional fields: " + "; ".join(
+            f"{key} ({describe(field)}) {field.get('description', '')}".strip()
+            for key, field in props.items()
+            if key != "kind"
+        )
+        obj["properties"] = {"kind": props["kind"]}
+        obj["additionalProperties"] = True
+    # The nested options are now referenced in prose only.
+    for name in ("DMessage", "DAction"):
+        nested = definitions.pop(name)
+        definitions["DLayer"]["description"] += f". {name}: " + ", ".join(
+            f"{key} ({describe(field)})" for key, field in nested["properties"].items()
+        )
+    return schema
 
 
 def _tool_answer(response: Any, output: type[T]) -> T | None:
