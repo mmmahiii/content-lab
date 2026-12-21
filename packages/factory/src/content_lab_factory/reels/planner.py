@@ -163,6 +163,7 @@ class PlanContext:
     # A batch brief: {"topic": str, "themes": [str], "kind": "text"|"animation"|"real"}.
     brief: dict[str, Any] = field(default_factory=dict)
     seed: str = ""
+    previous: dict[str, dict] = field(default_factory=dict)
 
 
 SYSTEM = writing.RULES
@@ -196,6 +197,8 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
     if template.cards is not None and template.summary:
         # A builder template's saved writing direction, for every reel made from it.
         format_notes["owner_direction"] = template.summary
+    from .variety import describe
+
     parts = [
         writing.writing_notes(template, ctx),
         writing.STORY,
@@ -204,6 +207,10 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         f"Recurring cast by role:\n{dumps(cast)}" if cast else "Cast: describe roles generically",
         "Places already in the asset bank (reuse these when they fit): "
         + (", ".join(ctx.known_settings[:40]) or "none yet"),
+        *(["Earlier batch and page ideas. Keep recurring themes and page identity. "
+           "Invent a new angle, form, look, opening moment and running time within the brief. "
+           "Do not just reword. " + dumps([describe(p) for p in ctx.previous.values()])]
+          if ctx.previous else []),
         "Recent hooks on this page (do not repeat or paraphrase): "
         + (" | ".join(ctx.recent_hooks[:30]) or "none"),
         *(
@@ -699,6 +706,11 @@ def police(
     for phrase in FILLER:
         if phrase in all_text:
             findings.append(Finding("filler", "blocker", f"filler phrase: “{phrase}”"))
+    from .variety import duplicate
+
+    reason = duplicate(data, ctx.previous)
+    if reason:
+        findings.append(Finding("near_duplicate", "blocker", reason))
     # Repetition against recent hooks.
     for old in ctx.recent_hooks:
         if similarity(old, data["hook"]) >= 0.6:

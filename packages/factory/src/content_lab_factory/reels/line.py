@@ -211,8 +211,10 @@ class ReelLine:
                 brief = {**(brief or {}), "card_template": row}
         ids = []
         angles = [str(a) for a in (brief or {}).get("angles") or [] if str(a).strip()]
-        for n in range(max(1, min(count, 50))):
-            reel_id = self.db.next_id("REEL")
+        batch = [self.db.next_id("REEL") for _ in range(max(1, min(count, 50)))]
+        for n, reel_id in enumerate(batch):
+            if len(batch) > 1:
+                self.db.set_setting(f"batch:{reel_id}", batch)
             if brief:
                 one = {k: v for k, v in brief.items() if k != "angles"}
                 if angles:
@@ -806,6 +808,8 @@ class ReelLine:
             " AND plan != '{}' ORDER BY created_at DESC LIMIT 40",
             (page["id"] if page else None, own, reel_id),
         )
+        from .variety import history
+
         bank_hooks = [
             a["attrs"].get("text", "")
             for a in self.bank.list(
@@ -825,6 +829,7 @@ class ReelLine:
             feed_hooks=self._feed_hooks(template, reel_id) if template else [],
             brief=dict(self.db.get_setting(f"reel_brief:{reel_id}") or {}),
             seed=reel_id,
+            previous=history(self.db, own, reel_id),
         )
 
     def _feed_hooks(self, template: TemplateSpec, reel_id: str) -> list[str]:

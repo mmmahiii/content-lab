@@ -19,6 +19,7 @@ from content_lab_factory.reels.spec import (
     TemplateSpec,
     TextSpec,
 )
+from content_lab_factory.reels.variety import describe, duplicate
 from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.edit import Cut
 from content_lab_factory.render.text import HEIGHT, WIDTH, load_font, wrap
@@ -183,6 +184,7 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
                 s.model_dump(exclude={"layout"} if s.fixed else {"layout", "text"})
                 for s in deck.scenes
             ],
+            "earlier_plans_to_differ_from": [describe(p) for p in ctx.previous.values()],
             "avoid_answers": ctx.brief.get("avoid_answers", []),
             "avoid_openings": [h[:105] for h in ctx.recent_hooks[:20]],
             "edition": ctx.seed,
@@ -251,7 +253,7 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
     hook = beats[0].text
     if not deck.scenes[0].fixed and hook.casefold() in {h.casefold() for h in ctx.recent_hooks}:
         raise ValueError("The writer repeated a recent opening. Try a different angle.")
-    return ReelPlan(
+    plan = ReelPlan(
         subject=copy.subject,
         subject_visuals=copy.subject_visuals,
         concept=ctx.brief.get("topic") or deck.name,
@@ -265,6 +267,12 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
         music_mood="none",
         posting_note="Silent reel.",
     )
+
+    variable = {i for i, scene in enumerate(deck.scenes) if not scene.fixed}
+    reason = duplicate(plan.model_dump(), ctx.previous, variable)
+    if reason:
+        raise ValueError(reason)
+    return plan
 
 
 def card_cut(deck: CardDeck, index: int, text: str) -> Cut:
