@@ -194,7 +194,7 @@ export function ReelDetailView({ id }: { id: string }) {
               ) : null}
               {data.status === 'posted' ? (
                 <Button size="sm" variant="accent" onClick={() => setNumbers(id)}>
-                  <BarChart3 className="h-4 w-4" /> Add numbers
+                  <BarChart3 className="h-4 w-4" /> How it did · Add numbers
                 </Button>
               ) : null}
               {data.status === 'approved' || data.status === 'killed' ? (
@@ -423,7 +423,7 @@ function PostedCard({ reel }: { reel: ReelDetail }) {
   return (
     <Card>
       <CardTitle hint={reel.posted_at ? `posted ${formatWhen(reel.posted_at)}` : undefined}>
-        Results
+        How it did
       </CardTitle>
       {reel.post_url ? (
         <a
@@ -445,7 +445,9 @@ function PostedCard({ reel }: { reel: ReelDetail }) {
                   'Watched',
                   latest.retention_pct === null ? '–' : `${formatNumber(latest.retention_pct)}%`,
                 ],
-                ['Shares', formatNumber(latest.shares)],
+                ['Shares / sends', formatNumber(latest.shares)],
+                ['Likes', formatNumber(latest.likes)],
+                ['Avg. watch (s)', formatNumber(latest.avg_watch_seconds)],
                 ['Saves', formatNumber(latest.saves)],
                 ['Follows', formatNumber(latest.follows)],
               ] as const

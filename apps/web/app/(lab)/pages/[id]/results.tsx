@@ -16,7 +16,9 @@ import {
 } from '@/lib/factory';
 
 export function ResultsTab({ page }: { page: PageDetail }) {
-  const { data, error, reload } = useFactory<ResultsTable>(`/pages/${page.id}/results`);
+  const { data, error, reload } = useFactory<ResultsTable & { ideas: string[] }>(
+    `/pages/${page.id}/results`,
+  );
   const [numbers, setNumbers] = useState<string | null>(null);
   if (error && !data) return <Notice tone="danger">{error}</Notice>;
   if (!data) return <Skeleton className="h-60" />;
@@ -41,6 +43,21 @@ export function ResultsTab({ page }: { page: PageDetail }) {
           </Card>
         ))}
       </div>
+      <Card>
+        <CardTitle>What&apos;s working</CardTitle>
+        {data.measured < 10 ? (
+          <p>Needs ~10 posted reels with results ({data.measured} so far).</p>
+        ) : data.ideas?.length ? (
+          <>
+            <p>Clues to explore, not proof of cause. Based on the latest numbers for each post.</p>
+            {data.ideas.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </>
+        ) : (
+          <p>No clear differences yet. Each comparison needs three posts on each side.</p>
+        )}
+      </Card>
       <Card className="overflow-x-auto">
         <CardTitle hint={`${data.measured} of ${data.reels.length} measured`}>
           Posted reels

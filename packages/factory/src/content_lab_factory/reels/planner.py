@@ -85,6 +85,9 @@ class ReelPlan(BaseModel):
     subject_visuals: list[Annotated[str, Field(pattern=r"\S")]] = Field(
         min_length=1, description="Things viewers must see to recognise the subject"
     )
+    form: str = Field(default="", description="Describe your chosen form in a few words, freely")
+    opening_idea: str = Field(default="", description="Short name for what draws the eye in frame one")
+    attention_tools: list[str] = Field(default_factory=list, description="Brief names for whatever holds attention in this idea")
     story: str = Field(
         default="",
         description=(
@@ -157,6 +160,7 @@ class PlanContext:
     cast: dict[str, dict[str, Any]] = field(default_factory=dict)  # role -> character row
     known_settings: list[str] = field(default_factory=list)
     recent_hooks: list[str] = field(default_factory=list)
+    result_ideas: list[str] = field(default_factory=list)
     bank_hooks: list[str] = field(default_factory=list)
     # Real hooks that are working in the feed right now (from the eyes): shapes, not words.
     feed_hooks: list[str] = field(default_factory=list)
@@ -199,6 +203,7 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
     parts = [
         writing.writing_notes(template, ctx),
         writing.STORY,
+        *(["Page observations. Consider why viewers responded. Ideas only, never copy a format or structure.", *ctx.result_ideas] if ctx.result_ideas else []),
         f"Template:\n{dumps(format_notes)}",
         f"Page DNA:\n{dumps((ctx.page or {}).get('dna') or {})}" if ctx.page else "Page: none yet",
         f"Recurring cast by role:\n{dumps(cast)}" if cast else "Cast: describe roles generically",
