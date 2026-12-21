@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import colour
+from content_lab_factory.reels.subject_icons import ICONS, fallback
 from content_lab_factory.spend import SpendBlocked
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -281,6 +282,7 @@ LIST_SKINS = [
     "scoreboard",
 ]
 STICKERS = [
+    *ICONS,
     "potato",
     "apple",
     "heart",
@@ -745,6 +747,12 @@ class DScene(BaseModel):
 
 
 class DDirection(BaseModel):
+    subject_path: str = Field(
+        default="",
+        description="For a subject without a matching sticker, draw its distinctive silhouette "
+        "as a simple closed SVG path d on a 200 by 200 canvas, inset 12. No markup, logos, "
+        "brands or existing characters. Otherwise leave empty.",
+    )
     model_config = ConfigDict(extra="forbid")
     name: str = Field(description="A short name for this reel's look, e.g. 'riso funk zine'")
     why: str = Field(default="", description="One sentence: why this look fits this script")
@@ -964,6 +972,9 @@ def design_prompt(
             f"Page: {(page or {}).get('handle', '')} {json.dumps({k: dna.get(k) for k in ('niche', 'tone', 'visual_style', 'audience') if dna.get(k)}, ensure_ascii=False)}",
             (
                 f"Show {script.get('subject', '')} immediately in words or pictures. "
+                "Use original generic drawings only. No brands, logos or existing characters. "
+                "For unlisted subjects provide direction.subject_path and show the object with "
+                "your own SVG where appropriate. "
                 f"Recognisable visuals: {script.get('subject_visuals', [])}. "
                 f"Script: hook {json.dumps(script.get('hook', ''), ensure_ascii=False)}; "
                 f"concept: {script.get('concept', '')}"
@@ -1186,6 +1197,10 @@ def _show_subject(
             ):
                 direction["subjectSticker"] = sticker
                 return
+
+    icon = fallback(subject, visuals, direction.get("subject_path"))
+    if icon:
+        direction["subjectSticker"] = icon
 
 
 def procedural_design(
@@ -1568,6 +1583,7 @@ def police_design(
         # Every reel follows one of the colour systems (roles: bg, surface, ink, accent...).
         palette = colour.theme_palette(colour.pick_theme(str(direction.get("name") or "")))
     direction = {
+        "subject_path": direction.get("subject_path"),
         "name": str(direction.get("name") or "untitled")[:80],
         "why": str(direction.get("why") or "")[:240],
         "palette": palette,
@@ -1615,6 +1631,7 @@ def police_design(
     out = {"direction": direction, "scenes": out_scenes}
     colour.harmonise(out, palette, notes, _LOUD)
     _show_subject(out, subject, subject_visuals, force=force_subject)
+    direction.pop("subject_path", None)
     if direction.get("subjectLabel"):
         notes.append("Added the subject to the opening")
     return out, notes
