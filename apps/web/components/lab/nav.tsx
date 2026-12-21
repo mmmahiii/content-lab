@@ -61,6 +61,14 @@ const GROUPS: { title?: string; items: Item[] }[] = [
   },
 ];
 
+const UPDATED = process.env.NEXT_PUBLIC_APP_UPDATED;
+
+function updatedLabel(iso: string | undefined) {
+  const date = iso ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) return null;
+  return `Updated ${date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+}
+
 function isActive(pathname: string, href: string) {
   if (href === '/') return pathname === '/' || pathname.startsWith('/npcs');
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -98,7 +106,14 @@ export function LabNav() {
     >
       <Link href="/" className="mr-2 flex shrink-0 items-center gap-2 px-3 py-2 md:mb-3 md:mr-0">
         <Sparkles className="h-5 w-5 text-accent" aria-hidden />
-        <span className="text-[15px] font-bold tracking-tight">Content Lab</span>
+        <span className="flex flex-col">
+          <span className="text-[15px] font-bold tracking-tight">Content Lab</span>
+          {updatedLabel(UPDATED) ? (
+            <span suppressHydrationWarning className="text-[10px] font-medium text-fg-subtle">
+              {updatedLabel(UPDATED)}
+            </span>
+          ) : null}
+        </span>
       </Link>
       {GROUPS.map((g, i) => (
         <div key={g.title ?? i} className="contents md:block">
