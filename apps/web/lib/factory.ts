@@ -385,7 +385,13 @@ export interface ScriptPattern {
   posted: number;
 }
 
+export interface ReelReport {
+  checks: Record<string, 'Passed' | 'Weak' | 'Failed' | 'Not checked' | 'No text'>;
+  steps: { name: string; seconds: number | null; cost_gbp: number; interrupted: boolean }[];
+}
+
 export interface ReelDetail extends ReelSummary {
+  report?: ReelReport;
   template_name: string | null;
   post_url: string | null;
   plan: {
