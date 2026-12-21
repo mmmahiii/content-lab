@@ -831,7 +831,10 @@ class ReelLine:
                 kind="hook", status="approved", page_id=page["id"] if page else None
             )
         ]
+        from .outcomes import ideas
+
         return PlanContext(
+            result_ideas=ideas(self.db, page["id"]) if page else [],
             page=page,
             cast=cast,
             known_settings=sorted(settings, key=lambda s: -settings[s]),

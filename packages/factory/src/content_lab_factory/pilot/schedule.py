@@ -217,6 +217,7 @@ class Pilot:
         }
 
     def results_table(self, page_id: str) -> dict[str, Any]:
+        from content_lab_factory.reels.outcomes import ideas
         rows = []
         for reel in self.db.all(
             "SELECT * FROM reels WHERE page_id = ? AND status = 'posted' ORDER BY posted_at DESC",
@@ -234,6 +235,7 @@ class Pilot:
             "reels": rows,
             "averages": {k: avg(k) for k in ("views", "retention_pct", "shares", "follows")},
             "measured": len(measured),
+            "ideas": ideas(self.db, page_id),
         }
 
     @staticmethod
