@@ -1,4 +1,5 @@
 import React from 'react';
+import { subjectIcons, customIcon } from './SubjectIcons';
 import { clamp01, combine, enter, exit, lifecycle, toStyle } from './motion';
 import type { StickerLayer } from './schema';
 
@@ -10,6 +11,7 @@ const col = (c: string[], i: number, d: string) => c[i] ?? d;
 const INK = '#1b1b1b';
 
 const STICKERS: Record<string, Draw> = {
+  ...subjectIcons,
   potato: () => (
     <g transform="rotate(-25 100 100)">
       <path d="M15 101 Q13 48 75 45 C120 42 181 26 186 96 Q190 155 126 157 C61 165 19 155 15 101Z" fill="#e9ad52" stroke={INK} strokeWidth={8} />
@@ -289,7 +291,7 @@ export const STICKER_LOOPS = Object.keys(LOOPS);
 export const StickerView: React.FC<{ layer: StickerLayer; t: number; sceneSeconds: number; index: number; seed: string }> = ({ layer, t, sceneSeconds, index, seed }) => {
   const life = lifecycle(t, sceneSeconds, layer);
   if (!life.visible) return null;
-  const draw = STICKERS[layer.sticker] ?? STICKERS.star!;
+  const draw = layer.sticker.startsWith('outline:') ? () => customIcon(layer.sticker.slice(8)) : STICKERS[layer.sticker] ?? STICKERS.star!;
   const look = combine(enter(layer.effect ?? 'pop', life.p, 0, index), exit(layer.exit, life.exitP));
   look.rot += layer.rotate ?? 0;
   const loop = (LOOPS[layer.loop ?? 'bob'] ?? LOOPS.bob!)(life.since, index);
