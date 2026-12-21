@@ -492,6 +492,7 @@ class ReelLine:
             original_cuts = cuts
             media_findings: list[Finding] = []
             design_record: dict[str, Any] = {}
+            vision_cache: frame_check.VisionCache = {}
             for attempt in range(2):
                 candidate = work / "redo.mp4" if attempt else video
                 try:
@@ -578,6 +579,7 @@ class ReelLine:
                         reel_id,
                         self.config.ffmpeg_bin,
                         video_frames=media_info.get("video_frames"),
+                        vision_cache=vision_cache,
                         seek=retry == "checks",
                         expect_label=not design_record.get("rendered"),
                         budget=self.maker.spend.reel_left_gbp(reel_id),

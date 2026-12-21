@@ -207,3 +207,27 @@ def test_sound_only_redo_does_not_render_picture_again(factory, monkeypatch, tmp
     ).read_bytes() == b"fixed audio"
     render.assert_called_once()
     remux.assert_called_once()
+
+
+def test_redo_reuses_only_identical_vision_requests(tmp_path, monkeypatch):
+    paths = [tmp_path / f"{i}.jpg" for i in range(6)]
+    for path in paths:
+        path.write_bytes(b"frame")
+    local = Mock(return_value=([], []))
+    monkeypatch.setattr(frame_check, "_frames", lambda *_: paths)
+    monkeypatch.setattr(frame_check, "_pictures", local)
+    writer = Mock(spec=["enabled", "estimate_gbp", "structured"], enabled=True)
+    writer.estimate_gbp.return_value = 0.001
+    writer.structured.return_value = frame_check.Inspection(subject_shown=False, defects=[])
+    plan = SimpleNamespace(beats=[], subject="toast", subject_visuals=["toast"])
+    args = (tmp_path, tmp_path, 6, CaptionTrack([]), plan, [], writer, "r", "ffmpeg")
+    cache = {}
+    first, _ = frame_check.inspect(*args, vision_cache=cache)
+    again, report = frame_check.inspect(*args, vision_cache=cache, budget=0)
+    assert first == again and first[0].check == "subject" and report["vision_reused"]
+    assert local.call_count == 2 and writer.structured.call_count == 1
+    paths[-1].write_bytes(b"different")
+    frame_check.inspect(*args, vision_cache=cache)
+    plan.subject = "bread"
+    frame_check.inspect(*args, vision_cache=cache)
+    assert writer.structured.call_count == 3
