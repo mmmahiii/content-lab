@@ -126,6 +126,7 @@ def test_all_lines_reach_design(template, factory, monkeypatch, tmp_path, too_ma
         work=tmp_path,
         hearing=Mock(result=Mock(return_value=[([], "planned") for _ in visuals])),
     )
+    visuals[0] = line.BeatVisual(Image.new("RGB", (24, 32)), "background_only")
     monkeypatch.setattr(designed, "available", lambda: True)
     # Return an empty design to exercise the real missing-line repair as well.
     director = Mock(return_value=({"scenes": []}, "fake", {}))
@@ -149,6 +150,8 @@ def test_all_lines_reach_design(template, factory, monkeypatch, tmp_path, too_ma
     )
     assert result["rendered"], result
     scenes = director.call_args.kwargs["scenes"]
+    assert not scenes[0]["has_media"] and "plain gradient" in scenes[0]["picture"]
+    assert scenes[1]["has_media"] and "video clip" in scenes[1]["picture"]
     lines = [text for scene in scenes for text in scene["lines"]]
     assert ", ".join(lines) == ", ".join(expected)
     assert lines[-1].endswith(plan.payoff)

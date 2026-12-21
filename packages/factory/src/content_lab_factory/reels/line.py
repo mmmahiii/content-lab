@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 import tempfile
@@ -733,6 +734,16 @@ class ReelLine:
         )
         if source == "builder":
             recipe["models"] = {"writer": self.writer.model, "images": "local typography"}
+        if design_record.get("fallback"):
+            needs_look = True
+            findings.append(
+                Finding(
+                    "design",
+                    "blocker",
+                    "The browser renderer failed. This preview uses the classic layout "
+                    "and may be missing animation. Check Chrome or Chromium and try again.",
+                )
+            )
         recipe["design"] = design_record
         self._sound_state.pop(reel_id, None)
         recipe["narration"] = self._narration_record(self._voices.pop(reel_id, None), plan)
@@ -2119,7 +2130,9 @@ class ReelLine:
         from content_lab_factory.render import designed as designed_render
 
         if not designed_render.available():
-            return {"rendered": False, "why": "the designed renderer (Node.js) isn't installed"}
+            if os.environ.get("CONTENT_LAB_DESIGNED") == "0":
+                return {"rendered": False, "why": "designed reels are switched off"}
+            return {"rendered": False, "fallback": True, "why": "Designed renderer unavailable"}
         # Cuts per beat, in the order _edit made them.
         cuts_by_scene: list[list[Cut]] = []
         k = 0
@@ -2132,6 +2145,11 @@ class ReelLine:
                 [planned.text] if planned.text else []
             )
             shot = planned.shot
+            visual = visuals[i]
+            blank = visual.route == "background_only" and not visual.source_asset and not visual.clip
+            medium = "video clip" if visual.clip else "picture"
+            if blank:
+                medium = "plain gradient only. Draw the action yourself with layers"
             scenes.append(
                 {
                     "role": planned.role,
@@ -2139,11 +2157,8 @@ class ReelLine:
                     "lines": lines,
                     "said": planned.say,
                     "media": i,
-                    "has_media": True,
-                    "picture": (
-                        ("video clip: " if visuals[i].clip is not None else "picture: ")
-                        + f"{shot.action} ({shot.setting})"
-                    )[:240],
+                    "has_media": not blank,
+                    "picture": f"{medium}: {shot.action} ({shot.setting})"[:240],
                 }
             )
         try:
@@ -2232,7 +2247,9 @@ class ReelLine:
             self._keep_scored_sound(reel_id, base_sound)
             record.update(rendered=True, render_ms=timing.get("ms"), render_key=key)
         except (DesignedRenderError, OSError, ValueError, KeyError, TypeError) as exc:
-            record.update(rendered=False, why=f"fell back to the classic render: {exc}"[:600])
+            record.update(
+                rendered=False, fallback=True, why=f"fell back to the classic render: {exc}"[:600]
+            )
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
         return record
 

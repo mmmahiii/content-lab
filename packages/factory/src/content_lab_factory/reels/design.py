@@ -920,6 +920,9 @@ KIND_GUIDE = {
     ),
     "animation": (
         "Animation: make the strongest frame stop a thumb immediately. Animate in any style. Keep visible motion throughout, beyond camera moves and cuts. "
+        "When the story describes physical action, animate the subject doing it. For example, "
+        "use a drawable figure or inline SVG with CSS keyframes for its changing pose and path. "
+        "Moving captions or weather alone cannot show the action. "
         "Characters, typography, diagrams, illustrations, footage and abstract motion are "
         "all optional. Keep the subject clear on mute and loop naturally."
     ),
