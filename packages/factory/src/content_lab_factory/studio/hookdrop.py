@@ -29,7 +29,7 @@ MAX_SHAPE_PERCENT = 40
 MIN_EXPLORE_PERCENT = 30
 MAX_LINES = 500
 
-# Hook shapes: the Eyes' own hook styles plus two that hook piles are full of.
+# Opening ideas for each attention tool.
 SHAPES: dict[str, dict[str, Any]] = {
     "pov": {"label": "POV", "angle": "POV: {t}"},
     "secret": {"label": "Secret", "angle": "what nobody tells you about {t}"},
@@ -44,32 +44,72 @@ SHAPES: dict[str, dict[str, Any]] = {
     "relatable": {"label": "Relatable moment", "angle": "when {t} hits different"},
     "challenge": {"label": "Challenge or trend", "angle": "trying the viral {t} trend"},
     "dialogue": {"label": "Dialogue", "angle": "me vs my mate arguing about {t}"},
+    "result_first": {"label": "Result first", "angle": "this is what {t} looks like when it works"},
+    "quiz": {"label": "Quiz", "angle": "can you spot the mistake in {t}?"},
+    "this_or_that": {"label": "This or that", "angle": "{t}: the classic or the new version?"},
+    "myth_truth": {"label": "Myth and truth", "angle": "myth: {t} has to be complicated"},
+    "sounds_fake": {"label": "Sounds fake", "angle": "this sounds fake but it's true about {t}"},
+    "me_when": {"label": "Me when", "angle": "me when someone mentions {t}"},
+    "escalation": {"label": "It gets worse", "angle": "{t} goes wrong and it gets worse"},
+    "countdown": {"label": "Countdown", "angle": "top 5 moments in {t}"},
     "other": {"label": "Other", "angle": "{t}, but different"},
+}
+
+_EFFECTS = {
+    "pov": "puts viewers in the scene so they can imagine what they would do",
+    "secret": "hints at something viewers want to find out",
+    "warning": "makes viewers check whether they make the same mistake",
+    "how_to": "gives viewers a reason to follow along and try it themselves",
+    "list": "gives viewers a series of ideas to compare",
+    "question": "gets viewers thinking of an answer before they hear ours",
+    "before_after": "invites viewers to look for what changed",
+    "hot_take": "makes viewers decide whether they agree",
+    "confession": "gets viewers curious about what went wrong",
+    "story": "makes viewers want to know how it ends",
+    "relatable": "reminds viewers of a moment they have lived through",
+    "challenge": "makes viewers want to see if we can pull it off",
+    "dialogue": "makes viewers curious about the reply",
+    "result_first": "shows the payoff straight away so viewers want to see how we got there",
+    "quiz": "gets viewers to guess so they stay for the answer",
+    "this_or_that": "asks viewers to pick a side and compare it with our choice",
+    "myth_truth": "makes viewers question something they thought they knew",
+    "sounds_fake": "makes viewers want to see proof",
+    "me_when": "helps viewers recognise themselves in the joke",
+    "escalation": "makes viewers wonder how much worse things can get",
+    "countdown": "keeps viewers guessing what will come first",
 }
 
 # Rule-of-thumb reader, checked in order; first match wins. Free and instant.
 _RULES: list[tuple[str, re.Pattern[str]]] = [
     ("pov", re.compile(r"^\s*pov\b|\bpov:", re.IGNORECASE)),
+    ("result_first", re.compile(r"^\s*this is what .+ looks? like when\b", re.IGNORECASE)),
+    ("quiz", re.compile(r"^\s*(guess|can you spot)\b", re.IGNORECASE)),
+    ("myth_truth", re.compile(r"^\s*(myth\s*:|actually\b|you['’]ve been told\b)", re.IGNORECASE)),
+    ("sounds_fake", re.compile(r"^\s*this sounds fake[,\s]+but\b", re.IGNORECASE)),
+    ("me_when", re.compile(r"^\s*(me when|when you)\b", re.IGNORECASE)),
+    ("escalation", re.compile(r"\b(it gets worse|each one (is )?worse)\b", re.IGNORECASE)),
+    ("countdown", re.compile(r"^\s*top \d+\b|\branked\b", re.IGNORECASE)),
     ("warning", re.compile(r"\b(stop|never|don'?t|quit|avoid)\b.*\b(doing|using|making|buying|eating|this|these)\b|\bwarning\b|\bbiggest mistake", re.IGNORECASE)),
     ("secret", re.compile(r"nobody (tells|talks)|no one (tells|talks)|secret|they don'?t want you|hidden|the trick|hack\b|what (they|nobody)", re.IGNORECASE)),
     ("confession", re.compile(r"^\s*(i|i've|i'm|i was)\b.*\b(wrong|years|confess|admit|regret|finally)\b|\bconfession\b", re.IGNORECASE)),
     ("before_after", re.compile(r"before\s*(vs?|and|&|/)\s*after|then\s*(vs?|and|&)\s*now|\bday 1\b|\bglow.?up", re.IGNORECASE)),
+    ("this_or_that", re.compile(r"\S\s+vs\.?\s+\S|\S\s+or\s+\S.*\?\s*$", re.IGNORECASE)),
     ("how_to", re.compile(r"^\s*how (to|i)\b|\brecipe\b|\bstep by step\b|\btutorial\b|\bin \d+ (min|minutes|seconds|steps)", re.IGNORECASE)),
-    ("list", re.compile(r"^\s*(top )?\d+\s+\w+|\branked\b|\branking\b|\btier list\b|\bworst to best\b|\bthings (you|i)\b", re.IGNORECASE)),
+    ("list", re.compile(r"^\s*\d+\s+\w+|\branking\b|\btier list\b|\bworst to best\b|\bthings (you|i)\b", re.IGNORECASE)),
     ("hot_take", re.compile(r"unpopular opinion|hot take|controversial|overrated|underrated|i said what i said|fight me", re.IGNORECASE)),
     ("dialogue", re.compile(r"^\s*(me|him|her|my (mum|mom|dad|bf|gf|boyfriend|girlfriend|friend))\s*:", re.IGNORECASE)),
     ("challenge", re.compile(r"\btrend\b|\bchallenge\b|\btrying the\b|\bviral\b", re.IGNORECASE)),
     ("story", re.compile(r"\bstorytime\b|\bthe day\b|\bthe time\b|\bso (this|i)\b|\bwhat happened\b", re.IGNORECASE)),
-    ("relatable", re.compile(r"^\s*(when|that moment|that feeling|me when|nobody:)\b", re.IGNORECASE)),
+    ("relatable", re.compile(r"^\s*(when|that moment|that feeling|nobody:)\b", re.IGNORECASE)),
     ("question", re.compile(r"\?\s*$|^\s*(why|what|who|which|would you|have you|do you|did you|is it|are you)\b", re.IGNORECASE)),
 ]
 
 
 # When a pile is for "every NPC", each hook's topic is guessed from its words (free).
 NICHE_WORDS: dict[str, re.Pattern[str]] = {
-    "cooking": re.compile(r"\b(recipe|cook\w*|taco|rice|pasta|pan|eggs?|steak|fries|bread|sauce|food|kitchen|chef|bak\w+|focaccia|pancakes?|air ?fryer|dinner|lunch|breakfast|salt|garlic|chicken|beef|feta|supermarket|meal)\b", re.I),
-    "comics": re.compile(r"\b(marvel|dc|batman|joker|superman|villains?|heroes|hero|comics?|thanos|darkseid|spider-?man|avengers|x-men|wolverine|mcu)\b", re.I),
-    "visionary": re.compile(r"\b(founders?|5am|routine|visionar\w*|startup|entrepreneur\w*|ceo|permission|success|discipline|building in public|ambition|mindset|millionaire)\b", re.I),
+    "cooking": re.compile(r"\b(recipe|cook\w*|taco|rice|pasta|pan|eggs?|steak|fries|bread|sauce|food|kitchen|chef|bak\w+|focaccia|pancakes?|air ?fryer|dinner|lunch|breakfast|salt|garlic|chicken|beef|feta|supermarket|meal)\b", re.IGNORECASE),
+    "comics": re.compile(r"\b(marvel|dc|batman|joker|superman|villains?|heroes|hero|comics?|thanos|darkseid|spider-?man|avengers|x-men|wolverine|mcu)\b", re.IGNORECASE),
+    "visionary": re.compile(r"\b(founders?|5am|routine|visionar\w*|startup|entrepreneur\w*|ceo|permission|success|discipline|building in public|ambition|mindset|millionaire)\b", re.IGNORECASE),
 }
 
 
@@ -241,6 +281,15 @@ class HookDrop:
             findings.append(f"{top[0]['label']} hooks are the most common shape right now ({top[0]['pct']}% of {len(all_rows)}).")
         if len(top) > 1:
             findings.append(f"next is {top[1]['label']} ({top[1]['pct']}%).")
+        planned = {item["id"]: item["count"] for item in plan}
+        for tool in top:
+            sid = tool["id"]
+            if sid not in _EFFECTS:
+                continue
+            uses = planned.get(sid, 0)
+            findings.append(
+                f"{tool['label']} ({uses} of the next {next_count} openings) {_EFFECTS[sid]}."
+            )
         if lengths:
             avg = sum(lengths) / len(lengths)
             findings.append(f"winning hooks are short: about {round(avg)} words on average, so i'll keep mine under {max(6, round(avg) + 2)}.")

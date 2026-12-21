@@ -273,7 +273,7 @@ def test_learning_cost_is_kept_apart_from_reels(client, factory):
 
 def test_learning_refreshes_old_plans(client):
     npc = client.get("/npcs").json()["npcs"][0]
-    hooks = "\n".join(f"Top {n} ingredients ranked" for n in range(3, 23))
+    hooks = "\n".join(f"{n} ingredients for dinner" for n in range(3, 23))
     client.post("/eyes/hooks", json={"text": hooks, "npc_id": npc["id"]}).raise_for_status()
     from content_lab_factory.studio.hookdrop import next_shapes
     from content_lab_factory.studio.routes import _store
