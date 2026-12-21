@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -86,12 +87,12 @@ def test_design_uses_a_tool_call_not_structured_outputs(factory) -> None:
     kw = client.beta.messages.create.call_args.kwargs
     # Forced tool choice is a 400 on Sonnet 5.5, Opus 5.5 and Fable: never send it.
     assert kw["tool_choice"] == {"type": "auto"}
+    _check_schema(kw["tools"][0]["input_schema"])
     assert ANSWER_TOOL in kw["system"]
     assert "output_format" not in kw and kw["tools"][0]["input_schema"]["properties"]
 
 
 def test_answer_written_as_text_is_still_used(factory) -> None:
-    import json
 
     client = Mock()
     client.beta.messages.create.return_value = SimpleNamespace(
@@ -105,3 +106,51 @@ def test_answer_written_as_text_is_still_used(factory) -> None:
     )
     got = writer.structured(purpose="design_reel", system="s", prompt="p", output=ReelDesign)
     assert got.scenes
+
+
+def _check_schema(schema):
+    nodes = [schema, *schema["$defs"].values()]
+    assert sum(len(set(obj["properties"]) - set(obj.get("required", []))) for obj in nodes) <= 24
+    encoded = json.dumps(schema)
+    assert encoded.count('"anyOf"') + encoded.count('"oneOf"') <= 16
+    for name in ("DLayer", "DBackground"):
+        obj = schema["$defs"][name]
+        assert obj["additionalProperties"] is True
+        for field in ReelDesign.model_json_schema()["$defs"][name]["properties"]:
+            assert field in obj["properties"] or field in obj["description"]
+
+
+def test_openai_design_repairs_and_logs_fallback(factory, caplog):
+    from content_lab_factory.providers.openai_llm import OpenAIWriter
+
+    client = Mock()
+    data = _design()
+    data["scenes"][0]["layers"].append({"kind": "svg", "markup": "<svg/>", "x": "wrong"})
+    item = SimpleNamespace(type="function_call", name=ANSWER_TOOL, arguments=json.dumps(data))
+    client.responses.create.return_value = SimpleNamespace(output=[item], usage=None)
+    writer = OpenAIWriter(spend=factory.spend, client=client)
+
+    def design():
+        return art.design_reel(
+            writer=writer,
+            script={},
+            scenes=SCENES,
+            kind="animation",
+            reel_id="REEL_T",
+            recent_looks=[],
+            page=None,
+        )
+
+    raw, source, _ = design()
+    assert source == "openai"
+    assert raw["scenes"][0]["layers"][-1]["markup"] == "<svg/>"
+    client.responses.parse.assert_not_called()
+    tool = client.responses.create.call_args.kwargs["tools"][0]
+    assert tool["strict"] is False
+    _check_schema(tool["parameters"])
+    item.arguments = '{"partial":'
+    assert design()[1] == "built-in"
+    assert (
+        "REEL_T using built-in procedural_design fallback: ChatGPT returned an incomplete design"
+        in caplog.text
+    )

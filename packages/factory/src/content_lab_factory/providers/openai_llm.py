@@ -10,6 +10,7 @@ Calls go through the same spend guard, so the per-reel limit and monthly cap sti
 from __future__ import annotations
 
 import base64
+import json
 import mimetypes
 from collections.abc import Sequence
 from pathlib import Path
@@ -18,7 +19,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from content_lab_factory.providers.errors import provider_message
-from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.providers.llm import ANSWER_TOOL, WriterUnavailable, answer_schema, salvage
 from content_lab_factory.spend import SpendGuard, llm_cost_usd
 
 T = TypeVar("T", bound=BaseModel)
@@ -64,7 +65,9 @@ class OpenAIWriter:
         self.client.models.retrieve(self.model)
         return self.model
 
-    def estimate_gbp(self, *, input_tokens: int, output_tokens: int, model: str | None = None) -> float:
+    def estimate_gbp(
+        self, *, input_tokens: int, output_tokens: int, model: str | None = None
+    ) -> float:
         return self.spend.to_gbp(
             llm_cost_usd(self.model, input_tokens=input_tokens, output_tokens=output_tokens)
         )
@@ -104,14 +107,31 @@ class OpenAIWriter:
             self.spend.release(reservation)
             raise WriterUnavailable("the openai package is not installed") from exc
         try:
-            response = self.client.responses.parse(
-                model=model,
-                instructions=system,
-                input=[{"role": "user", "content": content}],
-                text_format=output,
-                max_output_tokens=max_tokens,
-                reasoning={"effort": _EFFORT.get(effort, "low")},
-            )
+            request = {
+                "model": model,
+                "instructions": system,
+                "input": [{"role": "user", "content": content}],
+                "max_output_tokens": max_tokens,
+                "reasoning": {"effort": _EFFORT.get(effort, "low")},
+            }
+            if purpose == "design_reel":
+                # Strict mode requires every property, even unused layer options.
+                response = self.client.responses.create(
+                    **request,
+                    tools=[
+                        {
+                            "type": "function",
+                            "name": ANSWER_TOOL,
+                            "strict": False,
+                            "description": "Return the complete design in one call.",
+                            "parameters": answer_schema(output, purpose),
+                        }
+                    ],
+                    tool_choice={"type": "function", "name": ANSWER_TOOL},
+                    parallel_tool_calls=False,
+                )
+            else:
+                response = self.client.responses.parse(**request, text_format=output)
         except BaseException as exc:
             if not isinstance(exc, openai.OpenAIError):
                 self.spend.release(reservation)
@@ -144,6 +164,19 @@ class OpenAIWriter:
             subject=subject,
             reservation=reservation,
         )
+        if purpose == "design_reel":
+            # Usage has already been recorded, including for truncated arguments.
+            for item in response.output:
+                if item.type == "function_call" and item.name == ANSWER_TOOL:
+                    try:
+                        data = json.loads(item.arguments)
+                    except (ValueError, TypeError):
+                        break
+                    if isinstance(data, dict):
+                        result = salvage(output, data)
+                        if result is not None:
+                            return result
+            raise WriterUnavailable("ChatGPT returned an incomplete design")
         parsed = getattr(response, "output_parsed", None)
         if parsed is None:
             raise WriterUnavailable("ChatGPT returned no usable answer")
@@ -243,4 +276,7 @@ def _image_part(path: Path) -> dict[str, Any]:
             buf = io.BytesIO()
             img.save(buf, "JPEG", quality=85)
         data, mime = buf.getvalue(), "image/jpeg"
-    return {"type": "input_image", "image_url": f"data:{mime};base64,{base64.b64encode(data).decode()}"}
+    return {
+        "type": "input_image",
+        "image_url": f"data:{mime};base64,{base64.b64encode(data).decode()}",
+    }

@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import json
+import logging
 import math
 import random
 import re
@@ -996,6 +997,7 @@ def design_reel(
     """The reel's design document, who designed it, and the seed it started from."""
 
     seed = creative_seed(reel_id, recent_looks, kind)
+    reason = "writer disabled or missing"
     if writer is not None and getattr(writer, "enabled", False):
         try:
             design = writer.structured(
@@ -1015,16 +1017,29 @@ def design_reel(
                 effort="low",
                 estimate_input_tokens=5000,
             )
+            if not any(0 <= scene.beat < len(scenes) for scene in design.scenes):
+                raise WriterUnavailable("no usable scenes")
+            from content_lab_factory.providers.openai_llm import OpenAIWriter
+
+            provider = (
+                "openai"
+                if isinstance(getattr(writer, "active", writer), OpenAIWriter)
+                else "claude"
+            )
             return (
                 _themed(design.model_dump(by_alias=True, exclude_none=True), seed),
-                "claude",
+                provider,
                 seed,
             )
-        except WriterUnavailable:
-            pass
+        except WriterUnavailable as exc:
+            reason = str(exc)
         except SpendBlocked as exc:
             if exc.reason != "reel_cap":
                 raise
+            reason = "reel spending limit"
+    logging.getLogger(__name__).warning(
+        "Reel %s using built-in procedural_design fallback: %s", reel_id, reason
+    )
     return (
         _themed(
             procedural_design(
