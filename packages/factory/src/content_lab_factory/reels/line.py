@@ -386,6 +386,7 @@ class ReelLine:
                 # Animation has no template: the writer decides the whole structure.
                 template = canvas.open_canvas(template)
             ctx = self._context(template, page, reel_id)
+            ctx.learned = [item["guide"] for item in patterns.get_patterns(page, "all", 4)]
             retrying = reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]
             if retrying:
                 # A picture retry should not buy a second script.
@@ -444,7 +445,7 @@ class ReelLine:
             # length is for silent reading). QA then checks the length the edit really has.
             _, per = self._timing(plan, template, beat, spoken)
             need = math.ceil(sum(per) * beat) + 1
-            if need > template.max_seconds:
+            if not template.freeform and need > template.max_seconds:
                 template = template.model_copy(update={"max_seconds": float(need)})
         hook_asset = self._hook_asset(plan, page, reel_id)
         with (
@@ -1829,6 +1830,8 @@ class ReelLine:
                 for i, (f, v) in enumerate(zip(floors, voice, strict=True))
             ]
         lo, hi = template.min_seconds / beat, template.max_seconds / beat
+        if template.freeform and sum(floors) > hi:
+            raise ReelError("The words or cuts need more than 90 seconds. Shorten the script.")
         if voice and any(voice):
             hi = max(hi, sum(floors))  # never cut the narrator off
         # The template's longest length wins over reading time.
@@ -2124,7 +2127,7 @@ class ReelLine:
         try:
             raw, designer, seed = art.design_reel(
                 writer=self.writer,
-                script=plan.model_dump(),
+                script=plan.model_dump() | {"ideas": ctx.ideas()},
                 scenes=scenes,
                 kind=kind,
                 reel_id=reel_id,
