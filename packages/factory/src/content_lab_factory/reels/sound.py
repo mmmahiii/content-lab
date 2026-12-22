@@ -41,6 +41,8 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
+from content_lab_factory.reels import ambience
+from content_lab_factory.render import foley
 from content_lab_factory.render.captions import Caption, _is_mine
 from content_lab_factory.render.edit import Cut
 from content_lab_factory.render.motion import is_animated
@@ -103,6 +105,8 @@ def hear(
             if aid in seen:
                 continue
             seen[aid] = i
+        if b.get("drawn"):
+            continue  # nothing painted yet: the script's own words are all there is to go on
         ask.append(i)
     if ask and writer is not None and writer.enabled:
         pictures: list[Path] = []
@@ -162,6 +166,7 @@ class Layer:
     rate: float = 1.0  # playback speed (hits; nudges pitch so repeats differ)
     duck: float = 0.0  # how far music dips under it, dB
     air: bool = False  # background air (room tone, a world's bed): never sets the level
+    top_hz: float = 0.0  # muffled above this (heard through a wall, or a hushed look); 0 = open
 
 
 @dataclass
@@ -510,6 +515,13 @@ def _load(path: Path, ffmpeg: str, cache: dict[str, np.ndarray]) -> np.ndarray:
     return cache[key]
 
 
+def _muffled(x: np.ndarray, path: Path, top_hz: float, cache: dict[str, np.ndarray]) -> np.ndarray:
+    key = f"{path}|{top_hz:.0f}"
+    if key not in cache:
+        cache[key] = np.stack([foley.low_pass(x[:, c], top_hz) for c in range(2)], axis=1)
+    return cache[key]
+
+
 def _rate(x: np.ndarray, rate: float) -> np.ndarray:
     if abs(rate - 1) < 1e-3:
         return x
@@ -590,6 +602,8 @@ def mix(
         if path is None:
             continue
         x = _load(path, ffmpeg, cache)
+        if lay.top_hz:
+            x = _muffled(x, path, lay.top_hz, cache)
         start = max(0, int(lay.start * SR))
         if start >= n:
             continue
@@ -749,7 +763,8 @@ def _master_voiced(
     measured_b = _loudness(rest, out.with_suffix(".b.wav"), ffmpeg)
     if measured_b is not None:
         gain_b = min(TARGET_LUFS - BED_UNDER_VOICE_LU - measured_b, 6.0)
-        rest = rest * (10 ** (gain_b / 20))
+        # Background air is only ever turned down: on its own it stays as faint as designed.
+        rest = bed * (10 ** (gain_b / 20)) + air * (10 ** (min(gain_b, 0.0) / 20))
         # Speech envelope: 1 while talking, easing in and out over ~0.25 s.
         level = np.abs(voice).max(axis=1)
         win = max(1, int(0.25 * SR))
@@ -862,35 +877,7 @@ EDIT_WORDS = {
     "page turn",
     "whoosh-medium-soft",
 }
-AIR_WORDS = {"wind", "birds", "night", "waves", "city", "crowd", "rain", "fire"}
-
-# The air of each drawn world or place, and how far under the scene sounds it sits.
-WORLD_AIR: dict[str, tuple[str, float]] = {
-    "cafe": ("crowd", -10.0),
-    "stage": ("crowd", -14.0),
-    "classroom": ("crowd", -16.0),
-    "gym": ("crowd", -15.0),
-    "park": ("birds", -9.0),
-    "forest": ("birds", -9.0),
-    "street": ("city", -9.0),
-    "city": ("city", -11.0),
-    "road": ("city", -13.0),
-    "beach": ("waves", -8.0),
-    "waves": ("waves", -9.0),
-    "underwater": ("waves", -15.0),
-    "rain-window": ("rain", -8.0),
-    "fire": ("fire", -8.0),
-    "mountains": ("wind", -11.0),
-    "desert": ("wind", -10.0),
-    "snowfield": ("wind", -10.0),
-    "clouds": ("wind", -13.0),
-}
-ATMOSPHERE_AIR: dict[str, tuple[str, float]] = {
-    "rain": ("rain", -9.0),
-    "embers": ("fire", -13.0),
-    "snow": ("wind", -14.0),
-    "fireflies": ("night", -12.0),
-}
+AIR_WORDS = {"wind", "birds", "night", "waves", "city", "crowd", "rain", "fire", "clock"}
 
 # Transitions between scenes: (sound, level). Soft ones fade in silence.
 TRANSITION_SOUND: dict[str, tuple[str, float]] = {
@@ -1070,8 +1057,13 @@ def _scene_events(scene: dict[str, Any], start: float, mode: str) -> list[Layer]
     return kept[:_MAX_PER_SCENE] if len(kept) > _MAX_PER_SCENE else kept
 
 
-def score_design(d: Design, doc: dict[str, Any], total: float) -> Design:
-    """The first mix's design, re-scored to the art director's scenes (see above)."""
+def score_design(
+    d: Design, doc: dict[str, Any], total: float, story: list[str] | None = None
+) -> Design:
+    """The first mix's design, re-scored to the art director's scenes (see above).
+
+    ``story``: what the script says happens in each scene, and where. With the scene's drawn
+    place and hour and the reel's visual style it decides the background (reels/ambience.py)."""
 
     if d.mode == "silent":
         return d
@@ -1082,46 +1074,68 @@ def score_design(d: Design, doc: dict[str, Any], total: float) -> Design:
         starts.append(t)
         t += float(sc.get("seconds") or 0)
     spans = [(s, s + float(sc.get("seconds") or 0)) for s, sc in zip(starts, scenes, strict=True)]
+    style = (doc.get("direction") or {}).get("style")
+    look = ambience.look_of(style)
     layers: list[Layer] = []
+    heard: dict[int, list[str]] = {}  # background sounds chosen before the scenes were drawn
     for lay in d.layers:
         if lay.word in EDIT_WORDS:
             continue
         if lay.word in AIR_WORDS and lay.start <= 0.01 and (lay.end or 0) >= total - 0.05:
             continue  # the reel-long air chosen before the worlds were known
         # A scene sound whose picture isn't on screen is heard further off.
-        for (s, e), sc in zip(spans, scenes, strict=True):
-            if s <= lay.start + 0.13 < e and not _shows_picture(sc):
-                lay = replace(lay, gain_db=lay.gain_db - 7.0)
-                break
+        at = next((i for i, (s, e) in enumerate(spans) if s <= lay.start + 0.13 < e), None)
+        if at is not None and not _shows_picture(scenes[at]):
+            if lay.word in AIR_WORDS:
+                heard.setdefault(at, []).append(lay.word)
+                continue
+            lay = replace(lay, gain_db=lay.gain_db - 7.0)
         layers.append(lay)
     why = [w for w in d.why if not w.startswith(("Each text bubble", "Typing sounds", "A page"))]
     worlds: list[str] = []
     events = 0
+    bed: Layer | None = None
+    given = list(layers)  # sounds the scenes came with, before any background is added
     for i, (sc, (s, e)) in enumerate(zip(scenes, spans, strict=True)):
         if i and sc.get("transition") in TRANSITION_SOUND:
             word, gain = TRANSITION_SOUND[sc["transition"]]
+            if ambience.papery(style) and word.startswith(("whoosh", "swish")):
+                word, gain = "page turn", -14.0
             layers.append(Layer(word, max(0.0, s - 0.12), gain))
             events += 1
-        bg = sc.get("background") or {}
-        air = WORLD_AIR.get(str(bg.get("world") or "")) if bg.get("kind") == "world" else None
-        for atm in sc.get("atmosphere") or []:
-            air = air or ATMOSPHERE_AIR.get(str(atm.get("kind") or ""))
+        air = None
+        if not _shows_picture(sc) or not any(
+            la.air or la.word in AIR_WORDS for la in given if la.end and la.start < e and la.end > s
+        ):
+            air = ambience.scene_air(
+                sc,
+                story=story[i] if story and i < len(story) else "",
+                style=style,
+                heard=heard.get(i),
+            )
         if air:
-            word, gain = air
-            gain += 0.0 if d.mode == "asmr" else -4.0
-            # Beds lead their scene by a hair and run under the next transition.
-            layers.append(
-                Layer(
-                    word,
+            gain = air.gain_db + (0.0 if d.mode == "asmr" else -4.0)
+            until = min(total, e + 0.3)
+            if bed and (bed.word, bed.gain_db, bed.top_hz) == (air.word, gain, air.top_hz):
+                # The same place carries on: one unbroken background, not a new start per cut.
+                bed.end = until
+            else:
+                # Beds lead their scene by a hair and run under the next transition.
+                bed = Layer(
+                    air.word,
                     max(0.0, s - 0.12),
                     gain,
-                    end=min(total, e + 0.3),
-                    fade_in=0.35,
-                    fade_out=0.45,
+                    end=until,
+                    fade_in=look["fade"],
+                    fade_out=look["fade"] + 0.1,
                     air=True,
+                    top_hz=air.top_hz,
                 )
-            )
-            worlds.append(f"{bg.get('world') or 'scene'}: {WORDS[word].label}")
+                layers.append(bed)
+            place = (sc.get("background") or {}).get("world") or "scene"
+            worlds.append(f"{place}: {WORDS[air.word].label}")
+        else:
+            bed = None
         if any(
             a.get("kind") in ("confetti", "sparks", "stars", "hearts")
             for a in sc.get("atmosphere") or []
@@ -1136,4 +1150,15 @@ def score_design(d: Design, doc: dict[str, Any], total: float) -> Design:
     )
     if worlds:
         why.append("Each drawn world has its own air: " + "; ".join(dict.fromkeys(worlds)) + ".")
+    if style:
+        why.append(
+            f"Mixed for the look '{style.get('name')}': background "
+            f"{ambience.HEARD_AS[style.get('sound') or 'natural']}."
+        )
+        layers = [
+            la
+            if la.air or la.word in WORDS
+            else replace(la, gain_db=la.gain_db + look["hits"], top_hz=look["hits_top"])
+            for la in layers
+        ]
     return replace(d, layers=layers, why=why)

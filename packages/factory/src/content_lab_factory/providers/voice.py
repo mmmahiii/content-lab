@@ -35,6 +35,8 @@ SAMPLE_RATE = 24000
 # Reels are spoken at a brisk social pace (Mahi 2026-12-20: "the speech is really slow").
 # A take slower than SLOWEST words a second is tightened towards TARGET, pitch kept.
 PACE = "brisk, energetic social-video pace, about 3 words a second, no long pauses"
+# The same pace for a quiet, low-key look: quick, without being told to sound excited.
+CALM_PACE = "brisk pace, about 3 words a second, no long pauses"
 SLOWEST_WPS = 2.7
 TARGET_WPS = 3.0
 MAX_SPEEDUP = 1.35
@@ -232,13 +234,6 @@ def _audio(result: Any) -> tuple[bytes | None, str | None]:
 def _input_tokens(result: Any) -> int:
     usage = getattr(result, "usage", None)
     return int(getattr(usage, "total_input_tokens", 0) or 0)
-
-
-def paced_style(style: str) -> str:
-    """The reel's voice style with the pace every reel uses."""
-
-    style = (style or "").strip().rstrip(".")
-    return f"{style}; {PACE}" if style else PACE
 
 
 def tighten(wav: bytes, text: str, *, ffmpeg: str = "ffmpeg") -> bytes:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from content_lab_factory.providers import voice
+from content_lab_factory.reels import delivery
 from content_lab_factory.reels import design as art
 
 SCENES = [
@@ -171,7 +172,7 @@ def test_slow_narration_is_brought_up_to_pace() -> None:
     assert voice.wav_seconds(slow) < 3.1  # dead air gone and sped up (at most 1.35x)
     brisk = voice.tighten(wav, " ".join(["word"] * 13))  # already 3+ words/s
     assert 3.8 < voice.wav_seconds(brisk) < 4.2  # only the dead air goes
-    assert "3 words a second" in voice.paced_style("deadpan")
+    assert "3 words a second" in delivery.direct("deadpan", ["Hi."], None)[0]
 
 
 def test_free_form_plan_is_not_failed_for_missing_payoff_or_reasons() -> None:

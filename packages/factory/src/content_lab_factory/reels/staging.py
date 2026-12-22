@@ -86,6 +86,12 @@ def _text(spec: dict[str, Any]) -> str:
     ).lower()
 
 
+def denied(before: str) -> bool:
+    """Does the text leading up to a word rule it out ("no rain")?"""
+
+    return bool(_DENIED.search(before))
+
+
 def gestures(text: str) -> list[str]:
     """The gestures a written action asks a person for, in the order it asks."""
 
