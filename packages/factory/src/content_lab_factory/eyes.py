@@ -128,7 +128,8 @@ class ReelReading(BaseModel):
     first_frame: str = Field(
         default="",
         max_length=200,
-        description="what stops the scroll in this frame: faces, big text, an odd detail",
+        description="what is on screen at 0 seconds and how it says what the reel is about"
+        " at a glance: the main thing shown, any big words, any odd detail",
     )
     feel: str = Field(default="", max_length=80, description="the mood in a few words")
     sound: str = Field(
@@ -535,6 +536,18 @@ class EyesStore:
         strongest overall. With a niche, only reels from that niche (or matched to one of
         its templates, `kin`) count, so a cooking page never studies couples hooks."""
 
+        out: list[str] = []
+        for r in self._ranked(template_id, niche, kin):
+            hook = r["reading"]["hook_text"].strip()
+            if hook and hook not in out:
+                out.append(hook)
+            if len(out) >= limit:
+                break
+        return out
+
+    def _ranked(self, template_id: str, niche: str, kin: set[str] | None) -> list[dict[str, Any]]:
+        """Read sightings with a hook, this template's first, strongest first, in scope."""
+
         rows = [
             r
             for r in self.list(limit=2000)
@@ -550,11 +563,37 @@ class EyesStore:
                 if niche in (r["reading"].get("niche") or "").lower()
                 or r["reading"].get("closest_template") in (kin or set())
             ]
-        out: list[str] = []
-        for r in [*mine, *rest]:
-            hook = r["reading"]["hook_text"].strip()
-            if hook and hook not in out:
-                out.append(hook)
-            if len(out) >= limit:
-                break
-        return out
+        return [*mine, *rest]
+
+    def openings_for(
+        self, template_id: str, limit: int = 5, *, niche: str = "", kin: set[str] | None = None
+    ) -> list[dict[str, str]]:
+        """How the strongest reels open: hook, what frame one shows and why it works. The
+        eyes already read the first frame of every screenshot; until now only the hook's
+        words reached the writer. Never raises: the eyes only advise."""
+
+        try:
+            # Same scope and ranking as hooks_for, and the frame of the very sighting whose
+            # hook was picked (two niches can share a hook's words).
+            out: list[dict[str, str]] = []
+            seen: set[str] = set()
+            for r in self._ranked(template_id, niche, kin):
+                reading = r["reading"]
+                hook = reading["hook_text"].strip()
+                if not hook or hook in seen:
+                    continue
+                seen.add(hook)
+                frame = (reading.get("first_frame") or "").strip()
+                if frame:
+                    out.append(
+                        {
+                            "hook": hook,
+                            "first_frame": frame,
+                            "why": (reading.get("why_it_works") or "").strip(),
+                        }
+                    )
+                if len(seen) >= limit:
+                    break
+            return out
+        except Exception:  # noqa: BLE001
+            return []

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 # The reel checks (Mahi 2026-12-20: "they feel like a book or a story, not a reel"). They
 # default to a pass so code-made reviews (drafts, tests) need not spell them out, but the
 # critic must always score them.
-REEL_CHECKS = ("clear_subject", "scroll_stop", "density", "sendable")
+REEL_CHECKS = ("clear_subject", "scroll_stop", "density", "sendable", "glance", "only_this")
 
 
 def _require_reel_checks(schema: dict) -> None:
@@ -36,6 +36,11 @@ class ScriptReview(BaseModel):
     scroll_stop: int = 2
     density: int = 2
     sendable: int = 2
+    # Mahi 2026-12-22: "I subconsciously know what the reel is about in the first split
+    # second" and hooks still read as unremarkable. `glance` is that split second (picture,
+    # first words and first sound all name the same thing); `only_this` is specificity.
+    glance: int = 2
+    only_this: int = 2
     problem: str
     unsure_facts: list[str]
 
@@ -51,6 +56,8 @@ class ScriptReview(BaseModel):
             self.scroll_stop,
             self.density,
             self.sendable,
+            self.glance,
+            self.only_this,
         )
 
     @property
@@ -213,6 +220,23 @@ REEL_CRAFT = """How reels work (this is not a film or a book):
   action, or a situation the viewer instantly recognises. Never open on scene-setting, a
   title, a greeting, or a character just standing there. The opening can be purely visual.
   If using opening words, show them immediately.
+- The viewer knows what this is about in the first half second, before reading a word.
+  People get the gist of a picture in about a tenth of a second, but reading takes a beat,
+  so the SUBJECT itself is seen at 0 seconds: the actual thing (the burnt toast, the cold
+  mug, the 3 a.m. phone screen), big, near the centre, unmistakable. A symbol, an icon or a
+  generic person at a desk says nothing. The first words name the same thing in plain
+  nouns, early, and the first sound belongs to it (a sizzle, a ping, a door). Picture, words
+  and sound say one thing together. Put all three in `first_frame`.
+- Curiosity needs an anchor: the viewer must know WHAT before a gap can pull them. Keep the
+  mystery about what happens or why, never about what the reel is about. A cryptic line
+  ("the camera's off", "nobody talks about this") with no visible subject is a skip.
+- Familiar scene, one wrong detail: a recognisable situation with one thing that doesn't
+  belong (an odd number, an impossible object, the wrong reaction) stops a thumb better
+  than anything strange from nowhere.
+- Specific beats generic. Real counts, times, prices, objects, names of things, the exact
+  mistake. Test every hook: could it open a hundred other reels? Then it's generic; rewrite
+  it until it could only open this one. No abstract subjects (hours, moments, journey,
+  life, vibes, the grind): find the object or the scene that stands for them.
 - Something new every 1-2 seconds: a new word, picture, joke, step, reaction or reveal.
   Start late (skip the setup), cut anything the viewer could guess, leave early.
 - Use any voice or tense that sounds natural out loud. No book-like narration or literary prose.
@@ -336,6 +360,16 @@ Score each dimension 2 if it works, 1 for a minor weakness, 0 for a broken promi
   reel keeps going after its point has landed (a moral, a recap, a sign-off).
 - sendable: name to yourself who would send this to whom, and why, or why they'd watch it
   twice or save it (compare `reaction`). Score 0 if nobody would.
+- glance: the half-second test. Look only at frame one (its picture, first words and the
+  sound at 0 seconds, `first_frame`). Would a stranger name what the reel is about in three
+  plain words before reading the rest? Score 0 if the subject is not visibly there at 0
+  seconds, if it is only a symbol or a generic person, or if the picture and the first words
+  point at different things. A gap about what happens next is fine; a gap about the topic
+  is a 0.
+- only_this: could this hook and these lines open a hundred other reels? Score 0 if the
+  hook is a vague tease, a mood, or an abstract idea (time, life, hours, moments) with no
+  concrete object, number, place or action; 1 if specific but expected; 2 if it could only
+  belong to this reel.
 - voice: would a creator actually SAY this to a friend? Score 0 for textbook narration,
   recipe cards, stacked instructions, headings or filler. Judge clarity in the chosen form. Short spoken
   sentences are fine. Judge screen lines and the narration (`said`); a deliberate character
@@ -400,6 +434,60 @@ def has_subject_cue(plan: ReelPlan) -> bool:
     return False
 
 
+# Words that name an idea, not a thing anyone could picture. A subject built only from these
+# (reel 40: "founder's unfilmed in-between hours") gives the art director nothing to show.
+_ABSTRACT = {
+    "hour", "hours", "moment", "moments", "time", "times", "life", "lives", "journey", "vibe",
+    "vibes", "energy", "mindset", "feeling", "feelings", "grind", "hustle", "story", "stories",
+    "thing", "things", "stuff", "truth", "reality", "struggle", "struggles", "between",
+    "in-between", "inbetween", "unfilmed", "unseen", "behind", "scenes", "side", "part",
+    "parts", "way", "ways", "process", "lessons", "lesson", "secret", "secrets", "day", "days",
+    "night", "nights", "world", "experience", "idea", "ideas", "habits", "habit", "routine",
+}
+_FILLER_WORDS = {
+    "a", "an", "the", "of", "in", "on", "and", "to", "my", "your", "our", "their", "his",
+    "her", "its", "s", "for", "with", "at", "by", "that", "this", "these", "those", "real",
+    "true", "little", "big", "quiet", "everyday", "daily", "late", "early", "every", "all",
+}
+
+
+def _words(value: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)?", value.casefold().replace("’", "'"))
+
+
+def abstract_subject(subject: str) -> bool:
+    """True when the subject has no word a viewer could picture."""
+
+    words = [w for w in _words(subject.replace("'s", "")) if w not in _FILLER_WORDS]
+    if not words or any(w.isdigit() for w in words):
+        return False
+    roles = {"founder", "founders", "creator", "creators", "person", "people", "someone"}
+    concrete = [w for w in words if w not in _ABSTRACT and w not in roles]
+    return not concrete
+
+
+def _stem(word: str) -> str:
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+def opens_on_subject(plan: ReelPlan) -> bool:
+    """The first scene (frame one) itself shows or says the subject, and `first_frame` says
+    what is on screen there. The two-second check (`has_subject_cue`) is the floor; this is
+    the split-second goal for free-form reels."""
+
+    targets = {
+        _stem(w)
+        for w in _words(" ".join([plan.subject, *plan.subject_visuals]))
+        if w not in _FILLER_WORDS and w not in _ABSTRACT
+    }
+    if not targets or not plan.beats:
+        return True
+    first = plan.beats[0]
+    seen = [first.shot.setting, first.shot.action, first.text, plan.first_frame]
+    seen.extend(c.text for c in first.cuts)
+    return bool(targets & {_stem(w) for w in _words(" ".join(seen))})
+
+
 def review_prompt(plan: ReelPlan, template: TemplateSpec, ctx: PlanContext) -> str:
     frames = []
     for beat, spec in zip(plan.beats, template.beats, strict=True):
@@ -453,6 +541,8 @@ def rejection(problem: str) -> ScriptReview:
         scroll_stop=0,
         density=0,
         sendable=0,
+        glance=0,
+        only_this=0,
         problem=problem,
         unsure_facts=[],
     )
