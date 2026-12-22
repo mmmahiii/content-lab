@@ -183,6 +183,12 @@ def improvised(key: str) -> dict[str, Any]:
 # ---- saved styles ----------------------------------------------------------------------
 
 
+def _heard(style: dict[str, Any]) -> dict[str, Any]:
+    """Looks saved before looks had a sound get the one they are drawn like."""
+
+    return {**style, "sound": style.get("sound") or sound_of({**_DEFAULTS, **style})}
+
+
 def saved(db: Any) -> list[dict[str, Any]]:
     rows = db.all("SELECT key, value FROM settings WHERE key LIKE ? ORDER BY key", (f"{_KEY}%",))
     out = []
@@ -190,7 +196,7 @@ def saved(db: Any) -> list[dict[str, Any]]:
         value = row["value"]
         value = json.loads(value) if isinstance(value, str) else value
         if isinstance(value, dict):
-            out.append({**value, "id": row["key"].removeprefix(_KEY)})
+            out.append({**_heard(value), "id": row["key"].removeprefix(_KEY)})
     return out
 
 
@@ -214,7 +220,7 @@ def save(db: Any, style: dict[str, Any], *, page_id: str | None = None) -> dict[
 
 def get(db: Any, ident: str | None) -> dict[str, Any] | None:
     value = db.get_setting(_KEY + ident) if ident else None
-    return {**value, "id": ident} if isinstance(value, dict) else None
+    return {**_heard(value), "id": ident} if isinstance(value, dict) else None
 
 
 def home(db: Any, page: dict[str, Any] | None) -> dict[str, Any] | None:

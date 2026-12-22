@@ -38,7 +38,7 @@ from content_lab_factory.providers import gemini
 from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import builder, canvas, frame_check, patterns, qa, styles
+from content_lab_factory.reels import builder, canvas, delivery, frame_check, patterns, qa, styles
 from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
@@ -449,7 +449,8 @@ class ReelLine:
         _, beat_counts = self._timing(plan, template, beat)
         # The narrator records while the pictures are made.
         narration = self._voice_pool.submit(
-            timer.run, "Narration", self._narrate, plan, page, reel_id, kind, folder, source
+            timer.run, "Narration", self._narrate, plan, page, reel_id, kind, folder, source,
+            self._known_look(ctx, page) if kind == "animation" else None,
         )
         visuals, chosen = timer.run(
             "Pictures and clips", self._pictures,
@@ -1657,6 +1658,13 @@ class ReelLine:
         }
         return out, result
 
+    def _known_look(
+        self, ctx: PlanContext, page: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """The style known before the reel is designed (the narrator records first)."""
+
+        return styles.get(self.db, ctx.brief.get("style")) or styles.home(self.db, page)
+
     # ---- narration -------------------------------------------------------------------
     def _narrate(
         self,
@@ -1666,9 +1674,11 @@ class ReelLine:
         kind: str,
         folder: Path,
         source: str = "claude",
+        look: dict[str, Any] | None = None,
     ) -> list[dict[str, Any] | None]:
         """Record each beat's spoken line. Any failure leaves the reel unnarrated (captions
-        still tell the story), never half-narrated."""
+        still tell the story), never half-narrated. ``look``: the visual style the reel is
+        heading for, which the narrator's tone follows."""
 
         self._voice_failed.pop(reel_id, None)
         silent: list[dict[str, Any] | None] = [None] * len(plan.beats)
@@ -1687,9 +1697,7 @@ class ReelLine:
             return silent
         seed = (page or {}).get("id") or reel_id
         name = self.db.get_setting(f"narrator_voice:{seed}") or voice_provider.pick_voice(seed)
-        style = voice_provider.paced_style(
-            plan.voice_style or "a creator telling a friend, natural and lively"
-        )
+        directions = delivery.direct(plan.voice_style, lines, look)
         spend = self.maker.spend
 
         takes = self.config.files_dir / "voice-takes" / reel_id
@@ -1700,6 +1708,7 @@ class ReelLine:
             if not text:
                 return None
             path = folder / f"voice-{i}.wav"
+            style = directions[i]
             # A retry of this reel (pictures busy, a restart) says the same line in the same
             # voice and style: reuse the take already paid for instead of buying it again.
             key = hashlib.sha256(
@@ -1747,6 +1756,9 @@ class ReelLine:
         for v in voices:
             if v:
                 v["voice"] = name
+        for v, how in zip(voices, directions, strict=True):
+            if v:
+                v["direction"] = how
         return voices
 
     def _spoken(self, reel_id: str) -> list[float] | None:
@@ -1832,6 +1844,7 @@ class ReelLine:
             "model": first.get("model"),
             "style": plan.voice_style,
             "lines": [v["text"] if v else "" for v in voices],
+            "directions": [v.get("direction", "") if v else "" for v in voices],
             "seconds": round(sum(v["seconds"] for v in voices if v), 2),
         }
 
