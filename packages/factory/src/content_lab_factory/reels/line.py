@@ -510,6 +510,12 @@ class ReelLine:
             attempts = []
             original_cuts = cuts
             media_findings: list[Finding] = []
+            voiceless = (
+                kind == "animation"
+                and not any(voices)
+                and self.db.get_setting("narration") != "off"
+                and voice_provider.build_voice(self.config) is not None
+            )
             design_record: dict[str, Any] = {}
             vision_cache: frame_check.VisionCache = {}
             for attempt in range(2):
@@ -640,6 +646,7 @@ class ReelLine:
             music_record=music_record, hook_asset=hook_asset, design_record=design_record,
             findings=findings + media_findings, media_info=media_info,
             frames={**frame_report, "attempts": attempts}, needs_look=bool(problems),
+            voiceless=voiceless,
         )
 
     def _make_cards(
@@ -711,6 +718,7 @@ class ReelLine:
         hook_asset: dict[str, Any] | None = None,
         frames: dict[str, Any] | None = None,
         needs_look: bool = False,
+        voiceless: bool = False,
     ) -> dict[str, Any]:
         reel_id = reel["id"]
         placeholders = sorted(
@@ -721,10 +729,13 @@ class ReelLine:
                 if "placeholder" in (self.bank.require(u["asset_id"]).get("flags") or [])
             }
         )
+        # A drawn reel may not show its pictures at all: only judge the ones on screen.
+        shown = design_record.get("pictures", range(len(visuals)))
         weak = [
             planned.role
-            for planned, v in zip(plan.beats, visuals, strict=True)
-            if any("weak_match" in (d.get("flags") or []) for d in v.decisions)
+            for i, (planned, v) in enumerate(zip(plan.beats, visuals, strict=True))
+            if i in shown
+            and any("weak_match" in (d.get("flags") or []) for d in v.decisions)
         ]
         (folder / "captions.txt").write_text(_captions_text(plan, template), encoding="utf-8")
         recipe = self._recipe(
@@ -752,6 +763,17 @@ class ReelLine:
                     f"built-in design. Try again. Reason: {design_record['weaker']}",
                 )
             )
+        if design_record.get("still_scenes"):
+            needs_look = True
+            findings.append(
+                Finding(
+                    "animation",
+                    "blocker",
+                    "This was meant to be an animation, but "
+                    f"{len(design_record['still_scenes'])} of its {len(plan.beats)} scenes have "
+                    "nothing drawn that moves.",
+                )
+            )
         if source == "built-in" and not self.writer.enabled:
             findings.append(
                 Finding(
@@ -762,10 +784,11 @@ class ReelLine:
                 )
             )
         silent = self._voice_failed.pop(reel_id, None)
-        if silent:
-            findings.append(
-                Finding("narration", "warning", f"The narrator could not record. {silent}")
-            )
+        if voiceless:
+            needs_look = True
+        if voiceless or silent:
+            why = f"The narrator could not record. {silent}" if silent else "Nobody speaks in it."
+            findings.append(Finding("narration", "blocker" if voiceless else "warning", why))
         recipe["design"] = design_record
         self._sound_state.pop(reel_id, None)
         recipe["narration"] = self._narration_record(self._voices.pop(reel_id, None), plan)
@@ -2233,13 +2256,16 @@ class ReelLine:
             )
             plates = folder / "plates"
             plates.mkdir(exist_ok=True)
-            media, reused = timer.run(
-                "Rendering", self._plates.render,
-                cuts_by_scene,
-                scenes_using_media(design),
-                plates,
-                ffmpeg=self.config.ffmpeg_bin,
-            )
+            # Not while the browser draws another reel: together they ran out of processor and
+            # each took three to four times as long, with the laptop unusable (2026-12-22).
+            with self._browser:
+                media, reused = timer.run(
+                    "Rendering", self._plates.render,
+                    cuts_by_scene,
+                    scenes_using_media(design),
+                    plates,
+                    ffmpeg=self.config.ffmpeg_bin,
+                )
             record["plates_reused"] = reused
             props = art.to_props(
                 design,
@@ -2261,8 +2287,8 @@ class ReelLine:
                 shutil.rmtree(plates, ignore_errors=True)
                 return {"unchanged": True}
             sound = self._score_sound(reel_id, design, base_sound)
-            # One browser render at a time. Other reels can plan, fetch, mix,
-            # prepare plates and check their finished movies meanwhile.
+            # One heavy drawing job at a time. Other reels can plan, fetch, mix
+            # and check their finished movies meanwhile.
             with self._browser:
                 self._bundle.wait()
                 timing = timer.run(
@@ -2271,7 +2297,13 @@ class ReelLine:
                 )
             shutil.rmtree(plates, ignore_errors=True)
             self._keep_scored_sound(reel_id, base_sound)
-            record.update(rendered=True, render_ms=timing.get("ms"), render_key=key)
+            record.update(
+                rendered=True,
+                render_ms=timing.get("ms"),
+                render_key=key,
+                pictures=sorted(scenes_using_media(design)),
+                still_scenes=art.still_scenes(design) if kind == "animation" else [],
+            )
         except (DesignedRenderError, OSError, ValueError, KeyError, TypeError) as exc:
             record.update(
                 rendered=False, fallback=True, why=f"fell back to the classic render: {exc}"[:600]

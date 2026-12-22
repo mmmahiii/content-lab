@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from content_lab_factory.render.captions import CaptionTrack
-from content_lab_factory.render.edit import Cut, render_reel
+from content_lab_factory.render.edit import LOW_PRIORITY, Cut, render_reel
 
 ROOT = Path(__file__).resolve().parents[5]
 RENDERER = ROOT / "packages" / "reel-templates" / "render" / "designed-render.mjs"
@@ -139,6 +139,7 @@ def render_designed(
             timeout=timeout,
             encoding="utf-8",
             errors="replace",
+            **LOW_PRIORITY,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise DesignedRenderError(f"designed render did not finish: {exc}") from None

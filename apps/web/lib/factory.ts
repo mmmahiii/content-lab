@@ -343,6 +343,7 @@ export interface ReelSummary {
   page_id: string | null;
   template_id: string | null;
   status: ReelStatus;
+  kind?: string | null;
   hook: string | null;
   plan_source: string | null;
   postable: boolean | null;
@@ -456,6 +457,13 @@ export const REEL_STATUS_TONES: Record<ReelStatus, string> = {
   approved: 'approved',
   killed: 'retired',
   posted: 'approved',
+};
+
+/** What a reel was made as. Reels saved from Quick Reel have no kind. */
+export const REEL_KIND_LABELS: Record<string, string> = {
+  animation: 'Animated',
+  text: 'Text based',
+  real: 'Live action',
 };
 
 export const inProgress = (status: ReelStatus) =>

@@ -9,6 +9,7 @@ import { Card, Notice, PageHeader, Pill, Skeleton } from '@/components/lab/ui';
 import { cn } from '@/lib/cn';
 import {
   FACTORY_BASE,
+  REEL_KIND_LABELS,
   REEL_STATUS_LABELS,
   REEL_STATUS_TONES,
   gbp,
@@ -67,6 +68,9 @@ export function ReelCard({ reel }: { reel: ReelSummary }) {
           {reel.status === 'needs_look' && <p className="text-xs text-amber-600">{reel.error}</p>}
           <p className="line-clamp-2 text-sm font-semibold leading-snug">{reel.hook ?? '…'}</p>
           <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-fg-muted">
+            {reel.kind && REEL_KIND_LABELS[reel.kind] ? (
+              <Pill tone="neutral">{REEL_KIND_LABELS[reel.kind]}</Pill>
+            ) : null}
             <span className="tabular-nums">{pence(reel.cost_gbp)}</span>
             {reel.warnings ? (
               <Pill tone="draft">

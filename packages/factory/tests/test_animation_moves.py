@@ -1,6 +1,8 @@
-"""Animation preserves the director’s composition while enforcing movement."""
+"""Animation reels are drawn and acted, in whatever style the director picks."""
 
 from __future__ import annotations
+
+import pytest
 
 from content_lab_factory.providers import voice
 from content_lab_factory.reels import design as art
@@ -57,17 +59,49 @@ def _card_design() -> dict:
     }
 
 
-def test_cards_and_media_keep_their_design_and_gain_motion():
+def _reel_39() -> dict:
+    """What the designer wrote for REEL_0039: every scene a full-screen still under words."""
+
     raw = _card_design()
-    raw["scenes"][0]["camera"] = "none"
+    for i, sc in enumerate(raw["scenes"]):
+        sc["background"] = {"kind": "media", "media": i, "dim": 0.3}
+        sc["camera"] = "punch"
+        sc["layers"] = [{**sc["layers"][0], "idle": "shake"}]
+    return raw
+
+
+# Mahi's rule, twice over (2026-12-20 and 2026-12-22): an animation reel is drawn and acted,
+# never stills with zooms and moving words. PR 108 dropped it by rewriting this test. If one of
+# these fails, fix the change, not the test, unless Mahi has asked for the rule to go.
+@pytest.mark.parametrize("raw", [_card_design(), _reel_39()], ids=["cards", "stills"])
+def test_animation_reels_are_drawn_and_acted_never_stills(raw) -> None:
     design, notes = art.police_design(raw, SCENES, media_count=3, kind="animation")
-    assert design["direction"]["palette"][:2] == raw["direction"]["palette"]
-    assert all(sc["background"]["colors"] == ["#1d2440"] for sc in design["scenes"])
-    kinds = {la["kind"] for sc in design["scenes"] for la in sc["layers"]}
-    assert {"list", "counter", "media"} <= kinds and "character" not in kinds
-    assert all(sc["cuts"] for sc in design["scenes"])
-    assert all(any(la.get("idle") == "float" for la in sc["layers"]) for sc in design["scenes"])
-    assert any("animation:" in n for n in notes)
+    leads = set()
+    for sc in design["scenes"]:
+        assert sc["background"]["kind"] == "world"
+        assert all(la["kind"] != "media" for la in sc["layers"])
+        lead = next(la for la in sc["layers"] if la["kind"] == "character")
+        assert len(lead["actions"]) == 2
+        leads.add((lead["hair"], lead["skin"], lead["top_color"]))
+    assert len(leads) == 1  # the same person all the way through
+    assert art.still_scenes(design) == []
+    assert any("redrawn" in n for n in notes)
+    words = " ".join(la.get("text", "") for sc in design["scenes"] for la in sc["layers"])
+    assert "mug" in words and "tipped" in words
+
+
+def test_the_app_can_tell_a_stills_reel_from_an_animation() -> None:
+    stills, _ = art.police_design(_reel_39(), SCENES, media_count=3, kind="text")
+    assert art.still_scenes(stills) == [0, 1, 2]
+
+
+def test_the_designer_is_told_to_draw_and_is_offered_no_pictures() -> None:
+    seed = art.creative_seed("r", kind="animation")
+    prompt = art.design_prompt(
+        script={}, scenes=SCENES, kind="animation", seed=seed, recent_looks=[], page=None
+    )
+    assert "DRAWN and MOVES" in prompt and "| media 0" not in prompt
+    assert seed["movement"] in prompt and seed["layout"] in prompt
 
 
 def test_learning_is_optional_for_both_creatives_and_scenes_are_uncapped():
@@ -119,10 +153,10 @@ def test_text_reels_keep_their_cards() -> None:
     assert "character" not in kinds and {"list", "counter"} <= kinds
 
 
-def test_seeds_include_non_cartoon_looks():
-    assert any(
-        art.creative_seed(str(n), kind="animation")["movement"] in art.MOVEMENTS for n in range(30)
-    )
+def test_animation_seeds_are_cartoon_looks() -> None:
+    for n in range(30):
+        seed = art.creative_seed(f"REEL_{n}", kind="animation")
+        assert seed["layout"] in art.ANIM_LAYOUTS and seed["movement"] in art.ANIM_MOVEMENTS
 
 
 def test_slow_narration_is_brought_up_to_pace() -> None:

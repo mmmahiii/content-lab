@@ -25,6 +25,7 @@ import { NpcAvatar } from '@/components/npc/avatar';
 import type { NpcLook } from '@/lib/studio';
 import {
   FACTORY_BASE,
+  REEL_KIND_LABELS,
   REEL_STATUS_LABELS,
   REEL_STATUS_TONES,
   gbp,
@@ -155,6 +156,9 @@ export function ReelDetailView({ id }: { id: string }) {
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             <Pill tone={REEL_STATUS_TONES[data.status]}>{REEL_STATUS_LABELS[data.status]}</Pill>
+            {data.kind && REEL_KIND_LABELS[data.kind] ? (
+              <Pill tone="neutral">{REEL_KIND_LABELS[data.kind]}</Pill>
+            ) : null}
             <span className="font-mono">{data.id}</span>
             {data.template_name && data.template_id ? (
               <>

@@ -281,7 +281,8 @@ def writing_notes(template: TemplateSpec, ctx: PlanContext) -> str:
     kind = ctx.brief.get("kind")
     medium = {
         "text": "Text format. The words alone tell the whole story, even over one background.",
-        "animation": "Animation. Choose any visual language that makes the idea clear.",
+        "animation": "Animation. Drawn in any style that makes the idea clear. It is narrated: write"
+        " `say` for most scenes, and actions a drawn character or object can perform.",
         "real": "Real footage. Give each step a filmable action and name what the viewer sees.",
     }.get(kind, "")
     notes = NOTES.get(niche(template, ctx), "")

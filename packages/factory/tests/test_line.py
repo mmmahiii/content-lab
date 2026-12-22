@@ -431,3 +431,32 @@ def test_a_reel_the_art_director_missed_is_never_ready(factory, monkeypatch):
     assert reel["status"] == "needs_look"
     assert "simpler built-in design" in reel["error"] and "no answer" in reel["error"]
     assert not reel["qa"]["postable"]
+
+
+def test_a_still_or_voiceless_animation_is_never_ready(factory, monkeypatch) -> None:
+    """REEL_0039 was marked ready with five stills and no voice."""
+
+    from content_lab_factory.providers import voice
+
+    template = _template(factory)
+    made = {"rendered": False, "kind": "animation", "still_scenes": [0]}
+    monkeypatch.setattr(factory.line, "_designed", lambda *a, **k: dict(made))
+    monkeypatch.setattr(voice, "build_voice", lambda _c: object())
+    monkeypatch.setattr(factory.line, "_narrate", lambda plan, *a, **k: [None] * len(plan.beats))
+    [reel_id] = factory.line.queue(
+        template_id=template["id"], brief={"kind": "animation"}, run=False
+    )
+    reel = factory.line.make(reel_id)
+    assert reel["status"] == "needs_look"
+    blocked = {f["check"] for f in reel["qa"]["findings"] if f["severity"] == "blocker"}
+    assert {"animation", "narration"} <= blocked
+
+
+def test_every_reel_says_what_kind_it_is() -> None:
+    from content_lab_factory.server import _reel_kind
+
+    row = {"id": "R", "template_id": "T", "recipe": {"design": {"kind": "animation"}}}
+    assert _reel_kind(row, {"T": "text"}) == "animation"
+    assert _reel_kind({**row, "recipe": {}}, {"T": "text"}) == "text"
+    assert _reel_kind({**row, "recipe": {}}, {"T": "text", "R": "real"}) == "real"
+    assert _reel_kind({**row, "recipe": {}, "template_id": None}, {}) is None

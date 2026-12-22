@@ -734,7 +734,24 @@ def make_reels(body: BatchIn) -> dict[str, Any]:
     return {"reel_ids": ids}
 
 
-def _reel_summary(row: dict[str, Any]) -> dict[str, Any]:
+def _reel_kinds() -> dict[str, str]:
+    """What each template, and each reel's own order, says it is: text, animation or real."""
+
+    f = factory()
+    kinds = {t["id"]: template_kind(f.db, t) for t in f.db.all("SELECT id, spec FROM templates")}
+    for row in f.db.all("SELECT key, value FROM settings WHERE key LIKE 'reel_brief:%'"):
+        brief = json.loads(row["value"]) if isinstance(row["value"], str) else row["value"]
+        if isinstance(brief, dict) and brief.get("kind"):
+            kinds[row["key"].removeprefix("reel_brief:")] = brief["kind"]
+    return kinds
+
+
+def _reel_kind(row: dict[str, Any], kinds: dict[str, str]) -> str | None:
+    made = ((row.get("recipe") or {}).get("design") or {}).get("kind")
+    return made or kinds.get(row["id"]) or kinds.get(row["template_id"] or "")
+
+
+def _reel_summary(row: dict[str, Any], kinds: dict[str, str] | None = None) -> dict[str, Any]:
     plan = row.get("plan") or {}
     qa = row.get("qa") or {}
     return {
@@ -742,6 +759,7 @@ def _reel_summary(row: dict[str, Any]) -> dict[str, Any]:
         "page_id": row["page_id"],
         "template_id": row["template_id"],
         "status": row["status"],
+        "kind": _reel_kind(row, _reel_kinds() if kinds is None else kinds),
         "hook": plan.get("hook"),
         "plan_source": plan.get("source"),
         "postable": qa.get("postable"),
@@ -765,7 +783,8 @@ def list_reels(
     limit: int = Query(default=200, ge=1, le=1000),
 ) -> dict[str, Any]:
     rows = factory().line.list(status=status, page_id=page_id, limit=limit)
-    return {"reels": [_reel_summary(r) for r in rows]}
+    kinds = _reel_kinds()
+    return {"reels": [_reel_summary(r, kinds) for r in rows]}
 
 
 @app.get("/reels/{reel_id}")

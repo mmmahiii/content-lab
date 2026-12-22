@@ -207,6 +207,13 @@ def light_leak(t: float, total: float) -> Image.Image:
     )
 
 
+# Drawing a reel takes every core. Let whatever the person is doing go first; programs these
+# start (browser tabs) inherit it.
+LOW_PRIORITY: dict[str, Any] = (
+    {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if os.name == "nt" else {}
+)
+
+
 def render_threads() -> int:
     """Cores for drawing frames: CONTENT_LAB_RENDER_THREADS, else up to 4 of this machine's."""
 
@@ -281,7 +288,7 @@ def render_reel(
     if audio is not None:
         cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest"]
     cmd += ["-movflags", "+faststart", "-t", f"{total:.3f}", str(out)]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, **LOW_PRIORITY)
     assert proc.stdin is not None
     grains = grain_frames((WIDTH, HEIGHT)) if grain else []
     vig = vignette() if "vignette" in overlays else None
