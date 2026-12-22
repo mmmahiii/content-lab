@@ -568,12 +568,12 @@ def creative_seed(
 
     rng = random.Random(int(hashlib.sha256(reel_id.encode()).hexdigest(), 16))
     recent_l = [r.lower() for r in recent or []]
-    looks = ANIM_MOVEMENTS + MOVEMENTS if kind == "animation" else MOVEMENTS
+    looks = ANIM_MOVEMENTS if kind == "animation" else MOVEMENTS
     fresh = [m for m in looks if not any(m.split(":")[0].lower() in r for r in recent_l)]
     return {
         "kind": kind,
         "movement": rng.choice(fresh or looks),
-        "layout": rng.choice(ANIM_LAYOUTS + LAYOUTS if kind == "animation" else LAYOUTS),
+        "layout": rng.choice(ANIM_LAYOUTS if kind == "animation" else LAYOUTS),
         "motion": rng.choice(MOTIONS),
         "palette": rng.choice(PALETTE_MOODS),
         "theme": colour.pick_theme(reel_id, recent),
@@ -919,12 +919,17 @@ KIND_GUIDE = {
         "animated world."
     ),
     "animation": (
-        "Animation: make the strongest frame stop a thumb immediately. Animate in any style. Keep visible motion throughout, beyond camera moves and cuts. "
-        "When the story describes physical action, animate the subject doing it. For example, "
-        "use a drawable figure or inline SVG with CSS keyframes for its changing pose and path. "
-        "Moving captions or weather alone cannot show the action. "
-        "Characters, typography, diagrams, illustrations, footage and abstract motion are "
-        "all optional. Keep the subject clear on mute and loop naturally."
+        "This is an ANIMATION reel: everything on screen is DRAWN and MOVES, in any style you "
+        "like. Never use the `media` pictures: a still picture with zooms and moving words is "
+        "not an animation, and any you use are thrown away. Every scene needs something drawn "
+        "that acts: a CHARACTER or ANIMAL layer with `actions` timed across the scene, or your "
+        "own inline SVG with CSS @keyframes changing its pose, path or shape (objects, "
+        "diagrams, abstract motion). Moving captions, camera moves, cuts or weather alone do "
+        "not count. When the story describes a physical action, animate the subject doing it. "
+        "Put it in animated worlds (background kind 'world'). A recurring character keeps the "
+        "SAME look in every scene and acts out what the narrator says. Vary shot sizes like an "
+        "edit: wide to set the place, close-up or reaction-zoom for the turn. Make the "
+        "strongest frame the first one, keep the subject clear on mute and loop naturally."
     ),
     "real": (
         "This is a REAL-LIFE VIDEO reel: the footage is the star. Mostly full-bleed media "
@@ -953,7 +958,11 @@ def design_prompt(
                 if s.get("said")
                 else ""
             )
-            + f" | media {s['media']}: {s['picture']}"
+            + (
+                f" | what happens (draw it): {s['picture']}"
+                if kind == "animation"
+                else f" | media {s['media']}: {s['picture']}"
+            )
         )
     dna = (page or {}).get("dna") or {}
     return "\n\n".join(
@@ -965,7 +974,7 @@ def design_prompt(
             KIND_GUIDE.get(kind, KIND_GUIDE["text"]),
             (
                 "Optional starting ideas, freely ignore or adapt:\n- look: "
-                f"{seed['layout']}\n- motion: {seed['motion']}"
+                f"{seed['movement']}\n- layout: {seed['layout']}\n- motion: {seed['motion']}"
             ),
             "Choose your own colours and fonts with strong contrast."
             if kind == "animation"
@@ -983,7 +992,9 @@ def design_prompt(
                 f"concept: {script.get('concept', '')}"
             ),
             (
-                "Scenes to design (one scene per beat, same order; `media` is the index of the "
+                "Scenes to design (one scene per beat, same order):\n"
+                if kind == "animation"
+                else "Scenes to design (one scene per beat, same order; `media` is the index of the "
                 "footage/picture available for that beat, use it via background kind 'media' or "
                 "a media layer, or don't use it):\n"
             )
@@ -1237,7 +1248,11 @@ def _show_subject(
         ):
             return
     direction = design["direction"]
-    direction["subjectLabel"] = " ".join(subject.split())
+    # A sentence-long subject was squeezed into an unreadable strip: show its first clause.
+    label = " ".join(subject.split())
+    if len(label) > 40:
+        label = re.split(r"[:;,(]", label)[0].strip() or label
+    direction["subjectLabel"] = label
     for phrase in [subject, *(visuals or [])]:
         tokens = re.findall(r"\w+", phrase.casefold())
         for sticker in STICKERS:
@@ -1626,6 +1641,8 @@ def police_design(
     """Repair a design so it always renders and always shows the script. Returns notes."""
 
     notes: list[str] = []
+    if kind == "animation":
+        design = draw_the_stills(design, scenes, notes, subject=subject)
     direction = dict(design.get("direction") or {})
     palette = [c for c in (_colour(c) for c in direction.get("palette") or []) if c][:6]
     if kind == "animation":
@@ -1678,8 +1695,7 @@ def police_design(
             )["scenes"][0]
         out_scenes.append(_police_scene(sc, spec, i, palette, media_count, notes))
         out_scenes[-1]["cuts"] = _rhythm(sc.get("cuts"), out_scenes[-1])
-    if kind != "animation":
-        _cast_continuity(out_scenes)
+    _cast_continuity(out_scenes)
     _frame_zero(out_scenes)
     _loop_end(out_scenes)
     out = {"direction": direction, "scenes": out_scenes}
@@ -1691,6 +1707,192 @@ def police_design(
     if direction.get("subjectLabel"):
         notes.append("Added the subject to the opening")
     return out, notes
+
+
+# Words that put an animation reel in one of the drawn places.
+_PLACE_WORDS = {
+    "kitchen": (
+        "potato",
+        "potatoes",
+        "apple",
+        "roast",
+        "cook",
+        "pasta",
+        "pan",
+        "fridge",
+        "recipe",
+        "sauce",
+        "bake",
+        "egg",
+        "dinner",
+        "kitchen",
+        "oven",
+        "food",
+        "noodle",
+        "rice",
+        "toast",
+        "butter",
+    ),
+    "bedroom": ("bed", "sleep", "night", "2am", "3am", "alarm", "pillow", "lamp", "dark"),
+    "office": (
+        "desk",
+        "laptop",
+        "boss",
+        "meeting",
+        "email",
+        "founder",
+        "startup",
+        "work",
+        "office",
+        "order",
+        "client",
+        "typing",
+        "budget",
+    ),
+    "cafe": ("coffee", "cafe", "latte", "date", "barista", "brunch"),
+    "stage": ("stage", "crowd", "sing", "show", "mic", "audience", "concert"),
+    "park": ("park", "dog", "walk", "tree", "picnic"),
+    "street": ("street", "city", "bus", "shop", "road", "car"),
+    "classroom": ("school", "teacher", "class", "exam", "homework", "lesson"),
+    "gym": ("gym", "workout", "lift", "run", "rep", "protein"),
+    "beach": ("beach", "sea", "sun", "holiday", "swim", "waves"),
+}
+_CARD_FURNITURE = {"list", "counter", "chart", "card", "tier", "scoreboard"}
+_PICTURE_BACKGROUNDS = {"media", "split", "grid"}
+
+
+def _place_for(scenes: list[dict[str, Any]], key: str) -> str:
+    text = " ".join(
+        " ".join([*s.get("lines", []), str(s.get("said") or ""), str(s.get("picture") or "")])
+        for s in scenes
+    ).lower()
+    words = set(re.findall(r"[a-z0-9]+", text))
+    best = max(PLACES, key=lambda p: sum(w in words for w in _PLACE_WORDS.get(p, ())))
+    if any(w in words for w in _PLACE_WORDS.get(best, ())):
+        return best
+    return PLACES[int(hashlib.sha256(key.encode()).hexdigest(), 16) % len(PLACES)]
+
+
+def _lead(key: str, palette: list[str]) -> dict[str, Any]:
+    rng = random.Random(int(hashlib.sha256(("lead" + key).encode()).hexdigest(), 16))
+    return {
+        "kind": "character",
+        "x": 330,
+        "y": 1000,
+        "w": 420,
+        "h": 820,
+        "facing": "right",
+        "hair": rng.choice(CHAR_HAIR),
+        "skin": rng.choice(SKIN_TONES),
+        "hair_color": rng.choice(["#2b1d14", "#111111", "#8d5524", "#e0b04a"]),
+        "top_color": (palette[3] if len(palette) > 3 else "#4a6cff"),
+        "accessory": rng.choice(CHAR_ACCESSORIES),
+        "outfit": rng.choice(CHAR_OUTFITS),
+        "build": rng.choice(CHAR_BUILDS),
+    }
+
+
+def _acting(spec: dict[str, Any], index: int, total: int) -> list[dict[str, Any]]:
+    """What the lead does in a beat: speaks the narration, then reacts to the turn."""
+
+    seconds = float(spec.get("seconds") or 3.0)
+    words = " ".join([*spec.get("lines", []), str(spec.get("said") or "")]).lower()
+    if "?" in words or "why" in words or "how" in words:
+        then, face = "think", "neutral"
+    elif any(w in words for w in ("no ", "broke", "fell", "tipped", "dry", "black", "lost")):
+        then, face = "shock", "surprised"
+    elif index == total - 1:
+        then, face = "clap" if "!" in words else "nod", "happy"
+    else:
+        then, face = ("point", "shrug", "nod", "laugh")[index % 4], "happy"
+    first = "talk" if spec.get("said") else ("wave" if index == 0 else "idle")
+    return [
+        {"at": 0, "action": first, "expression": "neutral" if first == "talk" else "happy"},
+        {"at": round(seconds * 0.55, 2), "action": then, "expression": face},
+    ]
+
+
+def draw_the_stills(
+    design: dict[str, Any], scenes: list[dict[str, Any]], notes: list[str], *, subject: str = ""
+) -> dict[str, Any]:
+    """An animation reel is drawn, and something in every scene acts.
+
+    A scene the designer already animated (a character, an animal, its own drawing) keeps its
+    composition. Pictures are taken out, and a scene left with nothing acting becomes a drawn
+    place with the reel's lead character in it. This was removed once (PR 108) and animation
+    reels went straight back to still pictures with moving words (REEL_0039).
+    """
+
+    design = json.loads(json.dumps(design))
+    raw = [sc for sc in design.get("scenes") or [] if isinstance(sc, dict)]
+    direction = design.get("direction") or {}
+    key = str(direction.get("name") or "") + json.dumps([s.get("lines") for s in scenes])
+    palette = [c for c in (_colour(c) for c in direction.get("palette") or []) if c]
+    lead = next(
+        (
+            dict(la)
+            for sc in raw
+            for la in sc.get("layers") or []
+            if isinstance(la, dict) and la.get("kind") == "character"
+        ),
+        None,
+    ) or _lead(key, palette)
+    for timed in ("actions", "action", "voice", "delay", "until", "exit"):
+        lead.pop(timed, None)
+    place = next(
+        (
+            sc["background"]["world"]
+            for sc in raw
+            if isinstance(sc.get("background"), dict)
+            and sc["background"].get("kind") == "world"
+            and sc["background"].get("world") in PLACES
+        ),
+        None,
+    ) or _place_for([*scenes, {"lines": [subject]}], key)
+    changed = 0
+    for i, sc in enumerate(raw):
+        try:
+            b = int(sc.get("beat", i))
+        except (TypeError, ValueError):
+            b = i
+        spec = scenes[b] if 0 <= b < len(scenes) else {"seconds": 3.0, "lines": []}
+        everything = [la for la in sc.get("layers") or [] if isinstance(la, dict)]
+        layers = [la for la in everything if la.get("kind") != "media"]
+        bg = sc.get("background") if isinstance(sc.get("background"), dict) else {}
+        pictured = len(layers) < len(everything) or bg.get("kind") in _PICTURE_BACKGROUNDS
+        acts = any(_acts(la) for la in layers)
+        keep = bg.get("kind") == "world" or (acts and bg.get("kind") not in _PICTURE_BACKGROUNDS)
+        if not keep or not bg.get("kind"):
+            colours = {"colors": bg["colors"]} if bg.get("colors") else {}
+            sc["background"] = {"kind": "world", "world": place, **colours}
+        if not acts:
+            # The lead takes the lower half: infographic furniture (lists, counters,
+            # charts) makes way, and the words stay up top.
+            layers = [la for la in layers if la.get("kind") not in _CARD_FURNITURE]
+            layers.append({**lead, "actions": _acting(spec, b, len(scenes))})
+        if pictured or not acts:
+            changed += 1
+        sc["layers"] = layers
+    design["scenes"] = raw
+    if changed:
+        notes.append(f"animation: {changed} still scenes redrawn in the {place}")
+    return design
+
+
+def _acts(layer: dict[str, Any]) -> bool:
+    return layer.get("kind") in ("character", "animal", "svg")
+
+
+def still_scenes(design: dict[str, Any]) -> list[int]:
+    """Scenes of a finished design that show a picture or have nothing drawn acting in them."""
+
+    return [
+        i
+        for i, scene in enumerate(design["scenes"])
+        if scene["background"]["kind"] in _PICTURE_BACKGROUNDS
+        or any(la["kind"] == "media" for la in scene["layers"])
+        or not any(_acts(la) for la in scene["layers"])
+    ]
 
 
 def make_it_move(scenes: list[dict[str, Any]], notes: list[str]) -> None:

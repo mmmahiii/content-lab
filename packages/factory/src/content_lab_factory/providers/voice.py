@@ -11,7 +11,9 @@ import base64
 import io
 import re
 import threading
+import time
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,6 +38,9 @@ PACE = "brisk, energetic social-video pace, about 3 words a second, no long paus
 SLOWEST_WPS = 2.7
 TARGET_WPS = 3.0
 MAX_SPEEDUP = 1.35
+# A dropped connection is common when several lines record at once. Without another go, one
+# lost line silenced the whole reel (REEL_0039). A repeat costs about 0.2p at most.
+DROPPED_WAITS_S = (1, 4)
 
 # Prebuilt voices that suit a narrator, with the feel Google describes for each.
 VOICES = {
@@ -108,16 +113,18 @@ class GeminiVoice:
         candidates = list(self.models)  # this call's own list: other calls may be pruning
         for n, model in enumerate(candidates):
             try:
-                result = gemini.request(
-                    lambda model=model: self.client.interactions.create(
-                        model=model,
-                        input=[{"type": "user_input", "content": [item]}],
-                        response_format={"type": "audio"},
-                        generation_config={"speech_config": [{"voice": voice}]},
-                        store=False,
-                        timeout=60,
-                    ),
-                    deadline=90,
+                result = _through_drops(
+                    lambda model=model: gemini.request(
+                        lambda: self.client.interactions.create(
+                            model=model,
+                            input=[{"type": "user_input", "content": [item]}],
+                            response_format={"type": "audio"},
+                            generation_config={"speech_config": [{"voice": voice}]},
+                            store=False,
+                            timeout=60,
+                        ),
+                        deadline=90,
+                    )
                 )
             except Exception as exc:  # try the next model, then give up
                 last = exc
@@ -172,6 +179,32 @@ def _wav(pcm: bytes, rate: int) -> bytes:
 def _rate(mime: str | None) -> int:
     found = re.search(r"rate=(\d+)", mime or "")
     return int(found[1]) if found else SAMPLE_RATE
+
+
+def _through_drops(call: Callable[[], Any]) -> Any:
+    for wait in (*DROPPED_WAITS_S, None):
+        try:
+            return call()
+        except Exception as exc:
+            if wait is None or not _dropped(exc):
+                raise
+        time.sleep(wait)
+    raise AssertionError("unreachable")
+
+
+def _dropped(exc: Exception) -> bool:
+    """The connection broke before an answer arrived (not a refusal, limit or timeout)."""
+
+    if getattr(exc, "status_code", None):
+        return False
+    return bool(
+        re.search(
+            r"server disconnected|connection (?:error|reset|aborted|closed)|remoteprotocolerror"
+            r"|forcibly closed|getaddrinfo",
+            f"{type(exc).__name__} {exc} {exc.__cause__ or ''}",
+            re.IGNORECASE,
+        )
+    )
 
 
 def _unknown_model(exc: Exception) -> bool:

@@ -70,6 +70,26 @@ def test_voice_speaks_and_prices():
     assert 0 < spoken.cost_usd < 0.01
 
 
+def test_a_dropped_connection_is_tried_again(monkeypatch):
+    """REEL_0039 lost its whole voice because one line's connection dropped once."""
+
+    monkeypatch.setattr(voice_provider.time, "sleep", lambda _s: None)
+    client = FakeClient()
+    answer, drops = client.create, [1, 2]
+
+    def flaky(**kw):
+        if drops:
+            drops.pop()
+            raise RuntimeError("Server disconnected without sending a response.")
+        return answer(**kw)
+
+    client.create = flaky
+    assert voice_provider.GeminiVoice("k", client=client).speak("hello there").seconds > 0
+    drops[:] = [1, 2, 3]
+    with pytest.raises(voice_provider.VoiceError):
+        voice_provider.GeminiVoice("k", client=client).speak("hello there")
+
+
 def test_voice_skips_a_model_it_cannot_use():
     first, second = voice_provider.MODELS[:2]
     client = FakeClient(fail_models=(first,))
