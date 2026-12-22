@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from content_lab_factory.reels import writing
 from content_lab_factory.reels.planner import PlanContext, draft_plan
-from content_lab_factory.reels.writing import ScriptReview
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+from content_lab_factory.reels.writing import ScriptReview
 
 
 def test_abstract_subjects_are_caught_but_things_are_not() -> None:
@@ -37,9 +37,15 @@ def test_frame_one_must_show_the_subject() -> None:
 def test_critic_scores_the_glance_and_specificity() -> None:
     schema = ScriptReview.model_json_schema()
     assert {"glance", "only_this"} <= set(schema["required"])
-    base = dict(
-        makes_sense=2, hook_clear=2, beats_follow=2, payoff=2, voice=2, problem="", unsure_facts=[]
-    )
+    base = {
+        "makes_sense": 2,
+        "hook_clear": 2,
+        "beats_follow": 2,
+        "payoff": 2,
+        "voice": 2,
+        "problem": "",
+        "unsure_facts": [],
+    }
     assert ScriptReview(**base).passed
     assert not ScriptReview(**base, glance=0).passed
     assert not ScriptReview(**base, only_this=0).passed
