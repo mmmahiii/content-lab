@@ -473,7 +473,7 @@ export function BatchBuilder() {
               {chosenForMe ? (
                 <div className="mt-2 rounded-xl border border-accent/30 bg-accent/5 p-3 text-sm">
                   <p>
-                    <b>Opens on:</b> {idea.first_picture}
+                    <b>Could open on:</b> {idea.first_picture}
                   </p>
                   {idea.why ? <p className="mt-1 text-fg-muted">{idea.why}</p> : null}
                   <p className="mt-1 text-xs text-fg-subtle">
