@@ -1,5 +1,7 @@
 # Content Lab
 
+**Open the app on your phone:** http://laptop-jq1sqrtv.tail008376.ts.net (works only on devices signed in to Tailscale, with the laptop on)
+
 A content factory that turns reusable parts into finished, ready-to-post reels, learns
 from what performs, and gets cheaper with every post. It is being built in stages from the
 "Content Lab — full plan". The first build covers plan stages 1 to 3:
