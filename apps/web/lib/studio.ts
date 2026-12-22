@@ -212,6 +212,17 @@ export interface NpcSummary {
   watching?: { id: string; hook: string; has_file: boolean }[];
 }
 
+export interface TopicIdea {
+  topic: string;
+  first_picture: string;
+  why: string;
+}
+
+export interface TopicIdeasResponse {
+  ideas: TopicIdea[];
+  by: 'ai' | 'built-in';
+}
+
 export interface NpcDetail extends NpcSummary {
   brain: NpcBrain;
   questions_list: NpcQuestion[];
