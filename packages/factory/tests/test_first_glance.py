@@ -87,3 +87,37 @@ def test_eyes_openings_pair_hooks_with_frames() -> None:
 
     out = Fake().openings_for("")
     assert out == [{"hook": "pan on fire?", "first_frame": "a pan in flames", "why": "danger"}]
+
+
+def test_openings_keep_the_niche_of_the_chosen_sighting() -> None:
+    from content_lab_factory.eyes import EyesStore
+
+    class Fake(EyesStore):
+        def __init__(self) -> None:
+            pass
+
+        def list(self, limit: int = 200, **_):  # type: ignore[override]
+            same = "you are doing it wrong"
+            return [
+                {
+                    "status": "read",
+                    "weight": 9,
+                    "reading": {
+                        "hook_text": same,
+                        "niche": "couples",
+                        "first_frame": "a couple arguing",
+                    },
+                },
+                {
+                    "status": "read",
+                    "weight": 1,
+                    "reading": {
+                        "hook_text": same,
+                        "niche": "cooking",
+                        "first_frame": "a soggy chip",
+                    },
+                },
+            ]
+
+    out = Fake().openings_for("", niche="cooking")
+    assert [o["first_frame"] for o in out] == ["a soggy chip"]
