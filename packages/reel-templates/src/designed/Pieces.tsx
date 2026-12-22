@@ -14,6 +14,7 @@ import type {
   ShapeLayer,
   SvgLayer,
 } from './schema';
+import { lineWeight, useVisualStyle } from './Style';
 import { FRAME_H as H, FRAME_W as W } from './schema';
 import { WORLDS } from './Worlds';
 
@@ -190,6 +191,7 @@ const TimeLight: React.FC<{ time?: string }> = ({ time }) => {
 
 /** The desk, table or counter a character sits at, drawn in front of them. */
 export const FrontView: React.FC<{ bg: Background; palette: string[] }> = ({ bg, palette }) => {
+  const drawn = useVisualStyle();
   if (!bg.front || bg.front === 'none' || bg.front_y === undefined) return null;
   const y = bg.front_y;
   const top = (bg.colors ?? palette)[2] ?? '#8d6e63';
@@ -210,11 +212,11 @@ export const FrontView: React.FC<{ bg: Background; palette: string[] }> = ({ bg,
       ))}
       {bg.front === 'desk' ? (
         <g>
-          <path d={`M${lx - 130} ${y + 4} L${lx - 112} ${y - 138} Q${lx - 110} ${y - 150} ${lx - 98} ${y - 150} H${lx + 98} Q${lx + 110} ${y - 150} ${lx + 112} ${y - 138} L${lx + 130} ${y + 4}Z`} fill="#cfd8dc" stroke="#1b1b1b" strokeWidth={6} />
+          <path d={`M${lx - 130} ${y + 4} L${lx - 112} ${y - 138} Q${lx - 110} ${y - 150} ${lx - 98} ${y - 150} H${lx + 98} Q${lx + 110} ${y - 150} ${lx + 112} ${y - 138} L${lx + 130} ${y + 4}Z`} fill="#cfd8dc" stroke={drawn.ink ?? '#1b1b1b'} strokeWidth={6 * lineWeight(drawn)} />
           <circle cx={lx} cy={y - 72} r={13} fill="#90a4ae" />
         </g>
       ) : null}
-      <path d={`M${mug - 34} ${y - 66} h68 v44 q0 26 -34 26 q-34 0 -34 -26z M${mug + 34} ${y - 56} q30 4 0 34`} fill="#fff" stroke="#1b1b1b" strokeWidth={6} />
+      <path d={`M${mug - 34} ${y - 66} h68 v44 q0 26 -34 26 q-34 0 -34 -26z M${mug + 34} ${y - 56} q30 4 0 34`} fill="#fff" stroke={drawn.ink ?? '#1b1b1b'} strokeWidth={6 * lineWeight(drawn)} />
     </svg>
   );
 };

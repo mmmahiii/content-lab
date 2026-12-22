@@ -1,6 +1,7 @@
 import React from 'react';
 import { backOut, combine, enter, exit, idle, lifecycle, toStyle } from './motion';
 import type { CharacterLayer } from './schema';
+import { BODIES, lineWeight, useVisualStyle } from './Style';
 
 /**
  * A drawn, animated person. Everything is code: the body is a jointed SVG figure whose limbs,
@@ -174,20 +175,20 @@ function act(action: string, u: number): Partial<Pose> {
 }
 
 /** Something held in the front hand, drawn in the hand's own frame (pointing down the arm). */
-function propShape(prop: string, ink: string, accent: string, t: number): React.ReactNode {
+function propShape(prop: string, ink: string, accent: string, t: number, lw: number): React.ReactNode {
   switch (prop) {
     case 'phone':
       return (
         <g>
-          <rect x={-22} y={-74} width={44} height={84} rx={8} fill="#222" stroke={ink} strokeWidth={4} />
+          <rect x={-22} y={-74} width={44} height={84} rx={8} fill="#222" stroke={ink} strokeWidth={4 * lw} />
           <rect x={-17} y={-68} width={34} height={66} rx={4} fill={accent} opacity={0.7 + 0.3 * Math.sin(t * 4)} />
         </g>
       );
     case 'mug':
       return (
         <g>
-          <rect x={-24} y={-46} width={48} height={52} rx={8} fill="#fff" stroke={ink} strokeWidth={4} />
-          <path d="M24 -34 q20 4 0 24" stroke={ink} strokeWidth={5} fill="none" />
+          <rect x={-24} y={-46} width={48} height={52} rx={8} fill="#fff" stroke={ink} strokeWidth={4 * lw} />
+          <path d="M24 -34 q20 4 0 24" stroke={ink} strokeWidth={5 * lw} fill="none" />
           {[0, 1].map((k) => {
             const p = (t * 0.7 + k / 2) % 1;
             return <path key={k} d={`M${-8 + k * 14} ${-54 - p * 50} q8 -10 0 -20`} stroke="#fff" strokeWidth={4} fill="none" opacity={1 - p} />;
@@ -198,21 +199,21 @@ function propShape(prop: string, ink: string, accent: string, t: number): React.
       return (
         <g>
           <rect x={0} y={-7} width={70} height={14} rx={6} fill="#333" />
-          <ellipse cx={116} cy={0} rx={54} ry={16} fill="#444" stroke={ink} strokeWidth={4} />
+          <ellipse cx={116} cy={0} rx={54} ry={16} fill="#444" stroke={ink} strokeWidth={4 * lw} />
           {[0, 1, 2].map((k) => <circle key={k} cx={98 + k * 18} cy={-12 - 18 * Math.abs(Math.sin(t * 6 + k))} r={7} fill="#f2c14e" />)}
         </g>
       );
     case 'laptop':
       return (
         <g>
-          <rect x={-70} y={-6} width={140} height={14} rx={4} fill="#b0bec5" stroke={ink} strokeWidth={4} />
-          <rect x={-62} y={-86} width={124} height={80} rx={6} fill="#cfd8dc" stroke={ink} strokeWidth={4} transform="skewX(-8)" />
+          <rect x={-70} y={-6} width={140} height={14} rx={4} fill="#b0bec5" stroke={ink} strokeWidth={4 * lw} />
+          <rect x={-62} y={-86} width={124} height={80} rx={6} fill="#cfd8dc" stroke={ink} strokeWidth={4 * lw} transform="skewX(-8)" />
         </g>
       );
     case 'book':
       return (
         <g>
-          <rect x={-36} y={-86} width={72} height={94} rx={4} fill={accent} stroke={ink} strokeWidth={4} />
+          <rect x={-36} y={-86} width={72} height={94} rx={4} fill={accent} stroke={ink} strokeWidth={4 * lw} />
           <rect x={-26} y={-70} width={52} height={10} fill="#fff" opacity={0.7} />
         </g>
       );
@@ -220,7 +221,7 @@ function propShape(prop: string, ink: string, accent: string, t: number): React.
       return (
         <g>
           <rect x={-5} y={-200} width={10} height={210} fill="#8d6e63" />
-          <rect x={-80} y={-300} width={160} height={100} rx={6} fill="#fff" stroke={ink} strokeWidth={5} />
+          <rect x={-80} y={-300} width={160} height={100} rx={6} fill="#fff" stroke={ink} strokeWidth={5 * lw} />
         </g>
       );
     case 'flower':
@@ -235,7 +236,7 @@ function propShape(prop: string, ink: string, accent: string, t: number): React.
       return (
         <g>
           <rect x={-8} y={-70} width={16} height={76} rx={6} fill="#333" />
-          <circle cx={0} cy={-84} r={20} fill="#9e9e9e" stroke={ink} strokeWidth={4} />
+          <circle cx={0} cy={-84} r={20} fill="#9e9e9e" stroke={ink} strokeWidth={4 * lw} />
         </g>
       );
     default:
@@ -301,7 +302,7 @@ function hairShape(style: string, color: string): React.ReactNode {
   }
 }
 
-function limb(x: number, y: number, a1: number, a2: number, len: number, w: number, color: string, end: React.ReactNode | ((angle: number) => React.ReactNode), ink: string) {
+function limb(x: number, y: number, a1: number, a2: number, len: number, w: number, color: string, end: React.ReactNode | ((angle: number) => React.ReactNode), ink: string, lw: number) {
   // One bent limb with a single outline: the ink pass draws both segments a little wider,
   // the colour pass covers the inside, so the elbow/knee is a smooth bend, not two pills.
   const pass = (width: number, fill: string, key: string, tip: boolean) => (
@@ -316,13 +317,18 @@ function limb(x: number, y: number, a1: number, a2: number, len: number, w: numb
   );
   return (
     <g>
-      {pass(w + 10, ink, 'o', false)}
+      {lw ? pass(w + 10 * lw, ink, 'o', false) : null}
       {pass(w, color, 'f', true)}
     </g>
   );
 }
 
 export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSeconds: number; index: number }> = ({ layer, t, sceneSeconds, index }) => {
+  const drawn = useVisualStyle();
+  const lw = lineWeight(drawn);
+  const fw = Math.min(1.25, Math.max(0.75, lw)); // a face keeps its lines in every style
+  const build = BODIES[drawn.body ?? 'natural'] ?? BODIES.natural!;
+  const face = drawn.face ?? 'dots';
   const life = lifecycle(t, sceneSeconds, layer);
   if (!life.visible) return null;
   const look = combine(enter(layer.effect ?? 'rise', life.p, 0, index), idle('none', life.since, index), exit(layer.exit, life.exitP));
@@ -398,12 +404,12 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
   const outfit = layer.outfit ?? 'tee';
   const flip = layer.facing === 'left' ? -1 : 1;
   const scale = layer.h / 820;
-  const hand = <circle r={15} fill={skin} stroke={ink} strokeWidth={4} />;
+  const hand = <circle r={15} fill={skin} stroke={ink} strokeWidth={4 * lw} />;
   const held = layer.prop && layer.prop !== 'none'
     ? (angle: number) => (
         <g>
           {/* the object stays upright whatever the arm is doing */}
-          <g transform={`rotate(${-angle})`}>{propShape(layer.prop as string, ink, layer.accent ?? '#ffd43b', since)}</g>
+          <g transform={`rotate(${-angle})`}>{propShape(layer.prop as string, ink, layer.accent ?? '#ffd43b', since, lw)}</g>
           {hand}
         </g>
       )
@@ -418,61 +424,62 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
         {layer.shadow !== false && <ellipse cx={0} cy={800} rx={110 - Math.min(60, -pose.bob * 0.3)} ry={16} fill="rgba(0,0,0,0.25)" />}
         <g transform={`translate(0 ${pose.bob}) scale(${flip} ${pose.scaleY}) rotate(${pose.lean} 0 560)`} style={{ transformOrigin: '0px 800px' }}>
           {/* legs */}
-          {limb(-26, 520, pose.legL, Math.max(0, -pose.legL) * 0.6, 128, 40, bottom, shoe, ink)}
-          {limb(26, 520, pose.legR, Math.max(0, -pose.legR) * 0.6, 128, 40, bottom, shoe, ink)}
+          {limb(-26, 520, pose.legL, Math.max(0, -pose.legL) * 0.6, 128, 40 * build.girth, bottom, shoe, ink, lw)}
+          {limb(26, 520, pose.legR, Math.max(0, -pose.legR) * 0.6, 128, 40 * build.girth, bottom, shoe, ink, lw)}
           {/* back arm */}
-          {limb(-58, 330, pose.armL, pose.foreL, 104, 32, top, hand, ink)}
+          {limb(-58, 330, pose.armL, pose.foreL, 104, 32 * build.girth, top, hand, ink, lw)}
           {/* torso, by build and outfit */}
-          <g transform={`scale(${layer.build === 'broad' ? 1.18 : layer.build === 'slim' ? 0.86 : 1} 1)`}>
-            {outfit === 'hoodie' && <path d="M-46 300 Q0 250 46 300 Q0 330 -46 300Z" fill={top} stroke={ink} strokeWidth={5} />}
+          <g transform={`scale(${(layer.build === 'broad' ? 1.18 : layer.build === 'slim' ? 0.86 : 1) * (0.35 + 0.65 * build.girth)} 1)`}>
+            {outfit === 'hoodie' && <path d="M-46 300 Q0 250 46 300 Q0 330 -46 300Z" fill={top} stroke={ink} strokeWidth={5 * lw} />}
             {outfit === 'dress' ? (
-              <path d="M-62 320 Q-70 420 -58 470 L-96 640 L96 640 L58 470 Q70 420 62 320 Q0 292 -62 320Z" fill={top} stroke={ink} strokeWidth={6} />
+              <path d="M-62 320 Q-70 420 -58 470 L-96 640 L96 640 L58 470 Q70 420 62 320 Q0 292 -62 320Z" fill={top} stroke={ink} strokeWidth={6 * lw} />
             ) : (
-              <path d="M-70 320 Q-78 470 -60 540 L60 540 Q78 470 70 320 Q0 290 -70 320Z" fill={top} stroke={ink} strokeWidth={6} />
+              <path d="M-70 320 Q-78 470 -60 540 L60 540 Q78 470 70 320 Q0 290 -70 320Z" fill={top} stroke={ink} strokeWidth={6 * lw} />
             )}
             <path d="M-70 320 Q-78 470 -60 540 L-28 540 Q-44 470 -36 312 Q-56 314 -70 320Z" fill="rgba(0,0,0,0.12)" />
-            {outfit === 'hoodie' && <path d="M-40 450 h80 v50 h-80z" fill="none" stroke={ink} strokeWidth={4} opacity={0.5} />}
+            {outfit === 'hoodie' && <path d="M-40 450 h80 v50 h-80z" fill="none" stroke={ink} strokeWidth={4 * lw} opacity={0.5} />}
             {outfit === 'suit' && (
               <g>
                 <path d="M-30 304 L0 380 L30 304 L18 300 L0 340 L-18 300Z" fill="#fff" />
-                <path d="M0 340 L-12 360 L0 450 L12 360Z" fill={layer.accent ?? '#c92a2a'} stroke={ink} strokeWidth={3} />
-                <path d="M-30 304 L-6 400 M30 304 L6 400" stroke={ink} strokeWidth={5} />
+                <path d="M0 340 L-12 360 L0 450 L12 360Z" fill={layer.accent ?? '#c92a2a'} stroke={ink} strokeWidth={3 * lw} />
+                <path d="M-30 304 L-6 400 M30 304 L6 400" stroke={ink} strokeWidth={5 * lw} />
               </g>
             )}
-            {outfit === 'apron' && <path d="M-46 360 h92 v170 h-92z M-46 360 L-60 320 M46 360 L60 320" fill="#f8f9fa" stroke={ink} strokeWidth={5} />}
-            {outfit === 'jacket' && <path d="M-6 300 V540 M-70 330 L-20 420 M70 330 L20 420" stroke={ink} strokeWidth={5} fill="none" />}
+            {outfit === 'apron' && <path d="M-46 360 h92 v170 h-92z M-46 360 L-60 320 M46 360 L60 320" fill="#f8f9fa" stroke={ink} strokeWidth={5 * lw} />}
+            {outfit === 'jacket' && <path d="M-6 300 V540 M-70 330 L-20 420 M70 330 L20 420" stroke={ink} strokeWidth={5 * lw} fill="none" />}
             {outfit === 'stripes' && [0, 1, 2, 3].map((k) => <rect key={k} x={-70} y={350 + k * 46} width={140} height={14} fill="#fff" opacity={0.6} />)}
           </g>
           {layer.accessory === 'scarf' && <path d="M-50 318 Q0 350 50 318 L46 300 Q0 324 -46 300Z" fill={layer.accent ?? '#e53935'} />}
           {/* neck + head */}
           <rect x={-16} y={284} width={32} height={38} fill={skin} />
           <rect x={-16} y={284} width={32} height={14} fill="rgba(0,0,0,0.12)" />
-          <g transform={`translate(0 ${214 + pose.nod}) rotate(${pose.head})`}>
+          <g transform={`translate(0 ${292 - 78 * build.head + pose.nod}) rotate(${pose.head}) scale(${build.head})`}>
             {style === 'long' || style === 'bob' || style === 'afro' ? hairShape(style, hair) : null}
             <ellipse cx={0} cy={0} rx={66} ry={78} fill={skin} />
             <clipPath id={`face${index}`}><ellipse cx={0} cy={0} rx={66} ry={78} /></clipPath>
             <g clipPath={`url(#face${index})`}>
               <ellipse cx={-74} cy={6} rx={70} ry={86} fill="rgba(0,0,0,0.09)" />
             </g>
-            <ellipse cx={0} cy={0} rx={66} ry={78} fill="none" stroke={ink} strokeWidth={6} />
+            <ellipse cx={0} cy={0} rx={66} ry={78} fill="none" stroke={ink} strokeWidth={6 * lw} />
             <ellipse cx={-66} cy={8} rx={10} ry={16} fill={skin} />
             {style !== 'long' && style !== 'bob' && style !== 'afro' && hairShape(style, hair)}
             {style === 'afro' ? <path d="M-62 -24 Q-60 -90 0 -92 Q60 -90 62 -24 Q30 -50 0 -52 Q-30 -50 -62 -24Z" fill={hair} /> : null}
             {style === 'long' || style === 'bob' ? <path d="M-60 -30 Q-50 -80 0 -82 Q50 -80 60 -30 Q20 -56 -60 -30Z" fill={hair} /> : null}
             {/* brows */}
-            <path d={`M10 ${-34 - pose.brow * 8} l30 ${-pose.brow * 3 + (pose.brow < 0 ? 6 : 0)}`} stroke={ink} strokeWidth={6} strokeLinecap="round" />
-            <path d={`M-40 ${-34 - pose.brow * 8 + (pose.brow < 0 ? 6 : 0)} l30 ${pose.brow * 3 - (pose.brow < 0 ? 6 : 0)}`} stroke={ink} strokeWidth={6} strokeLinecap="round" />
+            <path d={`M10 ${-34 - pose.brow * 8} l30 ${-pose.brow * 3 + (pose.brow < 0 ? 6 : 0)}`} stroke={ink} strokeWidth={6 * fw} strokeLinecap="round" />
+            <path d={`M-40 ${-34 - pose.brow * 8 + (pose.brow < 0 ? 6 : 0)} l30 ${pose.brow * 3 - (pose.brow < 0 ? 6 : 0)}`} stroke={ink} strokeWidth={6 * fw} strokeLinecap="round" />
             {/* eyes */}
             {eyes < 0.25 ? (
               <>
-                <path d="M-36 -8 q10 6 20 0" stroke={ink} strokeWidth={5} fill="none" strokeLinecap="round" />
-                <path d="M16 -8 q10 6 20 0" stroke={ink} strokeWidth={5} fill="none" strokeLinecap="round" />
+                <path d="M-36 -8 q10 6 20 0" stroke={ink} strokeWidth={5 * fw} fill="none" strokeLinecap="round" />
+                <path d="M16 -8 q10 6 20 0" stroke={ink} strokeWidth={5 * fw} fill="none" strokeLinecap="round" />
               </>
             ) : (
               <>
-                <ellipse cx={-26 + gaze} cy={-8} rx={9} ry={12 * eyes} fill={ink} />
-                <ellipse cx={26 + gaze} cy={-8} rx={9} ry={12 * eyes} fill={ink} />
-                {eyes > 0.6 && (
+                {face === 'big' && [-26, 26].map((ex) => <ellipse key={ex} cx={ex} cy={-8} rx={19} ry={23 * eyes} fill="#fff" stroke={ink} strokeWidth={3} />)}
+                <ellipse cx={-26 + gaze} cy={-8} rx={face === 'simple' ? 6.5 : 9} ry={(face === 'simple' ? 7.5 : 12) * eyes} fill={ink} />
+                <ellipse cx={26 + gaze} cy={-8} rx={face === 'simple' ? 6.5 : 9} ry={(face === 'simple' ? 7.5 : 12) * eyes} fill={ink} />
+                {eyes > 0.6 && face !== 'simple' && (
                   <>
                     <circle cx={-23 + gaze} cy={-13} r={3.4} fill="#fff" />
                     <circle cx={29 + gaze} cy={-13} r={3.4} fill="#fff" />
@@ -481,7 +488,7 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
               </>
             )}
             {layer.accessory === 'glasses' && (
-              <g stroke={ink} strokeWidth={4} fill="none">
+              <g stroke={ink} strokeWidth={4 * fw} fill="none">
                 <circle cx={-26} cy={-8} r={20} />
                 <circle cx={26} cy={-8} r={20} />
                 <path d="M-6 -8 h12" />
@@ -492,11 +499,11 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
             {mouthOpen > 0.08 ? (
               <ellipse cx={0} cy={36} rx={14 + 6 * pose.smile} ry={4 + 16 * mouthOpen} fill="#5d1a1a" />
             ) : (
-              <path d={`M-18 ${34 - smileCurve * 0.3} Q0 ${34 + smileCurve} 18 ${34 - smileCurve * 0.3}`} stroke={ink} strokeWidth={5} fill="none" strokeLinecap="round" />
+              <path d={`M-18 ${34 - smileCurve * 0.3} Q0 ${34 + smileCurve} 18 ${34 - smileCurve * 0.3}`} stroke={ink} strokeWidth={5 * fw} fill="none" strokeLinecap="round" />
             )}
             {layer.accessory === 'headphones' && (
               <g>
-                <path d="M-70 0 Q-72 -100 0 -102 Q72 -100 70 0" stroke={ink} strokeWidth={10} fill="none" />
+                <path d="M-70 0 Q-72 -100 0 -102 Q72 -100 70 0" stroke={ink} strokeWidth={10 * fw} fill="none" />
                 <rect x={-84} y={-14} width={24} height={44} rx={10} fill={layer.accent ?? '#e53935'} />
                 <rect x={60} y={-14} width={24} height={44} rx={10} fill={layer.accent ?? '#e53935'} />
               </g>
@@ -504,7 +511,7 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
             {cur.action === 'cry' && <path d={`M-28 ${6 + (u * 120) % 60} q-4 10 0 14 q4 -4 0 -14`} fill="#4fc3f7" />}
           </g>
           {/* front arm */}
-          {limb(58, 330, pose.armR, pose.foreR, 104, 32, top, held, ink)}
+          {limb(58, 330, pose.armR, pose.foreR, 104, 32 * build.girth, top, held, ink, lw)}
         </g>
       </svg>
     </div>

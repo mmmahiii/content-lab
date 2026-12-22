@@ -32,7 +32,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import colour, staging
+from content_lab_factory.reels import colour, staging, styles
 from content_lab_factory.reels.subject_icons import ICONS, fallback
 from content_lab_factory.spend import SpendBlocked
 
@@ -774,6 +774,7 @@ class DDirection(BaseModel):
     )
     texture: str = "none"
     furniture: str = "none"
+    style: styles.DStyle | None = None
 
 
 class ReelDesign(BaseModel):
@@ -970,6 +971,7 @@ def design_prompt(
     seed: dict[str, str],
     recent_looks: list[str],
     page: dict[str, Any] | None,
+    looks: dict[str, Any] | None = None,
 ) -> str:
     rows = []
     for i, s in enumerate(scenes):
@@ -1000,7 +1002,12 @@ def design_prompt(
                 "Optional starting ideas, freely ignore or adapt:\n- look: "
                 f"{seed['movement']}\n- layout: {seed['layout']}\n- motion: {seed['motion']}"
             ),
-            "Choose your own colours and fonts with strong contrast."
+            "Choose your own colours and fonts with strong contrast.\n\n"
+            + styles.brief(
+                (looks or {}).get("home"),
+                (looks or {}).get("chosen"),
+                (looks or {}).get("others") or [],
+            )
             if kind == "animation"
             else colour.theme_brief(seed.get("theme") or colour.pick_theme(str(seed))),
             "Looks this page used recently (consider alternatives): "
@@ -1064,6 +1071,7 @@ def design_reel(
     recent_looks: list[str],
     page: dict[str, Any] | None,
     budget: float = float("inf"),
+    looks: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str, dict[str, str]]:
     """The reel's design document, who designed it, and the seed it started from.
 
@@ -1086,6 +1094,7 @@ def design_reel(
             seed=seed,
             recent_looks=recent_looks,
             page=page,
+            looks=looks,
         )
         # An unusable answer gets one more go before settling for the weaker layout.
         for _ in range(2):
@@ -1121,22 +1130,22 @@ def design_reel(
     logging.getLogger(__name__).warning(
         "Reel %s using built-in procedural_design fallback: %s", reel_id, reason
     )
-    return (
-        _themed(
-            procedural_design(
-                scenes,
-                kind=kind,
-                seed=seed,
-                reel_id=reel_id,
-                subject=script.get("subject", ""),
-                subject_visuals=script.get("subject_visuals"),
-            ),
-            seed,
-            procedural=True,
+    fallback_design = _themed(
+        procedural_design(
+            scenes,
+            kind=kind,
+            seed=seed,
+            reel_id=reel_id,
+            subject=script.get("subject", ""),
+            subject_visuals=script.get("subject_visuals"),
         ),
-        "built-in",
         seed,
+        procedural=True,
     )
+    look = (looks or {}).get("chosen") or (looks or {}).get("home") or {}
+    if kind == "animation" and look.get("palette"):
+        fallback_design["direction"]["palette"] = list(look["palette"])
+    return fallback_design, "built-in", seed
 
 
 def _themed(
@@ -1661,6 +1670,7 @@ def police_design(
     subject: str = "",
     subject_visuals: list[str] | None = None,
     force_subject: bool = False,
+    looks: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """Repair a design so it always renders and always shows the script. Returns notes."""
 
@@ -1680,6 +1690,23 @@ def police_design(
     elif tuple(palette) not in colour.THEMES.values():
         # Every reel follows one of the colour systems (roles: bg, surface, ink, accent...).
         palette = colour.theme_palette(colour.pick_theme(str(direction.get("name") or "")))
+    style = None
+    if kind == "animation" and looks is not None:
+        asked = direction.get("style")
+        style = styles.settle(
+            asked if isinstance(asked, dict) else None,
+            home_look=looks.get("home"),
+            chosen=looks.get("chosen"),
+            key=str(direction.get("name") or ""),
+        )
+        style["palette"] = list(palette)
+        if style["light"] == "noir":
+            # The light falls away at the edges of the frame: darken the places themselves, so
+            # the contrast checks see the walls the words will really sit on.
+            for sc in design["scenes"]:
+                bg = sc.get("background")
+                if isinstance(bg, dict) and bg.get("kind") == "world" and bg.get("time") != "night":
+                    bg["colors"] = staging.tint(list(bg.get("colors") or palette[:4]), "night")
     direction = {
         "subject_path": direction.get("subject_path"),
         "name": str(direction.get("name") or "untitled")[:80],
@@ -1726,6 +1753,12 @@ def police_design(
     _cast_continuity(out_scenes)
     _frame_zero(out_scenes)
     _loop_end(out_scenes)
+    if style:
+        direction["style"] = style
+        for scene in out_scenes:
+            for la in scene["layers"]:
+                if la["kind"] == "character":
+                    la["line_color"] = style["ink"]
     out = {"direction": direction, "scenes": out_scenes}
     colour.harmonise(out, palette, notes, _LOUD, free=kind == "animation")
     if kind == "animation":

@@ -31,6 +31,7 @@ import {
   type NpcSummary,
   type HookPlanItem,
   type BatchPreview,
+  type VisualStylesResponse,
 } from '@/lib/studio';
 
 const TOPIC_IDEAS: Record<string, string[]> = {
@@ -86,6 +87,11 @@ export function BatchBuilder() {
   );
   const [theme, setTheme] = useState('');
   const [templateId, setTemplateId] = useState('');
+  const looks = useFactory<VisualStylesResponse>(
+    pageId ? `/studio/styles?page_id=${pageId}` : '/studio/styles',
+  );
+  const [lookId, setLookId] = useState('');
+  const look = looks.data?.styles.find((s) => s.id === lookId);
   const [angles, setAngles] = useState<string[]>([]);
   const [hookPlan, setHookPlan] = useState<{ plan: HookPlanItem[]; npc: string } | null>(null);
   const [angle, setAngle] = useState('');
@@ -114,7 +120,10 @@ export function BatchBuilder() {
   const templates = kindsData.data?.templates.filter((t) => t.kind === 'text') ?? [];
   const chosen = kinds.has('text') ? templates.find((t) => t.id === templateId) : undefined;
   const textOnly = !kinds.has('animation');
-  useEffect(() => setTemplateId(''), [pageId]);
+  useEffect(() => {
+    setTemplateId('');
+    setLookId('');
+  }, [pageId]);
 
   const angleRequest = useRef(0);
   async function suggestAngles() {
@@ -171,8 +180,9 @@ export function BatchBuilder() {
       kinds: Array.from(kinds),
       ...(chosen ? { template_ids: [chosen.id] } : {}),
       ...(textOnly && angles.length ? { angles } : {}),
+      ...(!textOnly && look ? { style: look.id } : {}),
     }),
-    [pageId, count, topic, themes, kinds, chosen, textOnly, angles],
+    [pageId, count, topic, themes, kinds, chosen, textOnly, angles, look],
   );
 
   useEffect(() => {
@@ -358,6 +368,31 @@ export function BatchBuilder() {
                       </option>
                     ))}
                   </select>
+                </label>
+              )}
+              {!textOnly && (
+                <label className="mt-4 block text-sm font-medium">
+                  Animation style
+                  <select
+                    className={cn(inputClass, 'mt-1')}
+                    value={look?.id ?? ''}
+                    onChange={(e) => setLookId(e.target.value)}
+                  >
+                    <option value="">Automatic (made to fit each reel)</option>
+                    {looks.data?.styles.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                        {s.id === looks.data?.home?.id ? " · this page's usual look" : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mt-1 block text-xs font-normal text-fg-subtle">
+                    {look
+                      ? look.look
+                      : looks.data?.home
+                        ? `Starts from this page's usual look, ${looks.data.home.name}, and adapts it to each reel.`
+                        : "This page's first animation will create its usual look."}
+                  </span>
                 </label>
               )}
             </Step>

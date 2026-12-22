@@ -455,7 +455,30 @@ export interface Scene {
   tint?: string;
 }
 
+/** How everything is drawn (reels/styles.py): every choice changes the drawing, not the story. */
+export interface VisualStyle {
+  name?: string;
+  look?: string;
+  /** none | fine | clean | bold | brush | sketch */
+  line?: string;
+  ink?: string;
+  /** flat | gradient | watercolour | hatch | halftone | paper | chalk | riso */
+  fill?: string;
+  /** flat | soft | glow | noir | golden */
+  light?: string;
+  /** natural | chibi | lanky | chunky */
+  body?: string;
+  /** dots | big | simple */
+  face?: string;
+  /** natural | sharp | round */
+  corners?: string;
+  /** smooth | twos | threes */
+  steps?: string;
+  palette?: string[];
+}
+
 export interface Direction {
+  style?: VisualStyle;
   subjectLabel?: string;
   subjectSticker?: string;
   name: string;

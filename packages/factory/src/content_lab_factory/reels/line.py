@@ -38,7 +38,7 @@ from content_lab_factory.providers import gemini
 from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import builder, canvas, frame_check, patterns, qa
+from content_lab_factory.reels import builder, canvas, frame_check, patterns, qa, styles
 from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
@@ -2245,6 +2245,16 @@ class ReelLine:
             for r in recent
             if isinstance(r.get("recipe"), dict)
         ]
+        looks: dict[str, Any] | None = None
+        if kind == "animation":
+            home = styles.home(self.db, page)
+            chosen = styles.get(self.db, ctx.brief.get("style"))
+            known = {(home or {}).get("id"), (chosen or {}).get("id")}
+            looks = {
+                "home": home,
+                "chosen": chosen,
+                "others": [s for s in styles.saved(self.db) if s["id"] not in known],
+            }
         timer = StepTimer(self.db, reel_id)
         record: dict[str, Any] = {"rendered": False, "kind": kind}
         try:
@@ -2258,12 +2268,14 @@ class ReelLine:
                 recent_looks=[r for r in recent_looks if r],
                 page=page,
                 budget=self.maker.spend.reel_left_gbp(reel_id),
+                looks=looks,
             )
             weaker = seed.pop("fallback", None)
             design, notes = timer.run(
                 "Design", art.police_design,
                 raw, scenes, media_count=len(scenes), kind=kind,
                 subject=plan.subject, subject_visuals=plan.subject_visuals, force_subject=bool(previous),
+                looks=looks,
             )
             record.update(
                 name=design["direction"]["name"],
@@ -2274,6 +2286,11 @@ class ReelLine:
             )
             if weaker:
                 record["weaker"] = weaker
+            if looks is not None:
+                asked = (raw.get("direction") or {}).get("style")
+                record["style"] = self._keep_style(
+                    design["direction"]["style"], asked, looks, page, designer
+                )
             (folder / "design.json").write_text(
                 json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
             )
@@ -2333,6 +2350,28 @@ class ReelLine:
             )
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
         return record
+
+    def _keep_style(
+        self,
+        style: dict[str, Any],
+        asked: dict[str, Any] | None,
+        looks: dict[str, Any],
+        page: dict[str, Any] | None,
+        designer: str,
+    ) -> dict[str, Any]:
+        """Which look this reel used, saving it when the designer made a new one."""
+
+        out = {"name": style["name"], "look": style["look"], "from": "page"}
+        if looks["chosen"]:
+            return out | {"from": "chosen", "id": looks["chosen"]["id"]}
+        if designer == "built-in" or not asked:
+            return out if looks["home"] else out | {"from": "built-in"}
+        if looks["home"] is None and page:
+            return out | {"id": styles.set_home(self.db, page["id"], style)["id"]}
+        if asked.get("leaves_home"):
+            kept = styles.save(self.db, style, page_id=(page or {}).get("id"))
+            return out | {"from": "new", "id": kept["id"]}
+        return out | {"id": (looks["home"] or {}).get("id")}
 
     def _cover(self, first: Cut, text: str, template: TemplateSpec, out: Path) -> None:
         base = prepare(first)

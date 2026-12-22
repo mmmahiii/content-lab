@@ -23,6 +23,7 @@ import {
   Texture,
 } from './Pieces';
 import type { CaptionsLayer, DesignedReelProps, Layer, Scene, Transition } from './schema';
+import { artFilter, artTime, bleed, Medium, StyleContext, StyleDefs } from './Style';
 import { TextLayerView } from './Text';
 import { AtmosphereView } from './Worlds';
 
@@ -192,6 +193,8 @@ function sceneCamera(kind: string | undefined, t: number, seconds: number): stri
 }
 
 const FIGURES = new Set<string>(['character', 'animal']);
+/** Drawn things a visual style redraws; words, chats and charts keep their own look. */
+const ART = new Set<string>(['character', 'animal', 'svg', 'sticker', 'shape']);
 
 function luminance(hex: string | undefined): number | null {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})/i.exec(hex ?? '');
@@ -327,13 +330,22 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
   // In a close-up the camera moves in on the character while the words stay put on screen.
   const words = shot ? scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !FIGURES.has(l.kind)) : [];
   const lastFigure = scene.layers.reduce((last, l, i) => (l.kind === 'character' ? i : last), -1);
+  const style = props.direction.style ?? {};
+  const styleId = `art${index}`;
+  const drawnAt = artTime(t, style);
+  const lastArt = scene.layers.reduce((last, l, i) => (ART.has(l.kind) ? i : last), -1);
   const cut = punch(scene, t);
   const said = scene.layers.map((l, i) => [l, i] as const).filter(([l]) => l.kind === 'captions');
   return (
+    <StyleContext.Provider value={style}>
     <AbsoluteFill style={{ overflow: 'hidden', ...trans }}>
+      <StyleDefs id={styleId} style={style} t={t} />
       <AbsoluteFill style={{ transform: cut?.transform, transformOrigin: cut?.origin }}>
       <AbsoluteFill style={{ transform: cam, transformOrigin: shot?.origin }}>
-        <BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={t} seconds={seconds} seed={seed} palette={props.direction.palette} />
+        <AbsoluteFill className={styleId} style={{ filter: artFilter(styleId, style, false), transform: bleed(style) }}>
+          <BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={drawnAt} seconds={seconds} seed={seed} palette={props.direction.palette} />
+        </AbsoluteFill>
+        {lastArt < 0 ? <Medium style={style} /> : null}
         {(scene.atmosphere ?? []).map((a, i) => (
           <AtmosphereView key={`a${i}`} kind={a.kind} t={t} seed={`${seed}${i}`} intensity={a.intensity ?? 0.6} color={a.color} sceneSeconds={seconds} />
         ))}
@@ -341,8 +353,19 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
         {scene.layers.map((layer, i) =>
           (shot && !FIGURES.has(layer.kind)) || layer.kind === 'captions' ? null : (
             <React.Fragment key={i}>
-              <LayerView layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
-              {i === lastFigure ? <FrontView bg={scene.background} palette={props.direction.palette} /> : null}
+              {ART.has(layer.kind) ? (
+                <AbsoluteFill style={{ filter: layer.kind === 'sticker' ? undefined : artFilter(styleId, style, true) }}>
+                  <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+                </AbsoluteFill>
+              ) : (
+                <LayerView layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+              )}
+              {i === lastFigure ? (
+                <AbsoluteFill className={styleId} style={{ filter: artFilter(styleId, style, false), transform: bleed(style) }}>
+                  <FrontView bg={scene.background} palette={props.direction.palette} />
+                </AbsoluteFill>
+              ) : null}
+              {i === lastArt ? <Medium style={style} /> : null}
             </React.Fragment>
           ),
         )}
@@ -393,6 +416,7 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
       {scene.transition === 'flash' && index > 0 && t < 0.2 ? <AbsoluteFill style={{ background: '#fff', opacity: 1 - t / 0.2 }} /> : null}
       {scene.transition === 'dip-black' && index > 0 && t < TRANSITION_S ? <AbsoluteFill style={{ background: '#000', opacity: 1 - clamp01(t / TRANSITION_S) }} /> : null}
     </AbsoluteFill>
+    </StyleContext.Provider>
   );
 };
 
