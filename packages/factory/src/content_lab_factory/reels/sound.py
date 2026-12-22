@@ -1095,6 +1095,7 @@ def score_design(
     worlds: list[str] = []
     events = 0
     bed: Layer | None = None
+    given = list(layers)  # sounds the scenes came with, before any background is added
     for i, (sc, (s, e)) in enumerate(zip(scenes, spans, strict=True)):
         if i and sc.get("transition") in TRANSITION_SOUND:
             word, gain = TRANSITION_SOUND[sc["transition"]]
@@ -1104,7 +1105,7 @@ def score_design(
             events += 1
         air = None
         if not _shows_picture(sc) or not any(
-            la.air or la.word in AIR_WORDS for la in layers if la.end and la.start < e and la.end > s
+            la.air or la.word in AIR_WORDS for la in given if la.end and la.start < e and la.end > s
         ):
             air = ambience.scene_air(
                 sc,
@@ -1115,7 +1116,7 @@ def score_design(
         if air:
             gain = air.gain_db + (0.0 if d.mode == "asmr" else -4.0)
             until = min(total, e + 0.3)
-            if bed and (bed.word, bed.top_hz) == (air.word, air.top_hz):
+            if bed and (bed.word, bed.gain_db, bed.top_hz) == (air.word, gain, air.top_hz):
                 # The same place carries on: one unbroken background, not a new start per cut.
                 bed.end = until
             else:

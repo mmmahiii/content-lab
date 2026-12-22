@@ -98,3 +98,21 @@ def test_drawn_scenes_go_by_the_script_not_a_blank_picture():
 
     got = sound.hear(beats, writer=Writer(), bank=None, reel_id="r", work=None)
     assert got == [(["rain"], "planned")]
+
+
+def test_each_scene_keeps_its_own_background_level():
+    doc = {"scenes": [_scene("street", "day"), _scene("road", "night")]}
+    beds = [la for la in sound.score_design(sound.Design(mode="asmr"), doc, 4.0).layers if la.air]
+    assert [b.gain_db for b in beds] == [-9.0, -16.0]
+
+
+def test_pictures_in_a_row_all_keep_their_rain():
+    rainy = {
+        "seconds": 2.0,
+        "background": {"kind": "media"},
+        "atmosphere": [{"kind": "rain"}],
+        "layers": [],
+    }
+    d = sound.score_design(sound.Design(mode="asmr"), {"scenes": [rainy, rainy]}, 4.0)
+    beds = [la for la in d.layers if la.air]
+    assert len(beds) == 1 and beds[0].end == 4.0
