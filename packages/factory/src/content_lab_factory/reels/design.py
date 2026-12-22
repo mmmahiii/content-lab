@@ -32,7 +32,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import colour
+from content_lab_factory.reels import colour, staging
 from content_lab_factory.reels.subject_icons import ICONS, fallback
 from content_lab_factory.spend import SpendBlocked
 
@@ -382,6 +382,13 @@ CHAR_ACTIONS = [
     "sigh",
     "facepalm",
     "clap",
+    # two people, hands meeting
+    "handshake",
+    "high-five",
+    "hug",
+    "cheer",
+    "sleep",
+    "drink",
 ]
 CHAR_HAIR = ["short", "long", "bun", "curly", "bald", "cap", "ponytail", "buzz", "afro", "bob"]
 CHAR_EXPRESSIONS = ["neutral", "happy", "sad", "surprised", "angry", "smug", "tired", "love"]
@@ -723,6 +730,10 @@ class DBackground(BaseModel):
     dim: float | None = None
     blur: float | None = None
     speed: float | None = None
+    # drawn places
+    time: str | None = None
+    view: str | None = None
+    front: str | None = None
 
 
 class DAtmosphere(BaseModel):
@@ -842,7 +853,10 @@ def _catalogue() -> str:
             f"SHAPES: {', '.join(SHAPES)} (draw: true draws strokes on; fill)",
             (
                 f"ANIMATED WORLDS (background kind 'world'): {', '.join(WORLDS)} (colors = palette, speed;"
-                " kitchen/bedroom/office/cafe/stage/park/street/classroom/gym/beach are places for characters, floor at y 1500)"
+                " kitchen/bedroom/office/cafe/stage/park/street/classroom/gym/beach are places for characters, floor at y 1500."
+                f" Places also take time: {'/'.join(staging.TIMES)} (window, sky and light follow);"
+                f" view: {'/'.join(staging.VIEWS)} (which part of the place the shot shows);"
+                f" front: {'/'.join(staging.FRONTS)} (furniture in front of the character, who then sits at it))"
             ),
             f"PATTERNS (background kind 'pattern'): {', '.join(PATTERNS)}",
             f"GRADIENT styles: {', '.join(GRADIENTS)}",
@@ -904,7 +918,9 @@ def _catalogue() -> str:
                 f"top_color, bottom_color, accessory: {', '.join(CHAR_ACCESSORIES)}; prop held: "
                 f"{', '.join(CHAR_PROPS)}; outfit: {', '.join(CHAR_OUTFITS)}; build: "
                 f"{', '.join(CHAR_BUILDS)}; facing "
-                "left/right. Use two characters for a conversation; walk/run travel sideways."
+                "left/right. Use two characters for a conversation; walk/run travel sideways. "
+                "handshake, high-five and hug need TWO characters facing each other, both with "
+                "that action at the same time."
             ),
             "Sizes: text `size` is px (hook 90-220, lines 56-120, labels 34-50); x/y/w/h px.",
         ]
@@ -927,8 +943,14 @@ KIND_GUIDE = {
         "diagrams, abstract motion). Moving captions, camera moves, cuts or weather alone do "
         "not count. When the story describes a physical action, animate the subject doing it. "
         "Put it in animated worlds (background kind 'world'). A recurring character keeps the "
-        "SAME look in every scene and acts out what the narrator says. Vary shot sizes like an "
-        "edit: wide to set the place, close-up or reaction-zoom for the turn. Make the "
+        "SAME look in every scene and acts out what the narrator says. Draw the exact event "
+        "in 'what happens': its gestures, its people, its objects (as your own large SVG when "
+        "the catalogue lacks them), its place and its time of day. A person standing in a room "
+        "is not a scene. Every scene is a DIFFERENT shot from the one before: another place, "
+        "view, position, size or number of people. If none of the drawn places is the script's "
+        "place, draw it yourself: a solid background plus a first svg layer 1080x1920. Vary "
+        "shot sizes like an edit: wide to set the place, close-up or reaction-zoom for the "
+        "turn. Make the "
         "strongest frame the first one, keep the subject clear on mute and loop naturally."
     ),
     "real": (
@@ -959,7 +981,9 @@ def design_prompt(
                 else ""
             )
             + (
-                f" | what happens (draw it): {s['picture']}"
+                f" | what happens (draw it): {s.get('action') or s['picture']}"
+                f" | where: {s.get('setting') or 'your choice'}"
+                + (f" | MUST BE SEEN: {must}" if (must := staging.brief(s)) else "")
                 if kind == "animation"
                 else f" | media {s['media']}: {s['picture']}"
             )
@@ -1643,6 +1667,10 @@ def police_design(
     notes: list[str] = []
     if kind == "animation":
         design = draw_the_stills(design, scenes, notes, subject=subject)
+        colours = [c for c in (design.get("direction") or {}).get("palette") or [] if _colour(c)]
+        staging.stage(
+            design["scenes"], scenes, colours or colour.theme_palette("newsprint"), PLACES, notes
+        )
     direction = dict(design.get("direction") or {})
     palette = [c for c in (_colour(c) for c in direction.get("palette") or []) if c][:6]
     if kind == "animation":
@@ -2087,6 +2115,10 @@ def _police_scene(
             bg_out["radius"] = _num(bg.get("radius", 0), 0, 60, 0)
     if kind == "world":
         bg_out["world"] = _pick(bg.get("world"), WORLDS, "blobs")
+        if bg_out["world"] in PLACES:
+            for key, allowed in (("time", staging.TIMES), ("view", staging.VIEWS)):
+                if bg.get(key) in allowed:
+                    bg_out[key] = bg[key]
     if kind == "pattern":
         bg_out["pattern"] = _pick(bg.get("pattern"), PATTERNS, "dots")
     if kind == "gradient":
@@ -2119,6 +2151,10 @@ def _police_scene(
         layer = _police_layer(raw, seconds, palette, media_count)
         if layer is not None:
             layers.append(layer)
+    if bg_out.get("world") in PLACES and bg.get("front") in staging.FRONTS[1:]:
+        line = staging.front_line(layers)
+        if line:
+            bg_out.update(front=bg["front"], front_y=line[0], front_x=line[1])
     # Stickers decorate: they sit under the words, never over them.
     layers.sort(key=lambda la: la["kind"] != "sticker")
 

@@ -47,6 +47,7 @@ from content_lab_factory.reels.framing import frame_cuts
 from content_lab_factory.reels.planner import (
     Finding,
     PlanContext,
+    PlannedBeat,
     ReelPlan,
     plan_reel,
     police,
@@ -937,6 +938,19 @@ class ReelLine:
         except Exception:  # noqa: BLE001 - the eyes only advise; never stop a reel
             return []
 
+    def _all_drawn(self, ctx: PlanContext, template: TemplateSpec) -> bool:
+        """An animation reel the browser will draw: it never shows a picture or a clip."""
+
+        from content_lab_factory.render import designed as designed_render
+        from content_lab_factory.studio.formats import kind_of
+
+        return (
+            str(ctx.brief.get("kind") or kind_of(template)) == "animation"
+            and not _still_pictures(template)
+            and self.db.get_setting("designed_reels") is not False
+            and designed_render.available()
+        )
+
     def _picture_budget(self, reel_id: str, beats: int) -> PictureBudget:
         """Plan after script costs are known. Keep room for both frame inspections."""
         spend = self.maker.spend
@@ -979,6 +993,9 @@ class ReelLine:
             for i, spec in enumerate(template.beats)
             if stock or i == 0 or spec.shot.picture == "new"
         ]
+        if self._all_drawn(ctx, template):
+            # The art director draws this reel: a bought picture would never be on screen.
+            return [_drawn_backdrop(reel_id, b) for b in plan.beats], []
         new_shots = sum(i == 0 or template.beats[i].shot.picture == "new" for i in needed)
         budget = self._picture_budget(reel_id, new_shots)
         chosen: list[str] = []
@@ -1765,6 +1782,7 @@ class ReelLine:
         voices = list(self._voices.get(reel_id) or [])
         palette = list((props.get("direction") or {}).get("palette") or [])
         scenes = props.get("scenes") or []
+        near: float | None = None
         for i, scene in enumerate(scenes):
             v = voices[i] if i < len(voices) else None
             said = plan.beats[i].say.strip() if i < len(plan.beats) else ""
@@ -1777,8 +1795,11 @@ class ReelLine:
             else:
                 continue
             layers = scene.setdefault("layers", [])
-            layer = spoken_captions.layer_for(text, seconds, layers, palette)
+            layer = spoken_captions.layer_for(
+                text, seconds, layers, palette, camera=str(scene.get("camera") or ""), near=near
+            )
             if layer is not None:
+                near = float(layer["y"])
                 layers.append(layer)
 
     @staticmethod
@@ -2204,6 +2225,8 @@ class ReelLine:
                     "media": i,
                     "has_media": not blank,
                     "picture": f"{medium}: {shot.action} ({shot.setting})"[:240],
+                    "action": shot.action[:600],
+                    "setting": shot.setting[:200],
                 }
             )
         try:
@@ -2454,6 +2477,19 @@ class ReelLine:
         self._set(reel_id, status=status)
         self.db.log_event(reel_id, status, {"note": note} if note else {})
         return self.require(reel_id)
+
+
+def _drawn_backdrop(reel_id: str, planned: PlannedBeat) -> BeatVisual:
+    """A plain local backdrop for a scene the art director draws (only a fallback shows it)."""
+
+    seed = hashlib.sha256(f"{reel_id}|{planned.role}|{planned.shot.setting}".encode()).digest()
+    light = tuple(65 + v % 56 for v in seed[:3])
+    image = ImageOps.colorize(Image.linear_gradient("L"), light, (16, 18, 24))
+    return BeatVisual(
+        image.resize((1080, 1920)),
+        "background_only",
+        decisions=[{"decision": "draw", "role": "place", "reason": "Animated: drawn, not bought"}],
+    )
 
 
 def _still_pictures(template: TemplateSpec) -> bool:

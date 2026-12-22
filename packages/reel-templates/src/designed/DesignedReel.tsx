@@ -13,6 +13,7 @@ import {
   BackgroundView,
   ChatView,
   CounterView,
+  FrontView,
   Furniture,
   ListView,
   MediaLayerView,
@@ -264,7 +265,6 @@ function punch(scene: Scene, t: number): { transform: string; origin: string } |
   const scaleOf = (l: number) => (l === 0 ? 1 : l === 1 ? 1.14 : 1.24);
   // A hard cut with a two-frame settle, the way a jump cut lands.
   const k = easeOut(clamp01(since / 0.07));
-  const scale = scaleOf(prev) + (scaleOf(level) - scaleOf(prev)) * k;
   const who = scene.layers.find((l) => FIGURES.has(l.kind)) as { x: number; y: number; w?: number; h?: number } | undefined;
   // Punch towards the subject's face (or the frame's middle), never far off centre, so the
   // words up top and the captions stay in frame.
@@ -272,6 +272,10 @@ function punch(scene: Scene, t: number): { transform: string; origin: string } |
   const fy = who ? who.y + (who.h ?? 820) * 0.3 : 900;
   const ox = Math.min(700, Math.max(380, fx));
   const oy = Math.min(1150, Math.max(750, fy));
+  // Never so far in that the start of a line of words leaves the frame.
+  const left = Math.min(...scene.layers.map((l) => (l.kind === 'text' || l.kind === 'wordwall' ? l.x : ox)));
+  const most = left < ox ? Math.max(1, (ox - 36) / (ox - left)) : Infinity;
+  const scale = Math.min(most, scaleOf(prev) + (scaleOf(level) - scaleOf(prev)) * k);
   return { transform: `scale(${scale})`, origin: `${ox}px ${oy}px` };
 }
 
@@ -322,6 +326,7 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
   const seed = `s${index}`;
   // In a close-up the camera moves in on the character while the words stay put on screen.
   const words = shot ? scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !FIGURES.has(l.kind)) : [];
+  const lastFigure = scene.layers.reduce((last, l, i) => (l.kind === 'character' ? i : last), -1);
   const cut = punch(scene, t);
   const said = scene.layers.map((l, i) => [l, i] as const).filter(([l]) => l.kind === 'captions');
   return (
@@ -335,7 +340,10 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
         {scene.tint ? <AbsoluteFill style={{ background: scene.tint, mixBlendMode: 'soft-light' }} /> : null}
         {scene.layers.map((layer, i) =>
           (shot && !FIGURES.has(layer.kind)) || layer.kind === 'captions' ? null : (
-            <LayerView key={i} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+            <React.Fragment key={i}>
+              <LayerView layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+              {i === lastFigure ? <FrontView bg={scene.background} palette={props.direction.palette} /> : null}
+            </React.Fragment>
           ),
         )}
       </AbsoluteFill>

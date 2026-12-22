@@ -145,6 +145,80 @@ function patternCss(pattern: string, c: string[], t: number, speed: number): Rea
   }
 }
 
+/** Which part of a drawn place a shot shows. Zooms hold the floor line still, so feet stay on it. */
+const VIEW_SHOTS: Record<string, { k: number; ox: number; flip?: boolean }> = {
+  left: { k: 1.3, ox: 0 },
+  right: { k: 1.3, ox: 1080 },
+  close: { k: 1.6, ox: 700 },
+  mirrored: { k: 1, ox: 540, flip: true },
+};
+const FLOOR_Y = 1500;
+
+const PlaceShot: React.FC<{ view?: string; children: React.ReactNode }> = ({ view, children }) => {
+  const v = VIEW_SHOTS[view ?? 'wide'];
+  if (!v) return <>{children}</>;
+  return (
+    <div style={{ position: 'absolute', inset: 0, transform: `scale(${v.flip ? -v.k : v.k}, ${v.k})`, transformOrigin: `${v.ox}px ${FLOOR_Y}px` }}>{children}</div>
+  );
+};
+
+/** The boxes kept clear for words, in the place's own coordinates before the shot's zoom. */
+function seenThrough(keep: number[][] | undefined, view?: string): number[][] | undefined {
+  const v = VIEW_SHOTS[view ?? 'wide'];
+  if (!v) return keep;
+  // What the zoom crops away counts as taken too, so windows and clocks go where they show.
+  const top = FLOOR_Y - FLOOR_Y / v.k;
+  const x0 = v.ox - v.ox / v.k;
+  const x1 = x0 + 1080 / v.k;
+  const cropped = v.k > 1 ? [[-900, -900, 2900, 900 + top], [-900, -900, 900 + x0, 3000], [x1, -900, 900, 3000]] : [];
+  const words = (keep ?? []).map(([x = 0, y = 0, w = 0, h = 0]) => {
+    const left = v.ox + (x - v.ox) / v.k;
+    return [v.flip ? 1080 - x - w : left, FLOOR_Y + (y - FLOOR_Y) / v.k, w / v.k, h / v.k];
+  });
+  return [...words, ...cropped];
+}
+
+/** The low sun or the dark of the hour, over the place only (never over the words). */
+const TimeLight: React.FC<{ time?: string }> = ({ time }) => {
+  const light: Record<string, string> = {
+    dawn: 'linear-gradient(115deg, rgba(255,190,140,0.34) 0%, rgba(255,205,170,0.12) 45%, transparent 75%)',
+    dusk: 'linear-gradient(180deg, rgba(255,120,60,0.22) 0%, transparent 60%)',
+    night: 'linear-gradient(180deg, rgba(8,12,40,0.3) 0%, transparent 70%)',
+  };
+  return time && light[time] ? <div style={{ position: 'absolute', inset: 0, background: light[time] }} /> : null;
+};
+
+/** The desk, table or counter a character sits at, drawn in front of them. */
+export const FrontView: React.FC<{ bg: Background; palette: string[] }> = ({ bg, palette }) => {
+  if (!bg.front || bg.front === 'none' || bg.front_y === undefined) return null;
+  const y = bg.front_y;
+  const top = (bg.colors ?? palette)[2] ?? '#8d6e63';
+  const x = bg.front_x ?? 540;
+  const right = x < 640;
+  const lx = right ? x + 130 : x - 130;
+  const mug = right ? x - 230 : x + 230;
+  return (
+    <svg width={1080} height={1920} viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0 }}>
+      <rect x={-200} y={y} width={1480} height={1920 - y + 200} fill={top} />
+      <rect x={-200} y={y} width={1480} height={1920 - y + 200} fill="#2a1c14" opacity={0.42} />
+      <rect x={-200} y={y + 34} width={1480} height={1920 - y + 200} fill="#000" opacity={0.32} />
+      {bg.front === 'desk' && [90, 640].map((dx) => (
+        <g key={dx}>
+          <rect x={dx} y={y + 90} width={350} height={150} rx={10} fill="#000" opacity={0.16} />
+          <circle cx={dx + 175} cy={y + 165} r={12} fill="#fff" opacity={0.4} />
+        </g>
+      ))}
+      {bg.front === 'desk' ? (
+        <g>
+          <path d={`M${lx - 130} ${y + 4} L${lx - 112} ${y - 138} Q${lx - 110} ${y - 150} ${lx - 98} ${y - 150} H${lx + 98} Q${lx + 110} ${y - 150} ${lx + 112} ${y - 138} L${lx + 130} ${y + 4}Z`} fill="#cfd8dc" stroke="#1b1b1b" strokeWidth={6} />
+          <circle cx={lx} cy={y - 72} r={13} fill="#90a4ae" />
+        </g>
+      ) : null}
+      <path d={`M${mug - 34} ${y - 66} h68 v44 q0 26 -34 26 q-34 0 -34 -26z M${mug + 34} ${y - 56} q30 4 0 34`} fill="#fff" stroke="#1b1b1b" strokeWidth={6} />
+    </svg>
+  );
+};
+
 export const BackgroundView: React.FC<{ bg: Background; media: Media; base: string; t: number; seconds: number; seed: string; palette: string[] }> = ({
   bg,
   media,
@@ -218,7 +292,12 @@ export const BackgroundView: React.FC<{ bg: Background; media: Media; base: stri
     }
     case 'world': {
       const World = WORLDS[bg.world ?? 'blobs'] ?? WORLDS.blobs!;
-      inner = <World t={t} c={colors} seed={seed} speed={speed} keep={bg.keep_clear} />;
+      inner = (
+        <PlaceShot view={bg.view}>
+          <World t={t} c={colors} seed={seed} speed={speed} keep={seenThrough(bg.keep_clear, bg.view)} time={bg.time} front={bg.front} />
+          <TimeLight time={bg.time} />
+        </PlaceShot>
+      );
       break;
     }
     case 'pattern':

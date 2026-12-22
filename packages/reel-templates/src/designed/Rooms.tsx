@@ -7,7 +7,7 @@
 import React from 'react';
 import { FRAME_H as H, FRAME_W as W } from './schema';
 
-type P = { t: number; c: string[]; seed: string; speed: number; keep?: number[][] };
+type P = { t: number; c: string[]; seed: string; speed: number; keep?: number[][]; time?: string; front?: string };
 
 /** True when a piece of wall decor at this box would sit behind words. */
 function blocked(keep: number[][] | undefined, x: number, y: number, w: number, h: number): boolean {
@@ -16,7 +16,32 @@ function blocked(keep: number[][] | undefined, x: number, y: number, w: number, 
 const col = (c: string[], i: number, f: string) => c[i] ?? c[c.length - 1] ?? f;
 const FLOOR = 1500;
 
-function Window({ x, y, w, h, t, sky, frame, night }: { x: number; y: number; w: number; h: number; t: number; sky: string; frame: string; night?: boolean }) {
+/** A window (or other decor) in the first of these places that no words cover. */
+function spot(keep: number[][] | undefined, places: Array<[number, number, number, number]>): [number, number, number, number] | null {
+  return places.find(([x, y, w, h]) => !blocked(keep, x - 9, y - 9, w + 18, h + 18)) ?? null;
+}
+
+/** The sky outside at each time of day. */
+const SKIES: Record<string, string> = { dawn: '#ffc9a3', dusk: '#e8805c', night: '#0b1030' };
+
+function WallWindow({ keep, places, t, sky, frame, time }: { keep?: number[][]; places: Array<[number, number, number, number]>; t: number; sky: string; frame: string; time?: string }) {
+  const at = spot(keep, places);
+  if (!at) return null;
+  const [x, y, w, h] = at;
+  return (
+    <g>
+      {time === 'dawn' || time === 'dusk' ? (
+        <polygon points={`${x},${y} ${x + w},${y} ${x + w + 420},${FLOOR + 200} ${x + 200},${FLOOR + 200}`} fill={SKIES[time]} opacity={0.16 + 0.02 * Math.sin(t)} />
+      ) : null}
+      <Window x={x} y={y} w={w} h={h} t={t} sky={SKIES[time ?? ''] ?? sky} frame={frame} night={time === 'night'} low={time === 'dawn' || time === 'dusk'} />
+    </g>
+  );
+}
+
+/** A sky's colour outdoors at a time of day (the scene's own colour by day). */
+const skyAt = (time: string | undefined, day: string) => SKIES[time ?? ''] ?? day;
+
+function Window({ x, y, w, h, t, sky, frame, night, low }: { x: number; y: number; w: number; h: number; t: number; sky: string; frame: string; night?: boolean; low?: boolean }) {
   const cloud = (k: number) => ((t * 18 + k * 260) % (w + 300)) - 150;
   return (
     <g>
@@ -25,6 +50,7 @@ function Window({ x, y, w, h, t, sky, frame, night }: { x: number; y: number; w:
       </clipPath>
       <rect x={x} y={y} width={w} height={h} fill={sky} />
       <g clipPath={`url(#win${x}${y})`}>
+        {low ? <circle cx={x + w * 0.62} cy={y + h * 0.82 - Math.min(h * 0.16, t * 7)} r={w * 0.17} fill="#fff1c9" /> : null}
         {night ? (
           <>
             <circle cx={x + w * 0.7} cy={y + h * 0.3} r={40} fill="#fff6d5" />
@@ -79,7 +105,7 @@ function Steam({ x, y, t }: { x: number; y: number; t: number }) {
   );
 }
 
-function Kitchen({ t, c, keep }: P) {
+function Kitchen({ t, c, keep, time }: P) {
   const wall = col(c, 1, '#f3e6d3');
   const ink = '#2a2320';
   return (
@@ -88,7 +114,7 @@ function Kitchen({ t, c, keep }: P) {
       {Array.from({ length: 9 }, (_, i) => (
         <line key={i} x1={0} y1={700 + i * 60} x2={W} y2={700 + i * 60} stroke="#000" opacity={0.05} strokeWidth={3} />
       ))}
-      {!blocked(keep, 120, 260, 380, 360) && <Window x={120} y={260} w={380} h={360} t={t} sky="#9fd3ff" frame="#ffffff" />}
+      <WallWindow keep={keep} places={[[120, 260, 380, 360], [580, 260, 380, 360], [70, 700, 330, 330], [680, 640, 320, 340], [280, 830, 330, 330], [700, 830, 330, 330]]} t={t} sky="#9fd3ff" frame="#ffffff" time={time} />
       {!blocked(keep, 730, 270, 180, 180) && <Clock x={820} y={360} t={t} ink={ink} />}
       <rect x={0} y={1180} width={W} height={60} fill={col(c, 2, '#c0392b')} />
       <rect x={0} y={1240} width={W} height={260} fill={col(c, 0, '#6d4c41')} />
@@ -102,13 +128,13 @@ function Kitchen({ t, c, keep }: P) {
   );
 }
 
-function Bedroom({ t, c, keep }: P) {
+function Bedroom({ t, c, keep, time }: P) {
   const wall = col(c, 0, '#1e2140');
   const lamp = 0.75 + 0.08 * Math.sin(t * 3);
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
       <rect width={W} height={H} fill={wall} />
-      {!blocked(keep, 560, 300, 380, 460) && <Window x={560} y={300} w={380} h={460} t={t} sky="#0b1030" frame={col(c, 1, '#3a3f6b')} night />}
+      <WallWindow keep={keep} places={[[560, 300, 380, 460], [90, 300, 380, 460], [640, 660, 340, 380], [280, 830, 330, 330], [700, 830, 330, 330]]} t={t} sky="#9fd3ff" frame={col(c, 1, '#3a3f6b')} time={time ?? 'night'} />
       <radialGradient id="lampglow">
         <stop offset="0" stopColor="#ffd88a" stopOpacity={lamp} />
         <stop offset="1" stopColor="#ffd88a" stopOpacity={0} />
@@ -124,15 +150,28 @@ function Bedroom({ t, c, keep }: P) {
   );
 }
 
-function Office({ t, c, keep }: P) {
+const OFFICE_WINDOWS: Array<[number, number, number, number]> = [[80, 260, 420, 520], [560, 260, 420, 520], [620, 600, 360, 360], [60, 700, 340, 400], [280, 830, 330, 330], [700, 830, 330, 330]];
+
+function Office({ t, c, keep, time, front }: P) {
   const wall = col(c, 1, '#dfe6ee');
   const glow = 0.5 + 0.2 * Math.sin(t * 5);
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
       <rect width={W} height={H} fill={wall} />
       <rect x={0} y={0} width={W} height={160} fill="#000" opacity={0.06} />
-      {!blocked(keep, 80, 260, 420, 520) && <Window x={80} y={260} w={420} h={520} t={t} sky="#bfe3ff" frame="#ffffff" />}
+      <WallWindow keep={keep} places={OFFICE_WINDOWS} t={t} sky="#bfe3ff" frame={time === 'night' ? '#5a6078' : '#ffffff'} time={time} />
       {!blocked(keep, 730, 290, 180, 180) && <Clock x={820} y={380} t={t * 4} ink="#263238" />}
+      {front && front !== 'none' ? (
+        <g>
+          {/* A bookshelf on whichever side the window isn't. */}
+          <g transform={`translate(${(spot(keep, OFFICE_WINDOWS)?.[0] ?? 0) < 400 ? 590 : 0} 0)`}>
+            <rect x={90} y={1010} width={300} height={16} fill={col(c, 0, '#795548')} />
+            <rect x={90} y={1010} width={300} height={16} fill="#fff" opacity={0.18} />
+            {[0, 1, 2, 3, 4, 5].map((i) => <rect key={i} x={104 + i * 42} y={1010 - 90 - (i % 3) * 16} width={34} height={90 + (i % 3) * 16} fill={col(c, i % 2 ? 2 : 3, '#90a4ae')} opacity={0.7} />)}
+          </g>
+        </g>
+      ) : (
+        <g>
       <rect x={560} y={980} width={420} height={260} rx={16} fill="#263238" />
       <rect x={580} y={1000} width={380} height={220} rx={8} fill={col(c, 2, '#4fc3f7')} opacity={glow + 0.3} />
       {Array.from({ length: 6 }, (_, i) => (
@@ -140,9 +179,13 @@ function Office({ t, c, keep }: P) {
       ))}
       <rect x={740} y={1240} width={40} height={80} fill="#263238" />
       <rect x={480} y={1320} width={600} height={34} rx={8} fill={col(c, 0, '#795548')} />
+        </g>
+      )}
       <path d="M180 1320 q-40 -120 20 -200 q20 80 -20 200z M180 1320 q60 -100 0 -220" fill="#43a047" transform={`rotate(${2 * Math.sin(t)} 180 1320)`} />
       <rect x={140} y={1320} width={80} height={90} rx={10} fill="#8d6e63" />
-      <rect x={0} y={FLOOR} width={W} height={H - FLOOR} fill="#9e9e9e" />
+      <rect x={0} y={FLOOR} width={W} height={H - FLOOR} fill={wall} />
+      <rect x={0} y={FLOOR} width={W} height={H - FLOOR} fill="#000" opacity={0.22} />
+      <rect x={0} y={FLOOR - 16} width={W} height={16} fill="#000" opacity={0.14} />
     </svg>
   );
 }
@@ -218,8 +261,8 @@ function covered(keep: number[][] | undefined, x: number, y: number, w: number, 
   return most;
 }
 
-function Park({ t, c, speed, keep }: P) {
-  const sky = col(c, 0, '#87ceeb');
+function Park({ t, c, speed, keep, time }: P) {
+  const sky = skyAt(time, col(c, 0, '#87ceeb'));
   const grass = col(c, 1, '#7cb342');
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
@@ -253,8 +296,8 @@ function Park({ t, c, speed, keep }: P) {
 }
 
 
-function Street({ t, c, speed }: P) {
-  const sky = col(c, 0, '#141a33');
+function Street({ t, c, speed, time }: P) {
+  const sky = skyAt(time, col(c, 0, '#141a33'));
   const car = ((t * speed * 420) % (W + 700)) - 400;
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
@@ -335,8 +378,8 @@ function Gym({ t, c, keep }: P) {
   );
 }
 
-function Beach({ t, c, speed }: P) {
-  const sky = col(c, 0, '#ffd8a8');
+function Beach({ t, c, speed, time }: P) {
+  const sky = skyAt(time, col(c, 0, '#ffd8a8'));
   const sea = col(c, 1, '#4dabf7');
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>

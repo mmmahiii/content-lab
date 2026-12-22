@@ -19,6 +19,7 @@ MAX_WORDS = 3
 MAX_CHARS = 16
 # Caption band: the lower middle, clear of Instagram's buttons and caption text.
 BAND_H = 260
+ONE_ROW_H = 110
 SPOTS = (1220, 1000, 1440, 780)
 # Layers that carry words or blocks a caption must not land on.
 _WORDY = {"text", "wordwall", "chat", "note", "list", "card", "chart", "counter"}
@@ -97,14 +98,61 @@ def _box(layer: dict[str, Any]) -> tuple[float, float] | None:
     return float(layer["y"]), float(layer["y"]) + float(h)
 
 
-def spot(layers: list[dict[str, Any]]) -> float:
-    """Where the captions go: the first caption band no words or blocks sit in."""
+def _bodies(layers: list[dict[str, Any]], camera: str) -> list[tuple[float, float, float]]:
+    """(top, bottom, how bad it is to cover) for the faces and bodies of the drawn cast."""
+
+    out: list[tuple[float, float, float]] = []
+    for la in layers:
+        kind = la.get("kind")
+        if kind not in ("character", "animal") or "y" not in la:
+            continue
+        if camera in ("close-up", "reaction-zoom"):
+            # The camera brings the face to the middle of the frame (DesignedReel closeUp).
+            return [(740.0, 1340.0, 12.0), (1340.0, 1920.0, 1.0)]
+        y = float(la["y"])
+        if kind == "animal":
+            out.append((y, y + float(la.get("w") or 400) * 0.8, 8.0))
+            continue
+        k = float(la.get("h") or 820) / 820
+        out += [
+            (y + 100 * k, y + 310 * k, 12.0),
+            (y + 310 * k, y + 520 * k, 5.0),
+            (y + 520 * k, y + 800 * k, 1.0),
+        ]
+    return out
+
+
+def spot(
+    layers: list[dict[str, Any]],
+    *,
+    camera: str = "",
+    near: float | None = None,
+    band: float = BAND_H,
+) -> tuple[float, float]:
+    """Where the captions go, and how much they cover there (0 = nothing).
+
+    Never on other words. Then off the characters' faces and bodies: above their heads, or
+    over their legs, and as close as possible to where the last scene's captions were.
+    """
 
     boxes = [b for b in (_box(la) for la in layers) if b]
-    for y in SPOTS:
-        if all(y + BAND_H <= top or y >= bottom for top, bottom in boxes):
-            return float(y)
-    return float(SPOTS[0])
+    clear = lambda y: all(y + band <= top or y >= bottom for top, bottom in boxes)
+    figures = _bodies(layers, camera)
+    if not figures:
+        y = next((y for y in SPOTS if clear(y)), SPOTS[0])
+        return float(y), 0.0
+    best = (float(SPOTS[0]), float("inf"), float("inf"))
+    for y in range(640, 1441, 10):
+        if not clear(y):
+            continue
+        covers = sum(
+            max(0.0, min(y + band, bottom) - max(y, top)) / band * cost
+            for top, bottom, cost in figures
+        )
+        total = covers + abs(y - (near or SPOTS[0])) / 900
+        if total < best[2]:
+            best = (float(y), covers, total)
+    return best[0], best[1]
 
 
 def _bright(colour: str) -> bool:
@@ -119,18 +167,31 @@ def _bright(colour: str) -> bool:
 
 
 def layer_for(
-    text: str, seconds: float, layers: list[dict[str, Any]], palette: list[str]
+    text: str,
+    seconds: float,
+    layers: list[dict[str, Any]],
+    palette: list[str],
+    *,
+    camera: str = "",
+    near: float | None = None,
 ) -> dict[str, Any] | None:
     found = chunks(text, VOICE_START, seconds)
     if not found:
         return None
+    # Two rows of big type, or one row of smaller type where only that misses the cast.
+    size = 108
+    y, covers = spot(layers, camera=camera, near=near)
+    if covers > 0.5:
+        small_y, small = spot(layers, camera=camera, near=near, band=ONE_ROW_H)
+        if small < covers:
+            size, y = 84, small_y
     accent = next((c for c in palette[3:] + palette[1:3] if _bright(c)), "#ffd84a")
     return {
         "kind": "captions",
         "x": 60,
-        "y": spot(layers),
+        "y": y,
         "w": 960,
-        "size": 108,
+        "size": size,
         "font": "archivo-black",
         "color": "#ffffff",
         "accent": accent,

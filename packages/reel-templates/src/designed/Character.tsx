@@ -140,6 +140,28 @@ function act(action: string, u: number): Partial<Pose> {
     case 'facepalm':
       // Palm on the forehead.
       return { ...hands(undefined, [24, 186]), head: -12, smile: -0.5, eyes: 0 };
+    case 'handshake': {
+      // The front hand meets the other person's halfway between them, and pumps.
+      const k = Math.min(1, u / 0.3);
+      const pump = 12 * s(u * 11) * k;
+      return { ...hands(undefined, [150, 432 + pump], 'down'), lean: 3 * k, smile: 0.9, brow: 0.3 };
+    }
+    case 'high-five': {
+      // Wind up, slap at head height, hold the palm there with a little recoil.
+      const hit = Math.min(1, u / 0.28);
+      const recoil = u > 0.28 ? 16 * Math.exp(-(u - 0.28) * 7) * Math.abs(s((u - 0.28) * 18)) : 0;
+      return { ...hands(undefined, [70 + 80 * hit - recoil, 190 + 30 * (1 - hit)]), bob: -26 * s(Math.min(1, u / 0.5) * Math.PI), smile: 1, brow: 0.7, mouth: 0.4 };
+    }
+    case 'hug':
+      return { ...hands([128, 400], [150, 372], 'down'), lean: 4, eyes: 0, smile: 1, head: 8 + 2 * s(u * 2) };
+    case 'cheer':
+      return { ...hands([-120, 150 + 14 * s(u * 10)], [120, 150 - 14 * s(u * 10)]), bob: -34 * Math.abs(s(u * 6)), mouth: 0.55, smile: 1, brow: 0.7 };
+    case 'sleep':
+      return { head: 20 + 2 * s(u * 1.6), nod: 16 + 4 * s(u * 1.6), eyes: 0, smile: 0, armL: 4, armR: -4, scaleY: 1 + 0.012 * s(u * 1.6) };
+    case 'drink': {
+      const k = Math.min(1, u / 0.5);
+      return { ...hands(undefined, [30 + 40 * (1 - k), 268 + 120 * (1 - k)]), head: -8 * k, eyes: 1 - 0.6 * k, smile: 0.3 };
+    }
     case 'clap': {
       // Hands meet in front of the chest.
       const c = Math.abs(s(u * 10));
@@ -333,6 +355,7 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
     const dur = Math.min(since, end) - a.at;
     if (a.action === 'walk' || a.action === 'run') travel += (act(a.action, dur).x ?? 0);
   }
+  if (cur.action === 'hug') travel += 66 * Math.min(1, u / 0.35); // step in close
   pose.x = travel * (layer.facing === 'left' ? -1 : 1);
 
   // Alive between moves: breathing, a slow weight shift, and the head lagging the body.
@@ -489,6 +512,6 @@ export const CharacterView: React.FC<{ layer: CharacterLayer; t: number; sceneSe
 };
 
 export const CHARACTER_PROPS = ['none', 'phone', 'mug', 'pan', 'laptop', 'book', 'sign', 'flower', 'microphone'];
-export const CHARACTER_ACTIONS = ['idle', 'talk', 'wave', 'walk', 'run', 'jump', 'nod', 'shake-head', 'shrug', 'point', 'laugh', 'shock', 'think', 'cry', 'dance', 'type', 'sigh', 'facepalm', 'clap'];
+export const CHARACTER_ACTIONS = ['idle', 'talk', 'wave', 'walk', 'run', 'jump', 'nod', 'shake-head', 'shrug', 'point', 'laugh', 'shock', 'think', 'cry', 'dance', 'type', 'sigh', 'facepalm', 'clap', 'handshake', 'high-five', 'hug', 'cheer', 'sleep', 'drink'];
 export const CHARACTER_HAIR = HAIR;
 export const CHARACTER_EXPRESSIONS = Object.keys(EXPRESSIONS);
