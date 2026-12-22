@@ -140,7 +140,8 @@ class ClaudeWriter:
                 else {}
             ),
         }
-        by_tool = too_complex(output)
+        # Claude rejects the nested reel plan even below its optional-field limits.
+        by_tool = purpose in ("plan_reel", "rewrite_script") or too_complex(output)
         try:
             if by_tool:
                 response = self.client.beta.messages.create(

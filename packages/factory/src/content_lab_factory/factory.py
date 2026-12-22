@@ -201,10 +201,8 @@ class Factory:
 
 def _writer_note(writer: RoutedWriter) -> str:
     if not writer.enabled:
-        return (
-            "No ChatGPT or Claude key yet (add one in Settings): built-in drafts are used for"
-            " plans and hooks."
-        )
+        name = "ChatGPT" if writer.preferred == "openai" else "Claude"
+        return f"Add a {name} key in Settings to write plans and hooks. Built-in drafts are active."
     name = "ChatGPT" if writer.active_name == "openai" else "Claude"
     note = f"{name} ({writer.model}) writes plans, reads pictures and talks for the NPCs."
     if writer.preferred == "openai" and writer.active_name != "openai":

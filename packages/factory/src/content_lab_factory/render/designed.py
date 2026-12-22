@@ -38,6 +38,16 @@ def node_binary() -> str | None:
     return os.environ.get("NODE_BIN") or shutil.which("node")
 
 
+def browser_binary() -> str | None:
+    """Prefer an explicit browser, then a local install, before Remotion downloads one."""
+    return (
+        os.environ.get("REMOTION_BROWSER_EXECUTABLE")
+        or shutil.which("chromium")
+        or shutil.which("chromium-browser")
+        or shutil.which("google-chrome")
+    )
+
+
 def available() -> bool:
     if os.environ.get("CONTENT_LAB_DESIGNED") == "0":
         return False
@@ -111,6 +121,7 @@ def render_designed(
         json.dumps(
             {
                 "props": props,
+                "browser": browser_binary(),
                 "dir": str(folder),
                 "out": str(silent),
                 "cache": str(ROOT / "packages" / "reel-templates" / ".bundle-cache"),

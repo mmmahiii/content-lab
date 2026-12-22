@@ -146,7 +146,17 @@ def test_design_document_accepts_free_form_layers() -> None:
     assert dumped["scenes"][0]["layers"][1]["to_number"] == 5343
 
 
-def test_designed_render_failure_falls_back_to_classic(factory, monkeypatch):
+def test_installed_browser_avoids_download(monkeypatch):
+    from content_lab_factory.render import designed
+
+    monkeypatch.delenv("REMOTION_BROWSER_EXECUTABLE", raising=False)
+    monkeypatch.setattr(designed.shutil, "which", {"chromium": "/usr/bin/chromium"}.get)
+    assert designed.browser_binary() == "/usr/bin/chromium"
+    monkeypatch.setenv("REMOTION_BROWSER_EXECUTABLE", "/custom/chrome")
+    assert designed.browser_binary() == "/custom/chrome"
+
+
+def test_designed_render_failure_requires_review(factory, monkeypatch):
     from content_lab_factory.reels.spec import SOFT_LUXURY_POV
     from content_lab_factory.render import designed
 
@@ -156,6 +166,7 @@ def test_designed_render_failure_falls_back_to_classic(factory, monkeypatch):
     spec.min_seconds, spec.max_seconds = 3, 5
     template = factory.templates.create(name="Fast POV", spec=spec)
 
+    monkeypatch.delenv("CONTENT_LAB_DESIGNED")
     monkeypatch.setattr(designed, "available", lambda: True)
 
     def broken(*args, **kwargs):
@@ -165,7 +176,8 @@ def test_designed_render_failure_falls_back_to_classic(factory, monkeypatch):
     monkeypatch.setattr("content_lab_factory.reels.line.render_designed", broken, raising=False)
     [reel_id] = factory.line.queue(template_id=template["id"], run=False)
     reel = factory.line.make(reel_id)
-    assert reel["status"] == "ready", reel["error"]
+    assert reel["status"] == "needs_look", reel["error"]
+    assert "classic layout" in reel["error"]
     record = reel["recipe"]["design"]
     assert record["rendered"] is False
     assert record["designer"] == "built-in"

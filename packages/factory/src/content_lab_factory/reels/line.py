@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 import tempfile
@@ -36,7 +37,7 @@ from content_lab_factory.pilot.pages import MIX, page_niche
 from content_lab_factory.providers import gemini
 from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
-from content_lab_factory.providers.llm import ClaudeWriter
+from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
 from content_lab_factory.reels import builder, canvas, frame_check, patterns, qa
 from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
@@ -92,9 +93,6 @@ REEL_STATUSES = (
 MAX_NEW_IMAGES_PER_REEL = 6
 BATCH_WORKERS = 2
 STARTER_SET = 3
-# When a new one can't be made (limit reached, service down), any approved one of these is
-# taken, flagged as a weak match, rather than losing the reel.
-ANY_MATCH_KINDS = ("background", "scene")
 
 
 class ReelError(RuntimeError):
@@ -171,6 +169,7 @@ class ReelLine:
         self._sound_state: dict[str, dict[str, Any]] = {}
         # Per reel being made: each beat's narration ({"path", "seconds", ...} or None).
         self._voices: dict[str, list[dict[str, Any] | None]] = {}
+        self._voice_failed: dict[str, str] = {}
         self._voice_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice")
         self._line_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice-line")
         self.db = db
@@ -398,9 +397,20 @@ class ReelLine:
                 source = saved.pop("source")
                 plan = ReelPlan.model_validate(saved)
             else:
-                plan, source = timer.run(
-                    "Script and review", plan_reel, template, ctx, writer=self.writer, subject=reel_id
-                )
+                try:
+                    plan, source = timer.run(
+                        "Script and review", plan_reel, template, ctx,
+                        writer=self.writer, subject=reel_id,
+                    )
+                except (WriterUnavailable, SpendBlocked) as exc:
+                    reason = str(exc)
+                    blocker = Finding("script", "blocker", reason)
+                    self._set(
+                        reel_id, status="failed", error=reason,
+                        qa={"findings": [blocker.as_dict()]}, cost_gbp=self._spent(reel_id),
+                    )
+                    self.db.log_event(reel_id, "failed", {"error": reason})
+                    return self.require(reel_id)
                 if template_row is None and source == "claude":
                     source = "brief"  # written from the brief alone, no saved format
             template = canvas.fit(template, plan)
@@ -416,7 +426,7 @@ class ReelLine:
                 reel_id,
                 status="failed",
                 qa={"findings": [f.as_dict() for f in findings]},
-                error="the plan broke a rule (see checks)",
+                error=next(f.message for f in findings if f.severity == "blocker"),
                 cost_gbp=self._spent(reel_id),
             )
             self.db.log_event(
@@ -644,6 +654,7 @@ class ReelLine:
             ctx = self._context(template, page, reel_id)
             recent = self.db.all(
                 "SELECT plan FROM reels WHERE template_id = ? AND id != ? AND plan != '{}'"
+                " AND status NOT IN ('failed', 'killed')"
                 " ORDER BY created_at DESC, id DESC LIMIT 50", (row["id"], reel_id),
             )
             # A closing call to action may be fixed. Remember the actual reveal instead.
@@ -721,6 +732,40 @@ class ReelLine:
         )
         if source == "builder":
             recipe["models"] = {"writer": self.writer.model, "images": "local typography"}
+        if design_record.get("fallback"):
+            needs_look = True
+            findings.append(
+                Finding(
+                    "design",
+                    "blocker",
+                    "The browser renderer failed. This preview uses the classic layout "
+                    "and may be missing animation. Check Chrome or Chromium and try again.",
+                )
+            )
+        elif design_record.get("weaker"):
+            needs_look = True
+            findings.append(
+                Finding(
+                    "design",
+                    "blocker",
+                    "The art director could not design this reel, so it uses the simpler "
+                    f"built-in design. Try again. Reason: {design_record['weaker']}",
+                )
+            )
+        if source == "built-in" and not self.writer.enabled:
+            findings.append(
+                Finding(
+                    "script",
+                    "warning",
+                    "Made from the built-in drafts because no AI writer key is set. "
+                    "Add one in Settings for a written script and design.",
+                )
+            )
+        silent = self._voice_failed.pop(reel_id, None)
+        if silent:
+            findings.append(
+                Finding("narration", "warning", f"The narrator could not record. {silent}")
+            )
         recipe["design"] = design_record
         self._sound_state.pop(reel_id, None)
         recipe["narration"] = self._narration_record(self._voices.pop(reel_id, None), plan)
@@ -824,7 +869,8 @@ class ReelLine:
         # A queued retry already has a script. Keep its hook reserved.
         recent = self.db.all(
             "SELECT plan FROM reels WHERE (page_id IS ? OR page_id IS ?) AND id != ?"
-            " AND plan != '{}' ORDER BY created_at DESC LIMIT 40",
+            " AND status NOT IN ('failed', 'killed') AND plan != '{}'"
+            " ORDER BY created_at DESC LIMIT 40",
             (page["id"] if page else None, own, reel_id),
         )
         from .variety import history
@@ -879,8 +925,9 @@ class ReelLine:
                 reserve = 2 * frame_check.PASS_LIMIT
                 # Leave room for the art director when the selected model fits.
                 if self.db.get_setting("designed_reels") is not False:
-                    design = self.writer.estimate_gbp(input_tokens=5000, output_tokens=16000)
-                    if design + reserve + price <= spend.reel_left_gbp(reel_id):
+                    left = spend.reel_left_gbp(reel_id) - reserve - price
+                    _, design = art.design_cost(self.writer, left)
+                    if design <= left:
                         reserve += design
             while count and not spend.would_allow(count * price + reserve, subject=reel_id):
                 count -= 1
@@ -1017,7 +1064,6 @@ class ReelLine:
             chosen=chosen,
             can_create=budget.left > (budget.beats_left if optional else 0),
             seed=reel_id,
-            any_match=slot.kind in ANY_MATCH_KINDS,
         )
         if res.decision != "create":
             return res
@@ -1029,7 +1075,6 @@ class ReelLine:
                 slot,
                 chosen=chosen,
                 seed=reel_id,
-                any_match=slot.kind in ANY_MATCH_KINDS,
             )
             if isinstance(exc, ImageBusy) and not fallback.asset_id:
                 fallback.flags.append("gemini_busy")
@@ -1132,7 +1177,6 @@ class ReelLine:
                 chosen=chosen,
                 can_create=budget.left > 0,
                 seed=reel_id,
-                any_match=True,
             )
             if res.decision == "create":
                 # The place only guides the scene picture. Past the page's starter set a new
@@ -1188,7 +1232,7 @@ class ReelLine:
         )
         if route == "background_only":
             bg = self.resolver.resolve(
-                place, chosen=chosen, can_create=budget.left > 0, seed=reel_id, any_match=True
+                place, chosen=chosen, can_create=budget.left > 0, seed=reel_id
             )
             if bg.decision == "create":
                 budget.left -= 1
@@ -1569,6 +1613,7 @@ class ReelLine:
         """Record each beat's spoken line. Any failure leaves the reel unnarrated (captions
         still tell the story), never half-narrated."""
 
+        self._voice_failed.pop(reel_id, None)
         silent: list[dict[str, Any] | None] = [None] * len(plan.beats)
         if kind == "real" or self.db.get_setting("narration") == "off":
             return silent
@@ -1640,6 +1685,7 @@ class ReelLine:
             voices = [j.result() for j in jobs]
         except (voice_provider.VoiceError, SpendBlocked) as exc:
             self.db.log_event(reel_id, "narration_failed", {"error": str(exc)[:400]})
+            self._voice_failed[reel_id] = str(exc)[:400]
             return silent
         for v in voices:
             if v:
@@ -2106,7 +2152,9 @@ class ReelLine:
         from content_lab_factory.render import designed as designed_render
 
         if not designed_render.available():
-            return {"rendered": False, "why": "the designed renderer (Node.js) isn't installed"}
+            if os.environ.get("CONTENT_LAB_DESIGNED") == "0":
+                return {"rendered": False, "why": "designed reels are switched off"}
+            return {"rendered": False, "fallback": True, "why": "Designed renderer unavailable"}
         # Cuts per beat, in the order _edit made them.
         cuts_by_scene: list[list[Cut]] = []
         k = 0
@@ -2119,6 +2167,11 @@ class ReelLine:
                 [planned.text] if planned.text else []
             )
             shot = planned.shot
+            visual = visuals[i]
+            blank = visual.route == "background_only" and not visual.source_asset and not visual.clip
+            medium = "video clip" if visual.clip else "picture"
+            if blank:
+                medium = "plain gradient only. Draw the action yourself with layers"
             scenes.append(
                 {
                     "role": planned.role,
@@ -2126,11 +2179,8 @@ class ReelLine:
                     "lines": lines,
                     "said": planned.say,
                     "media": i,
-                    "has_media": True,
-                    "picture": (
-                        ("video clip: " if visuals[i].clip is not None else "picture: ")
-                        + f"{shot.action} ({shot.setting})"
-                    )[:240],
+                    "has_media": not blank,
+                    "picture": f"{medium}: {shot.action} ({shot.setting})"[:240],
                 }
             )
         try:
@@ -2161,7 +2211,9 @@ class ReelLine:
                 reel_id=reel_id,
                 recent_looks=[r for r in recent_looks if r],
                 page=page,
+                budget=self.maker.spend.reel_left_gbp(reel_id),
             )
+            weaker = seed.pop("fallback", None)
             design, notes = timer.run(
                 "Design", art.police_design,
                 raw, scenes, media_count=len(scenes), kind=kind,
@@ -2174,6 +2226,8 @@ class ReelLine:
                 seed=seed,
                 notes=notes,
             )
+            if weaker:
+                record["weaker"] = weaker
             (folder / "design.json").write_text(
                 json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
             )
@@ -2219,7 +2273,9 @@ class ReelLine:
             self._keep_scored_sound(reel_id, base_sound)
             record.update(rendered=True, render_ms=timing.get("ms"), render_key=key)
         except (DesignedRenderError, OSError, ValueError, KeyError, TypeError) as exc:
-            record.update(rendered=False, why=f"fell back to the classic render: {exc}"[:600])
+            record.update(
+                rendered=False, fallback=True, why=f"fell back to the classic render: {exc}"[:600]
+            )
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
         return record
 

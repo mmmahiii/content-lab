@@ -920,6 +920,9 @@ KIND_GUIDE = {
     ),
     "animation": (
         "Animation: make the strongest frame stop a thumb immediately. Animate in any style. Keep visible motion throughout, beyond camera moves and cuts. "
+        "When the story describes physical action, animate the subject doing it. For example, "
+        "use a drawable figure or inline SVG with CSS keyframes for its changing pose and path. "
+        "Moving captions or weather alone cannot show the action. "
         "Characters, typography, diagrams, illustrations, footage and abstract motion are "
         "all optional. Keep the subject clear on mute and loop naturally."
     ),
@@ -957,6 +960,7 @@ def design_prompt(
         [
             _catalogue(),
             script.get("ideas", ""),
+            f"Story and action to show: {script.get('story', '')}",
             f"Opening intention: {script.get('first_frame', '')}. Reaction: {script.get('reaction', '')}",
             KIND_GUIDE.get(kind, KIND_GUIDE["text"]),
             (
@@ -995,6 +999,26 @@ def design_prompt(
     )
 
 
+DESIGN_INPUT_TOKENS = 5000
+DESIGN_OUTPUT_TOKENS = 16000
+CHEAP_DESIGNER = "claude-haiku-5-5"
+
+
+def design_cost(writer: Any, budget: float) -> tuple[str | None, float]:
+    """The model that can design within ``budget`` pounds, and the most it could cost.
+
+    One design from Sonnet or Opus is dearer than the whole per-reel limit, so with either
+    chosen in Settings the art director could never run. Haiku designs those reels instead.
+    None means the selected model.
+    """
+
+    tokens = {"input_tokens": DESIGN_INPUT_TOKENS, "output_tokens": DESIGN_OUTPUT_TOKENS}
+    cost = writer.estimate_gbp(**tokens)
+    if cost <= budget or not str(writer.model).startswith("claude-"):
+        return None, cost
+    return CHEAP_DESIGNER, writer.estimate_gbp(**tokens, model=CHEAP_DESIGNER)
+
+
 def design_reel(
     *,
     writer: Any,
@@ -1004,50 +1028,61 @@ def design_reel(
     reel_id: str,
     recent_looks: list[str],
     page: dict[str, Any] | None,
+    budget: float = float("inf"),
 ) -> tuple[dict[str, Any], str, dict[str, str]]:
-    """The reel's design document, who designed it, and the seed it started from."""
+    """The reel's design document, who designed it, and the seed it started from.
+
+    When a working writer still gave no design, the seed's ``fallback`` says why.
+    """
 
     seed = creative_seed(reel_id, recent_looks, kind)
     reason = "writer disabled or missing"
     if writer is not None and getattr(writer, "enabled", False):
-        try:
-            design = writer.structured(
-                purpose="design_reel",
-                system=SYSTEM,
-                prompt=design_prompt(
-                    script=script,
-                    scenes=scenes,
-                    kind=kind,
-                    seed=seed,
-                    recent_looks=recent_looks,
-                    page=page,
-                ),
-                output=ReelDesign,
-                subject=reel_id,
-                max_tokens=16000,
-                effort="low",
-                estimate_input_tokens=5000,
-            )
-            if not any(0 <= scene.beat < len(scenes) for scene in design.scenes):
-                raise WriterUnavailable("no usable scenes")
-            from content_lab_factory.providers.openai_llm import OpenAIWriter
+        from content_lab_factory.providers.openai_llm import OpenAIWriter
 
-            provider = (
-                "openai"
-                if isinstance(getattr(writer, "active", writer), OpenAIWriter)
-                else "claude"
-            )
-            return (
-                _themed(design.model_dump(by_alias=True, exclude_none=True), seed),
-                provider,
-                seed,
-            )
-        except WriterUnavailable as exc:
-            reason = str(exc)
-        except SpendBlocked as exc:
-            if exc.reason != "reel_cap":
-                raise
-            reason = "reel spending limit"
+        # One provider for the whole design, even if Settings changes meanwhile.
+        writer = getattr(writer, "active", writer)
+        provider = "openai" if isinstance(writer, OpenAIWriter) else "claude"
+        model, _ = design_cost(writer, budget)
+        prompt = design_prompt(
+            script=script,
+            scenes=scenes,
+            kind=kind,
+            seed=seed,
+            recent_looks=recent_looks,
+            page=page,
+        )
+        # An unusable answer gets one more go before settling for the weaker layout.
+        for _ in range(2):
+            try:
+                design = writer.structured(
+                    purpose="design_reel",
+                    system=SYSTEM,
+                    prompt=prompt,
+                    output=ReelDesign,
+                    subject=reel_id,
+                    max_tokens=DESIGN_OUTPUT_TOKENS,
+                    effort="low",
+                    estimate_input_tokens=DESIGN_INPUT_TOKENS,
+                    **({"model": model} if model else {}),
+                )
+                if not any(0 <= scene.beat < len(scenes) for scene in design.scenes):
+                    raise WriterUnavailable("no usable scenes")
+                return (
+                    _themed(design.model_dump(by_alias=True, exclude_none=True), seed),
+                    provider,
+                    seed,
+                )
+            except WriterUnavailable as exc:
+                reason = str(exc)
+            except SpendBlocked as exc:
+                if exc.reason != "reel_cap":
+                    raise
+                # A retry that no longer fits keeps the first attempt's reason.
+                if reason == "writer disabled or missing":
+                    reason = "reel spending limit"
+                break
+        seed["fallback"] = reason
     logging.getLogger(__name__).warning(
         "Reel %s using built-in procedural_design fallback: %s", reel_id, reason
     )
