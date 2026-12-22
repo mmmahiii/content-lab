@@ -193,7 +193,8 @@ def test_failed_voice_leaves_reel_unnarrated(factory, monkeypatch):
     t = _template(factory, "animation")
     [reel_id] = factory.line.queue(template_id=t["id"], run=False)
     reel = factory.line.make(reel_id)
-    assert reel["status"] == "ready", reel["error"]
+    # Still made, but an animation that lost its voice is held back, never shown as ready.
+    assert reel["status"] == "needs_look" and "could not record" in reel["error"]
     recipe = json.loads(
         (factory.config.files_dir / reel["package_dir"] / "recipe.json").read_text()
     )
