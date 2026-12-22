@@ -130,3 +130,20 @@ def test_the_designer_is_told_what_must_be_seen() -> None:
     assert (
         "MUST BE SEEN: actions high-five; two people, hands meeting; background.time dawn" in prompt
     )
+
+
+@pytest.mark.parametrize("facing", ["right", "left"])
+def test_someone_who_walks_up_stops_where_the_hands_meet(facing: str) -> None:
+    lead = {**PERSON, "facing": facing, "delay": 1.0, "actions": [
+        {"at": 0, "action": "walk"}, {"at": 3, "action": "handshake"},
+    ]}  # fmt: skip
+    design, _ = police([scene(0, layers=[lead])], [beat("walks over and shakes hands")])
+    pair = people(design["scenes"][0])
+    walker = next(p for p in pair if "walk" in acts(p))
+    other = next(p for p in pair if p is not walker)
+    at = {a["action"]: a["at"] for a in walker["actions"]}
+    travel = (at["handshake"] - at["walk"]) * 140 * (1 if facing == "right" else -1)
+    assert abs(walker["x"] + travel - other["x"]) == pytest.approx(staging.REACH, abs=3)
+    assert not walker.get("delay") and not other.get("delay")
+    shake = [next(a["at"] for a in p["actions"] if a["action"] == "handshake") for p in pair]
+    assert shake[0] == shake[1]

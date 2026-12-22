@@ -208,6 +208,39 @@ def _partner(
     return {"kind": "character", **{k: other[k] for k in keep if other.get(k)}}
 
 
+_PACE = {"walk": 140.0, "run": 380.0}  # px a second (Character.tsx)
+MAX_APPROACH = 280.0
+
+
+def _approach(lead: dict[str, Any]) -> float:
+    """How far the lead walks before the first shared gesture.
+
+    Travel carries over between actions, so whoever walks up must start that much further
+    back. A long walk starts later instead of from outside the frame, and nobody walks off
+    between two shared gestures.
+    """
+
+    acts = sorted(_acts_of(lead), key=lambda a: _num(a.get("at"), 0))
+    contacts = [i for i, a in enumerate(acts) if a["action"] in CONTACT]
+    travel = 0.0
+    for i in range(contacts[-1] - 1, -1, -1):
+        pace = _PACE.get(acts[i]["action"])
+        if not pace:
+            continue
+        start, end = _num(acts[i].get("at"), 0), _num(acts[i + 1].get("at"), 0)
+        left = MAX_APPROACH - travel
+        if i > contacts[0] or left <= 0:
+            acts[i]["action"] = "idle"
+            continue
+        if (end - start) * pace > left:
+            late = round(end - left / pace, 2)
+            acts.insert(i, {**acts[i], "action": "idle"})
+            acts[i + 1]["at"], start = late, late
+        travel += (end - start) * pace
+    lead["actions"] = acts
+    return travel
+
+
 def _meet(scene: dict[str, Any], lead: dict[str, Any], other: dict[str, Any]) -> None:
     """Stand two people face to face, close enough that their hands touch."""
 
@@ -215,10 +248,15 @@ def _meet(scene: dict[str, Any], lead: dict[str, Any], other: dict[str, Any]) ->
     w = 420.0
     apart = REACH * h / 820
     y = _num(lead.get("y"), 880)
+    walker, travel = lead, _approach(lead)
     if (lead.get("facing") or "right") == "left":
         lead, other = other, lead
     for la, x, facing in ((lead, 540 - apart / 2, "right"), (other, 540 + apart / 2, "left")):
-        la.update(x=round(x - w / 2, 1), y=y, w=w, h=h, facing=facing)
+        back = travel * (1 if facing == "left" else -1) if la is walker else 0.0
+        la.update(x=round(x + back - w / 2, 1), y=y, w=w, h=h, facing=facing)
+        # Actions run on each person's own clock: both must start with the scene.
+        for timed in ("delay", "until", "exit"):
+            la.pop(timed, None)
     if scene.get("camera") in ("close-up", "reaction-zoom"):
         scene["camera"] = "push"  # a close-up on one face would cut the other person out
 
