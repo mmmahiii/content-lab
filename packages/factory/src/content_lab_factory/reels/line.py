@@ -1544,6 +1544,9 @@ class ReelLine:
                 {
                     "asset_id": visual.source_asset,
                     "image": visual.image,
+                    "drawn": visual.route == "background_only"
+                    and not visual.source_asset
+                    and not visual.clip,
                     "planned": planned.shot.sounds,
                     "text": " ".join(
                         [planned.shot.action, planned.shot.dish, planned.shot.setting]
@@ -1643,6 +1646,7 @@ class ReelLine:
         self._sound_state[reel_id] = {
             "design": design,
             "total": total,
+            "story": [f"{b.shot.action}. {b.shot.setting}" for b in plan.beats],
             "music": music_path,
             "page_id": page_id,
             "niche": template.niche,
@@ -1845,7 +1849,9 @@ class ReelLine:
             # fallback on this attempt gets its own sound, not the last design's.
             shutil.copyfile(classic, base)
         try:
-            scored = director.score_design(state["design"], design_doc, state["total"])
+            scored = director.score_design(
+                state["design"], design_doc, state["total"], state["story"]
+            )
             out, used = director.mix(
                 scored,
                 total=state["total"],

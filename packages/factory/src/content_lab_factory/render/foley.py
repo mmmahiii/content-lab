@@ -42,6 +42,12 @@ def _band(x: np.ndarray, lo: float, hi: float, order: int = 4) -> np.ndarray:
     return np.fft.irfft(spec * gain, n=len(x))
 
 
+def low_pass(x: np.ndarray, top_hz: float) -> np.ndarray:
+    """What is left of a sound heard through a wall or from far off."""
+
+    return _band(x, 0, top_hz)
+
+
 def _resonate(x: np.ndarray, modes: list[tuple[float, float, float]]) -> np.ndarray:
     """Excite damped resonances (freq Hz, decay s, gain) with signal x (convolution by FFT)."""
 
@@ -341,6 +347,25 @@ def crowd(seconds: float, rng: np.random.Generator) -> np.ndarray:
     return _loop(_stereo(channel(rng), channel(np.random.default_rng(rng.integers(1 << 31)))), 1.0)
 
 
+def clock(seconds: float, rng: np.random.Generator) -> np.ndarray:
+    """A wall clock in a quiet room: a small wooden tick and a slightly lower tock."""
+
+    tail = 0.5  # what _loop folds back in, so the beat stays even across the loop
+    n = int((seconds + tail) * SR)
+    k = int(0.12 * SR)
+    out = np.zeros(n)
+    pitch = rng.uniform(0.92, 1.08)
+    knock = rng.standard_normal(k) * np.exp(-np.arange(k) / SR / 0.0015)
+    for i in range(int(seconds + tail) + 1):
+        low = 0.82 if i % 2 else 1.0
+        at = int((i + 0.25) * SR)
+        if at + k > n:
+            break
+        modes = [(1150 * pitch * low, 0.012, 1.0), (2600 * pitch * low, 0.006, 0.6)]
+        out[at : at + k] += _resonate(knock, modes)
+    return _loop(_stereo(out, out * 0.8), tail)
+
+
 def page_turn(rng: np.random.Generator) -> np.ndarray:
     """A paper page turned: a soft rising swish with a crisp flick at the end."""
 
@@ -518,6 +543,7 @@ RECIPES: dict[str, Recipe] = {
     "night": Recipe("bed", lambda r: night(BED_SECONDS, r), "Crickets at night"),
     "city": Recipe("bed", lambda r: city(BED_SECONDS, r), "City street"),
     "crowd": Recipe("bed", lambda r: crowd(BED_SECONDS, r), "People murmuring"),
+    "clock": Recipe("bed", lambda r: clock(BED_SECONDS, r), "Clock ticking"),
     "page turn": Recipe("hit", page_turn, "Page turning"),
     "chop": Recipe("hit", chop, "Knife chop on a board"),
     "crunch": Recipe("hit", crunch, "Crispy bite"),

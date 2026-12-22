@@ -35,6 +35,8 @@ _DEFAULTS = {
     "line": "clean", "fill": "flat", "light": "flat", "body": "natural", "face": "dots",
     "corners": "natural", "steps": "smooth",
 }  # fmt: skip
+# How the look is heard (reels/ambience.py): background and effects follow it.
+SOUNDS = ["natural", "warm", "hushed", "punchy", "sparse"]
 MAX_SAVED = 60
 _KEY = "visual_style:"
 _HOME = "page_style:"
@@ -55,6 +57,7 @@ class DStyle(BaseModel):
     face: str | None = None
     corners: str | None = None
     steps: str | None = None
+    sound: str | None = Field(default=None, description="how the look is heard")
     leaves_home: bool = Field(
         default=False,
         description="true only when this reel's content clearly needs a different look from the"
@@ -123,6 +126,18 @@ _STARTERS: list[tuple[str, dict[str, Any]]] = [
 ]  # fmt: skip
 
 
+def sound_of(style: dict[str, Any]) -> str:
+    """How a look is heard when nobody said."""
+
+    if style["light"] == "noir":
+        return "hushed"
+    if style["fill"] in ("halftone", "riso") or style["line"] == "bold":
+        return "punchy"
+    if style["light"] in ("golden", "soft") or style["fill"] in ("watercolour", "paper"):
+        return "warm"
+    return "natural"
+
+
 def clean(raw: dict[str, Any] | None, base: dict[str, Any] | None = None) -> dict[str, Any]:
     """A style with every choice filled in: the asked ones, else the base's, else plain."""
 
@@ -134,6 +149,12 @@ def clean(raw: dict[str, Any] | None, base: dict[str, Any] | None = None) -> dic
     }
     for key, allowed in CHOICES.items():
         out[key] = next((v for v in (raw.get(key), base.get(key)) if v in allowed), _DEFAULTS[key])
+    sound = sound_of(out)
+    if raw.get("sound") in SOUNDS:
+        sound = raw["sound"]
+    elif base.get("sound") in SOUNDS and sound_of({**_DEFAULTS, **base}) == sound:
+        sound = base["sound"]  # still drawn like the look it comes from, so heard like it
+    out["sound"] = sound
     ink = next((c for c in (raw.get("ink"), base.get("ink")) if _HEX.match(str(c or ""))), None)
     out["ink"] = ink or "#1b1b1b"
     palette = [c for c in raw.get("palette") or base.get("palette") or [] if _HEX.match(str(c))]
@@ -234,7 +255,8 @@ def brief(
         "VISUAL STYLE. Fill direction.style: how everything is DRAWN. The renderer applies it to "
         f"the characters, places and drawings ({options}; ink = outline colour). Your palette, "
         "fonts, texture, atmosphere and own SVGs must belong to the same look. A style never "
-        "decides what happens, how many scenes there are or where things go."
+        "decides what happens, how many scenes there are or where things go. "
+        f"direction.style.sound = how the look is heard, no music: {'/'.join(SOUNDS)}."
     )
     if chosen:
         return (
@@ -271,7 +293,7 @@ def settle(
     """The style a reel is drawn in. A style the person chose keeps its drawing choices."""
 
     if chosen:
-        return clean({**(asked or {}), **{k: chosen[k] for k in (*CHOICES, "name", "look", "ink")}})
+        return clean({**(asked or {}), **{k: chosen[k] for k in (*CHOICES, "name", "look", "ink")}, "sound": chosen.get("sound")})
     leaving = bool((asked or {}).get("leaves_home"))
     base = home_look if home_look and not leaving else None
     if not asked and not base:

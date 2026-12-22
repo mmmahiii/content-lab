@@ -159,6 +159,7 @@ WORDS: dict[str, Word] = {
             ("cafe", "café", "restaurant", "crowd", "audience", "party", "office", "market"),
             "people murmuring",
         ),
+        Word("clock", "bed", ("ticking", "clock on the wall"), "a clock ticking"),
         Word(
             "page turn",
             "hit",
