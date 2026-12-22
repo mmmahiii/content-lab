@@ -648,8 +648,7 @@ def mix(
         gain[n - tail :] = np.minimum(gain[n - tail :], np.linspace(d.music_db, -40, tail))
         # Ducking: a smooth dip under each hit and new line of text.
         smooth = int(0.06 * SR)
-        kernel = np.ones(smooth) / smooth
-        dip = np.convolve(duck, kernel, mode="same")
+        dip = _smooth(duck, smooth)
         buf += m * (10 ** ((gain - dip) / 20))[:, None]
 
     if voice:
@@ -667,6 +666,18 @@ def mix(
     return _master(buf, out, ffmpeg, air=air_buf), used
 
 
+def _smooth(x: np.ndarray, win: int) -> np.ndarray:
+    """A moving average over ``win`` samples, the same length as ``x``.
+
+    A running sum: ``np.convolve`` gives the same answer but took nearly two minutes a mix.
+    """
+
+    win = max(1, min(win, len(x)))
+    total = np.concatenate([[0.0], np.cumsum(x)])
+    end = np.arange(len(x)) + (win - 1) // 2 + 1
+    return (total[np.minimum(end, len(x))] - total[np.clip(end - win, 0, None)]) / win
+
+
 def _loudness(buf: np.ndarray, work: Path, ffmpeg: str) -> float | None:
     """Integrated loudness (LUFS, gated as EBU R128 does) of a buffer; None when silent."""
 
@@ -680,7 +691,7 @@ def _loudness(buf: np.ndarray, work: Path, ffmpeg: str) -> float | None:
             "-i",
             str(work),
             "-af",
-            "ebur128=framelog=quiet",
+            "ebur128",
             "-f",
             "null",
             "-",
@@ -691,6 +702,10 @@ def _loudness(buf: np.ndarray, work: Path, ffmpeg: str) -> float | None:
         timeout=180,
     )
     work.unlink(missing_ok=True)
+    if probe.returncode != 0:
+        # A failed measurement still prints a summary reading "I: 0.0 LUFS". Believing it
+        # turned every reel down 14 dB on a laptop with an older ffmpeg (2026-12-22).
+        return None
     found = re.findall(r"I:\s*(-?[\d.]+) LUFS", probe.stderr)
     if not found:
         return None
@@ -738,7 +753,7 @@ def _master_voiced(
         # Speech envelope: 1 while talking, easing in and out over ~0.25 s.
         level = np.abs(voice).max(axis=1)
         win = max(1, int(0.25 * SR))
-        env = np.convolve((level > 0.02).astype(float), np.ones(win) / win, mode="same")
+        env = _smooth((level > 0.02).astype(float), win)
         rest = rest * (10 ** (-DUCK_UNDER_SPEECH_DB * np.clip(env, 0, 1) / 20))[:, None]
     return _master(voice + rest, out, ffmpeg, target=TARGET_LUFS, lift=0.0)
 
