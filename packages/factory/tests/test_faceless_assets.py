@@ -102,3 +102,32 @@ def test_existing_clips_without_picture_briefs_remain_eligible(factory, monkeypa
     assert factory.resolver.resolve(slot).asset_id == clip["id"]
     with_dish = replace(slot, tags=KITCHEN | {"dish": ["tomato"]})
     assert factory.resolver.resolve(with_dish).decision == "none"
+
+
+def test_no_picture_budget_never_pulls_in_unrelated_reel(factory, image_file):
+    from content_lab_factory.reels.line import PictureBudget
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+    from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+
+    for kind in ("background", "scene"):
+        factory.bank.create(
+            kind=kind,
+            title="Yellow boot and paper boat",
+            tags={"setting": ["puddle"], "mood": ["rain"]},
+            file=image_file(f"{kind}.png"),
+            status="approved",
+        )
+    template = SOFT_LUXURY_POV.model_copy(deep=True)
+    ctx = PlanContext()
+    beat = draft_plan(template, ctx).beats[0]
+    beat.shot.setting_tags = ["kitchen"]
+    beat.shot.mood_tags = ["playful"]
+    beat.shot.cast_roles = []
+    for route in ("scene_still", "background_only"):
+        spec = template.beats[0]
+        spec.shot.route = route
+        visual = factory.line._visual(
+            beat, spec, template, ctx, None, "REEL_test", [], PictureBudget(0, 1), retry=True
+        )
+        assert not visual.used and not visual.source_asset
+        assert visual.decisions[-1]["decision"] == "draw"

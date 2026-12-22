@@ -960,6 +960,7 @@ def design_prompt(
         [
             _catalogue(),
             script.get("ideas", ""),
+            f"Story and action to show: {script.get('story', '')}",
             f"Opening intention: {script.get('first_frame', '')}. Reaction: {script.get('reaction', '')}",
             KIND_GUIDE.get(kind, KIND_GUIDE["text"]),
             (

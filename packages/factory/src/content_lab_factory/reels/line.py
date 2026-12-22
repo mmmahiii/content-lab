@@ -93,9 +93,6 @@ REEL_STATUSES = (
 MAX_NEW_IMAGES_PER_REEL = 6
 BATCH_WORKERS = 2
 STARTER_SET = 3
-# When a new one can't be made (limit reached, service down), any approved one of these is
-# taken, flagged as a weak match, rather than losing the reel.
-ANY_MATCH_KINDS = ("background", "scene")
 
 
 class ReelError(RuntimeError):
@@ -1041,7 +1038,6 @@ class ReelLine:
             chosen=chosen,
             can_create=budget.left > (budget.beats_left if optional else 0),
             seed=reel_id,
-            any_match=slot.kind in ANY_MATCH_KINDS,
         )
         if res.decision != "create":
             return res
@@ -1053,7 +1049,6 @@ class ReelLine:
                 slot,
                 chosen=chosen,
                 seed=reel_id,
-                any_match=slot.kind in ANY_MATCH_KINDS,
             )
             if isinstance(exc, ImageBusy) and not fallback.asset_id:
                 fallback.flags.append("gemini_busy")
@@ -1156,7 +1151,6 @@ class ReelLine:
                 chosen=chosen,
                 can_create=budget.left > 0,
                 seed=reel_id,
-                any_match=True,
             )
             if res.decision == "create":
                 # The place only guides the scene picture. Past the page's starter set a new
@@ -1212,7 +1206,7 @@ class ReelLine:
         )
         if route == "background_only":
             bg = self.resolver.resolve(
-                place, chosen=chosen, can_create=budget.left > 0, seed=reel_id, any_match=True
+                place, chosen=chosen, can_create=budget.left > 0, seed=reel_id
             )
             if bg.decision == "create":
                 budget.left -= 1
