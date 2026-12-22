@@ -25,9 +25,9 @@ def test_spoken_captions_follow_the_voice_in_short_chunks() -> None:
 
 
 def test_captions_avoid_the_words_already_on_screen() -> None:
-    clear = captions.spot([{"kind": "text", "y": 300, "max_h": 300}])
+    clear, _ = captions.spot([{"kind": "text", "y": 300, "max_h": 300}])
     assert clear == 1220
-    busy = captions.spot([{"kind": "text", "y": 1180, "max_h": 260}])
+    busy, _ = captions.spot([{"kind": "text", "y": 1180, "max_h": 260}])
     assert busy != 1220
     layer = captions.layer_for("hi there", 1.0, [], ["#111111", "#222222", "#eeeeee", "#ff7a3d"])
     assert layer and layer["kind"] == "captions" and layer["accent"] == "#ff7a3d"

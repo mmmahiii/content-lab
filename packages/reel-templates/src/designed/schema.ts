@@ -405,6 +405,14 @@ export interface Background {
   world?: string;
   /** Boxes [x, y, w, h] where words sit: a drawn place leaves its wall decor (windows, clocks, signs, boards) out of them. */
   keep_clear?: number[][];
+  /** Drawn places: day | dawn | dusk | night. Windows and skies follow it. */
+  time?: string;
+  /** Drawn places: which part the shot shows: wide | left | right | close | mirrored. */
+  view?: string;
+  /** Furniture in front of the characters: desk | table | counter, its top edge at front_y. */
+  front?: string;
+  front_y?: number;
+  front_x?: number;
   media?: number;
   /** split: second media for split screens */
   media2?: number;
@@ -447,7 +455,30 @@ export interface Scene {
   tint?: string;
 }
 
+/** How everything is drawn (reels/styles.py): every choice changes the drawing, not the story. */
+export interface VisualStyle {
+  name?: string;
+  look?: string;
+  /** none | fine | clean | bold | brush | sketch */
+  line?: string;
+  ink?: string;
+  /** flat | gradient | watercolour | hatch | halftone | paper | chalk | riso */
+  fill?: string;
+  /** flat | soft | glow | noir | golden */
+  light?: string;
+  /** natural | chibi | lanky | chunky */
+  body?: string;
+  /** dots | big | simple */
+  face?: string;
+  /** natural | sharp | round */
+  corners?: string;
+  /** smooth | twos | threes */
+  steps?: string;
+  palette?: string[];
+}
+
 export interface Direction {
+  style?: VisualStyle;
   subjectLabel?: string;
   subjectSticker?: string;
   name: string;

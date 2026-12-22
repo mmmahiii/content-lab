@@ -34,7 +34,15 @@ vi.mock('@/lib/factory', () => ({
               { id: 'npc', name: 'Nova', themes: [], pages: [{ id: 'page', handle: '@nova' }] },
             ],
           }
-        : data,
+        : path.startsWith('/studio/styles')
+          ? {
+              home: { id: 'noir', name: 'lamplit film noir', look: 'One lamp.' },
+              styles: [
+                { id: 'comic', name: 'newsprint comic', look: 'Dots.' },
+                { id: 'noir', name: 'lamplit film noir', look: 'One lamp.' },
+              ],
+            }
+          : data,
   }),
   sendJson: send,
   pence: String,
@@ -69,9 +77,9 @@ it('previews and queues animation from the brief alone even after picking a text
   expect(
     (screen.getByRole('button', { name: /Real-life video/ }) as HTMLButtonElement).disabled,
   ).toBe(true);
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'quiz' } });
+  fireEvent.change(screen.getByLabelText('Text template'), { target: { value: 'quiz' } });
   fireEvent.click(screen.getByRole('button', { name: /Text Works/ }));
-  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.queryByLabelText('Text template')).toBeNull();
   const body = { ...base, kinds: ['animation'] };
   await waitFor(() => expect(send).toHaveBeenCalledWith('/studio/preview', 'POST', body), {
     timeout: 3000,
@@ -99,11 +107,26 @@ it.each(['', 'quote'])(
 
 it('keeps one text choice when making both kinds together', async () => {
   setup();
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'quiz' } });
+  fireEvent.change(screen.getByLabelText('Text template'), { target: { value: 'quiz' } });
   const body = { ...base, kinds: ['text', 'animation'], template_ids: ['quiz'] };
   await waitFor(() => expect(send).toHaveBeenCalledWith('/studio/preview', 'POST', body), {
     timeout: 3000,
   });
   fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
   expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
+});
+
+it('chooses the animation style automatically unless one is picked', async () => {
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: /Text Works/ }));
+  const picker = screen.getByRole('combobox') as HTMLSelectElement;
+  expect(picker.selectedOptions[0].textContent).toContain('Automatic');
+  expect(screen.getByText(/this page's usual look, lamplit film noir/)).toBeTruthy();
+  fireEvent.change(picker, { target: { value: 'comic' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', {
+    ...base,
+    kinds: ['animation'],
+    style: 'comic',
+  });
 });

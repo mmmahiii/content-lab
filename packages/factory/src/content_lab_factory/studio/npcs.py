@@ -530,6 +530,7 @@ class NpcStore:
         kind: str | list[str] | None = None,
         template_ids: list[str] | None = None,
         angles: list[str] | None = None,
+        style: str = "",
         npc_id: str | None = None,
         dry_run: bool = False,
     ) -> dict[str, Any]:
@@ -625,6 +626,8 @@ class NpcStore:
                     "kind": "text" if template_id else "animation",
                     "angles": mine,
                 }
+                if style and not template_id:
+                    brief["style"] = style
                 if supports_brief:
                     reel_ids = self.line.queue(template_id=template_id, page_id=page_id, count=chunk, brief=brief)
                 else:

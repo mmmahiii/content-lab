@@ -38,7 +38,7 @@ from content_lab_factory.providers import gemini
 from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import builder, canvas, frame_check, patterns, qa
+from content_lab_factory.reels import builder, canvas, frame_check, patterns, qa, styles
 from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
@@ -47,6 +47,7 @@ from content_lab_factory.reels.framing import frame_cuts
 from content_lab_factory.reels.planner import (
     Finding,
     PlanContext,
+    PlannedBeat,
     ReelPlan,
     plan_reel,
     police,
@@ -937,6 +938,19 @@ class ReelLine:
         except Exception:  # noqa: BLE001 - the eyes only advise; never stop a reel
             return []
 
+    def _all_drawn(self, ctx: PlanContext, template: TemplateSpec) -> bool:
+        """An animation reel the browser will draw: it never shows a picture or a clip."""
+
+        from content_lab_factory.render import designed as designed_render
+        from content_lab_factory.studio.formats import kind_of
+
+        return (
+            str(ctx.brief.get("kind") or kind_of(template)) == "animation"
+            and not _still_pictures(template)
+            and self.db.get_setting("designed_reels") is not False
+            and designed_render.available()
+        )
+
     def _picture_budget(self, reel_id: str, beats: int) -> PictureBudget:
         """Plan after script costs are known. Keep room for both frame inspections."""
         spend = self.maker.spend
@@ -979,6 +993,9 @@ class ReelLine:
             for i, spec in enumerate(template.beats)
             if stock or i == 0 or spec.shot.picture == "new"
         ]
+        if self._all_drawn(ctx, template):
+            # The art director draws this reel: a bought picture would never be on screen.
+            return [_drawn_backdrop(reel_id, b) for b in plan.beats], []
         new_shots = sum(i == 0 or template.beats[i].shot.picture == "new" for i in needed)
         budget = self._picture_budget(reel_id, new_shots)
         chosen: list[str] = []
@@ -1765,6 +1782,7 @@ class ReelLine:
         voices = list(self._voices.get(reel_id) or [])
         palette = list((props.get("direction") or {}).get("palette") or [])
         scenes = props.get("scenes") or []
+        near: float | None = None
         for i, scene in enumerate(scenes):
             v = voices[i] if i < len(voices) else None
             said = plan.beats[i].say.strip() if i < len(plan.beats) else ""
@@ -1777,8 +1795,11 @@ class ReelLine:
             else:
                 continue
             layers = scene.setdefault("layers", [])
-            layer = spoken_captions.layer_for(text, seconds, layers, palette)
+            layer = spoken_captions.layer_for(
+                text, seconds, layers, palette, camera=str(scene.get("camera") or ""), near=near
+            )
             if layer is not None:
+                near = float(layer["y"])
                 layers.append(layer)
 
     @staticmethod
@@ -2204,6 +2225,8 @@ class ReelLine:
                     "media": i,
                     "has_media": not blank,
                     "picture": f"{medium}: {shot.action} ({shot.setting})"[:240],
+                    "action": shot.action[:600],
+                    "setting": shot.setting[:200],
                 }
             )
         try:
@@ -2222,6 +2245,16 @@ class ReelLine:
             for r in recent
             if isinstance(r.get("recipe"), dict)
         ]
+        looks: dict[str, Any] | None = None
+        if kind == "animation":
+            home = styles.home(self.db, page)
+            chosen = styles.get(self.db, ctx.brief.get("style"))
+            known = {(home or {}).get("id"), (chosen or {}).get("id")}
+            looks = {
+                "home": home,
+                "chosen": chosen,
+                "others": [s for s in styles.saved(self.db) if s["id"] not in known],
+            }
         timer = StepTimer(self.db, reel_id)
         record: dict[str, Any] = {"rendered": False, "kind": kind}
         try:
@@ -2235,12 +2268,14 @@ class ReelLine:
                 recent_looks=[r for r in recent_looks if r],
                 page=page,
                 budget=self.maker.spend.reel_left_gbp(reel_id),
+                looks=looks,
             )
             weaker = seed.pop("fallback", None)
             design, notes = timer.run(
                 "Design", art.police_design,
                 raw, scenes, media_count=len(scenes), kind=kind,
                 subject=plan.subject, subject_visuals=plan.subject_visuals, force_subject=bool(previous),
+                looks=looks,
             )
             record.update(
                 name=design["direction"]["name"],
@@ -2251,6 +2286,11 @@ class ReelLine:
             )
             if weaker:
                 record["weaker"] = weaker
+            if looks is not None:
+                asked = (raw.get("direction") or {}).get("style")
+                record["style"] = self._keep_style(
+                    design["direction"]["style"], asked, looks, page, designer
+                )
             (folder / "design.json").write_text(
                 json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
             )
@@ -2310,6 +2350,28 @@ class ReelLine:
             )
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
         return record
+
+    def _keep_style(
+        self,
+        style: dict[str, Any],
+        asked: dict[str, Any] | None,
+        looks: dict[str, Any],
+        page: dict[str, Any] | None,
+        designer: str,
+    ) -> dict[str, Any]:
+        """Which look this reel used, saving it when the designer made a new one."""
+
+        out = {"name": style["name"], "look": style["look"], "from": "page"}
+        if looks["chosen"]:
+            return out | {"from": "chosen", "id": looks["chosen"]["id"]}
+        if designer == "built-in" or not asked:
+            return out if looks["home"] else out | {"from": "built-in"}
+        if looks["home"] is None and page:
+            return out | {"id": styles.set_home(self.db, page["id"], style)["id"]}
+        if asked.get("leaves_home"):
+            kept = styles.save(self.db, style, page_id=(page or {}).get("id"))
+            return out | {"from": "new", "id": kept["id"]}
+        return out | {"id": (looks["home"] or {}).get("id")}
 
     def _cover(self, first: Cut, text: str, template: TemplateSpec, out: Path) -> None:
         base = prepare(first)
@@ -2454,6 +2516,19 @@ class ReelLine:
         self._set(reel_id, status=status)
         self.db.log_event(reel_id, status, {"note": note} if note else {})
         return self.require(reel_id)
+
+
+def _drawn_backdrop(reel_id: str, planned: PlannedBeat) -> BeatVisual:
+    """A plain local backdrop for a scene the art director draws (only a fallback shows it)."""
+
+    seed = hashlib.sha256(f"{reel_id}|{planned.role}|{planned.shot.setting}".encode()).digest()
+    light = tuple(65 + v % 56 for v in seed[:3])
+    image = ImageOps.colorize(Image.linear_gradient("L"), light, (16, 18, 24))
+    return BeatVisual(
+        image.resize((1080, 1920)),
+        "background_only",
+        decisions=[{"decision": "draw", "role": "place", "reason": "Animated: drawn, not bought"}],
+    )
 
 
 def _still_pictures(template: TemplateSpec) -> bool:

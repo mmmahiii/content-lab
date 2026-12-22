@@ -32,7 +32,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import colour
+from content_lab_factory.reels import colour, staging, styles
 from content_lab_factory.reels.subject_icons import ICONS, fallback
 from content_lab_factory.spend import SpendBlocked
 
@@ -382,6 +382,13 @@ CHAR_ACTIONS = [
     "sigh",
     "facepalm",
     "clap",
+    # two people, hands meeting
+    "handshake",
+    "high-five",
+    "hug",
+    "cheer",
+    "sleep",
+    "drink",
 ]
 CHAR_HAIR = ["short", "long", "bun", "curly", "bald", "cap", "ponytail", "buzz", "afro", "bob"]
 CHAR_EXPRESSIONS = ["neutral", "happy", "sad", "surprised", "angry", "smug", "tired", "love"]
@@ -723,6 +730,10 @@ class DBackground(BaseModel):
     dim: float | None = None
     blur: float | None = None
     speed: float | None = None
+    # drawn places
+    time: str | None = None
+    view: str | None = None
+    front: str | None = None
 
 
 class DAtmosphere(BaseModel):
@@ -763,6 +774,7 @@ class DDirection(BaseModel):
     )
     texture: str = "none"
     furniture: str = "none"
+    style: styles.DStyle | None = None
 
 
 class ReelDesign(BaseModel):
@@ -842,7 +854,10 @@ def _catalogue() -> str:
             f"SHAPES: {', '.join(SHAPES)} (draw: true draws strokes on; fill)",
             (
                 f"ANIMATED WORLDS (background kind 'world'): {', '.join(WORLDS)} (colors = palette, speed;"
-                " kitchen/bedroom/office/cafe/stage/park/street/classroom/gym/beach are places for characters, floor at y 1500)"
+                " kitchen/bedroom/office/cafe/stage/park/street/classroom/gym/beach are places for characters, floor at y 1500."
+                f" Places also take time: {'/'.join(staging.TIMES)} (window, sky and light follow);"
+                f" view: {'/'.join(staging.VIEWS)} (which part of the place the shot shows);"
+                f" front: {'/'.join(staging.FRONTS)} (furniture in front of the character, who then sits at it))"
             ),
             f"PATTERNS (background kind 'pattern'): {', '.join(PATTERNS)}",
             f"GRADIENT styles: {', '.join(GRADIENTS)}",
@@ -904,7 +919,9 @@ def _catalogue() -> str:
                 f"top_color, bottom_color, accessory: {', '.join(CHAR_ACCESSORIES)}; prop held: "
                 f"{', '.join(CHAR_PROPS)}; outfit: {', '.join(CHAR_OUTFITS)}; build: "
                 f"{', '.join(CHAR_BUILDS)}; facing "
-                "left/right. Use two characters for a conversation; walk/run travel sideways."
+                "left/right. Use two characters for a conversation; walk/run travel sideways. "
+                "handshake, high-five and hug need TWO characters facing each other, both with "
+                "that action at the same time."
             ),
             "Sizes: text `size` is px (hook 90-220, lines 56-120, labels 34-50); x/y/w/h px.",
         ]
@@ -927,8 +944,14 @@ KIND_GUIDE = {
         "diagrams, abstract motion). Moving captions, camera moves, cuts or weather alone do "
         "not count. When the story describes a physical action, animate the subject doing it. "
         "Put it in animated worlds (background kind 'world'). A recurring character keeps the "
-        "SAME look in every scene and acts out what the narrator says. Vary shot sizes like an "
-        "edit: wide to set the place, close-up or reaction-zoom for the turn. Make the "
+        "SAME look in every scene and acts out what the narrator says. Draw the exact event "
+        "in 'what happens': its gestures, its people, its objects (as your own large SVG when "
+        "the catalogue lacks them), its place and its time of day. A person standing in a room "
+        "is not a scene. Every scene is a DIFFERENT shot from the one before: another place, "
+        "view, position, size or number of people. If none of the drawn places is the script's "
+        "place, draw it yourself: a solid background plus a first svg layer 1080x1920. Vary "
+        "shot sizes like an edit: wide to set the place, close-up or reaction-zoom for the "
+        "turn. Make the "
         "strongest frame the first one, keep the subject clear on mute and loop naturally."
     ),
     "real": (
@@ -948,6 +971,7 @@ def design_prompt(
     seed: dict[str, str],
     recent_looks: list[str],
     page: dict[str, Any] | None,
+    looks: dict[str, Any] | None = None,
 ) -> str:
     rows = []
     for i, s in enumerate(scenes):
@@ -959,7 +983,9 @@ def design_prompt(
                 else ""
             )
             + (
-                f" | what happens (draw it): {s['picture']}"
+                f" | what happens (draw it): {s.get('action') or s['picture']}"
+                f" | where: {s.get('setting') or 'your choice'}"
+                + (f" | MUST BE SEEN: {must}" if (must := staging.brief(s)) else "")
                 if kind == "animation"
                 else f" | media {s['media']}: {s['picture']}"
             )
@@ -976,7 +1002,12 @@ def design_prompt(
                 "Optional starting ideas, freely ignore or adapt:\n- look: "
                 f"{seed['movement']}\n- layout: {seed['layout']}\n- motion: {seed['motion']}"
             ),
-            "Choose your own colours and fonts with strong contrast."
+            "Choose your own colours and fonts with strong contrast.\n\n"
+            + styles.brief(
+                (looks or {}).get("home"),
+                (looks or {}).get("chosen"),
+                (looks or {}).get("others") or [],
+            )
             if kind == "animation"
             else colour.theme_brief(seed.get("theme") or colour.pick_theme(str(seed))),
             "Looks this page used recently (consider alternatives): "
@@ -1040,6 +1071,7 @@ def design_reel(
     recent_looks: list[str],
     page: dict[str, Any] | None,
     budget: float = float("inf"),
+    looks: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str, dict[str, str]]:
     """The reel's design document, who designed it, and the seed it started from.
 
@@ -1062,6 +1094,7 @@ def design_reel(
             seed=seed,
             recent_looks=recent_looks,
             page=page,
+            looks=looks,
         )
         # An unusable answer gets one more go before settling for the weaker layout.
         for _ in range(2):
@@ -1097,22 +1130,22 @@ def design_reel(
     logging.getLogger(__name__).warning(
         "Reel %s using built-in procedural_design fallback: %s", reel_id, reason
     )
-    return (
-        _themed(
-            procedural_design(
-                scenes,
-                kind=kind,
-                seed=seed,
-                reel_id=reel_id,
-                subject=script.get("subject", ""),
-                subject_visuals=script.get("subject_visuals"),
-            ),
-            seed,
-            procedural=True,
+    fallback_design = _themed(
+        procedural_design(
+            scenes,
+            kind=kind,
+            seed=seed,
+            reel_id=reel_id,
+            subject=script.get("subject", ""),
+            subject_visuals=script.get("subject_visuals"),
         ),
-        "built-in",
         seed,
+        procedural=True,
     )
+    look = (looks or {}).get("chosen") or (looks or {}).get("home") or {}
+    if kind == "animation" and look.get("palette"):
+        fallback_design["direction"]["palette"] = list(look["palette"])
+    return fallback_design, "built-in", seed
 
 
 def _themed(
@@ -1637,12 +1670,17 @@ def police_design(
     subject: str = "",
     subject_visuals: list[str] | None = None,
     force_subject: bool = False,
+    looks: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """Repair a design so it always renders and always shows the script. Returns notes."""
 
     notes: list[str] = []
     if kind == "animation":
         design = draw_the_stills(design, scenes, notes, subject=subject)
+        colours = [c for c in (design.get("direction") or {}).get("palette") or [] if _colour(c)]
+        staging.stage(
+            design["scenes"], scenes, colours or colour.theme_palette("newsprint"), PLACES, notes
+        )
     direction = dict(design.get("direction") or {})
     palette = [c for c in (_colour(c) for c in direction.get("palette") or []) if c][:6]
     if kind == "animation":
@@ -1652,6 +1690,23 @@ def police_design(
     elif tuple(palette) not in colour.THEMES.values():
         # Every reel follows one of the colour systems (roles: bg, surface, ink, accent...).
         palette = colour.theme_palette(colour.pick_theme(str(direction.get("name") or "")))
+    style = None
+    if kind == "animation" and looks is not None:
+        asked = direction.get("style")
+        style = styles.settle(
+            asked if isinstance(asked, dict) else None,
+            home_look=looks.get("home"),
+            chosen=looks.get("chosen"),
+            key=str(direction.get("name") or ""),
+        )
+        style["palette"] = list(palette)
+        if style["light"] == "noir":
+            # The light falls away at the edges of the frame: darken the places themselves, so
+            # the contrast checks see the walls the words will really sit on.
+            for sc in design["scenes"]:
+                bg = sc.get("background")
+                if isinstance(bg, dict) and bg.get("kind") == "world" and bg.get("time") != "night":
+                    bg["colors"] = staging.tint(list(bg.get("colors") or palette[:4]), "night")
     direction = {
         "subject_path": direction.get("subject_path"),
         "name": str(direction.get("name") or "untitled")[:80],
@@ -1698,6 +1753,12 @@ def police_design(
     _cast_continuity(out_scenes)
     _frame_zero(out_scenes)
     _loop_end(out_scenes)
+    if style:
+        direction["style"] = style
+        for scene in out_scenes:
+            for la in scene["layers"]:
+                if la["kind"] == "character":
+                    la["line_color"] = style["ink"]
     out = {"direction": direction, "scenes": out_scenes}
     colour.harmonise(out, palette, notes, _LOUD, free=kind == "animation")
     if kind == "animation":
@@ -2087,6 +2148,10 @@ def _police_scene(
             bg_out["radius"] = _num(bg.get("radius", 0), 0, 60, 0)
     if kind == "world":
         bg_out["world"] = _pick(bg.get("world"), WORLDS, "blobs")
+        if bg_out["world"] in PLACES:
+            for key, allowed in (("time", staging.TIMES), ("view", staging.VIEWS)):
+                if bg.get(key) in allowed:
+                    bg_out[key] = bg[key]
     if kind == "pattern":
         bg_out["pattern"] = _pick(bg.get("pattern"), PATTERNS, "dots")
     if kind == "gradient":
@@ -2119,6 +2184,10 @@ def _police_scene(
         layer = _police_layer(raw, seconds, palette, media_count)
         if layer is not None:
             layers.append(layer)
+    if bg_out.get("world") in PLACES and bg.get("front") in staging.FRONTS[1:]:
+        line = staging.front_line(layers)
+        if line:
+            bg_out.update(front=bg["front"], front_y=line[0], front_x=line[1])
     # Stickers decorate: they sit under the words, never over them.
     layers.sort(key=lambda la: la["kind"] != "sticker")
 

@@ -291,6 +291,18 @@ export function describeSources(src: NpcReel['visual_sources']): string | null {
     .join(', ');
 }
 
+/** How animation reels are drawn: saved looks, and the one a page starts from. */
+export interface VisualStyle {
+  id: string;
+  name: string;
+  look: string;
+}
+
+export interface VisualStylesResponse {
+  home: VisualStyle | null;
+  styles: VisualStyle[];
+}
+
 export interface BatchPreview {
   videos: { template_id: string | null; template: string; kind: string; angle: string }[];
   count: number;
