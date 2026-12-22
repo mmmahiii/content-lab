@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import time
 import wave
 
 import numpy as np
@@ -324,3 +326,39 @@ def test_word_wall_sounds_follow_the_rows_the_renderer_shows():
     }
     hits = [round(e.start, 2) for e in _scene_events(scene, 0.0, "asmr")]
     assert hits == [0.0, 1.85]  # two rows ("ONE TWO", "THREE FOUR"), flashed across the scene
+
+
+def test_smoothing_matches_a_plain_moving_average_and_is_quick():
+    x = (np.random.default_rng(1).random(5000) > 0.5).astype(float)
+    for win in (1, 2, 7, 480, 1201):
+        plain = np.convolve(x, np.ones(win) / win, mode="same")
+        assert np.allclose(director._smooth(x, win), plain, atol=1e-9), win
+    long = np.ones(60 * director.SR)
+    began = time.perf_counter()
+    director._smooth(long, int(0.25 * director.SR))
+    assert time.perf_counter() - began < 5  # the old way took minutes on a laptop
+
+
+def _narrator(seconds: float) -> np.ndarray:
+    t = np.arange(int(seconds * director.SR)) / director.SR
+    wave_ = 0.2 * np.sin(2 * np.pi * 220 * t) * (np.sin(2 * np.pi * 0.7 * t) > -0.3)
+    return np.stack([wave_, wave_], axis=1)
+
+
+def test_a_narrated_reel_comes_out_at_full_loudness(tmp_path):
+    # Reels 31 to 40 came out about 17 dB too quiet and nothing noticed.
+    voice = _narrator(6.0)
+    bed = np.random.default_rng(2).normal(0, 0.02, voice.shape)
+    out = director._master_voiced(voice, bed, bed * 0.1, tmp_path / "v.wav", "ffmpeg")
+    with wave.open(str(out)) as w:
+        raw = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")
+    mixed = raw.reshape(-1, 2) / 32767
+    level = director._loudness(mixed, tmp_path / "check.wav", "ffmpeg")
+    assert level is not None and abs(level - director.TARGET_LUFS) < 2
+
+
+def test_a_failed_loudness_reading_is_not_believed(tmp_path, monkeypatch):
+    # An ffmpeg that rejects the filter still prints a summary of zeros.
+    failed = subprocess.CompletedProcess([], 1, "", "Summary:\n    I:           0.0 LUFS\n")
+    monkeypatch.setattr(director.subprocess, "run", lambda *a, **k: failed)
+    assert director._loudness(_narrator(0.5), tmp_path / "x.wav", "ffmpeg") is None
