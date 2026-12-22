@@ -246,15 +246,23 @@ def test_a_down_image_service_falls_back_to_the_bank(config):
             raise ImageProviderError("503 high demand")
 
     f = Factory.build(config, image_provider=PlaceholderImageProvider())
+    # Shares the mood of the shots but not the place: close enough only when nothing new
+    # can be made. The unrelated pictures must never be used.
+    near = {
+        f.maker.make(
+            kind="scene", description=f"s{i}", tags={"mood": ["warm"]}, status="approved"
+        )["id"]
+        for i in range(3)
+    }
     for i in range(3):
-        f.maker.make(kind="scene", description=f"s{i}", tags=["zzz"], status="approved")
+        f.maker.make(kind="scene", description=f"u{i}", tags=["zzz"], status="approved")
     f.maker.provider = Down()
     t = f.templates.create(name="Fast POV", spec=FAST)
     [reel_id] = f.line.queue(template_id=t["id"], run=False)
     reel = f.line.make(reel_id)
     assert reel["status"] == "ready", reel["error"]
     used = {p["asset_id"] for b in reel["recipe"]["beats"] for p in b["parts"]}
-    assert len(used) == 3  # three different pictures from the bank
+    assert used == near  # three different, related pictures from the bank
     f.db.close()
 
 
@@ -411,3 +419,15 @@ def test_reel_0018_stock_misses_nearly_beat_and_budget_is_tight(factory, monkeyp
     assert 0 < reel["cost_gbp"] <= 0.10
     assert factory.spend.status().blocked_calls == factory.spend.reserved_gbp() == 0
     assert sum(r["purpose"] == "make_asset" for r in factory.spend.ledger()) == 1
+
+
+def test_a_reel_the_art_director_missed_is_never_ready(factory, monkeypatch):
+    t = _template(factory)
+    [reel_id] = factory.line.queue(template_id=t["id"], run=False)
+    monkeypatch.setattr(
+        factory.line, "_designed", lambda *a, **k: {"rendered": False, "weaker": "no answer"}
+    )
+    reel = factory.line.make(reel_id)
+    assert reel["status"] == "needs_look"
+    assert "simpler built-in design" in reel["error"] and "no answer" in reel["error"]
+    assert not reel["qa"]["postable"]

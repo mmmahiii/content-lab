@@ -199,7 +199,8 @@ def test_custom_animation_palette_reaches_policing():
 
     raw = _card_design()
     writer = Mock(enabled=True)
-    writer.structured.return_value = art.ReelDesign.model_validate(raw)
+    writer.active.estimate_gbp.return_value = 0.0
+    writer.active.structured.return_value = art.ReelDesign.model_validate(raw)
     design, _, _ = art.design_reel(
         writer=writer,
         script={},

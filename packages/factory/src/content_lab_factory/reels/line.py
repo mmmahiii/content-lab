@@ -169,6 +169,7 @@ class ReelLine:
         self._sound_state: dict[str, dict[str, Any]] = {}
         # Per reel being made: each beat's narration ({"path", "seconds", ...} or None).
         self._voices: dict[str, list[dict[str, Any] | None]] = {}
+        self._voice_failed: dict[str, str] = {}
         self._voice_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice")
         self._line_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice-line")
         self.db = db
@@ -741,6 +742,30 @@ class ReelLine:
                     "and may be missing animation. Check Chrome or Chromium and try again.",
                 )
             )
+        elif design_record.get("weaker"):
+            needs_look = True
+            findings.append(
+                Finding(
+                    "design",
+                    "blocker",
+                    "The art director could not design this reel, so it uses the simpler "
+                    f"built-in design. Try again. Reason: {design_record['weaker']}",
+                )
+            )
+        if source == "built-in" and not self.writer.enabled:
+            findings.append(
+                Finding(
+                    "script",
+                    "warning",
+                    "Made from the built-in drafts because no AI writer key is set. "
+                    "Add one in Settings for a written script and design.",
+                )
+            )
+        silent = self._voice_failed.pop(reel_id, None)
+        if silent:
+            findings.append(
+                Finding("narration", "warning", f"The narrator could not record. {silent}")
+            )
         recipe["design"] = design_record
         self._sound_state.pop(reel_id, None)
         recipe["narration"] = self._narration_record(self._voices.pop(reel_id, None), plan)
@@ -900,8 +925,9 @@ class ReelLine:
                 reserve = 2 * frame_check.PASS_LIMIT
                 # Leave room for the art director when the selected model fits.
                 if self.db.get_setting("designed_reels") is not False:
-                    design = self.writer.estimate_gbp(input_tokens=5000, output_tokens=16000)
-                    if design + reserve + price <= spend.reel_left_gbp(reel_id):
+                    left = spend.reel_left_gbp(reel_id) - reserve - price
+                    _, design = art.design_cost(self.writer, left)
+                    if design <= left:
                         reserve += design
             while count and not spend.would_allow(count * price + reserve, subject=reel_id):
                 count -= 1
@@ -1587,6 +1613,7 @@ class ReelLine:
         """Record each beat's spoken line. Any failure leaves the reel unnarrated (captions
         still tell the story), never half-narrated."""
 
+        self._voice_failed.pop(reel_id, None)
         silent: list[dict[str, Any] | None] = [None] * len(plan.beats)
         if kind == "real" or self.db.get_setting("narration") == "off":
             return silent
@@ -1658,6 +1685,7 @@ class ReelLine:
             voices = [j.result() for j in jobs]
         except (voice_provider.VoiceError, SpendBlocked) as exc:
             self.db.log_event(reel_id, "narration_failed", {"error": str(exc)[:400]})
+            self._voice_failed[reel_id] = str(exc)[:400]
             return silent
         for v in voices:
             if v:
@@ -2183,7 +2211,9 @@ class ReelLine:
                 reel_id=reel_id,
                 recent_looks=[r for r in recent_looks if r],
                 page=page,
+                budget=self.maker.spend.reel_left_gbp(reel_id),
             )
+            weaker = seed.pop("fallback", None)
             design, notes = timer.run(
                 "Design", art.police_design,
                 raw, scenes, media_count=len(scenes), kind=kind,
@@ -2196,6 +2226,8 @@ class ReelLine:
                 seed=seed,
                 notes=notes,
             )
+            if weaker:
+                record["weaker"] = weaker
             (folder / "design.json").write_text(
                 json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
             )

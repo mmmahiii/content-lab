@@ -154,3 +154,58 @@ def test_openai_design_repairs_and_logs_fallback(factory, caplog):
         "REEL_T using built-in procedural_design fallback: ChatGPT returned an incomplete design"
         in caplog.text
     )
+
+
+def test_dear_models_hand_the_design_to_haiku(factory):
+    """Sonnet and Opus cost more than a whole reel's limit for one design."""
+    client = Mock()
+    client.beta.messages.create.return_value = SimpleNamespace(
+        content=[SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=_design())],
+        usage=SimpleNamespace(input_tokens=5000, output_tokens=3000),
+        model="claude-haiku-5-5",
+        stop_reason="tool_use",
+    )
+    for model in ("claude-sonnet-5-5", "claude-opus-5-5"):
+        writer = ClaudeWriter(spend=factory.spend, model=model, enabled=True, client=client)
+        _, source, seed = art.design_reel(
+            writer=writer,
+            script={},
+            scenes=SCENES,
+            kind="animation",
+            reel_id=f"REEL_{model}",
+            recent_looks=[],
+            page=None,
+            budget=factory.spend.reel_left_gbp(f"REEL_{model}"),
+        )
+        assert source == "claude" and "fallback" not in seed
+        assert client.beta.messages.create.call_args.kwargs["model"] == "claude-haiku-5-5"
+
+
+def test_an_unusable_design_is_asked_for_again(factory):
+    bad = SimpleNamespace(content=[], usage=None, model="claude-haiku-5-5", stop_reason="end_turn")
+    good = SimpleNamespace(
+        content=[SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=_design())],
+        usage=None,
+        model="claude-haiku-5-5",
+        stop_reason="tool_use",
+    )
+    client = Mock()
+    client.beta.messages.create.side_effect = [bad, good, bad, bad]
+    writer = ClaudeWriter(
+        spend=factory.spend, model="claude-haiku-5-5", enabled=True, client=client
+    )
+
+    def design():
+        return art.design_reel(
+            writer=writer,
+            script={},
+            scenes=SCENES,
+            kind="animation",
+            reel_id="REEL_T",
+            recent_looks=[],
+            page=None,
+        )
+
+    assert design()[1] == "claude"
+    _, source, seed = design()
+    assert source == "built-in" and seed["fallback"] == "Claude returned no usable answer"

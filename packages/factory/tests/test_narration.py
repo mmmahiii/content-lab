@@ -178,6 +178,7 @@ def test_failed_voice_leaves_reel_unnarrated(factory, monkeypatch):
         (factory.config.files_dir / reel["package_dir"] / "recipe.json").read_text()
     )
     assert recipe["narration"] == {"on": False}
+    assert any(f["check"] == "narration" for f in reel["qa"]["findings"])
 
 
 def test_voice_fallback_survives_another_call_pruning_the_model():
