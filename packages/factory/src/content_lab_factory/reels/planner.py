@@ -103,8 +103,9 @@ class ReelPlan(BaseModel):
     )
     first_frame: str = Field(
         default="",
-        description="What is on screen at 0 seconds with the sound off: the reel's most"
-        " interesting picture (the result, the conflict, the odd thing, mid-action)",
+        description="Frame one at 0 seconds: the picture (the subject itself, big and"
+        " unmistakable: the result, the conflict, the odd thing, mid-action), the first words"
+        " and the first sound, all naming the same thing",
     )
     payoff: str = Field(default="", description="What stays with the viewer, if relevant")
     logic: list[str] = Field(
@@ -164,6 +165,9 @@ class PlanContext:
     bank_hooks: list[str] = field(default_factory=list)
     # Real hooks that are working in the feed right now (from the eyes): shapes, not words.
     feed_hooks: list[str] = field(default_factory=list)
+    # How those reels OPEN (what frame one shows, why it works), so the writer learns the
+    # picture, not just the words (Mahi 2026-12-22: "I know what it's about in a split second").
+    feed_openings: list[dict[str, str]] = field(default_factory=list)
     # A batch brief: {"topic": str, "themes": [str], "kind": "text"|"animation"|"real"}.
     brief: dict[str, Any] = field(default_factory=dict)
     seed: str = ""
@@ -180,6 +184,7 @@ class PlanContext:
                 {
                     "tools": self.learned,
                     "hooks": self.feed_hooks[:5] + self.bank_hooks[:3],
+                    "openings_that_worked": self.feed_openings[:5],
                     "opening": re.sub(r" hook:", " idea:", angle, flags=re.IGNORECASE)
                     if re.match(r"^.+? hook:", angle, re.IGNORECASE)
                     else "",
@@ -459,6 +464,16 @@ def _review(
         problems.append("Say in `reaction` who sends this to whom, or why they watch it twice")
     if template.freeform and not plan.first_frame.strip():
         problems.append("Describe in `first_frame` the picture on screen at 0 seconds")
+    if template.freeform and writing.abstract_subject(plan.subject):
+        problems.append(
+            f"“{plan.subject}” is an idea, not something a viewer can see. Make the subject the"
+            " object, person-doing-something or scene that stands for it"
+        )
+    elif template.freeform and plan.first_frame.strip() and not writing.opens_on_subject(plan):
+        problems.append(
+            f"Frame one doesn't show what this is about. Put {plan.subject} itself in the first"
+            " scene, big, and name it in the first words"
+        )
     if any(
         spec.text != "none" and not beat.text
         for beat, spec in zip(clean.beats, template.beats, strict=True)

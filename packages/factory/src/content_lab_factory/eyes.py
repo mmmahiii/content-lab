@@ -128,7 +128,8 @@ class ReelReading(BaseModel):
     first_frame: str = Field(
         default="",
         max_length=200,
-        description="what stops the scroll in this frame: faces, big text, an odd detail",
+        description="what is on screen at 0 seconds and how it says what the reel is about"
+        " at a glance: the main thing shown, any big words, any odd detail",
     )
     feel: str = Field(default="", max_length=80, description="the mood in a few words")
     sound: str = Field(
@@ -558,3 +559,30 @@ class EyesStore:
             if len(out) >= limit:
                 break
         return out
+
+    def openings_for(
+        self, template_id: str, limit: int = 5, *, niche: str = "", kin: set[str] | None = None
+    ) -> list[dict[str, str]]:
+        """How the strongest reels open: hook, what frame one shows and why it works. The
+        eyes already read the first frame of every screenshot; until now only the hook's
+        words reached the writer. Never raises: the eyes only advise."""
+
+        try:
+            wanted = self.hooks_for(template_id, limit=limit, niche=niche, kin=kin)
+            if not wanted:
+                return []
+            out: dict[str, dict[str, str]] = {}
+            for r in self.list(limit=2000):
+                reading = r["reading"]
+                hook = (reading.get("hook_text") or "").strip()
+                frame = (reading.get("first_frame") or "").strip()
+                if r["status"] != "read" or hook not in wanted or hook in out or not frame:
+                    continue
+                out[hook] = {
+                    "hook": hook,
+                    "first_frame": frame,
+                    "why": (reading.get("why_it_works") or "").strip(),
+                }
+            return [out[h] for h in wanted if h in out]
+        except Exception:  # noqa: BLE001
+            return []
