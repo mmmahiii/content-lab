@@ -48,7 +48,7 @@ def test_make_reel_end_to_end(factory):
     assert factory.bank.list(kind="hook")[0]["attrs"]["text"] == reel["plan"]["hook"]
 
 
-def test_second_reel_reuses_parts(factory):
+def test_second_reel_reuses_parts(factory, short_pov_preview):
     t = _template(factory)
     first, second = factory.line.queue(template_id=t["id"], count=2, run=False)
     factory.line.make(first)
@@ -110,7 +110,7 @@ def test_reel_endpoints(factory, monkeypatch):
     assert client.post("/reels/batch", json={"template_id": t["id"]}).status_code == 409
 
 
-def test_half_made_reels_resume_after_a_restart(factory, config):
+def test_half_made_reels_resume_after_a_restart(factory, config, short_pov_preview):
     from content_lab_factory.factory import Factory
     from content_lab_factory.providers.images import PlaceholderImageProvider
 
@@ -123,7 +123,7 @@ def test_half_made_reels_resume_after_a_restart(factory, config):
     again.db.close()
 
 
-def test_failed_reel_cannot_sneak_back_to_approval(factory):
+def test_failed_reel_cannot_sneak_back_to_approval(factory, short_pov_preview):
     import pytest
 
     from content_lab_factory.reels.line import ReelError
@@ -141,7 +141,7 @@ def test_failed_reel_cannot_sneak_back_to_approval(factory):
         factory.line.set_status(reel_id, "approved")
 
 
-def test_reel_draws_missing_places_at_the_monthly_cap(config):
+def test_reel_draws_missing_places_at_the_monthly_cap(config, short_pov_preview):
     from content_lab_factory.factory import Factory
     from content_lab_factory.providers.images import GeneratedImage, PlaceholderImageProvider
 
@@ -190,7 +190,7 @@ def _paid_provider(cost_usd):
     return Paid()
 
 
-def test_reel_never_goes_over_its_limit(config):
+def test_reel_never_goes_over_its_limit(config, short_pov_preview):
     from content_lab_factory.factory import Factory
 
     f = Factory.build(config, image_provider=_paid_provider(0.0336))  # ~2.7p a picture
@@ -210,7 +210,7 @@ def test_reel_never_goes_over_its_limit(config):
     f.db.close()
 
 
-def test_reel_draws_instead_of_overspending(config):
+def test_reel_draws_instead_of_overspending(config, short_pov_preview):
     from content_lab_factory.factory import Factory
 
     f = Factory.build(config, image_provider=_paid_provider(0.0336))
@@ -235,7 +235,7 @@ def test_reel_draws_instead_of_overspending(config):
     f.db.close()
 
 
-def test_a_down_image_service_falls_back_to_the_bank(config):
+def test_a_down_image_service_falls_back_to_the_bank(config, short_pov_preview):
     from content_lab_factory.factory import Factory
     from content_lab_factory.providers.images import ImageProviderError, PlaceholderImageProvider
 
@@ -266,7 +266,7 @@ def test_a_down_image_service_falls_back_to_the_bank(config):
     f.db.close()
 
 
-def test_places_past_the_starter_set_are_not_bought(config):
+def test_places_past_the_starter_set_are_not_bought(config, short_pov_preview):
     from content_lab_factory.factory import Factory
 
     f = Factory.build(config, image_provider=_paid_provider(0.0366))
@@ -282,7 +282,7 @@ def test_places_past_the_starter_set_are_not_bought(config):
     f.db.close()
 
 
-def test_stand_ins_never_guide_a_real_picture(config):
+def test_stand_ins_never_guide_a_real_picture(config, short_pov_preview):
     from content_lab_factory.factory import Factory
     from content_lab_factory.providers.images import PlaceholderImageProvider
 
@@ -304,7 +304,7 @@ def test_stand_ins_never_guide_a_real_picture(config):
     f.db.close()
 
 
-def test_castless_scenes_buy_no_place_and_carry_no_stray_people(factory):
+def test_castless_scenes_buy_no_place_and_carry_no_stray_people(factory, short_pov_preview):
     spec = FAST.model_copy(deep=True)
     spec.cast = []
     for beat in spec.beats:
