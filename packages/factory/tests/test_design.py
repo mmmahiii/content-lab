@@ -244,7 +244,7 @@ def test_character_layers_are_policed() -> None:
                 "kind": "character",
                 "x": 300,
                 "y": 1900,
-                "hair": "mohawk",
+                "hair": "a very tall one",
                 "skin": "javascript:x",
                 "actions": [
                     {"at": 0, "action": "wave", "expression": "happy"},
@@ -456,7 +456,7 @@ def test_animals_keep_known_actions_and_stay_in_frame() -> None:
         ["#000"],
         0,
     )
-    assert pet and pet["species"] == "dog" and pet["x"] <= 1080 - 400 + 40
+    assert pet and pet["species"] == "dog" and pet["x"] + pet["w"] / 2 <= 1080
     assert [a["action"] for a in pet["actions"]] == ["wag"]
 
 

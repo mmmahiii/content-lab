@@ -20,7 +20,11 @@ from typing import Any
 from content_lab_factory.reels import staging
 
 # Places with walls: what is outside is heard through them.
-INDOORS = {"kitchen", "bedroom", "office", "cafe", "classroom", "gym", "stage"}
+INDOORS = {
+    "kitchen", "bedroom", "office", "cafe", "classroom", "gym", "stage", "living-room", "boardroom",
+    "restaurant", "bathroom", "hallway", "supermarket", "shop", "library", "hospital", "studio",
+    "room", "workshop", "garage", "bus", "car", "plane", "airport", "club",
+}  # fmt: skip
 
 # The air of each drawn world, and how far under the scene's sounds it sits.
 WORLD_AIR: dict[str, tuple[str, float]] = {
@@ -28,6 +32,26 @@ WORLD_AIR: dict[str, tuple[str, float]] = {
     "stage": ("crowd", -14.0),
     "classroom": ("crowd", -16.0),
     "gym": ("crowd", -15.0),
+    "restaurant": ("crowd", -11.0),
+    "supermarket": ("crowd", -16.0),
+    "airport": ("crowd", -13.0),
+    "market": ("crowd", -10.0),
+    "club": ("crowd", -11.0),
+    "shop": ("city", -15.0),
+    "bus": ("city", -11.0),
+    "car": ("city", -13.0),
+    "plane": ("wind", -13.0),
+    "alley": ("city", -14.0),
+    "rooftop": ("city", -14.0),
+    "doorstep": ("birds", -12.0),
+    "garden": ("birds", -9.0),
+    "farm": ("birds", -10.0),
+    "field": ("birds", -11.0),
+    "playground": ("birds", -11.0),
+    "outdoors": ("birds", -12.0),
+    "camp": ("night", -10.0),
+    "mountain": ("wind", -11.0),
+    "snow": ("wind", -11.0),
     "park": ("birds", -9.0),
     "forest": ("birds", -9.0),
     "street": ("city", -9.0),
@@ -56,6 +80,12 @@ _ROOM_AIR: dict[str, dict[str, tuple[str, float]]] = {
         "": ("city", -14.0),
     },
 }
+_ROOM_AIR["living-room"] = _ROOM_AIR["room"] = _ROOM_AIR["hallway"] = {
+    "dawn": ("birds", -14.0),
+    "day": ("birds", -16.0),
+    "night": ("clock", -16.0),
+}
+_ROOM_AIR["library"] = {"": ("clock", -16.0), "day": ("clock", -16.0), "night": ("clock", -15.0)}
 # Weather and creatures drawn over the scene. Embers and sparkles are decoration, not a fire.
 _DRAWN_AIR: dict[str, tuple[str, float]] = {
     "rain": ("rain", -9.0),

@@ -78,6 +78,7 @@ from content_lab_factory.render.designed import (
     first_frame_jpeg,
     render_designed,
     scenes_using_media,
+    stage_cues,
 )
 from content_lab_factory.render.designed import available as render_available
 from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
@@ -96,6 +97,9 @@ from content_lab_factory.render.text import TextStyle, render_text_layer
 from content_lab_factory.render.text_reel import render_text_reel
 from content_lab_factory.sounds import SoundShelf
 from content_lab_factory.spend import SpendBlocked
+
+# Doing one of these, the voice we hear is theirs (toon/acting.ts).
+SAYING = {"talk", "shout", "whisper"}
 
 REEL_STATUSES = (
     "queued",
@@ -1915,23 +1919,28 @@ class ReelLine:
         ]
 
     def _lip_sync(self, props: dict[str, Any], reel_id: str) -> None:
-        """The first drawn person in each narrated scene speaks the narration: their mouth
-        follows the voice frame by frame."""
+        """Whoever talks in a narrated scene, person or animal, says the narrator's words:
+        their mouth follows the voice frame by frame. Anybody else goes on acting while the
+        voice speaks over the picture (a sleeper who mouthed the narration looked wrong)."""
 
         voices = self._voices.get(reel_id) or []
         for scene, v in zip(props.get("scenes") or [], voices, strict=False):
             if not v:
                 continue
-            speaker = next(
-                (la for la in scene.get("layers") or [] if la.get("kind") == "character"),
-                None,
-            )
-            if speaker is None:
+            speakers = [
+                la
+                for la in scene.get("layers") or []
+                if la.get("kind") in ("character", "animal")
+                and any(a.get("action") in SAYING for a in la.get("actions") or [])
+            ]
+            if not speakers:
                 continue
             try:
-                speaker["voice"] = voice_provider.mouth_envelope(
+                mouth = voice_provider.mouth_envelope(
                     v["path"], seconds=float(scene.get("seconds") or v["seconds"])
                 )
+                for speaker in speakers:
+                    speaker["voice"] = mouth
             except (OSError, EOFError, ValueError) as exc:
                 self.db.log_event(reel_id, "lip_sync_failed", {"error": str(exc)[:300]})
 
@@ -1970,6 +1979,7 @@ class ReelLine:
                 palette,
                 camera=str(scene.get("camera") or ""),
                 near=near,
+                staged=art.staged(scene),
                 pauses=pauses,
             )
             if layer is not None:
@@ -1994,7 +2004,11 @@ class ReelLine:
         }
 
     def _score_sound(
-        self, reel_id: str, design_doc: dict[str, Any], base: Path | None
+        self,
+        reel_id: str,
+        design_doc: dict[str, Any],
+        base: Path | None,
+        cues: list[list[dict[str, Any]]] | None = None,
     ) -> Path | None:
         """The sound re-scored to the art director's scenes; the first mix if that fails."""
 
@@ -2008,7 +2022,7 @@ class ReelLine:
             shutil.copyfile(classic, base)
         try:
             scored = director.score_design(
-                state["design"], design_doc, state["total"], state["story"]
+                state["design"], design_doc, state["total"], state["story"], cues
             )
             out, used = director.mix(
                 scored,
@@ -2641,7 +2655,8 @@ class ReelLine:
                 json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
             )
             base_sound, _ = mix.result()
-            sound = self._score_sound(reel_id, design, base_sound)
+            cues = stage_cues(props, folder) if kind == "animation" else []
+            sound = self._score_sound(reel_id, design, base_sound, cues)
             # One heavy drawing job at a time. Other reels can plan, fetch, mix
             # and check their finished movies meanwhile.
             self._bundle.wait()

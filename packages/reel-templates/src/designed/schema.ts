@@ -257,6 +257,8 @@ export interface MediaLayer extends Motion {
 
 export interface CharacterLayer extends Motion {
   kind: 'character';
+  /** How actions and the camera refer to them. */
+  id?: string;
   /** Set by code, not the designer: mouth openness per frame (0..1) from the narration. */
   voice?: number[];
   x: number;
@@ -264,9 +266,26 @@ export interface CharacterLayer extends Motion {
   w: number;
   h: number;
   /** The choreography: from `at` seconds the character does `action` (talk, wave, walk...). */
-  actions?: Array<{ at: number; action: string; expression?: string }>;
+  actions?: Array<{
+    at: number;
+    action: string;
+    expression?: string;
+    facing?: 'left' | 'right';
+    /** walk/run: the frame x to walk to. */
+    to?: number;
+    /** pick-up, peel, press, point, give...: the `id` of an object (or person) in the scene. */
+    target?: string;
+  }>;
   expression?: string;
   facing?: 'left' | 'right';
+  /** Set by code: the height of the seat they sit on (figure units), or that they are in bed. */
+  perch?: { seat?: number; bed?: boolean };
+  /** kid | adult | old */
+  age?: string;
+  /** none | stubble | beard | moustache | goatee */
+  beard?: string;
+  eye_color?: string;
+  shoe_color?: string;
   skin?: string;
   hair?: string;
   hair_color?: string;
@@ -274,8 +293,9 @@ export interface CharacterLayer extends Motion {
   bottom_color?: string;
   line_color?: string;
   accent?: string;
-  accessory?: 'none' | 'glasses' | 'headphones' | 'scarf';
-  /** Held in the front hand: phone, mug, pan, laptop, book, sign, flower, microphone. */
+  /** none | glasses | sunglasses | headphones | scarf | earrings | backpack | medal | crown | chef-hat | party-hat */
+  accessory?: string;
+  /** Held in the front hand: any drawn object (toon/Things.tsx). */
   prop?: string;
   /** tee | hoodie | dress | suit | apron | jacket | stripes */
   outfit?: string;
@@ -377,19 +397,71 @@ export interface StickerLayer extends Motion {
 
 export interface AnimalLayer extends Motion {
   kind: 'animal';
-  /** cat | dog | bird */
+  id?: string;
+  /** Any name from toon/creatures.ts: cat, horse, owl, shark, dragon, robot... */
   species?: string;
+  /** floor | air | the id of a thing it is on | in <thing> | arms of <person> */
+  place?: string;
+  expression?: string;
   x: number;
   y: number;
   w?: number;
   color?: string;
   accent?: string;
+  /** In its mouth or its arms from the start: any drawn thing. */
+  prop?: string;
   facing?: 'left' | 'right';
-  /** idle | walk | run | jump | sit | sleep | wag | speak | look | eat | fly | hop */
-  actions?: Array<{ at: number; action: string }>;
+  /** How open its mouth is on each frame while it talks (filled by code from the voice track). */
+  voice?: number[];
+  /** Any of BEAST_ACTIONS; `target` is a thing, a person or another animal, `to` a place to go. */
+  actions?: Array<{ at: number; action: string; expression?: string; facing?: 'left' | 'right'; to?: number; target?: string }>;
 }
 
-export type Layer = CaptionsLayer | WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
+/** A drawn thing that lives in the scene: people can pick it up, press it, read it, throw it. */
+export interface ObjectLayer extends Motion {
+  kind: 'object';
+  /** How actions and the camera refer to it. */
+  id?: string;
+  /** Any name from toon/library.ts. */
+  thing: string;
+  /** Its base middle, in frame px. */
+  x: number;
+  y: number;
+  /** Where it is, in words: floor | wall | air | front (the desk in front) | hand | hand of <id> | the id of the thing it stands on. */
+  place?: string;
+  /** Its own drawing (SVG inside a w x h box) for a thing the library has not got. */
+  markup?: string;
+  w?: number;
+  h?: number;
+  /** 1 = its natural size next to the people in the scene. */
+  size?: number;
+  /** Many of them: a wall of notes, a pile of boxes, a sky of balloons. */
+  many?: number;
+  colors?: string[];
+  /** What is written on it. */
+  says?: string;
+  /** Lit, open or switched on from the start. */
+  on?: boolean;
+  flip?: boolean;
+  rotate?: number;
+  /** Things it does by itself: on | off | open | close | slide | fly | fall | shake | bounce | spin | grow | shrink | vanish | appear | drive */
+  moves?: Array<{ at: number; do: string; x?: number; y?: number; seconds?: number }>;
+}
+
+/** One camera set-up inside a scene. */
+export interface Shot {
+  at: number;
+  /** wide | full | medium | close | extreme */
+  size?: string;
+  /** lead | other | both | the id of a character or object */
+  on?: string;
+  /** still | drift | push | pull | follow | handheld | shake | rise | sink | tilt | pan */
+  move?: string;
+  /** cut | glide | snap | whip: how the camera gets here from the shot before. */
+  enter?: string;
+}
+
+export type Layer = ObjectLayer | CaptionsLayer | WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
 
 export interface Background {
   /** media | gradient | solid | pattern | world | split | grid */
@@ -409,6 +481,8 @@ export interface Background {
   time?: string;
   /** Drawn places: which part the shot shows: wide | left | right | close | mirrored. */
   view?: string;
+  /** More drawn things that belong to the place: [name, x, base y, size]. */
+  decor?: Array<{ thing: string; x: number; y?: number; size?: number; colors?: string[]; says?: string; on?: boolean; flip?: boolean; depth?: number }>;
   /** Furniture in front of the characters: desk | table | counter, its top edge at front_y. */
   front?: string;
   front_y?: number;
@@ -449,6 +523,8 @@ export interface Scene {
   transition?: Transition;
   /** Whole-scene move: none | push | pull | drift | shake | tilt | spin-slow | bounce-beat */
   camera?: string;
+  /** Camera set-ups for a drawn scene, in order. Words stay on the glass, outside them. */
+  shots?: Shot[];
   /** Edit points (seconds into the scene): the frame punches in, then back out, like a jump cut. */
   cuts?: number[];
   /** Optional overlay tint over everything in this scene. */

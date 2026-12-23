@@ -22,6 +22,8 @@ import math
 import random
 from typing import Any
 
+from content_lab_factory.reels import staging
+
 # name: (bg, surface, ink, accent, accent2, pop)
 THEMES: dict[str, tuple[str, str, str, str, str, str]] = {
     "riso pink & teal": ("#f7efe5", "#f2c6d0", "#1f1d2b", "#ff4f7b", "#00a6a6", "#ffd23f"),
@@ -164,19 +166,6 @@ def best_on(backs: list[str], palette: list[str], prefer: str | None = None) -> 
 
 # ---- what is behind a layer ------------------------------------------------------------
 
-_PLACES = {
-    "kitchen",
-    "bedroom",
-    "office",
-    "cafe",
-    "stage",
-    "park",
-    "street",
-    "classroom",
-    "gym",
-    "beach",
-}
-_WALL_FIRST = {"kitchen", "office", "park"}
 _THIN = {
     "stars",
     "synthwave",
@@ -216,8 +205,6 @@ def backdrop(bg: dict[str, Any]) -> list[str] | None:
     if kind == "pattern":
         return cols[:2]
     world = bg.get("world")
-    if world in _PLACES:
-        return [cols[1] if world in _WALL_FIRST and len(cols) > 1 else cols[0]]
     if world in _THIN:
         return cols[:1]
     return cols[:4]
@@ -393,6 +380,57 @@ def _clear_figures(layers: list[dict[str, Any]], notes: list[str], index: int) -
             layers.insert(last, la)  # the figure moved up one when the words left
 
 
+def _staged(scene: dict[str, Any]) -> bool:
+    bg = scene.get("background") or {}
+    return (bg.get("kind") == "world" and bg.get("world") in staging.PLACES) or any(
+        la.get("kind") in ("character", "object", "animal") for la in scene["layers"]
+    )
+
+
+def _over_drawing(layers: list[dict[str, Any]], palette: list[str]) -> None:
+    """Words over a staged scene. The camera moves, so anything can be behind them: every
+    line carries its own edge or plate, thick enough to read over a face or a window."""
+
+    ink = min((c for c in palette if lum(c) is not None), key=lambda c: lum(c) or 0)
+    dark = ink if (lum(ink) or 0) < 0.12 else "#16121f"
+    for la in layers:
+        k = la.get("kind")
+        if k not in TEXTY or k in ("card", "note", "chat"):
+            continue
+        plate = la.get("plate", "none")
+        if k == "text" and plate in ("speech", "thought", "shout"):
+            continue
+        if k == "text" and plate in _SOLID_PLATES - _PARTIAL_PLATES:
+            pc = la["plate_color"] = la.get("plate_color") or "#ffffff"
+            if ratio(la.get("color"), pc) < 4.5:
+                la["color"] = dark if ratio(dark, pc) >= ratio("#ffffff", pc) else "#ffffff"
+            la.pop("stroke", None)
+            la.pop("stroke_width", None)
+            _fix_emphasis(la, [pc], [*palette, dark, "#ffffff"])
+            continue
+        if k == "text" and plate in ("glass", "highlight", "outline-box", "stamp-frame"):
+            la["plate"] = "none"
+        if k == "wordwall":
+            la["colors"] = [
+                c if (lum(c) or 0) > 0.35 else "#ffffff" for c in la.get("colors") or ["#ffffff"]
+            ]
+            la["shadow"] = dark
+            la.pop("outline_rows", None)
+            continue
+        if (lum(la.get("color")) or 0) < 0.35:
+            la["color"] = "#ffffff"
+        if k == "text":
+            la.pop("gradient", None)
+            la["stroke"] = dark
+            la["stroke_width"] = round(min(20.0, max(8.0, float(la.get("size", 80)) * 0.16)), 1)
+            la["shadow"] = "none"
+            la.pop("opacity", None)
+            if (lum(la.get("emphasis_color")) or 0) < 0.35:
+                la["emphasis_color"] = "#ffd84a"
+        else:
+            la["shadow"] = "outline"
+
+
 def _fix_text(la: dict[str, Any], backs: list[str] | None, palette: list[str]) -> None:
     ink, surface = palette[2], palette[1]
     k = la["kind"]
@@ -537,6 +575,9 @@ def harmonise(
                 for m in la.get("messages") or []:
                     if isinstance(m, dict):
                         _snap_all(m, palette)
+        if _staged(sc):
+            _over_drawing(sc["layers"], palette)
+            continue
         backs = backdrop(bg)
         declutter(sc["layers"], notes, i)
         for la in sc["layers"]:

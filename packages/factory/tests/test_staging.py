@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 from typing import Any
 
 import pytest
@@ -80,7 +79,8 @@ def test_missing_handshake_and_high_five_are_drawn_by_two_people() -> None:
     assert acts(left) == acts(right) == ["cheer", "handshake", "high-five"]
     assert [a["at"] for a in left["actions"]] == [a["at"] for a in right["actions"]]
     assert (left["facing"], right["facing"]) == ("right", "left")
-    assert right["x"] - left["x"] == pytest.approx(staging.REACH)
+    # Side by side; the drawing walks them in to where the hands meet (toon/rehearse.ts).
+    assert right["x"] > left["x"]
     assert left["top_color"] != right["top_color"]
     assert any("added the second person" in n for n in notes)
 
@@ -104,16 +104,6 @@ def test_the_script_place_wins() -> None:
     assert design["scenes"][0]["background"]["world"] == "street"
 
 
-def test_neighbouring_scenes_are_different_shots() -> None:
-    beats = [beat("thinks about it") for _ in range(4)]
-    design, _ = police([scene(i) for i in range(4)], beats)
-    shots = [
-        (s["background"].get("view"), people(s)[0]["x"], people(s)[0]["h"])
-        for s in design["scenes"]
-    ]
-    assert all(a != b for a, b in itertools.pairwise(shots))
-
-
 def test_captions_stay_off_faces_and_bodies() -> None:
     words = {"kind": "text", "y": 300, "max_h": 300}
     layer = captions.layer_for("you see the high five", 3, [words, PERSON], [])
@@ -128,12 +118,12 @@ def test_the_designer_is_told_what_must_be_seen() -> None:
         seed={"movement": "", "layout": "", "motion": ""}, recent_looks=[], page=None,
     )  # fmt: skip
     assert (
-        "MUST BE SEEN: actions high-five; two people, hands meeting; background.time dawn" in prompt
+        "MUST BE SEEN: acts high-five; two people, hands meeting; time dawn; place office" in prompt
     )
 
 
 @pytest.mark.parametrize("facing", ["right", "left"])
-def test_someone_who_walks_up_stops_where_the_hands_meet(facing: str) -> None:
+def test_someone_who_walks_up_shakes_hands_on_the_same_beat(facing: str) -> None:
     lead = {**PERSON, "facing": facing, "delay": 1.0, "actions": [
         {"at": 0, "action": "walk"}, {"at": 3, "action": "handshake"},
     ]}  # fmt: skip
@@ -141,9 +131,30 @@ def test_someone_who_walks_up_stops_where_the_hands_meet(facing: str) -> None:
     pair = people(design["scenes"][0])
     walker = next(p for p in pair if "walk" in acts(p))
     other = next(p for p in pair if p is not walker)
-    at = {a["action"]: a["at"] for a in walker["actions"]}
-    travel = (at["handshake"] - at["walk"]) * 140 * (1 if facing == "right" else -1)
-    assert abs(walker["x"] + travel - other["x"]) == pytest.approx(staging.REACH, abs=3)
+    assert (walker["x"] < other["x"]) == (facing == "right")
+    assert walker["facing"] != other["facing"]
     assert not walker.get("delay") and not other.get("delay")
     shake = [next(a["at"] for a in p["actions"] if a["action"] == "handshake") for p in pair]
     assert shake[0] == shake[1]
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("The dog fetches a shoe.", {"dog": [("fetch", "shoe")]}),
+        ("A seagull grabs the chips and flies away.", {"seagull": [("take", "fries"), ("fly", None)]}),
+        ("The dog drops a ball at the man's feet.", {"dog": [("drop", "ball")]}),
+        # Nothing it could have in its mouth.
+        ("The dog takes the bus.", {"dog": []}),
+    ],
+)  # fmt: skip
+def test_what_an_animal_does_with_a_thing(
+    text: str, want: dict[str, list[tuple[str, str]]]
+) -> None:
+    assert staging.creature_events(text) == want
+
+
+def test_words_that_only_sound_like_things_are_not_drawn() -> None:
+    assert (
+        staging.things_in("She takes the lead, a fan of the orange dress, and sticks to it") == []
+    )

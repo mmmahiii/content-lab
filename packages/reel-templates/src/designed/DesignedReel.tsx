@@ -4,6 +4,7 @@ import { AnimalView } from './Animals';
 import { WordWallView } from './WordWall';
 import { CharacterView } from './Character';
 import { CaptionsView } from './Captions';
+import { inPlace, isStaged, StageView } from './toon/Stage';
 /** The designed reel composition: renders an art director's scene document frame by frame. */
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, Sequence, useCurrentFrame, type CalculateMetadataFunction } from 'remotion';
@@ -43,13 +44,20 @@ function fontsOf(props: DesignedReelProps): string[] {
   return [...ids, 'kalam', 'caveat', 'vt323', 'special-elite', 'space-mono', 'space-mono-bold', 'permanent-marker', 'dm-sans', 'manrope', 'space-grotesk', 'archivo-black', 'playfair-italic', 'playfair', 'inter'];
 }
 
-function useAssets(props: DesignedReelProps) {
+/** Words are measured to fit, so nothing is laid out before their fonts are here: the first frame
+ * of every tab, the reel's opening one among them, used to wrap its title for another font. */
+function useAssets(props: DesignedReelProps): boolean {
+  const [ready, setReady] = useState(false);
   const [handle] = useState(() => delayRender('Loading reel fonts and paper grain'));
   useEffect(() => {
     const fog = props.scenes.flatMap((s) => (s.atmosphere ?? []).filter((a) => a.kind === 'fog').map((a) => fogBank(a.color)));
     const grain = [...(['grain', 'dust'].includes(props.direction.texture ?? '') ? FILM_GRAIN : []), ...(props.direction.texture === 'crt' ? [CRT_EDGES] : []), ...grainOf(props.direction.style ?? {}), ...fog];
-    Promise.all([loadFonts(props.assetBase, fontsOf(props)), drawGrain(grain)]).then(() => continueRender(handle));
+    Promise.all([loadFonts(props.assetBase, fontsOf(props)), drawGrain(grain)]).then(() => setReady(true));
   }, [handle, props]);
+  useEffect(() => {
+    if (ready) continueRender(handle);
+  }, [handle, ready]);
+  return ready;
 }
 
 export function sceneStarts(scenes: Scene[], fps: number): number[] {
@@ -200,7 +208,7 @@ const FIGURES = new Set<string>(['character', 'animal']);
 const ART = new Set<string>(['character', 'animal', 'svg', 'sticker', 'shape']);
 
 function luminance(hex: string | undefined): number | null {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})/i.exec(hex ?? '');
+  const m = /^#([0-9a-f]{6}|[0-9a-f]{3})/i.exec(hex ?? '');
   if (!m) return null;
   const h = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
   const ch = [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -322,7 +330,47 @@ const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: num
   }
 };
 
-const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProps }> = ({ scene, index, props }) => {
+/** A scene that happens somewhere: the place, people and things go through the stage and its
+ * camera, and everything written stays on the glass in front, so no zoom can cut a word off. */
+const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProps }> = ({ scene, index, props }) => {
+  const frame = useCurrentFrame();
+  const t = frame / props.fps;
+  const seconds = scene.seconds;
+  const style = props.direction.style ?? {};
+  const styleId = `art${index}`;
+  const drawnAt = artTime(t, style);
+  const trans = index > 0 ? transitionStyle(scene.transition, t / TRANSITION_S, index) : null;
+  const seed = `s${index}`;
+  const glass = scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !inPlace(l));
+  return (
+    <StyleContext.Provider value={style}>
+      <AbsoluteFill style={{ overflow: 'hidden', ...trans }}>
+        <StyleDefs id={styleId} style={style} />
+        <StageView
+          scene={scene}
+          index={index}
+          t={drawnAt}
+          palette={props.direction.palette}
+          styleId={styleId}
+          backdrop={<BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={drawnAt} seconds={seconds} seed={seed} palette={props.direction.palette} />}
+          weather={(scene.atmosphere ?? []).map((a, i) => (
+            <AtmosphereView key={`a${i}`} kind={a.kind} t={t} seed={`${seed}${i}`} intensity={a.intensity ?? 0.6} color={a.color} sceneSeconds={seconds} />
+          ))}
+          other={(layer, i) => <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />}
+        />
+        {glass.map(([layer, i]) => (
+          <LayerView key={`g${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+        ))}
+        {scene.transition === 'flash' && index > 0 && t < 0.2 ? <AbsoluteFill style={{ background: '#fff', opacity: 1 - t / 0.2 }} /> : null}
+        {scene.transition === 'dip-black' && index > 0 && t < TRANSITION_S ? <AbsoluteFill style={{ background: '#000', opacity: 1 - clamp01(t / TRANSITION_S) }} /> : null}
+      </AbsoluteFill>
+    </StyleContext.Provider>
+  );
+};
+
+const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProps }> = (all) => (isStaged(all.scene) ? <StagedScene {...all} /> : <FlatScene {...all} />);
+
+const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProps }> = ({ scene, index, props }) => {
   const frame = useCurrentFrame();
   const t = frame / props.fps;
   const seconds = scene.seconds;
@@ -424,7 +472,7 @@ const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
 };
 
 export const DesignedReel: React.FC<DesignedReelProps> = (props) => {
-  useAssets(props);
+  const ready = useAssets(props);
   const frame = useCurrentFrame();
   const { subjectLabel, subjectSticker } = props.direction;
   const starts = sceneStarts(props.scenes, props.fps);
@@ -433,6 +481,7 @@ export const DesignedReel: React.FC<DesignedReelProps> = (props) => {
   starts.forEach((s, i) => {
     if (frame >= s) current = i;
   });
+  if (!ready) return null;
   return (
     <AbsoluteFill style={{ background: props.direction.palette[0] ?? '#000' }}>
       {props.scenes.map((scene, i) => {

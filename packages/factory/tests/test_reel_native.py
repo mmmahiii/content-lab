@@ -29,8 +29,8 @@ def test_captions_avoid_the_words_already_on_screen() -> None:
     assert clear == 1220
     busy, _ = captions.spot([{"kind": "text", "y": 1180, "max_h": 260}])
     assert busy != 1220
-    layer = captions.layer_for("hi there", 1.0, [], ["#111111", "#222222", "#eeeeee", "#ff7a3d"])
-    assert layer and layer["kind"] == "captions" and layer["accent"] == "#ff7a3d"
+    layer = captions.layer_for("hi there", 1.0, [], ["#111111", "#222222", "#eeeeee", "#ffc93c"])
+    assert layer and layer["kind"] == "captions" and layer["accent"] == "#ffc93c"
 
 
 def _scene(seconds: float, layers: list[dict] | None = None) -> dict:
@@ -123,7 +123,7 @@ def test_spoken_words_show_even_without_a_voice() -> None:
         beats=[SimpleNamespace(say=""), SimpleNamespace(say="drain them, then shake hard.")]
     )
     props = {
-        "direction": {"palette": ["#111111", "#222222", "#eeeeee", "#ff7a3d"]},
+        "direction": {"palette": ["#111111", "#222222", "#eeeeee", "#ffc93c"]},
         "scenes": [{"seconds": 1.5, "layers": []}, {"seconds": 2.5, "layers": []}],
     }
     ReelLine._spoken_captions(line, props, "r1", plan)

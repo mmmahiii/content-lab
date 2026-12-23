@@ -3,8 +3,9 @@
 Sounds are bank assets like pictures (kind ``sound``), tagged ``sound:<word>`` so the
 resolver finds them, reused across reels, and made only when the bank lacks them:
 
-* a starter pack of 42 effects (whooshes, pops, typing, message pings, clinks, a timer
-  ding...) from SFX Kit by Wyzowl, CC0, shipped with the app and added to the bank once;
+* a starter pack of 76 effects (whooshes, pops, typing, message pings, clinks, doors,
+  thuds, coins, a timer ding...) from SFX Kit by Wyzowl, CC0, shipped with the app and
+  added to the bank once;
 * real-world sounds (sizzle, chop, pour, simmer, crunch, rain...) generated for free by
   :mod:`content_lab_factory.render.foley` the first time a scene needs them. A few
   variants of each are made over the first reels, so reels don't all sound the same;
@@ -29,7 +30,7 @@ from content_lab_factory.db import Database
 from content_lab_factory.render import foley
 
 PACK_DIR = Path(__file__).parent / "sfx_kit"
-PACK_SETTING = "sound_pack:sfx_kit_v1"
+PACK_SETTING = "sound_pack:sfx_kit_v1"  # how many of the pack the bank already has
 # Generated variants made per sound word before the bank's ones are simply reused.
 VARIANTS = 3
 
@@ -242,13 +243,21 @@ def pack_sounds() -> list[dict[str, Any]]:
 
 
 def ensure_pack(bank: AssetBank, db: Database) -> int:
-    """Once: put the shipped CC0 effects into the bank. Returns how many were added."""
+    """Put the shipped CC0 effects into the bank, each of them once (an update that ships more
+    adds only the new ones). Returns how many were added."""
 
-    if db.get_setting(PACK_SETTING) or not (PACK_DIR / "sounds.json").exists():
+    if not (PACK_DIR / "sounds.json").exists():
         return 0
     meta = json.loads((PACK_DIR / "sounds.json").read_text(encoding="utf-8"))
+    before = int(db.get_setting(PACK_SETTING) or 0)
+    if before >= len(meta["sounds"]):
+        return 0
+    rows = db.all("SELECT provenance FROM assets WHERE provenance LIKE '%sfx-kit%'")
+    have = {(row["provenance"] or {}).get("id") for row in rows}
     added = 0
     for s in meta["sounds"]:
+        if s["id"] in have:
+            continue
         path = PACK_DIR / f"{s['id']}.ogg"
         if not path.exists():
             continue
@@ -269,7 +278,7 @@ def ensure_pack(bank: AssetBank, db: Database) -> int:
             },
         )
         added += 1
-    db.set_setting(PACK_SETTING, added)
+    db.set_setting(PACK_SETTING, len(meta["sounds"]))
     return added
 
 
@@ -298,8 +307,39 @@ def _pack_words(s: dict[str, Any]) -> set[str]:
         ("timer", "timer ding"),
         ("stopwatch", "stopwatch"),
         ("ding", "ding"),
-        ("impact-light", "set down"),
-        ("impact-medium", "set down"),
+        ("impact-light-firm", "set down"),
+        ("impact-medium-firm", "set down"),
+        ("impact-light-soft", "land"),
+        ("impact-medium-soft", "thud"),
+        ("impact-heavy", "crash"),
+        ("wood-slide", "slide"),
+        ("card-slide", "slide"),
+        ("fabric", "rustle"),
+        ("fabric-slide", "flap"),
+        ("latch-light", "door"),
+        ("latch-heavy", "door shut"),
+        ("switch", "switch"),
+        ("shutter", "camera"),
+        ("box-open", "box open"),
+        ("doorbell", "doorbell"),
+        ("shop-bell", "shop bell"),
+        ("book-close", "book shut"),
+        ("props-zip", "zip up"),
+        ("coin-drop", "coin"),
+        ("coins-pour", "coins"),
+        ("register", "till"),
+        ("tap-soft", "tap"),
+        ("plastic-touch", "press"),
+        ("chalk", "chalk"),
+        ("marker", "marker"),
+        ("eraser", "rub out"),
+        ("alarm", "alarm"),
+        ("phone-ring", "phone ring"),
+        ("applause", "applause"),
+        ("popper", "party popper"),
+        ("thunder", "thunder"),
+        ("poof", "poof"),
+        ("whoosh-slow-medium", "pass"),
         ("writing", "writing"),
     ):
         if key in sid:

@@ -20,26 +20,27 @@ def test_subject_required():
         ReelPlan.model_validate(data)
 
 
-@pytest.mark.parametrize(
-    ("kind", "subject", "sticker"),
-    [
-        ("animation", "crispy roast potatoes", "potato"),
-        ("text", "rent increases", None),
-    ],
-)
-def test_missing_opening_gets_visible_subject(kind, subject, sticker):
+def _opening(kind: str, subject: str) -> dict:
     scenes = [{"beat": 0, "seconds": 3, "lines": ["try this instead"], "media": 0}]
-    target = dict(subject=subject, subject_visuals=[subject])
-    raw = design.procedural_design(
-        scenes, kind=kind, seed=design.creative_seed("r"), reel_id="r", **target
-    )
-    assert raw["direction"]["subjectLabel"] == subject
+    target = {"subject": subject, "subject_visuals": [subject]}
     repaired, _ = design.police_design(
         {"scenes": [{"layers": []}]}, scenes, media_count=0, kind=kind, **target
     )
-    opening = design.to_props(repaired, media=[])["direction"]
-    assert opening["subjectLabel"] == subject
-    assert opening.get("subjectSticker") == sticker
+    return design.to_props(repaired, media=[])
+
+
+def test_missing_opening_gets_visible_subject():
+    opening = _opening("text", "rent increases")["direction"]
+    assert opening["subjectLabel"] == "rent increases"
+
+
+@pytest.mark.parametrize(
+    ("subject", "drawn"),
+    [("crispy roast potatoes", "potato"), ("a goose with a grudge", "goose")],
+)
+def test_an_animation_opens_on_a_drawing_of_its_subject(subject, drawn):
+    shown = _opening("animation", subject)["scenes"][0]["layers"]
+    assert drawn in [la.get("thing") or la.get("species") for la in shown]
 
 
 def test_still_picture_shows_subject_on_first_frame(tmp_path):
