@@ -19,7 +19,7 @@ export interface FeedView {
   spent_today_gbp: number;
   daily_limit_gbp: number;
   watched_total: number;
-  lessons: { lesson: string; example: string; seen_in: number }[];
+  lessons: { lesson: string; example: string; seen_in: number; platforms?: string[] }[];
   lessons_from: number;
   recent: {
     id: string;
@@ -30,6 +30,13 @@ export interface FeedView {
     lesson: string | null;
   }[];
 }
+
+const PLATFORMS: Record<string, string> = {
+  youtube: 'YouTube',
+  instagram: 'Instagram',
+  tiktok: 'TikTok',
+};
+const platformName = (id: string) => PLATFORMS[id] ?? 'an unknown app';
 
 /** The app scrolling by itself: what it just watched and what that taught the script writer. */
 export function ScrollCard() {
@@ -123,7 +130,10 @@ export function ScrollCard() {
               <li key={l.lesson}>
                 {l.lesson}{' '}
                 <span className="text-xs text-fg-subtle">
-                  Seen in {l.seen_in} videos. {l.example}
+                  Seen in {l.seen_in} videos
+                  {l.platforms?.length
+                    ? ` on ${l.platforms.map(platformName).join(', ')}`
+                    : ''}. {l.example}
                 </span>
               </li>
             ))}

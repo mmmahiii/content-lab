@@ -173,6 +173,9 @@ def test_lessons_need_several_videos_and_reach_every_script(factory, live, monke
     assert [(x["lesson"], x["seen_in"]) for x in feed.lessons(factory)] == [
         ("start mid-trouble", 3)
     ]
+    assert feed.lessons(factory)[0]["platforms"] == ["youtube"]
+    fixed = factory.eyes.fix(factory.eyes.list()[0]["id"], {"likes": "5"})["reading"]
+    assert fixed["lesson"] and fixed["platform"] == "youtube" and fixed["likes"] == "5"
     others = factory.line._feed_openings(None, "REEL_9999")
     assert len(others) == 2 and others[0]["why"] == "open after the thing has gone wrong"
     assert not others[0]["hook"]  # no words to copy

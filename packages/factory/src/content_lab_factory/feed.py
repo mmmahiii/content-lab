@@ -4,7 +4,8 @@ A few times a day the factory picks random everyday topics, asks YouTube's offic
 the most watched recent short videos on them, and keeps the ones that spread: more views than
 their channel has followers. Nobody chose those channels or topics. Gemini then watches each
 one from start to end (Google's own YouTube link support; nothing is downloaded) and writes
-down how it opens, how it develops and one lesson any other video could borrow.
+down how it opens, how it develops and one lesson any other video could borrow. All finders
+share one set of lessons, and each lesson remembers which platforms it was seen on.
 
 YouTube's rules shape the storage: we never calculate our own scores from its numbers, only
 compare them as they are; and links and numbers are forgotten after 30 days. Our own notes stay.
@@ -378,6 +379,7 @@ def _watch(f: Factory, watcher: Watcher, video: dict[str, Any]) -> bool:
         )
     reading = {
         "is_reel": True,
+        "platform": "youtube",
         "page_handle": video["handle"],
         "niche": seen.topic.lower().strip(),
         "hook_text": seen.hook_text or seen.first_line,
@@ -462,6 +464,10 @@ def refresh_lessons(f: Factory) -> list[dict[str, Any]]:
                     "lesson": item.lesson.strip(),
                     "example": item.example.strip(),
                     "seen_in": len(proof),
+                    # Where it was seen. A habit of one platform isn't proven on another.
+                    "platforms": sorted(
+                        {notes[n - 1]["reading"].get("platform") or "unknown" for n in proof}
+                    ),
                 }
             )
     if kept:

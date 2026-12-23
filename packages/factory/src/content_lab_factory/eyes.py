@@ -331,6 +331,7 @@ class EyesStore:
             if key in allowed and value is not None:
                 reading[key] = str(value).strip()
         clean = ReelReading.model_validate({"is_reel": True, **reading}).model_dump()
+        clean = {**reading, **clean}  # keep what other finders add: the lesson, the platform
         self._set(sighting_id, reading=clean, status="read", error=None)
         return self.require(sighting_id)
 
@@ -427,8 +428,9 @@ class EyesStore:
         if row["source"] == "watchlist":
             data["is_reel"] = True
             data.update({k: (row["reading"] or {}).get(k, "") for k in WATCHED_FACTS})
+            data["platform"] = "instagram"
             if WATCHED_NOTES["cover"] in (row.get("note") or "") and data["first_frame"]:
-                data["first_frame"] = "Cover picture: " + data["first_frame"]
+                data["first_frame"] = ("Cover picture: " + data["first_frame"])[:200]
         known = {t["id"] for t in self.templates.list(status="active")}
         if data.get("closest_template") not in known:
             data["closest_template"] = ""

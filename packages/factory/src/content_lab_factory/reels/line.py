@@ -931,7 +931,8 @@ class ReelLine:
             feed_hooks=self._feed_hooks(template, reel_id) if template else [],
             feed_openings=self._feed_openings(template, reel_id),
             feed_lessons=[
-                x["lesson"] for x in (self.db.get_setting("feed_lessons") or {}).get("lessons", [])
+                f"{x['lesson']} (seen on: {', '.join(x.get('platforms') or ['unknown'])})"
+                for x in (self.db.get_setting("feed_lessons") or {}).get("lessons", [])
             ],
             brief=dict(self.db.get_setting(f"reel_brief:{reel_id}") or {}),
             seed=reel_id,

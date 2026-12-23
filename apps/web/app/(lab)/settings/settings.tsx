@@ -61,7 +61,7 @@ const HELP: Record<KeyName, { what: string; where: string; url: string; steps: s
       'Make a free Pixabay account (Join, top right), then open this page again: your key is shown under “Parameters” next to “key”. Copy it and paste it here.',
   },
   youtube: {
-    what: 'Lets the app scroll by itself: it searches random topics on YouTube for short videos strangers are watching now, and learns from them. The search is free.',
+    what: 'Lets the app scroll by itself: it searches random topics on YouTube for short videos strangers are watching now, and learns from them. Searching is free. Watching uses Gemini, at most 3p a day.',
     where: 'Google Cloud',
     url: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
     steps:
@@ -139,7 +139,8 @@ const PURPOSE: Record<KeyName, string> = {
   anthropic: 'Writes the hooks, captions and reel plans, reads screenshots and talks for the NPCs.',
   openai: 'Can do the writing instead of Claude, at the same price. Optional.',
   gemini: 'Makes the pictures and scenes. Without it, grey stand-ins are used.',
-  youtube: 'Lets the app scroll by itself and learn from what is spreading. Costs nothing.',
+  youtube:
+    'Lets the app scroll by itself and learn from what is spreading. Searching is free, watching costs up to 3p a day.',
   pixabay: 'Free real stock video, so real-life reels use moving footage. Costs nothing.',
   pexels: 'Free stock video too, but Pexels has paused new keys. Use Pixabay instead.',
 };

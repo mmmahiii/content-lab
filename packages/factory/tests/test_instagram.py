@@ -210,6 +210,17 @@ def test_no_picture_teaches_nothing_and_is_tried_again(api, factory, monkeypatch
     assert instagram.check_due(factory, now=datetime.now(UTC) + timedelta(days=1)) == {"cooking"}
 
 
+def test_a_long_cover_note_can_still_be_corrected(api, factory, monkeypatch):
+    connect(api)
+    add(api)
+    monkeypatch.setattr(instagram, "discover", lambda *_: media())
+    long = read_picture().model_copy(update={"first_frame": "x" * 200})
+    factory.writer.structured.side_effect = lambda **_: long
+    api.post(ROOT + "/check")
+    sid = factory.eyes.list()[0]["id"]
+    assert factory.eyes.fix(sid, {"likes": "9"})["reading"]["likes"] == "9"
+
+
 def test_reads_are_capped_per_page_and_day(api, factory, monkeypatch):
     connect(api)
     items = [
