@@ -499,19 +499,21 @@ export function BatchBuilder() {
                   </Chip>
                 ))}
               </div>
-              <div className="mt-4 flex items-start justify-between gap-3 rounded-xl border border-dashed border-line p-3 opacity-60">
-                <div>
-                  <div className="text-sm font-semibold">Routine posts that plan themselves</div>
-                  <p className="mt-0.5 text-xs text-fg-muted">
-                    Later, the page will pick its own topics day after day, with ongoing storylines,
-                    recurring characters and callbacks to older reels.{' '}
-                    <Link href="/plan" className="underline">
-                      See the plan
-                    </Link>
-                  </p>
-                </div>
-                <Pill tone={STATUS_BADGE['not built'].tone}>{STATUS_BADGE['not built'].label}</Pill>
-              </div>
+              <Link
+                href={pageId ? `/routine?page=${pageId}` : '/routine'}
+                className="mt-4 flex items-start justify-between gap-3 rounded-xl border border-line p-3 hover:border-line-strong"
+              >
+                <span>
+                  <span className="block text-sm font-semibold">
+                    Or let the page plan its own week
+                  </span>
+                  <span className="mt-0.5 block text-xs text-fg-muted">
+                    Routine posts and storylines it keeps coming back to. You see and change
+                    everything first.
+                  </span>
+                </span>
+                <Pill tone={STATUS_BADGE.experimental.tone}>{STATUS_BADGE.experimental.label}</Pill>
+              </Link>
             </Step>
 
             <Step
@@ -751,7 +753,9 @@ export function BatchBuilder() {
                 size="lg"
                 className="w-full"
                 onClick={make}
-                disabled={busy || choosing || !pageId || !topic.trim() || !kindsData.data || spend?.paused}
+                disabled={
+                  busy || choosing || !pageId || !topic.trim() || !kindsData.data || spend?.paused
+                }
               >
                 {busy ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
