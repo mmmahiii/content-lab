@@ -1502,9 +1502,11 @@ def sighting_file(sighting_id: str) -> FileResponse:
 def _include_studio() -> None:
     """NPCs, the batch builder and the Ears (packages/factory studio/)."""
 
+    from content_lab_factory import scroll
     from content_lab_factory.studio.routes import router
 
     app.include_router(router)
+    app.include_router(scroll.router)
 
 
 _include_studio()

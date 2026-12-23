@@ -16,6 +16,7 @@ import {
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { Recording } from './recording';
 import { PatternLibrary } from '@/components/lab/patterns';
 import { LearnReportCard } from '@/components/npc/learn-report';
 import { NpcAvatar } from '@/components/npc/avatar';
@@ -69,6 +70,7 @@ export function LearnView() {
       {data.error && !d ? <Notice tone="danger">{data.error}</Notice> : null}
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-5">
+          <Recording onLearned={data.reload} />
           <DropBox
             npcs={d?.npcs ?? []}
             onLearned={(out) => {
