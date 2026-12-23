@@ -212,6 +212,8 @@ _NOT_FOR_OPEN_CANVAS = frozenset(
 )
 # A place this many of the page's last ten reels share has worn out.
 WORN_OUT = 4
+# Earlier stories an open canvas is told about (the newest, batch included).
+ALREADY_TOLD = 12
 
 
 def _page_dna(template: TemplateSpec, ctx: PlanContext) -> dict[str, Any]:
@@ -245,6 +247,31 @@ def _places(template: TemplateSpec, ctx: PlanContext) -> list[str]:
     ]
 
 
+def _already_made(template: TemplateSpec, ctx: PlanContext) -> list[str]:
+    """What this batch and page have done, so the next reel is something else. Every earlier
+    reel is still compared in code (see variety.duplicate). An open canvas gets one line for
+    each of the latest: nine whole stories about a founder at 2am read like a style to match."""
+
+    from .variety import describe
+
+    if not ctx.previous:
+        return []
+    if not template.freeform:
+        return [
+            "Earlier batch and page ideas. Keep recurring themes and page identity. "
+            "Invent a new angle, form, look, opening moment and running time within the brief. "
+            "Do not just reword. " + dumps([describe(p) for p in ctx.previous.values()])
+        ]
+    told = [idea for p in ctx.previous.values() if (idea := describe(p)["angle"])]
+    if not told:
+        return []
+    return [
+        "Already told, newest first. These are used up, not examples: tell a different story, with"
+        " a different thing going on and a different way of telling it.\n- "
+        + "\n- ".join(told[:ALREADY_TOLD])
+    ]
+
+
 def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
     cast = {
         role: {
@@ -275,8 +302,6 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
     elif template.cards is not None and template.summary:
         # A builder template's saved writing direction, for every reel made from it.
         format_notes["owner_direction"] = template.summary
-    from .variety import describe
-
     parts = [
         writing.writing_notes(template, ctx),
         writing.FREE_STORY if template.freeform else writing.STORY,
@@ -285,10 +310,7 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         f"Page DNA:\n{dumps(_page_dna(template, ctx))}" if ctx.page else "Page: none yet",
         f"Recurring cast by role:\n{dumps(cast)}" if cast else "Cast: describe roles generically",
         *_places(template, ctx),
-        *(["Earlier batch and page ideas. Keep recurring themes and page identity. "
-           "Invent a new angle, form, look, opening moment and running time within the brief. "
-           "Do not just reword. " + dumps([describe(p) for p in ctx.previous.values()])]
-          if ctx.previous else []),
+        *_already_made(template, ctx),
         "Recent hooks on this page (do not repeat or paraphrase): "
         + (" | ".join(ctx.recent_hooks[:30]) or "none"),
         ctx.ideas(),

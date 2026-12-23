@@ -37,6 +37,16 @@ def test_a_drawn_reel_is_not_sent_back_to_the_same_room():
     assert "Worn out" not in _open_canvas(page=PAGE, previous=days)
 
 
+def test_earlier_stories_are_listed_as_used_up_not_retold():
+    old = {
+        f"R{i}": {"concept": f"idea {i}", "story": f"a founder sits up late, part {i}"}
+        for i in range(40)
+    }
+    prompt = _open_canvas(page=PAGE, previous=old)
+    assert "idea 0" in prompt and "idea 11" in prompt and "idea 12" not in prompt
+    assert "sits up late" not in prompt and "Keep recurring themes" not in prompt
+
+
 def test_an_open_canvas_gets_the_page_but_no_ready_made_reel():
     prompt = _open_canvas(page=PAGE)
     assert "founders" in prompt and "short lines" in prompt
