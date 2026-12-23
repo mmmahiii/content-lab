@@ -286,10 +286,7 @@ Sound like a person talking to the viewer: everyday words, lowercase, contractio
 Character voices are welcome (deadpan, hyped, a talking plant). Every line is one you'd
 actually say out loud, and one that only fits this reel.
 
-The level to aim for (not formats to copy): a houseplant giving its owner a deadpan
-performance review; "first sale!" then the customer is mum, "still counts"; every way
-people fake being busy, ranked, worst last; a 2-second trick, then the before and after.
-Tools to mix: result first; an open loop; escalation; a ranking; this-or-that; a quiz; myth
+Reels people loved (from the page's learning) come with the brief as ideas. Tools to mix: result first; an open loop; escalation; a ranking; this-or-that; a quiz; myth
 vs truth; before/after; POV; a two-person skit; a process cut to its sounds; a fact that
 sounds fake.
 
