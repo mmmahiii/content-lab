@@ -219,6 +219,23 @@ class SpendGuard:
     def month(self, at: datetime | None = None) -> str:
         return (at or datetime.now(UTC)).astimezone(self.tz).strftime("%Y-%m")
 
+    # Everything the app studies by itself (random videos, watched pages) shares this much a
+    # day. Mahi approved it on 2026-12-23. Screenshots pasted by hand don't count.
+    LEARNING_DAILY_GBP = 0.03
+
+    def learning_today(self) -> float:
+        day = datetime.now(self.tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        return float(
+            self.db.scalar(
+                "SELECT COALESCE(SUM(cost_gbp), 0) FROM spend WHERE status != 'blocked'"
+                " AND (subject LIKE 'FEED%' OR subject LIKE 'IG%') AND at >= ?",
+                (day.astimezone(UTC).isoformat(timespec="seconds"),),
+            )
+        )
+
+    def learning_left(self) -> float:
+        return self.LEARNING_DAILY_GBP - self.learning_today()
+
     def to_gbp(self, usd: float) -> float:
         return usd * self.usd_to_gbp
 

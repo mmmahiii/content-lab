@@ -929,21 +929,29 @@ class ReelLine:
             ],
             bank_hooks=[h for h in bank_hooks if h],
             feed_hooks=self._feed_hooks(template, reel_id) if template else [],
-            feed_openings=self._feed_openings(template, reel_id) if template else [],
+            feed_openings=self._feed_openings(template, reel_id),
+            feed_lessons=[
+                x["lesson"] for x in (self.db.get_setting("feed_lessons") or {}).get("lessons", [])
+            ],
             brief=dict(self.db.get_setting(f"reel_brief:{reel_id}") or {}),
             seed=reel_id,
             previous=history(self.db, own, reel_id),
         )
 
-    def _feed_openings(self, template: TemplateSpec, reel_id: str) -> list[dict[str, str]]:
+    def _feed_openings(self, template: TemplateSpec | None, reel_id: str) -> list[dict[str, str]]:
         if self.eyes is None or not hasattr(self.eyes, "openings_for"):
             return []
+        borrow = getattr(self.eyes, "borrowed", None)
+        others = borrow(reel_id, niche=template.niche if template else "") if borrow else []
+        if template is None:
+            return others
         try:
             reel = self.get(reel_id) or {}
             kin = set(self.mix_templates(reel.get("page_id"))) if template.niche else None
-            return self.eyes.openings_for(
+            ours = self.eyes.openings_for(
                 reel.get("template_id") or "", niche=template.niche, kin=kin
             )
+            return [*ours[: 5 - len(others)], *others]
         except Exception:  # noqa: BLE001 - the eyes only advise; never stop a reel
             return []
 

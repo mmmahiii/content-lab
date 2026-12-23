@@ -218,7 +218,8 @@ def _learn(f: Factory, page: dict[str, Any], items: list[dict[str, Any]]) -> boo
     limit = min(READS_PER_PAGE, _reads_left(f.db))
     tried, added = 0, False
     for r in rows:
-        if tried >= limit or f.spend.paused or not f.writer.enabled:
+        broke = f.spend.learning_left() < 0.001
+        if tried >= limit or broke or f.spend.paused or not f.writer.enabled:
             break
         with tempfile.TemporaryDirectory() as tmp:
             try:

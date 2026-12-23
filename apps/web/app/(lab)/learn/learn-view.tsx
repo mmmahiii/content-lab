@@ -39,6 +39,8 @@ import {
   type UploadedShot,
 } from '@/lib/studio';
 
+import { ScrollCard } from './scroll-card';
+
 const MODE_ICON: Record<string, typeof Target> = {
   exploit: Target,
   explore: Compass,
@@ -69,6 +71,7 @@ export function LearnView() {
       {data.error && !d ? <Notice tone="danger">{data.error}</Notice> : null}
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-5">
+          <ScrollCard />
           <DropBox
             npcs={d?.npcs ?? []}
             onLearned={(out) => {
@@ -169,7 +172,7 @@ export function LearnView() {
           {d ? (
             <Card>
               <CardTitle
-                hint={`${d.hooks.pasted} pasted · ${d.hooks.screenshots} screenshots · ${d.hooks.watchlist ?? 0} watchlist`}
+                hint={`${d.hooks.pasted} pasted · ${d.hooks.screenshots} screenshots · ${d.hooks.watchlist ?? 0} watchlist · ${d.hooks.feed ?? 0} scrolled`}
               >
                 The hook pile
               </CardTitle>

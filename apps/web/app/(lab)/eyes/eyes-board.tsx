@@ -497,8 +497,20 @@ function Sightings({ sightings, onChange }: { sightings: Sighting[]; onChange: (
           ].filter(Boolean);
           return (
             <Card key={s.id} className="flex gap-4 p-4">
-              {s.source === 'watchlist' && !s.file ? (
-                <span className="text-xs text-fg-subtle">Watchlist</span>
+              {!s.file ? (
+                <span className="w-[90px] shrink-0 text-xs text-fg-subtle">
+                  {s.source === 'feed' ? 'Found by scrolling' : 'Watchlist'}
+                  {s.link ? (
+                    <a
+                      href={s.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1 block underline"
+                    >
+                      Watch on YouTube
+                    </a>
+                  ) : null}
+                </span>
               ) : (
                 <a
                   href={`${FACTORY_BASE}/eyes/sightings/${s.id}/file`}
@@ -553,7 +565,7 @@ function Sightings({ sightings, onChange }: { sightings: Sighting[]; onChange: (
                       Fix
                     </Button>
                   ) : null}
-                  {s.status !== 'reading' && (s.source !== 'watchlist' || s.file) ? (
+                  {s.status !== 'reading' && s.file ? (
                     <Button
                       size="sm"
                       variant="ghost"

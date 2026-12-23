@@ -587,6 +587,7 @@ export interface ReelResult {
   follows: number | null;
   avg_watch_seconds: number | null;
   retention_pct: number | null;
+  skip_pct: number | null;
   hours_after_post: number | null;
   note: string | null;
   entered_at: string;

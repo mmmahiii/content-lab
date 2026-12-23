@@ -616,6 +616,31 @@ class EyesStore:
             ]
         return [*mine, *rest]
 
+    def borrowed(self, seed: str, *, niche: str = "", limit: int = 2) -> list[dict[str, str]]:
+        """Openings from completely different subjects, a different few for every reel. Only
+        the picture and the move are passed on, so there are no words to copy."""
+
+        try:
+            rows = [
+                r
+                for r in self.list(limit=400)
+                if r["status"] == "read"
+                and r["reading"].get("lesson")
+                and r["reading"].get("first_frame")
+                and not (niche and niche in (r["reading"].get("niche") or "").lower())
+            ][:60]
+            return [
+                {
+                    "hook": "",
+                    "first_frame": r["reading"]["first_frame"],
+                    "why": r["reading"]["lesson"],
+                    "from": "a video on another subject: borrow the move, never the subject",
+                }
+                for r in random.Random(seed).sample(rows, min(limit, len(rows)))
+            ]
+        except Exception:  # noqa: BLE001 - the eyes only advise
+            return []
+
     def openings_for(
         self, template_id: str, limit: int = 5, *, niche: str = "", kin: set[str] | None = None
     ) -> list[dict[str, str]]:

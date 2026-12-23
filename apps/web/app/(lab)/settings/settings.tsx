@@ -9,10 +9,11 @@ import { useToast } from '@/components/ui/toast';
 import { sendJson, useFactory, type Capability } from '@/lib/factory';
 
 import { InstagramWatchlist } from './instagram-watchlist';
+import { OwnPages } from './own-pages';
 import { KeyRow, Section, type KeyCheck } from './key-row';
 import { MoneyKeysCard } from './money-keys';
 
-type KeyName = 'openai' | 'anthropic' | 'gemini' | 'pexels' | 'pixabay';
+type KeyName = 'openai' | 'anthropic' | 'gemini' | 'pexels' | 'pixabay' | 'youtube';
 
 interface KeyInfo {
   label: string;
@@ -58,6 +59,13 @@ const HELP: Record<KeyName, { what: string; where: string; url: string; steps: s
     url: 'https://pixabay.com/api/docs/',
     steps:
       'Make a free Pixabay account (Join, top right), then open this page again: your key is shown under “Parameters” next to “key”. Copy it and paste it here.',
+  },
+  youtube: {
+    what: 'Lets the app scroll by itself: it searches random topics on YouTube for short videos strangers are watching now, and learns from them. The search is free.',
+    where: 'Google Cloud',
+    url: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
+    steps:
+      'Press Enable, then open Credentials, choose “Create credentials”, then “API key”. Copy it and paste it here.',
   },
   pexels: {
     what: 'Free stock video (Pexels has paused new keys for now; use Pixabay instead). With it, real-life reels use real moving footage (cooking hands, pans, streets) instead of moving pictures. It costs nothing.',
@@ -131,6 +139,7 @@ const PURPOSE: Record<KeyName, string> = {
   anthropic: 'Writes the hooks, captions and reel plans, reads screenshots and talks for the NPCs.',
   openai: 'Can do the writing instead of Claude, at the same price. Optional.',
   gemini: 'Makes the pictures and scenes. Without it, grey stand-ins are used.',
+  youtube: 'Lets the app scroll by itself and learn from what is spreading. Costs nothing.',
   pixabay: 'Free real stock video, so real-life reels use moving footage. Costs nothing.',
   pexels: 'Free stock video too, but Pexels has paused new keys. Use Pixabay instead.',
 };
@@ -141,6 +150,7 @@ const PLACEHOLDER: Record<KeyName, string> = {
   openai: 'sk-…',
   pexels: 'Your Pexels key',
   pixabay: 'Your Pixabay key',
+  youtube: 'AIza…',
 };
 
 function modelLine(models?: { current: string; options: ModelOption[] }) {
@@ -275,7 +285,7 @@ export function SettingsView() {
   const writer = current?.writer?.preferred ?? 'anthropic';
   const otherWriter: KeyName = writer === 'openai' ? 'anthropic' : 'openai';
   const needed: KeyName[] = [writer, 'gemini'];
-  const optional: KeyName[] = [otherWriter, 'pixabay'];
+  const optional: KeyName[] = ['youtube', otherWriter, 'pixabay'];
   if (current?.keys.pexels?.set) optional.push('pexels');
   const missing = needed.filter((n) => current?.keys[n] && !current.keys[n]?.set).length;
 
@@ -307,6 +317,7 @@ export function SettingsView() {
             {optional.map(row)}
           </Section>
           <InstagramWatchlist />
+          <OwnPages />
           <details ref={more} className="group rounded-card border border-line bg-ink-raised">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
               <span>

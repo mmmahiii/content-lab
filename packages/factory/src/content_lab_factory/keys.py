@@ -16,6 +16,7 @@ from typing import Any
 
 KEYS = {
     "instagram": ("INSTAGRAM_ACCESS_TOKEN", "Meta access token"),
+    "youtube": ("YOUTUBE_API_KEY", "YouTube search"),
     "anthropic": ("ANTHROPIC_API_KEY", "Claude"),
     "gemini": ("GEMINI_API_KEY", "Gemini"),
     "pexels": ("PEXELS_API_KEY", "Pexels (free stock video)"),
@@ -27,6 +28,7 @@ KEYS = {
 }
 ENV_ALIASES = {
     "instagram": ("INSTAGRAM_ACCESS_TOKEN",),
+    "youtube": ("YOUTUBE_API_KEY",),
     "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
     "anthropic": ("ANTHROPIC_API_KEY",),
     "pexels": ("PEXELS_API_KEY",),
@@ -64,6 +66,43 @@ def _clean(value: str, *, limit: int = 400) -> str:
     return value
 
 
+def write_private(path: Path, data: dict[str, str]) -> None:
+    """Replace the file in one go, readable only by this user."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(tmp, path)
+
+
+class PageTokens:
+    """One Instagram token per page of ours, kept like the keys and never sent to the browser."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.path = data_dir / "page-tokens.json"
+
+    @staticmethod
+    def clean(value: str) -> str:
+        return _clean(value, limit=4096)
+
+    def all(self) -> dict[str, str]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return {}
+        return {str(k): str(v) for k, v in data.items() if v}
+
+    def save(self, page_id: str, token: str) -> None:
+        with _LOCK:
+            data = self.all()
+            data.pop(page_id, None)
+            if token:
+                data[page_id] = token
+            write_private(self.path, data)
+
+
 class KeyStore:
     def __init__(self, data_dir: Path) -> None:
         self.path = data_dir / "keys.json"
@@ -92,12 +131,7 @@ class KeyStore:
                     data[name] = cleaned
                 else:
                     data.pop(name, None)
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_name(f"keys.{os.getpid()}.{threading.get_ident()}.tmp")
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(data, fh)
-            os.replace(tmp, self.path)
+            write_private(self.path, data)
         return data
 
     def merged_env(self, env: dict[str, str]) -> dict[str, str]:

@@ -450,6 +450,10 @@ function PostedCard({ reel }: { reel: ReelDetail }) {
                 ['Shares / sends', formatNumber(latest.shares)],
                 ['Likes', formatNumber(latest.likes)],
                 ['Avg. watch (s)', formatNumber(latest.avg_watch_seconds)],
+                [
+                  'Skipped in 3 s',
+                  latest.skip_pct == null ? '–' : `${formatNumber(latest.skip_pct)}%`,
+                ],
                 ['Saves', formatNumber(latest.saves)],
                 ['Follows', formatNumber(latest.follows)],
               ] as const

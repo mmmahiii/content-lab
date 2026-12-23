@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from content_lab_factory import instagram
+from content_lab_factory import feed, instagram, own_results
 from content_lab_factory.assets.bank import AssetError
 from content_lab_factory.assets.kinds import KINDS, TAG_GROUPS
 from content_lab_factory.assets.maker import MAKEABLE
@@ -55,6 +55,14 @@ async def _daily_checks() -> None:
             await run_in_threadpool(_check_watchlist)
         except Exception:  # noqa: BLE001 - keep polling after a failed background check
             logging.getLogger(__name__).warning("Instagram watchlist check interrupted")
+        try:
+            await run_in_threadpool(lambda: own_results.check_due(factory()))
+        except Exception:  # noqa: BLE001 - keep polling after a failed background check
+            logging.getLogger(__name__).warning("Own reel numbers check interrupted")
+        try:
+            await run_in_threadpool(_scroll)
+        except Exception:  # noqa: BLE001 - keep polling after a failed background check
+            logging.getLogger(__name__).warning("Scrolling session interrupted")
         await asyncio.sleep(900)
 
 
@@ -906,6 +914,7 @@ class KeysIn(BaseModel):
     gemini: str | None = Field(default=None, max_length=500)
     pexels: str | None = Field(default=None, max_length=500)
     pixabay: str | None = Field(default=None, max_length=500)
+    youtube: str | None = Field(default=None, max_length=500)
     openai: str | None = Field(default=None, max_length=500)
 
 
@@ -970,6 +979,8 @@ def put_keys(body: KeysIn) -> dict[str, Any]:
 def _check(service: str, fn: Any) -> dict[str, Any]:
     try:
         return {"ok": True, "message": f"Works: {fn()}"}
+    except feed.FeedError as exc:  # already plain and safe
+        return {"ok": False, "message": str(exc)}
     except Exception as exc:  # noqa: BLE001 - never expose provider request details
         return {"ok": False, "message": provider_message(service, exc)}
 
@@ -1000,6 +1011,13 @@ async def check_keys() -> dict[str, Any]:
         out["pixabay"] = await run_in_threadpool(_check, "Pixabay", _pixabay)
     else:
         out["pixabay"] = {"ok": False, "message": "No Pixabay key yet."}
+    youtube = f.config.env.get("YOUTUBE_API_KEY")
+    if youtube:
+        out["youtube"] = await run_in_threadpool(
+            _check, "YouTube", lambda: feed.check_key(youtube)
+        )
+    else:
+        out["youtube"] = {"ok": False, "message": "No YouTube key yet."}
     return out
 
 
@@ -1302,6 +1320,9 @@ class ResultIn(BaseModel):
     follows: float | None = Field(default=None, ge=0)
     avg_watch_seconds: float | None = Field(default=None, ge=0)
     retention_pct: float | None = Field(default=None, ge=0, le=100)
+    skip_pct: float | None = Field(
+        default=None, ge=0, le=100, description="skip rate: skipped in the first 3 seconds"
+    )
     note: str = Field(default="", max_length=500)
 
 
@@ -1381,6 +1402,61 @@ def stop_watching(handle: str) -> dict[str, Any]:
     return watchlist()
 
 
+def _scroll(force: bool = False) -> None:
+    from content_lab_factory.studio.routes import learn_watchlist
+
+    topics = feed.scroll_due(factory(), force=force)
+    if topics:
+        learn_watchlist(topics)
+
+
+class FeedSwitch(BaseModel):
+    on: bool
+
+
+@app.get("/feed")
+def feed_overview() -> dict[str, Any]:
+    return feed.overview(factory())
+
+
+@app.put("/feed")
+def switch_feed(body: FeedSwitch) -> dict[str, Any]:
+    factory().db.set_setting(feed.SWITCH, body.on)
+    return feed_overview()
+
+
+@app.post("/feed/scroll")
+def scroll_now() -> dict[str, Any]:
+    _scroll(force=True)
+    return feed_overview()
+
+
+class PageToken(BaseModel):
+    token: SecretStr
+
+
+@app.get("/instagram/pages")
+def own_pages() -> dict[str, Any]:
+    return own_results.overview(factory())
+
+
+@app.put("/instagram/pages/{page_id}")
+def connect_own_page(page_id: str, body: PageToken) -> dict[str, Any]:
+    try:
+        own_results.connect(factory(), page_id, body.token.get_secret_value())
+    except KeyError as exc:
+        raise _not_found("page") from exc
+    except (instagram.DiscoveryError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return own_pages()
+
+
+@app.post("/instagram/pages/check")
+def check_own_pages() -> dict[str, Any]:
+    own_results.check_due(factory())
+    return own_pages()
+
+
 def _check_watchlist() -> None:
     from content_lab_factory.studio.routes import learn_watchlist
 
@@ -1402,7 +1478,11 @@ def eyes_overview() -> dict[str, Any]:
     return {
         "board": board,
         "preview": f.eyes.preview(board),
-        "sightings": f.eyes.list(exclude_source="pasted"),
+        "sightings": [
+            s
+            for s in f.eyes.list(exclude_source="pasted")
+            if s["source"] != feed.SOURCE or s["status"] == "read"
+        ],
         "pasted": int(f.db.scalar("SELECT COUNT(*) FROM sightings WHERE source = 'pasted'") or 0),
         "reader_ready": f.writer.enabled,
     }
