@@ -290,6 +290,11 @@ def decode_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
 
 
 class Database:
+    @contextmanager
+    def exclusive(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            yield self._conn
+
     def __init__(self, path: Path) -> None:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
