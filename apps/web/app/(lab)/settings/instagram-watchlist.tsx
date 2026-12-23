@@ -92,19 +92,18 @@ export function InstagramWatchlist() {
             </li>
             <li>
               Request instagram_basic, instagram_manage_insights, pages_show_list and
-              pages_read_engagement. Complete App Review if Meta asks for advanced access.
+              pages_read_engagement. Keep the app at Standard Access: watching from your own account
+              doesn’t need App Review.
             </li>
             <li>
-              Use Meta’s Graph API Explorer to get a long-lived access token with those permissions.
-              Find the numeric Instagram ID under{' '}
-              <code className="break-all">me/accounts?fields=instagram_business_account</code>.
-              Enter the linked Instagram account’s ID below.
+              Use Meta’s Graph API Explorer to get a long-lived access token with those permissions
+              and paste it below. The app finds your account ID from it.
             </li>
           </ol>
           <p>Never paste your Instagram password. Renew the token here when it expires.</p>
         </details>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Your Instagram account ID">
+          <Field label="Your Instagram account ID (found for you)">
             <input
               className={inputClass}
               inputMode="numeric"
@@ -127,7 +126,7 @@ export function InstagramWatchlist() {
           <Button
             size="sm"
             variant="glass"
-            disabled={busy || !account.trim() || (!data?.token_set && !token.trim())}
+            disabled={busy || (!token.trim() && !(account.trim() && data?.token_set))}
             onClick={() =>
               change(
                 '/connection',
@@ -210,8 +209,10 @@ export function InstagramWatchlist() {
         )}
         <p className="text-xs text-fg-muted">
           We compare likes, comments and views with the middle value for each across at least three
-          other reels on the same page. At an average of 2× or more, the first caption line goes to
-          Learning. Meta often hides views. A dash means the number is unavailable.
+          other reels on the same page. At an average of 2× or more, Claude looks at the first two
+          seconds, or the cover when Meta withholds the video, and the opening goes to Learning.
+          That costs about 0.05p per reel, at most 3 reels per page and 60 a day (about 3p). A dash
+          means the number is unavailable.
         </p>
       </div>
       {data?.pages.map((page) => (

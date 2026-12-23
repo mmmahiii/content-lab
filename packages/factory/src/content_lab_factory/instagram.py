@@ -1,20 +1,26 @@
-"""Read public professional accounts through Meta Business Discovery only."""
+"""Read public professional accounts through Meta Business Discovery only.
+
+Reels doing far better than their own page's usual are opened: the first moments on screen
+(or the cover, when Meta withholds the video) are read by the eyes like a pasted screenshot,
+so the writer learns the picture and on-screen words. Captions are never taught as hooks.
+"""
 
 from __future__ import annotations
 
 import http.client
 import json
 import re
+import subprocess
+import tempfile
 from datetime import UTC, datetime
+from pathlib import Path
 from statistics import median
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
-from content_lab_factory.db import Database, dumps, now_iso
-from content_lab_factory.eyes import ReelReading
+from content_lab_factory.db import Database, now_iso
 from content_lab_factory.factory import Factory
-from content_lab_factory.studio.hookdrop import shape_of
 
 HANDLE = re.compile(r"[a-z0-9_](?:[a-z0-9_.]{0,28}[a-z0-9_])?")
 ACCOUNT = re.compile(r"[0-9]{1,32}")
@@ -22,6 +28,21 @@ ACCOUNT_SETTING = "instagram_account_id"
 BASE_FIELDS = "id,caption,permalink,timestamp,media_type,like_count,comments_count"
 METRICS = ("likes", "comments", "views")
 STANDOUT = 2.0
+# Each opening read costs about 0.05p, so a day can never cost more than about 3p.
+READS_PER_PAGE = 3
+READS_PER_DAY = 60
+# Field sets from richest to barest: some accounts and versions reject the whole query for
+# one unsupported field.
+EXTRA_FIELDS = (
+    ",media_product_type,view_count,media_url,thumbnail_url",
+    ",media_product_type,view_count,media_url",
+    ",media_product_type,media_url,thumbnail_url",
+    ",media_product_type",
+    "",
+)
+MEDIA_HOSTS = (".cdninstagram.com", ".fbcdn.net")
+MAX_VIDEO_BYTES = 80 * 1024 * 1024
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 
 class DiscoveryError(Exception):
@@ -41,9 +62,7 @@ def _request(account: str, token: str, fields: str) -> dict[str, Any]:
 def discover(account: str, token: str, handle: str) -> list[dict[str, Any]]:
     if not ACCOUNT.fullmatch(account) or not HANDLE.fullmatch(handle):
         raise DiscoveryError("Check the Instagram account ID and page name.")
-    # Public media usually omit views. Some versions reject the entire query
-    # for an unsupported field, so fall back to public counts and reel links.
-    for extra in (",media_product_type,views", ",media_product_type", ""):
+    for extra in EXTRA_FIELDS:
         fields = (
             f"business_discovery.username({handle})"
             "{username,media.limit(50){" + BASE_FIELDS + extra + "}}"
@@ -62,6 +81,79 @@ def discover(account: str, token: str, handle: str) -> list[dict[str, Any]]:
             raise DiscoveryError("Check the page name, professional account and Meta permissions.")
         return (page.get("media") or {}).get("data", [])
     raise DiscoveryError("Meta could not read this page.")
+
+
+def find_account(token: str) -> str:
+    """The Instagram account linked to the token's Facebook Page, so nobody hunts for its ID."""
+
+    try:
+        payload = _request("me/accounts", token, "instagram_business_account")
+    except Exception as exc:
+        raise DiscoveryError("Could not reach Meta. Try again in a minute.") from exc
+    if payload.get("error"):
+        raise DiscoveryError("Meta rejected the token. Make a fresh one and paste it again.")
+    for page in payload.get("data") or []:
+        account = str((page.get("instagram_business_account") or {}).get("id") or "")
+        if ACCOUNT.fullmatch(account):
+            return account
+    raise DiscoveryError(
+        "No linked Instagram account found. Link your Instagram to a Facebook Page you manage,"
+        " then make a new token."
+    )
+
+
+def _download(url: str, dest: Path, limit: int) -> bool:
+    """Fetch one file from Meta's own media hosts. Redirects are not followed."""
+
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not (parts.hostname or "").endswith(MEDIA_HOSTS):
+        return False
+    conn = http.client.HTTPSConnection(parts.hostname, timeout=30)
+    try:
+        conn.request("GET", parts.path + ("?" + parts.query if parts.query else ""))
+        res = conn.getresponse()
+        if res.status != 200:
+            return False
+        size = 0
+        with dest.open("wb") as out:
+            while chunk := res.read(1 << 18):
+                size += len(chunk)
+                if size > limit:
+                    return False
+                out.write(chunk)
+        return size > 0
+    finally:
+        conn.close()
+
+
+def _opening_strip(video: Path, dest: Path, ffmpeg: str) -> bool:
+    """Frames at 0, 1 and 2 seconds side by side: what a viewer sees before scrolling on."""
+
+    done = subprocess.run(
+        [ffmpeg, "-y", "-v", "error", "-t", "3", "-i", str(video)]
+        + ["-vf", "fps=1:round=up:start_time=0,scale=-2:960,tile=3x1", "-frames:v", "1"]
+        + ["-q:v", "3", str(dest)],
+        check=False,
+        capture_output=True,
+        timeout=120,
+    )
+    return done.returncode == 0 and dest.exists()
+
+
+def opening(item: dict[str, Any], folder: Path, ffmpeg: str) -> tuple[Path, str] | None:
+    """The picture to learn from, and whether it is the real "opening" or only the "cover"."""
+
+    video, strip, cover = folder / "reel.mp4", folder / "opening.jpg", folder / "cover.jpg"
+    try:
+        if _download(item.get("media_url") or "", video, MAX_VIDEO_BYTES) and _opening_strip(
+            video, strip, ffmpeg
+        ):
+            return strip, "opening"
+    except (OSError, http.client.HTTPException, subprocess.SubprocessError):
+        pass  # the cover is still worth reading
+    if _download(item.get("thumbnail_url") or "", cover, MAX_IMAGE_BYTES):
+        return cover, "cover"
+    return None
 
 
 def _count(value: Any) -> int | None:
@@ -89,7 +181,7 @@ def _reels(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "caption": str(item.get("caption") or "").strip()[:2200],
             "likes": _count(item.get("like_count")),
             "comments": _count(item.get("comments_count")),
-            "views": _count(item.get("views")),
+            "views": _count(item.get("view_count")),
         }
     return list(reels.values())
 
@@ -106,36 +198,60 @@ def score(reel: dict[str, Any], history: list[dict[str, Any]]) -> float | None:
     return round(sum(ratios) / len(ratios), 4) if ratios else None
 
 
-def _learn(db: Database, page: dict[str, Any], reel: dict[str, Any]) -> bool:
-    hook = reel["caption"].splitlines()[0][:300].strip()
-    if not hook or hook.startswith("#"):
-        return False
-    mid = reel["media_id"]
-    reading = ReelReading(
-        is_reel=True,
-        page_handle="@" + page["handle"],
-        niche=page["niche"],
-        hook_text=hook,
-        hook_style=shape_of(hook),
-        caption_excerpt=reel["caption"][:200],
-        why_it_works=f"Watchlist · {reel['score']:.1f}× this page's usual numbers.",
-        **{key: str(reel[key]) if reel[key] is not None else "" for key in METRICS},
+def _reads_left(db: Database) -> int:
+    used = db.scalar(
+        "SELECT COUNT(*) FROM sightings WHERE source='watchlist' AND updated_at >= ?",
+        (now_iso()[:10],),
     )
-    stamp = now_iso()
-    added = db.execute(
-        "INSERT OR IGNORE INTO sightings(id,source,status,reading,created_at,updated_at)"
-        " VALUES(?, 'watchlist', 'read', ?, ?, ?)",
-        (f"IG_{mid}", dumps(reading.model_dump()), stamp, stamp),
+    return READS_PER_DAY - int(used or 0)
+
+
+def _learn(f: Factory, page: dict[str, Any], items: list[dict[str, Any]]) -> bool:
+    """Open this page's best standouts it hasn't studied yet, strongest first."""
+
+    by_id = {str(item.get("id")): item for item in items}
+    rows = f.db.all(
+        "SELECT * FROM instagram_reels WHERE handle=? AND learned=0 AND score>=?"
+        " ORDER BY score DESC",
+        (page["handle"], STANDOUT),
     )
-    db.execute(
-        "UPDATE instagram_reels SET learned=1 WHERE handle=? AND media_id=?", (page["handle"], mid)
-    )
-    return bool(added.rowcount)
+    limit = min(READS_PER_PAGE, _reads_left(f.db))
+    tried, added = 0, False
+    for r in rows:
+        if tried >= limit or f.spend.paused or not f.writer.enabled:
+            break
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                found = opening(by_id.get(r["media_id"], {}), Path(tmp), f.config.ffmpeg_bin)
+            except (OSError, http.client.HTTPException):
+                found = None
+            if found is None:
+                continue  # nothing to look at: a caption alone says nothing about the opening
+            tried += 1
+            facts = {key: str(r[key]) if r[key] is not None else "" for key in METRICS}
+            seen = f.eyes.add_watched(
+                f"IG_{r['media_id']}",
+                found[0],
+                shows=found[1],
+                times_usual=r["score"],
+                facts={
+                    "page_handle": "@" + page["handle"],
+                    "niche": page["niche"],
+                    "caption_excerpt": r["caption"][:200],
+                    **facts,
+                },
+            )
+        if seen["status"] == "read":
+            f.db.execute(
+                "UPDATE instagram_reels SET learned=1 WHERE handle=? AND media_id=?",
+                (page["handle"], r["media_id"]),
+            )
+            added = True
+    return added
 
 
 def _save(db: Database, page: dict[str, Any], items: list[dict[str, Any]]) -> bool:
     handle = page["handle"]
-    added = False
     with db.tx():
         if not db.one(
             "SELECT handle FROM instagram_pages WHERE handle=? AND last_day=?",
@@ -173,12 +289,10 @@ def _save(db: Database, page: dict[str, Any], items: list[dict[str, Any]]) -> bo
                 "UPDATE instagram_reels SET score=? WHERE handle=? AND media_id=?",
                 (r["score"], handle, r["media_id"]),
             )
-            if (r["score"] or 0) >= STANDOUT and r["caption"] and not r["learned"]:
-                added |= _learn(db, page, r)
         db.execute(
             "UPDATE instagram_pages SET error=NULL,checked_at=? WHERE handle=?", (now_iso(), handle)
         )
-    return added
+    return True
 
 
 def account_id(f: Factory) -> str:
@@ -222,7 +336,8 @@ def check_due(f: Factory, *, now: datetime | None = None) -> set[str]:
             continue
         page["last_day"] = day
         try:
-            if _save(f.db, page, discover(account, token, handle)):
+            items = discover(account, token, handle)
+            if _save(f.db, page, items) and _learn(f, page, items):
                 changed.add(page["niche"])
         except Exception as exc:
             message = (

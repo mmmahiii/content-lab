@@ -35,6 +35,15 @@ READER_MODEL = "claude-haiku-5-5"
 EXPLOIT_SHARE = 0.7
 # Sightings fade: one four weeks old counts for a quarter of a new one.
 HALF_LIFE_DAYS = 14.0
+# What Meta told us about a watched reel. The picture never overrules it.
+WATCHED_FACTS = ("page_handle", "niche", "caption_excerpt", "likes", "comments", "views")
+WATCHED_NOTES = {
+    "opening": "These are the reel's own frames at 0, 1 and 2 seconds, left to right, not a"
+    " phone screenshot. The left frame is the first frame. Say in first_frame if something"
+    " striking changes by the third.",
+    "cover": "This is the reel's cover picture, not a phone screenshot. It may not be the"
+    " first frame.",
+}
 # Below this, the board is too thin to steer the mix.
 MIN_EVIDENCE = 3
 
@@ -249,6 +258,39 @@ class EyesStore:
             self._read_safely(sighting_id)
         return self.require(sighting_id)
 
+    def add_watched(
+        self,
+        sighting_id: str,
+        file: Path,
+        *,
+        shows: Literal["opening", "cover"],
+        times_usual: float,
+        facts: dict[str, str],
+    ) -> dict[str, Any]:
+        """A watchlist reel's opening, read now. Trying again replaces a failed read."""
+
+        target = self.files_dir / "eyes" / f"{sighting_id}{file.suffix.lower()}"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(file, target)
+        stamp = now_iso()
+        note = f"{WATCHED_NOTES[shows]} It did {times_usual:.1f}x this page's usual numbers."
+        self.db.execute(
+            "INSERT INTO sightings(id, source, file, note, status, reading, created_at, updated_at)"
+            " VALUES (?, 'watchlist', ?, ?, 'reading', ?, ?, ?)"
+            " ON CONFLICT(id) DO UPDATE SET file=excluded.file, note=excluded.note,"
+            " status='reading', error=NULL, reading=excluded.reading, updated_at=excluded.updated_at",
+            (
+                sighting_id,
+                target.relative_to(self.files_dir).as_posix(),
+                note,
+                dumps(facts),
+                stamp,
+                stamp,
+            ),
+        )
+        self._read_safely(sighting_id)
+        return self.require(sighting_id)
+
     def reread(self, sighting_id: str, *, run: bool = True) -> dict[str, Any]:
         # Claim the read atomically so a double click can't buy the same reading twice.
         claimed = self.db.execute(
@@ -359,8 +401,8 @@ class EyesStore:
         prompt = (
             "Our templates:\n"
             + ("\n".join(templates) or "none")
-            + (f"\n\nOwner's note: {row['note']}" if row.get("note") else "")
-            + "\n\nRead this screenshot."
+            + (f"\n\nNote: {row['note']}" if row.get("note") else "")
+            + "\n\nRead this picture."
         )
         try:
             reading = self.writer.structured(
@@ -382,13 +424,18 @@ class EyesStore:
             self._set(sighting_id, status="failed", error=str(exc)[:300])
             return
         data = reading.model_dump()
+        if row["source"] == "watchlist":
+            data["is_reel"] = True
+            data.update({k: (row["reading"] or {}).get(k, "") for k in WATCHED_FACTS})
+            if WATCHED_NOTES["cover"] in (row.get("note") or "") and data["first_frame"]:
+                data["first_frame"] = "Cover picture: " + data["first_frame"]
         known = {t["id"] for t in self.templates.list(status="active")}
         if data.get("closest_template") not in known:
             data["closest_template"] = ""
         self._set(
             sighting_id,
             reading=data,
-            status="read" if reading.is_reel else "not_a_reel",
+            status="read" if data["is_reel"] else "not_a_reel",
             error=None,
         )
         self.db.log_event(
@@ -545,13 +592,17 @@ class EyesStore:
                 break
         return out
 
-    def _ranked(self, template_id: str, niche: str, kin: set[str] | None) -> list[dict[str, Any]]:
-        """Read sightings with a hook, this template's first, strongest first, in scope."""
+    def _ranked(
+        self, template_id: str, niche: str, kin: set[str] | None, *, wordless: bool = False
+    ) -> list[dict[str, Any]]:
+        """Read sightings with a hook (or, if ``wordless``, just a telling first frame), this
+        template's first, strongest first, in scope."""
 
         rows = [
             r
             for r in self.list(limit=2000)
-            if r["status"] == "read" and r["reading"].get("hook_text")
+            if r["status"] == "read"
+            and (r["reading"].get("hook_text") or (wordless and r["reading"].get("first_frame")))
         ]
         rows.sort(key=lambda r: -r["weight"])
         mine = [r for r in rows if r["reading"].get("closest_template") == template_id]
@@ -577,13 +628,15 @@ class EyesStore:
             # hook was picked (two niches can share a hook's words).
             out: list[dict[str, str]] = []
             seen: set[str] = set()
-            for r in self._ranked(template_id, niche, kin):
+            for r in self._ranked(template_id, niche, kin, wordless=True):
                 reading = r["reading"]
-                hook = reading["hook_text"].strip()
-                if not hook or hook in seen:
-                    continue
-                seen.add(hook)
+                hook = (reading.get("hook_text") or "").strip()
                 frame = (reading.get("first_frame") or "").strip()
+                # An opening with no words on screen is a lesson too: the picture did it all.
+                key = hook or frame
+                if not key or key in seen:
+                    continue
+                seen.add(key)
                 if frame:
                     out.append(
                         {

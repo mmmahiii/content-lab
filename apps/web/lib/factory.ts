@@ -673,6 +673,7 @@ export interface ReelReading {
 export interface Sighting {
   id: string;
   source: string;
+  file?: string | null;
   link: string | null;
   note: string | null;
   status: 'reading' | 'read' | 'waiting' | 'failed' | 'not_a_reel';

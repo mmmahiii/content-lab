@@ -1350,6 +1350,11 @@ def connect_instagram(body: InstagramConnection) -> dict[str, Any]:
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         f.apply_keys()
+        if not account and body.token.get_secret_value().strip():
+            try:
+                account = instagram.find_account(f.config.env["INSTAGRAM_ACCESS_TOKEN"])
+            except instagram.DiscoveryError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
     f.db.set_setting(instagram.ACCOUNT_SETTING, account)
     # Corrected credentials can retry failed pages straight away.
     f.db.execute("UPDATE instagram_pages SET last_day=NULL WHERE error IS NOT NULL")
