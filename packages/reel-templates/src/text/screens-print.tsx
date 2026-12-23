@@ -347,7 +347,7 @@ export const Sticky: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accent
         const dy = (r() - 0.5) * 50 + push * (i % 3 === 0 ? -190 : i % 3 === 1 ? 180 : -60);
         const flutter = older ? 0 : Math.sin(t * 2.2) * 0.7;
         return (
-          <div key={i} style={{ position: 'absolute', left: W / 2 - 400 + dx, top: MID - 400 + dy, width: 800, height: 800, transform: `scale(${lift}) rotate(${rest + flutter + (1 - p) * 16}deg)`, transformOrigin: '50% 0', opacity: clamp01(p * 4) }}>
+          <div key={i} data-scene={i} style={{ position: 'absolute', left: W / 2 - 400 + dx, top: MID - 400 + dy, width: 800, height: 800, transform: `scale(${lift}) rotate(${rest + flutter + (1 - p) * 16}deg)`, transformOrigin: '50% 0', opacity: clamp01(p * 4) }}>
             <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(175deg, ${mix(tone, '#000000', 0.07)} 0, ${tone} 16%, ${mix(tone, '#ffffff', 0.16)})`, boxShadow: `0 ${26 + 40 * (1 - p)}px ${46 + 60 * (1 - p)}px rgba(0,0,0,0.3)`, borderBottomRightRadius: '60px 14px' }} />
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', fontFamily: hand.family, fontWeight: hand.weight, fontSize: f.size, lineHeight: 1.14, color: readable('#1d1a16', tone), opacity: 1 - push, textTransform: hand.caps ? 'uppercase' : 'none' }}>
               <div>
@@ -401,7 +401,7 @@ export const Ranking: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accen
         const f = fit(m.text, ui(800), { w: aside ? 480 : 730, h: h - 34, max: 82, min: 32, lead: 1.08 });
         const punch = now ? 1 + 0.05 * (1 - easeOut(clamp01(s / 0.4))) : 1;
         return (
-          <div key={i} style={{ position: 'absolute', left: SAFE.left - 10, top: y, width: INNER + 20, height: h - 18, transform: `scale(${punch})` }}>
+          <div key={i} data-scene={mine} style={{ position: 'absolute', left: SAFE.left - 10, top: y, width: INNER + 20, height: h - 18, transform: `scale(${punch})` }}>
             <div style={{ position: 'absolute', inset: 0, borderRadius: 34, background: open ? fill : mix(paper, ink, 0.05), clipPath: open ? `inset(0 ${(1 - easeOut(open)) * 100}% 0 0 round 34px)` : undefined }} />
             <div style={{ position: 'absolute', left: 34, top: 0, bottom: 0, display: 'flex', alignItems: 'center', fontFamily: num.family, fontSize: Math.min(92, h * 0.52), color: open ? on : mix(paper, ink, 0.4), width: 120 }}>{place}</div>
             {open ? (
@@ -477,7 +477,7 @@ export const Receipt: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink
             </div>
           </div>
           {rows.map(({ f, pf, top, total }, i) => (
-            <div key={i} style={{ position: 'absolute', left: 60, width: inner, top, display: 'flex', justifyContent: 'space-between', fontFamily: (total ? mono : thin).family, fontWeight: total ? 700 : 400, fontSize: f.size, lineHeight: 1.2 }}>
+            <div key={i} data-scene={i + 1} style={{ position: 'absolute', left: 60, width: inner, top, display: 'flex', justifyContent: 'space-between', fontFamily: (total ? mono : thin).family, fontWeight: total ? 700 : 400, fontSize: f.size, lineHeight: 1.2 }}>
               {total ? <div style={{ position: 'absolute', left: 0, right: 0, top: -24, borderTop: `5px dashed ${dark}` }} /> : null}
               <div>
                 {f.lines.map((l, k) => (
@@ -660,7 +660,7 @@ export const Terminal: React.FC<Moment> = ({ deck, index, s, t, paper, ink, acce
           const p = i < index || index === 0 ? 1 : s / typing(m.text, m.seconds);
           const letters = i < index || index === 0 ? 9999 : Math.round(full * clamp01(p));
           return (
-            <div key={i} style={{ position: 'absolute', left: 90, top, fontSize: f.size, opacity: i < index ? 0.62 : 1 }}>
+            <div key={i} data-scene={i} style={{ position: 'absolute', left: 90, top, fontSize: f.size, opacity: i < index ? 0.62 : 1 }}>
               <Typed fitted={f} letters={letters} lead={0.98} caret={i === index && (p < 1 || Math.floor(s * 2.5) % 2 === 0) ? lit : undefined} em={{ background: lit, color: screen, textShadow: 'none' }} />
             </div>
           );
@@ -683,7 +683,15 @@ export const Flap: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink, a
   const letter = readable(isDark(ink) ? '#fff4d6' : ink, tile);
   const hot = contrast(accent, tile) >= 3.2 ? accent : letter;
   const font = face('barlow-condensed', 800);
-  const list = words(scene.text).map((w) => ({ ...w, text: w.text.toUpperCase() }));
+  // A word longer than the board is split over two rows rather than cut off.
+  const list = words(scene.text).flatMap((w) => {
+    const text = w.text.toUpperCase();
+    if (text.length <= 16) return [{ em: w.em, text }];
+    return Array.from({ length: Math.ceil(text.length / 15) }, (_, k) => {
+      const part = text.slice(k * 15, k * 15 + 15);
+      return { em: w.em, text: (k + 1) * 15 < text.length ? `${part}-` : part };
+    });
+  });
   const longest = Math.max(...list.map((w) => w.text.length), 1);
   const cols = Math.max(9, Math.min(16, longest));
   const lines: { text: string; em: boolean }[][] = [];

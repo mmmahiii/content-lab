@@ -73,6 +73,8 @@ export interface ScreenInfo {
   title: string;
   words: number;
   voice: string;
+  /** Lettering that suits the look, for giving each reel in a batch its own. */
+  fonts: string[];
 }
 export interface Palette {
   id: string;

@@ -131,6 +131,74 @@
   }
  },
  {
+  "id": "group-chat",
+  "deck": {
+   "name": "The group chat decides",
+   "direction": "A group chat where a simple question goes wrong. Everyone has a different agenda and nobody answers it. The last message shows it was hopeless.",
+   "font": "Inter",
+   "paper": "#ffffff",
+   "ink": "#101114",
+   "accent": "#2f6bff",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "Priya",
+     "text": "where are we eating friday",
+     "fixed": false,
+     "seconds": 2.8
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "Tom",
+     "text": "anywhere but the tapas place",
+     "fixed": false,
+     "seconds": 3.0
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "Priya",
+     "text": "i already booked the tapas place",
+     "fixed": false,
+     "seconds": 3.2,
+     "act": "haha"
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "Marcus",
+     "text": "i can only eat beige food",
+     "fixed": false,
+     "seconds": 3.2
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "so we're all free friday then",
+     "fixed": false,
+     "seconds": 3.2,
+     "side": "me"
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "Priya",
+     "text": "oh i'm away friday",
+     "fixed": false,
+     "seconds": 3.6
+    }
+   ],
+   "screen": "texts",
+   "sounds": true,
+   "title": "Dinner friday??",
+   "motion": "snappy",
+   "vary": true
+  }
+ },
+ {
   "id": "almost-sent",
   "deck": {
    "name": "What I nearly said",

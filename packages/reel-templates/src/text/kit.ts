@@ -347,6 +347,20 @@ export function sendAt(scene: TextScene, index: number): number {
   return scene.side === 'me' ? Math.min(0.9, scene.seconds * 0.35) : Math.min(0.75, scene.seconds * 0.3);
 }
 
+/** The time on a phone's screen. It differs from reel to reel, but not while a line is typed. */
+export function clock(deck: TextDeck, late = false): { hour: number; minute: number } {
+  let h = 11;
+  for (const c of `${deck.accent}${deck.scenes.length}${plain(deck.scenes[0]?.text ?? '').slice(0, 3)}`) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return { hour: late ? [22, 23, 0, 1, 2, 3][h % 6]! : 8 + (h % 14), minute: Math.floor(h / 97) % 55 };
+}
+export const clockText = ({ hour, minute }: { hour: number; minute: number }) => `${hour}:${String(minute).padStart(2, '0')}`;
+
+/** Text messages: who is speaking when the chat has several people, or '' in a chat of two. */
+export function speakers(deck: TextDeck): string[] {
+  const names = deck.scenes.map((s) => (s.side === 'me' ? '' : s.label.trim()));
+  return new Set(names.filter(Boolean)).size > 1 ? names.map((n, i) => n || (deck.scenes[i]!.side === 'me' ? '' : deck.title || 'Mum')) : names.map(() => '');
+}
+
 /** When a reaction lands on a message: once it has been read. */
 export const reactAt = (scene: TextScene, index: number) =>
   Math.min(scene.seconds - 0.45, sendAt(scene, index) + Math.max(0.7, (scene.seconds - sendAt(scene, index)) * 0.6));

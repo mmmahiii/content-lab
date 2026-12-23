@@ -20,8 +20,15 @@ ROOT = Path(__file__).resolve().parents[5]
 KIT = ROOT / "packages" / "reel-templates" / "src" / "text"
 WORDS_A_SECOND = 4.0
 LONGEST = 9.0
-# These look like a real app, so their page stays white or dark and only the accent changes.
+# These look like a real app, so their page is only ever a believable white or dark one.
 APP_LOOKS = {"notes", "texts", "post", "terminal"}
+DAY = {
+    "notes": {"paper": "#fffdf6", "ink": "#1b1a17"},
+    "texts": {"paper": "#ffffff", "ink": "#101114"},
+    "post": {"paper": "#ffffff", "ink": "#0f1115"},
+}
+NIGHT = {"paper": "#0c0d10", "ink": "#f4f4f6"}
+MOVING = ["glow", "grid", "dots", "waves", "rays"]
 
 
 @lru_cache(maxsize=1)
@@ -100,26 +107,41 @@ def contrast(a: str, b: str) -> float:
 
 
 def recoloured(deck: CardDeck, turn: int, batch: str) -> CardDeck:
-    """The same design in fresh colours. Turn 0 keeps the template's own; the rest walk
-    through the palettes from a starting point that differs from batch to batch."""
+    """The same design with fresh colours, lettering and backdrop, and apps switching between
+    day and night (the builder shows examples with variation() in edit.ts). Turn 0 keeps the
+    template's own; the rest walk through the choices from a starting point that differs from
+    batch to batch."""
 
     if not deck.vary or turn <= 0:
         return deck
+    start = zlib.crc32(batch.encode())
     if deck.screen in APP_LOOKS:
+        page = {"paper": deck.paper, "ink": deck.ink}
+        if deck.screen in DAY and turn % 2:
+            page = DAY[deck.screen] if _light(deck.paper) < 0.22 else NIGHT
         choices = [
-            {"paper": deck.paper, "ink": deck.ink, "accent": p["accent"]}
+            page | {"accent": p["accent"]}
             for p in palettes()
-            if contrast(p["accent"], deck.paper) >= 3
+            if contrast(p["accent"], page["paper"]) >= 3
         ]
     else:
         choices = [p for p in palettes()]
     choices = [c for c in choices if (c["paper"], c["accent"]) != (deck.paper, deck.accent)]
     if not choices:
         return deck
-    pick = choices[(zlib.crc32(batch.encode()) + turn * 5) % len(choices)]
-    return deck.model_copy(
-        update={k: pick[k] for k in ("paper", "ink", "accent")}, deep=True
-    )
+    pick = choices[(start + turn * 5) % len(choices)]
+    update = {k: pick[k] for k in ("paper", "ink", "accent")}
+    fonts = screens()[deck.screen]["fonts"]
+    if fonts:
+        update["font"] = _next([deck.font, *fonts], turn)
+    if deck.backdrop != "plain":
+        update["backdrop"] = _next([deck.backdrop, *MOVING], turn)
+    return deck.model_copy(update=update, deep=True)
+
+
+def _next(choices: list[str], turn: int) -> str:
+    distinct = list(dict.fromkeys(choices))
+    return distinct[turn % len(distinct)]
 
 
 def catalogue_for_chat() -> str:

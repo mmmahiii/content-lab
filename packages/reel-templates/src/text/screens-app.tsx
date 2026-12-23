@@ -2,7 +2,7 @@
  * comments, posts. Drawn generically, with no real brand's marks. */
 import React from 'react';
 import { backOut, clamp01, easeInOut, easeOut } from '../designed/motion';
-import { fit, H, isDark, lettersAt, markAt, mix, plain, reactAt, readable, rethink, SAFE, sendAt, typing, ui, W, width100, wrapAt } from './kit';
+import { clock, clockText, fit, H, isDark, lettersAt, markAt, mix, plain, reactAt, readable, rethink, SAFE, sendAt, speakers, typing, ui, W, width100, wrapAt } from './kit';
 import { Avatar, BackdropView, Keyboard, Lines, pressing, StatusBar, Typed, type Moment } from './parts';
 
 /** How far a growing column must slide up to keep its newest line in view, eased per scene. */
@@ -34,7 +34,7 @@ export const Notes: React.FC<Moment> = ({ deck, index, s, paper, ink, accent, fo
   return (
     <div style={{ position: 'absolute', inset: 0, background: paper }}>
       <div style={{ position: 'absolute', inset: 0, transform: `translateY(${-up}px)` }}>
-        <div style={{ position: 'absolute', left: 75, top: 340, color: soft, fontFamily: ui().family, fontSize: 36, fontWeight: 500, width, textAlign: 'center' }}>Today at 02:14</div>
+        <div style={{ position: 'absolute', left: 75, top: 340, color: soft, fontFamily: ui().family, fontSize: 36, fontWeight: 500, width, textAlign: 'center' }}>Today at {clockText(clock(deck, true))}</div>
         {blocks.map((b, i) => {
           if (i > index) return null;
           const scene = deck.scenes[i]!;
@@ -43,7 +43,7 @@ export const Notes: React.FC<Moment> = ({ deck, index, s, paper, ink, accent, fo
           const struck = scene.act === 'strike' ? marked : 0;
           const blink = i === index && (letters < plain(scene.text).length || Math.floor(s * 2.2) % 2 === 0);
           return (
-            <div key={i} style={{ position: 'absolute', left: 75 + indent(i), top: b.top, opacity: 1 - 0.45 * (struck || (i < index ? marked : 0)), fontFamily: (i ? body : title).family, fontWeight: (i ? body : title).weight, textTransform: !i && title.caps ? 'uppercase' : undefined, fontSize: b.f.size, color: ink }}>
+            <div key={i} data-scene={i} style={{ position: 'absolute', left: 75 + indent(i), top: b.top, opacity: 1 - 0.45 * (struck || (i < index ? marked : 0)), fontFamily: (i ? body : title).family, fontWeight: (i ? body : title).weight, textTransform: !i && title.caps ? 'uppercase' : undefined, fontSize: b.f.size, color: ink }}>
               <Typed fitted={b.f} letters={letters} lead={b.lead} caret={blink ? tint : undefined} em={{ background: mix(paper, accent, 0.42), borderRadius: 8, boxShadow: `0 0 0 6px ${mix(paper, accent, 0.42)}`, color: readable(ink, mix(paper, accent, 0.42)) }} />
               {struck
                 ? b.f.lines.map((l, k) => {
@@ -66,7 +66,7 @@ export const Notes: React.FC<Moment> = ({ deck, index, s, paper, ink, accent, fo
         })}
       </div>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 300, background: `linear-gradient(${paper} 82%, transparent)` }} />
-      <StatusBar color={ink} time="2:14" />
+      <StatusBar color={ink} time={clockText(clock(deck, true))} />
       <div style={{ position: 'absolute', left: 48, right: 75, top: 160, display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: tint, fontFamily: ui().family, fontSize: 46, fontWeight: 600 }}>
         <span>
           <span style={{ fontSize: 64, verticalAlign: '-6px', marginRight: 14 }}>‹</span>
@@ -79,6 +79,9 @@ export const Notes: React.FC<Moment> = ({ deck, index, s, paper, ink, accent, fo
   );
 };
 
+/** Picture and name colours for the people in a group chat. */
+const PEOPLE = ['#e0653a', '#2f8f6b', '#8a5bd6', '#c93f77', '#2f7fc4', '#b0821c'];
+
 export const Texts: React.FC<Moment> = ({ deck, scene, index, s, paper, ink, accent }) => {
   const dark = isDark(paper);
   const them = dark ? mix(paper, '#ffffff', 0.17) : mix(paper, '#000000', 0.09);
@@ -88,20 +91,29 @@ export const Texts: React.FC<Moment> = ({ deck, scene, index, s, paper, ink, acc
   const body = ui(500);
   const size = 70;
   const pad = { x: 42, y: 27 };
-  const who = deck.title || 'Mum';
+  const names = speakers(deck);
+  const people = [...new Set(names.filter(Boolean))];
+  const group = people.length > 0;
+  const who = deck.title || (group ? 'Group chat' : 'Mum');
+  const time = clockText(clock(deck));
+  const tone = (name: string) => PEOPLE[people.indexOf(name) % PEOPLE.length]!;
+  // In a group, each message has room for its sender's picture beside it and name above it.
+  const edge = group ? 148 : 44;
   let y = 470;
   const list = deck.scenes.map((m, i) => {
     const mine = m.side === 'me';
-    const f = wrapAt(m.text, body, size, 740, 1.24);
+    const f = wrapAt(m.text, body, size, group && !mine ? 700 : 740, 1.24);
     const w = Math.max(...f.lines.map((l) => measureLine(l.map((x) => x.text).join(' '), f.size))) + pad.x * 2;
     const h = f.height + pad.y * 2;
-    const same = i > 0 && (deck.scenes[i - 1]!.side === 'me') === mine;
+    const same = i > 0 && (deck.scenes[i - 1]!.side === 'me') === mine && names[i - 1] === names[i];
     if (i) y += same ? 12 : 40;
+    const named = !!names[i] && !same;
+    if (named) y += i ? 34 : 24;
     // A reaction sits on the bubble's top corner and needs a little air.
     if (i && (m.act === 'heart' || m.act === 'haha')) y += 34;
     const top = y;
     y += h;
-    return { m, mine, f, w, h, top, bottom: y };
+    return { m, mine, f, w, h, top, bottom: y, named };
   });
   const sent = sendAt(scene, index);
   const arrived = s >= sent;
@@ -121,7 +133,7 @@ export const Texts: React.FC<Moment> = ({ deck, scene, index, s, paper, ink, acc
   // What they nearly said is the joke, so the message box grows to show it at full size.
   const box = draft ? wrapAt(draft, body, 64, 820, 1.2) : null;
   const grown = box && again ? (box.height - 64) * (s < again.hold ? easeOut(clamp01(s / 0.3)) : 1 - easeInOut(clamp01((s - again.gone + 0.1) / 0.25))) * (arrived ? 0 : 1) : 0;
-  const room = scene.side === 'me' ? 0 : 150;
+  const room = scene.side === 'me' ? 0 : group ? 196 : 150;
   // Slide up for the bubble as it lands, and a little early for the typing dots.
   const bottoms = list.map((b) => b.bottom);
   const floor = 1300;
@@ -130,14 +142,25 @@ export const Texts: React.FC<Moment> = ({ deck, scene, index, s, paper, ink, acc
   return (
     <div style={{ position: 'absolute', inset: 0, background: paper, fontFamily: body.family }}>
       <div style={{ position: 'absolute', inset: 0, transform: `translateY(${-up}px)` }}>
-        <div style={{ position: 'absolute', top: 398, width: W, textAlign: 'center', fontSize: 34, fontWeight: 600, color: soft }}>Today 23:41</div>
+        <div style={{ position: 'absolute', top: 398, width: W, textAlign: 'center', fontSize: 34, fontWeight: 600, color: soft }}>Today {time}</div>
         {list.map((b, i) => {
           if (i > index || (i === index && !arrived)) return null;
           const since = i === index ? s - sent : 9;
           const p = i === 0 && index === 0 ? 1 : backOut(clamp01(since / 0.3));
           const last = i === index;
+          // The picture sits by the last message of a run, like in a real group chat.
+          const next = i + 1 <= index && !(i + 1 === index && !arrived) ? names[i + 1] : dots && i + 1 === index ? names[index] : undefined;
           return (
-            <div key={i} style={{ position: 'absolute', top: b.top, left: b.mine ? undefined : 44, right: b.mine ? 44 : undefined, width: b.w, height: b.h, borderRadius: 54, borderBottomRightRadius: b.mine ? 14 : 54, borderBottomLeftRadius: b.mine ? 54 : 14, background: b.mine ? accent : them, color: b.mine ? mineInk : themInk, fontSize: b.f.size, fontWeight: 500, padding: `${pad.y}px ${pad.x}px`, boxSizing: 'border-box', transform: `scale(${p})`, transformOrigin: b.mine ? 'bottom right' : 'bottom left' }}>
+            <React.Fragment key={i}>
+            {names[i] && b.named ? (
+              <div style={{ position: 'absolute', left: edge + 30, top: b.top - 48, fontSize: 36, fontWeight: 650, color: readable(tone(names[i]!), paper, 3), opacity: clamp01(p) }}>{names[i]}</div>
+            ) : null}
+            {names[i] && next !== names[i] ? (
+              <div style={{ position: 'absolute', left: 36, top: b.bottom - 92, transform: `scale(${clamp01(p)})` }}>
+                <Avatar name={names[i]!} size={92} color={tone(names[i]!)} />
+              </div>
+            ) : null}
+            <div data-scene={i} style={{ position: 'absolute', top: b.top, left: b.mine ? undefined : edge, right: b.mine ? 44 : undefined, width: b.w, height: b.h, borderRadius: 54, borderBottomRightRadius: b.mine ? 14 : 54, borderBottomLeftRadius: b.mine ? 54 : 14, background: b.mine ? accent : them, color: b.mine ? mineInk : themInk, fontSize: b.f.size, fontWeight: 500, padding: `${pad.y}px ${pad.x}px`, boxSizing: 'border-box', transform: `scale(${p})`, transformOrigin: b.mine ? 'bottom right' : 'bottom left' }}>
               {b.f.lines.map((l, k) => (
                 <div key={k} style={{ height: b.f.size * 1.24, lineHeight: 1.24, whiteSpace: 'nowrap' }}>
                   {l.map((x, q) => (
@@ -152,24 +175,42 @@ export const Texts: React.FC<Moment> = ({ deck, scene, index, s, paper, ink, acc
                 <Reaction kind={b.m.act} p={i < index ? 1 : clamp01((s - reactAt(b.m, i)) / 0.3)} mine={b.mine} paper={paper} them={them} accent={accent} soft={soft} />
               ) : null}
               {last && b.mine && since > 0.5 ? (
-                <div style={{ position: 'absolute', right: 12, top: b.h + 8, fontSize: 32, fontWeight: 600, color: soft, opacity: clamp01((since - 0.5) / 0.2) }}>{since > 1.1 ? 'Read' : 'Delivered'}</div>
+                <div style={{ position: 'absolute', right: 12, top: b.h + 8, fontSize: 32, fontWeight: 600, color: soft, opacity: clamp01((since - 0.5) / 0.2) }}>{since > 1.1 ? (group ? 'Seen by everyone' : 'Read') : 'Delivered'}</div>
               ) : null}
             </div>
+            </React.Fragment>
           );
         })}
         {dots ? (
-          <div style={{ position: 'absolute', left: 44, top: (list[index - 1]?.bottom ?? 0) + 40, height: 104, width: 184, borderRadius: 52, background: them, display: 'flex', gap: 16, alignItems: 'center', justifyContent: 'center', transform: `scale(${backOut(clamp01(s / 0.2))})`, transformOrigin: 'bottom left' }}>
+          <>
+          {group ? (
+            <div style={{ position: 'absolute', left: 36, top: list[index]!.top + 12 }}>
+              <Avatar name={names[index]!} size={92} color={tone(names[index]!)} />
+            </div>
+          ) : null}
+          <div style={{ position: 'absolute', left: edge, top: group ? list[index]!.top : (list[index - 1]?.bottom ?? 0) + 40, height: 104, width: 184, borderRadius: 52, background: them, display: 'flex', gap: 16, alignItems: 'center', justifyContent: 'center', transform: `scale(${backOut(clamp01(s / 0.2))})`, transformOrigin: 'bottom left' }}>
             {[0, 1, 2].map((d) => (
               <div key={d} style={{ width: 24, height: 24, borderRadius: 24, background: soft, transform: `translateY(${-10 * Math.max(0, Math.sin(s * 11 - d * 0.9))}px)` }} />
             ))}
           </div>
+          </>
         ) : null}
       </div>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 366, background: mix(paper, ink, 0.05), borderBottom: `2px solid ${mix(paper, ink, 0.14)}` }} />
-      <StatusBar color={ink} time="23:41" />
+      <StatusBar color={ink} time={time} />
       <div style={{ position: 'absolute', left: 40, top: 178, color: readable(accent, mix(paper, ink, 0.05), 3), fontSize: 84, fontWeight: 400 }}>‹</div>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 130, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
-        <Avatar name={who} size={138} color={mix(accent, '#8a8f9c', 0.55)} />
+        {group ? (
+          <div style={{ display: 'flex', height: 138, alignItems: 'center' }}>
+            {people.slice(0, 4).map((name, k) => (
+              <div key={name} style={{ marginLeft: k ? -30 : 0, borderRadius: 120, border: `6px solid ${mix(paper, ink, 0.05)}` }}>
+                <Avatar name={name} size={108} color={tone(name)} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Avatar name={who} size={138} color={mix(accent, '#8a8f9c', 0.55)} />
+        )}
         <div style={{ fontSize: 42, fontWeight: 700, color: ink }}>{who}</div>
       </div>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 1390 - Math.max(0, grown), height: 130 + Math.max(0, grown), background: paper, padding: '16px 34px', boxSizing: 'border-box' }}>
@@ -220,7 +261,8 @@ export const LockScreen: React.FC<Moment> = ({ deck, index, s, t, paper, ink, ac
   const glass = isDark(paper) ? 'rgba(255,255,255,0.17)' : 'rgba(255,255,255,0.72)';
   const on = isDark(paper) ? mix(paper, '#ffffff', 0.17) : '#ffffff';
   const cardInk = readable(ink, on);
-  const clock = ui(700);
+  const digits = ui(700);
+  const now = clock(deck);
   const cards = deck.scenes.map((m) => {
     const f = wrapAt(m.text, ui(500), 58, 740, 1.2);
     return { m, f, h: Math.max(180, f.height + 128) };
@@ -241,7 +283,7 @@ export const LockScreen: React.FC<Moment> = ({ deck, index, s, t, paper, ink, ac
       <StatusBar color={ink} time=" " />
       <div style={{ position: 'absolute', top: 210, width: W, textAlign: 'center', color: ink }}>
         <div style={{ fontSize: 50, fontWeight: 600, opacity: 0.85 }}>{deck.title || 'Tuesday 3 March'}</div>
-        <div style={{ fontFamily: clock.family, fontWeight: 700, fontSize: 270, lineHeight: 1.05, letterSpacing: '-0.04em' }}>{`7:${String(42 + index).padStart(2, '0')}`}</div>
+        <div style={{ fontFamily: digits.family, fontWeight: 700, fontSize: 270, lineHeight: 1.05, letterSpacing: '-0.04em' }}>{clockText({ hour: now.hour, minute: Math.min(59, now.minute + index) })}</div>
       </div>
       {shown.map(({ m, f, h, i, y: top }) => {
         const p = i === index && index > 0 ? s / 0.38 : 1;
@@ -249,7 +291,7 @@ export const LockScreen: React.FC<Moment> = ({ deck, index, s, t, paper, ink, ac
         const sender = m.extras?.[0] || m.label || 'Mum';
         const fade = clamp01((SAFE.bottom + 130 - top) / 220);
         return (
-          <div key={i} style={{ position: 'absolute', left: 44, width: W - 88, top, height: h, borderRadius: 50, background: glass, border: '2px solid rgba(255,255,255,0.22)', boxShadow: '0 16px 44px rgba(0,0,0,0.16)', padding: '30px 34px', boxSizing: 'border-box', display: 'flex', gap: 30, color: cardInk, opacity: Math.min(clamp01(p * 3), fade), transform: `translateY(${(1 - e) * -130}px) scale(${0.9 + 0.1 * e})` }}>
+          <div key={i} data-scene={i} style={{ position: 'absolute', left: 44, width: W - 88, top, height: h, borderRadius: 50, background: glass, border: '2px solid rgba(255,255,255,0.22)', boxShadow: '0 16px 44px rgba(0,0,0,0.16)', padding: '30px 34px', boxSizing: 'border-box', display: 'flex', gap: 30, color: cardInk, opacity: Math.min(clamp01(p * 3), fade), transform: `translateY(${(1 - e) * -130}px) scale(${0.9 + 0.1 * e})` }}>
             <div style={{ width: 104, height: 104, borderRadius: 28, background: tones[sender.length % tones.length], flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 54, color: readable('#ffffff', tones[sender.length % tones.length]!, 3) }}>{sender.trim()[0]?.toUpperCase()}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 42, marginBottom: 6 }}>
@@ -287,7 +329,7 @@ export const Search: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink,
   return (
     <div style={{ position: 'absolute', inset: 0, fontFamily: ui().family }}>
       <BackdropView kind={deck.backdrop ?? 'plain'} paper={paper} ink={ink} accent={accent} t={t} />
-      <StatusBar color={ink} time="2:07" />
+      <StatusBar color={ink} time={clockText(clock(deck, true))} />
       <div style={{ position: 'absolute', left: 60, right: 60, top: 420, background: panel, borderRadius: 72, boxShadow: `0 26px 70px rgba(0,0,0,${dark ? 0.4 : 0.16})`, border: `3px solid ${mix(panel, accent, 0.5)}`, overflow: 'hidden' }}>
         <div style={{ display: 'flex', gap: 32, padding: '37px 46px', minHeight: barH, boxSizing: 'border-box', alignItems: 'flex-start', color: on }}>
           <svg width={60} height={60} viewBox="0 0 24 24" style={{ marginTop: 12, flexShrink: 0 }}>
@@ -383,7 +425,7 @@ export const Post: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accent }
           const p = i && i === index ? easeOut(clamp01(s / 0.35)) : 1;
           const big = i === 0;
           return (
-            <div key={i} style={{ position: 'absolute', left: 0, right: 0, top, height: h, opacity: p, transform: `translateY(${(1 - p) * 90}px)`, borderTop: i ? `2px solid ${mix(paper, ink, 0.13)}` : undefined }}>
+            <div key={i} data-scene={i} style={{ position: 'absolute', left: 0, right: 0, top, height: h, opacity: p, transform: `translateY(${(1 - p) * 90}px)`, borderTop: i ? `2px solid ${mix(paper, ink, 0.13)}` : undefined }}>
               <div style={{ position: 'absolute', left: 60, top: i ? 32 : 0 }}>
                 <Avatar name={who} size={big ? 124 : 104} color={accent} />
               </div>
@@ -418,7 +460,7 @@ export const Post: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accent }
         })}
       </div>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 200, background: `linear-gradient(${paper} 75%, transparent)` }} />
-      <StatusBar color={ink} time="8:32" />
+      <StatusBar color={ink} time={clockText(clock(deck))} />
       <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: H - 1560, background: `linear-gradient(transparent, ${paper} 40%)` }} />
     </div>
   );
