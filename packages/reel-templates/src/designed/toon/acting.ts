@@ -4,7 +4,7 @@
  * anything that has to meet a hand (objects, the camera).
  */
 import type { CharacterLayer } from '../schema';
-import { ACTIONS, between, framed, PACE, REST, type Frame } from './poses';
+import { ACTIONS, between, framed, ON_FEET, PACE, REST, settled, type Frame, type HandShape, type Posture } from './poses';
 import { angleOf, clamp, joint, lerp, settle, smooth, turn, type Pt } from './rig';
 
 export type Act = NonNullable<CharacterLayer['actions']>[number];
@@ -26,11 +26,21 @@ export interface Moment {
   moved: number;
   flip: number;
   walking: boolean;
+  posture: Posture;
+  prevPosture: Posture;
 }
 
 export function sorted(layer: CharacterLayer): Act[] {
   const list = [...(layer.actions?.length ? layer.actions : [{ at: 0, action: 'idle' }])].sort((a, b) => a.at - b.at);
   return list;
+}
+
+/** Sitting down lasts until something gets them on their feet; so does being in bed. */
+function postureOf(layer: CharacterLayer, a: Act, was: Posture | undefined): Posture {
+  if (ON_FEET.has(a.action)) return 'stand';
+  if (layer.perch?.bed && was !== 'stand') return a.action === 'sleep' || a.action === 'lie' ? 'lie' : 'bed';
+  if (a.action === 'sit' || was === 'sit') return 'sit';
+  return 'stand';
 }
 
 const sizeOf = (layer: CharacterLayer) => layer.h / 820;
@@ -64,7 +74,9 @@ export function momentOf(layer: CharacterLayer, since: number, sceneSeconds: num
     const end = list[i + 1]?.at ?? Math.max(sceneSeconds, start + 0.5);
     const dur = Math.max(0.05, end - start);
     const u = clamp(since, start, end) - start;
+    const posture = postureOf(layer, a, out?.posture);
     if (a.facing) flip = a.facing === 'left' ? -1 : 1;
+    if (posture === 'lie') flip = layer.facing === 'left' ? -1 : 1; // the pillow decides
     const way = stroll(a, scale, home + moved, dur, flip);
     let walking = false;
     if (way) {
@@ -73,19 +85,19 @@ export function momentOf(layer: CharacterLayer, since: number, sceneSeconds: num
       moved += way.dir * Math.min(way.dist, way.pace * u);
     }
     const last = out;
-    out = { cur: a, prev: last?.cur, u, dur, before: last?.u ?? 0, beforeDur: last?.dur ?? 0, moved, flip, walking };
+    out = { posture, prevPosture: last?.posture ?? 'stand', cur: a, prev: last?.cur, u, dur, before: last?.u ?? 0, beforeDur: last?.dur ?? 0, moved, flip, walking };
     if (a.action === 'hug') out.moved += flip * 60 * scale * smooth(u / 0.35);
   }
   return out!;
 }
 
 /** The pose of one action, standing still once a walk has arrived. */
-function poseOf(a: Act, feeling: string | undefined, u: number, dur: number, going: boolean): Frame {
+function poseOf(a: Act, feeling: string | undefined, u: number, dur: number, going: boolean, how: Posture, high: number): Frame {
   const known = ACTIONS.includes(a.action) ? a.action : 'idle';
   const action = PACE[known] && !going ? 'idle' : known;
   const f = framed(action, a.expression ?? feeling, u, dur);
   f.x = 0;
-  return f;
+  return settled(f, how, high);
 }
 
 export interface Aim {
@@ -94,6 +106,13 @@ export interface Aim {
   k: number;
   /** The other hand, for things that take two. */
   left?: Pt;
+  /** The other hand's own errand (pressing, writing) while the front one holds on, and how firmly. */
+  free?: Pt;
+  kf?: number;
+  /** The shape of the front hand while it is there. */
+  hand?: HandShape;
+  /** The front hand is full: the gesture is made with the other one. */
+  swap?: boolean;
   /** What the eyes are on, and how firmly. */
   look?: Pt;
   lk?: number;
@@ -103,13 +122,14 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
   const at = (t: number): Frame => {
     const m = momentOf(layer, t, sceneSeconds);
     const first = !m.prev;
-    const now = poseOf(m.cur, layer.expression, m.u + (first ? CUT_IN : 0), m.dur, m.walking || m.u < 0.02);
+    const high = layer.perch?.seat ?? 0;
+    const now = poseOf(m.cur, layer.expression, m.u + (first ? CUT_IN : 0), m.dur, m.walking || m.u < 0.02, m.posture, high || 140);
     if (m.prev === undefined) return now;
     const k = settle(m.u, m.cur.action === 'shock' || m.cur.action === 'jump' ? 1.9 : 1.15);
     if (m.u > 0.75) return now;
     const list = sorted(layer);
     const second = list.indexOf(m.prev) === 0;
-    const was = poseOf(m.prev, layer.expression, m.before + m.u + (second ? CUT_IN : 0), m.beforeDur, PACE[m.prev.action] !== undefined);
+    const was = poseOf(m.prev, layer.expression, m.before + m.u + (second ? CUT_IN : 0), m.beforeDur, PACE[m.prev.action] !== undefined, m.prevPosture, high || 140);
     const f = between(was, now, k);
     // Anticipation: a small dip the other way before the move goes.
     f.drop += 11 * Math.sin(clamp(m.u / 0.2, 0, 1) * Math.PI);
@@ -131,8 +151,8 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
   f.shR += 1.6 * b;
   f.lean += 2.2 * Math.sin(since * 0.83 + index * 1.7);
   f.tilt += 1.2 * Math.sin(since * 1.07 + index);
-  const blink = (since + index * 0.77) % 3.1;
-  const twice = Math.floor((since + index * 0.77) / 3.1) % 3 === 1;
+  const blink = (since + 1.3 + index * 0.77) % 3.1;
+  const twice = Math.floor((since + 1.3 + index * 0.77) / 3.1) % 3 === 1;
   const shut = (x: number) => (x > 0 && x < 0.15 ? Math.sin((x / 0.15) * Math.PI) : 0);
   f.lid = Math.max(f.lid, shut(blink), twice ? shut(blink - 0.24) : 0);
   // Little saccades: the eyes jump and hold, they never drift.
@@ -156,6 +176,19 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
       f.lid = Math.min(f.lid, 0.6);
     } else f.open = Math.min(f.open, 0.05);
   }
+  if (aim?.swap) {
+    const q = clamp(aim.k / 0.9, 0, 1);
+    const was = { ...f };
+    f.hLx = lerp(was.hLx, -was.hRx, q);
+    f.hLy = lerp(was.hLy, was.hRy, q);
+    f.oL = -was.oR;
+    f.kL = was.kR * q;
+    f.wL = -was.wR * q;
+    f.eL = was.eR;
+    f.shL = was.shR;
+    f.handL = was.handR;
+    f.front = true;
+  }
   if (aim) {
     // The hand goes to the thing itself, wherever it is, and the body leans to help.
     const far = clamp((Math.hypot(aim.to[0] - 60, aim.to[1] - 345) - 190) / 120, 0, 1);
@@ -169,6 +202,12 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
       f.front = f.front || aim.k > 0.5;
       if (aim.k > 0.5) f.handL = 'grip';
     }
+    if (aim.free) {
+      f.hLx = lerp(f.hLx, aim.free[0], aim.kf ?? 0);
+      f.hLy = lerp(f.hLy, aim.free[1], aim.kf ?? 0);
+      f.front = f.front || (aim.kf ?? 0) > 0.3;
+      f.lean += (aim.kf ?? 0) * clamp(aim.free[0] - 40, 0, 90) * 0.5;
+    }
     const look = aim.look ?? aim.to;
     const lk = aim.lk ?? aim.k;
     f.gx = lerp(f.gx, clamp((look[0] - 20) / 160, -1, 1), lk);
@@ -176,6 +215,7 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
     f.yaw = lerp(f.yaw, clamp((look[0] - 10) / 260, -0.9, 0.9), lk * 0.6);
     f.pitch = lerp(f.pitch, clamp((look[1] - 300) / 420, -0.8, 0.8), lk * 0.8);
   }
+  if (aim?.hand && aim.k > 0.4) f.handR = aim.hand;
   if (holding) f.handR = 'grip';
   return f;
 }

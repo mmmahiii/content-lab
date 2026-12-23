@@ -1,0 +1,1772 @@
+{
+ "things": {
+  "phone": {
+   "w": 74,
+   "h": 138,
+   "sits": "stand",
+   "lit": true
+  },
+  "tablet": {
+   "w": 170,
+   "h": 220,
+   "sits": "stand",
+   "lit": true
+  },
+  "laptop": {
+   "w": 250,
+   "h": 176,
+   "sits": "stand",
+   "lit": true
+  },
+  "laptop-back": {
+   "w": 250,
+   "h": 170,
+   "sits": "stand",
+   "lit": true
+  },
+  "monitor": {
+   "w": 330,
+   "h": 268,
+   "sits": "stand",
+   "lit": true
+  },
+  "tv": {
+   "w": 520,
+   "h": 330,
+   "sits": "stand",
+   "lit": true
+  },
+  "keyboard": {
+   "w": 220,
+   "h": 26,
+   "sits": "stand"
+  },
+  "camera": {
+   "w": 150,
+   "h": 116,
+   "sits": "stand"
+  },
+  "video-camera": {
+   "w": 190,
+   "h": 330,
+   "sits": "stand",
+   "lit": true
+  },
+  "ring-light": {
+   "w": 210,
+   "h": 560,
+   "sits": "stand",
+   "lit": true
+  },
+  "microphone": {
+   "w": 60,
+   "h": 180,
+   "sits": "stand"
+  },
+  "game-controller": {
+   "w": 150,
+   "h": 94,
+   "sits": "stand"
+  },
+  "printer": {
+   "w": 260,
+   "h": 190,
+   "sits": "stand"
+  },
+  "calculator": {
+   "w": 96,
+   "h": 140,
+   "sits": "stand"
+  },
+  "headphones": {
+   "w": 130,
+   "h": 130,
+   "sits": "stand"
+  },
+  "plug": {
+   "w": 110,
+   "h": 90,
+   "sits": "stand"
+  },
+  "battery": {
+   "w": 130,
+   "h": 66,
+   "sits": "stand",
+   "lit": true
+  },
+  "alarm-clock": {
+   "w": 130,
+   "h": 150,
+   "sits": "stand"
+  },
+  "clock": {
+   "w": 170,
+   "h": 170,
+   "sits": "wall"
+  },
+  "watch": {
+   "w": 60,
+   "h": 120,
+   "sits": "stand"
+  },
+  "hourglass": {
+   "w": 100,
+   "h": 160,
+   "sits": "stand"
+  },
+  "calendar": {
+   "w": 200,
+   "h": 220,
+   "sits": "wall"
+  },
+  "lamp": {
+   "w": 150,
+   "h": 230,
+   "sits": "stand",
+   "lit": true
+  },
+  "floor-lamp": {
+   "w": 180,
+   "h": 720,
+   "sits": "stand",
+   "lit": true
+  },
+  "desk-lamp": {
+   "w": 180,
+   "h": 240,
+   "sits": "stand",
+   "lit": true
+  },
+  "candle": {
+   "w": 60,
+   "h": 150,
+   "sits": "stand",
+   "lit": true
+  },
+  "bulb": {
+   "w": 100,
+   "h": 160,
+   "sits": "float"
+  },
+  "light-switch": {
+   "w": 90,
+   "h": 120,
+   "sits": "wall",
+   "lit": true
+  },
+  "torch": {
+   "w": 60,
+   "h": 170,
+   "sits": "stand"
+  },
+  "note": {
+   "w": 150,
+   "h": 150,
+   "sits": "wall"
+  },
+  "paper": {
+   "w": 150,
+   "h": 200,
+   "sits": "stand"
+  },
+  "notebook": {
+   "w": 170,
+   "h": 220,
+   "sits": "stand"
+  },
+  "book": {
+   "w": 160,
+   "h": 214,
+   "sits": "stand"
+  },
+  "open-book": {
+   "w": 260,
+   "h": 140,
+   "sits": "stand"
+  },
+  "books": {
+   "w": 200,
+   "h": 150,
+   "sits": "stand"
+  },
+  "envelope": {
+   "w": 180,
+   "h": 120,
+   "sits": "stand"
+  },
+  "newspaper": {
+   "w": 210,
+   "h": 230,
+   "sits": "stand"
+  },
+  "receipt": {
+   "w": 90,
+   "h": 260,
+   "sits": "stand"
+  },
+  "ticket": {
+   "w": 170,
+   "h": 84,
+   "sits": "stand"
+  },
+  "poster": {
+   "w": 280,
+   "h": 380,
+   "sits": "wall"
+  },
+  "sign": {
+   "w": 220,
+   "h": 330,
+   "sits": "stand"
+  },
+  "map": {
+   "w": 240,
+   "h": 180,
+   "sits": "stand"
+  },
+  "photo": {
+   "w": 150,
+   "h": 176,
+   "sits": "stand"
+  },
+  "photo-frame": {
+   "w": 200,
+   "h": 240,
+   "sits": "wall"
+  },
+  "certificate": {
+   "w": 260,
+   "h": 190,
+   "sits": "wall"
+  },
+  "clipboard": {
+   "w": 170,
+   "h": 230,
+   "sits": "stand"
+  },
+  "contract": {
+   "w": 170,
+   "h": 226,
+   "sits": "stand"
+  },
+  "whiteboard": {
+   "w": 520,
+   "h": 340,
+   "sits": "wall"
+  },
+  "pen": {
+   "w": 24,
+   "h": 150,
+   "sits": "stand"
+  },
+  "pencil": {
+   "w": 24,
+   "h": 160,
+   "sits": "stand"
+  },
+  "paintbrush": {
+   "w": 30,
+   "h": 190,
+   "sits": "stand"
+  },
+  "palette": {
+   "w": 190,
+   "h": 140,
+   "sits": "stand"
+  },
+  "credit-card": {
+   "w": 140,
+   "h": 88,
+   "sits": "stand"
+  },
+  "cash": {
+   "w": 170,
+   "h": 100,
+   "sits": "stand"
+  },
+  "coin": {
+   "w": 80,
+   "h": 80,
+   "sits": "stand"
+  },
+  "coins": {
+   "w": 150,
+   "h": 120,
+   "sits": "stand"
+  },
+  "wallet": {
+   "w": 150,
+   "h": 110,
+   "sits": "stand"
+  },
+  "piggy-bank": {
+   "w": 210,
+   "h": 170,
+   "sits": "stand"
+  },
+  "gift": {
+   "w": 160,
+   "h": 170,
+   "sits": "stand"
+  },
+  "box": {
+   "w": 210,
+   "h": 170,
+   "sits": "stand",
+   "holds": true
+  },
+  "shopping-bag": {
+   "w": 150,
+   "h": 220,
+   "sits": "stand"
+  },
+  "groceries": {
+   "w": 170,
+   "h": 270,
+   "sits": "stand"
+  },
+  "suitcase": {
+   "w": 190,
+   "h": 250,
+   "sits": "stand"
+  },
+  "briefcase": {
+   "w": 200,
+   "h": 160,
+   "sits": "stand"
+  },
+  "backpack": {
+   "w": 170,
+   "h": 210,
+   "sits": "stand"
+  },
+  "key": {
+   "w": 60,
+   "h": 130,
+   "sits": "stand"
+  },
+  "padlock": {
+   "w": 110,
+   "h": 150,
+   "sits": "stand"
+  },
+  "mug": {
+   "w": 100,
+   "h": 92,
+   "sits": "stand",
+   "lit": true
+  },
+  "coffee": {
+   "w": 86,
+   "h": 136,
+   "sits": "stand",
+   "lit": true
+  },
+  "tea-cup": {
+   "w": 140,
+   "h": 90,
+   "sits": "stand",
+   "lit": true
+  },
+  "glass": {
+   "w": 70,
+   "h": 116,
+   "sits": "stand"
+  },
+  "wine-glass": {
+   "w": 84,
+   "h": 170,
+   "sits": "stand"
+  },
+  "bottle": {
+   "w": 64,
+   "h": 210,
+   "sits": "stand"
+  },
+  "wine-bottle": {
+   "w": 68,
+   "h": 260,
+   "sits": "stand"
+  },
+  "can": {
+   "w": 68,
+   "h": 116,
+   "sits": "stand"
+  },
+  "plate": {
+   "w": 210,
+   "h": 34,
+   "sits": "stand"
+  },
+  "bowl": {
+   "w": 170,
+   "h": 92,
+   "sits": "stand",
+   "lit": true
+  },
+  "noodles": {
+   "w": 170,
+   "h": 150,
+   "sits": "stand"
+  },
+  "pan": {
+   "w": 330,
+   "h": 74,
+   "sits": "stand"
+  },
+  "fried-egg-pan": {
+   "w": 330,
+   "h": 80,
+   "sits": "stand"
+  },
+  "pot": {
+   "w": 230,
+   "h": 170,
+   "sits": "stand",
+   "lit": true
+  },
+  "kettle": {
+   "w": 180,
+   "h": 170,
+   "sits": "stand"
+  },
+  "knife": {
+   "w": 34,
+   "h": 200,
+   "sits": "stand"
+  },
+  "spatula": {
+   "w": 54,
+   "h": 220,
+   "sits": "stand"
+  },
+  "fork": {
+   "w": 36,
+   "h": 170,
+   "sits": "stand"
+  },
+  "spoon": {
+   "w": 44,
+   "h": 180,
+   "sits": "stand"
+  },
+  "whisk": {
+   "w": 56,
+   "h": 200,
+   "sits": "stand"
+  },
+  "rolling-pin": {
+   "w": 240,
+   "h": 46,
+   "sits": "stand"
+  },
+  "chopping-board": {
+   "w": 260,
+   "h": 30,
+   "sits": "stand"
+  },
+  "pizza": {
+   "w": 230,
+   "h": 66,
+   "sits": "stand"
+  },
+  "pizza-slice": {
+   "w": 130,
+   "h": 150,
+   "sits": "stand"
+  },
+  "burger": {
+   "w": 170,
+   "h": 136,
+   "sits": "stand"
+  },
+  "sandwich": {
+   "w": 170,
+   "h": 100,
+   "sits": "stand"
+  },
+  "bread": {
+   "w": 190,
+   "h": 110,
+   "sits": "stand"
+  },
+  "toast": {
+   "w": 120,
+   "h": 126,
+   "sits": "stand"
+  },
+  "cake": {
+   "w": 230,
+   "h": 190,
+   "sits": "stand",
+   "lit": true
+  },
+  "cupcake": {
+   "w": 110,
+   "h": 140,
+   "sits": "stand"
+  },
+  "cookie": {
+   "w": 110,
+   "h": 110,
+   "sits": "stand"
+  },
+  "donut": {
+   "w": 120,
+   "h": 116,
+   "sits": "stand"
+  },
+  "ice-cream": {
+   "w": 100,
+   "h": 200,
+   "sits": "stand"
+  },
+  "egg": {
+   "w": 64,
+   "h": 80,
+   "sits": "stand"
+  },
+  "potato": {
+   "w": 120,
+   "h": 84,
+   "sits": "stand"
+  },
+  "fries": {
+   "w": 130,
+   "h": 190,
+   "sits": "stand"
+  },
+  "tomato": {
+   "w": 90,
+   "h": 86,
+   "sits": "stand"
+  },
+  "onion": {
+   "w": 96,
+   "h": 104,
+   "sits": "stand"
+  },
+  "garlic": {
+   "w": 80,
+   "h": 90,
+   "sits": "stand"
+  },
+  "carrot": {
+   "w": 60,
+   "h": 200,
+   "sits": "stand"
+  },
+  "lemon": {
+   "w": 110,
+   "h": 76,
+   "sits": "stand"
+  },
+  "apple": {
+   "w": 90,
+   "h": 108,
+   "sits": "stand"
+  },
+  "banana": {
+   "w": 150,
+   "h": 90,
+   "sits": "stand"
+  },
+  "avocado": {
+   "w": 90,
+   "h": 120,
+   "sits": "stand"
+  },
+  "cheese": {
+   "w": 150,
+   "h": 100,
+   "sits": "stand"
+  },
+  "salad": {
+   "w": 190,
+   "h": 116,
+   "sits": "stand"
+  },
+  "salt": {
+   "w": 50,
+   "h": 100,
+   "sits": "stand"
+  },
+  "pill-bottle": {
+   "w": 76,
+   "h": 126,
+   "sits": "stand"
+  },
+  "glasses": {
+   "w": 130,
+   "h": 50,
+   "sits": "stand"
+  },
+  "shoe": {
+   "w": 150,
+   "h": 86,
+   "sits": "stand"
+  },
+  "t-shirt": {
+   "w": 200,
+   "h": 200,
+   "sits": "stand"
+  },
+  "hat": {
+   "w": 170,
+   "h": 90,
+   "sits": "stand"
+  },
+  "sock": {
+   "w": 110,
+   "h": 150,
+   "sits": "stand"
+  },
+  "umbrella": {
+   "w": 330,
+   "h": 330,
+   "sits": "stand"
+  },
+  "toothbrush": {
+   "w": 40,
+   "h": 170,
+   "sits": "stand"
+  },
+  "soap": {
+   "w": 110,
+   "h": 60,
+   "sits": "stand"
+  },
+  "broom": {
+   "w": 130,
+   "h": 500,
+   "sits": "stand"
+  },
+  "bucket": {
+   "w": 140,
+   "h": 130,
+   "sits": "stand"
+  },
+  "iron": {
+   "w": 170,
+   "h": 110,
+   "sits": "stand"
+  },
+  "tissues": {
+   "w": 160,
+   "h": 130,
+   "sits": "stand"
+  },
+  "pillow": {
+   "w": 200,
+   "h": 120,
+   "sits": "stand"
+  },
+  "teddy": {
+   "w": 150,
+   "h": 190,
+   "sits": "stand"
+  },
+  "thermometer": {
+   "w": 44,
+   "h": 170,
+   "sits": "stand"
+  },
+  "plaster": {
+   "w": 140,
+   "h": 56,
+   "sits": "stand"
+  },
+  "football": {
+   "w": 110,
+   "h": 110,
+   "sits": "stand"
+  },
+  "basketball": {
+   "w": 110,
+   "h": 110,
+   "sits": "stand"
+  },
+  "ball": {
+   "w": 90,
+   "h": 90,
+   "sits": "stand"
+  },
+  "balloon": {
+   "w": 110,
+   "h": 330,
+   "sits": "float"
+  },
+  "balloons": {
+   "w": 260,
+   "h": 480,
+   "sits": "stand"
+  },
+  "flower": {
+   "w": 90,
+   "h": 200,
+   "sits": "stand"
+  },
+  "bouquet": {
+   "w": 180,
+   "h": 250,
+   "sits": "stand"
+  },
+  "trophy": {
+   "w": 150,
+   "h": 200,
+   "sits": "stand"
+  },
+  "medal": {
+   "w": 100,
+   "h": 180,
+   "sits": "stand"
+  },
+  "crown": {
+   "w": 150,
+   "h": 110,
+   "sits": "stand"
+  },
+  "ring": {
+   "w": 80,
+   "h": 100,
+   "sits": "stand"
+  },
+  "heart": {
+   "w": 120,
+   "h": 110,
+   "sits": "float"
+  },
+  "broken-heart": {
+   "w": 130,
+   "h": 116,
+   "sits": "float"
+  },
+  "star": {
+   "w": 120,
+   "h": 116,
+   "sits": "float"
+  },
+  "megaphone": {
+   "w": 190,
+   "h": 150,
+   "sits": "stand"
+  },
+  "flag": {
+   "w": 190,
+   "h": 330,
+   "sits": "stand"
+  },
+  "guitar": {
+   "w": 150,
+   "h": 400,
+   "sits": "stand"
+  },
+  "drum": {
+   "w": 190,
+   "h": 150,
+   "sits": "stand"
+  },
+  "dumbbell": {
+   "w": 190,
+   "h": 70,
+   "sits": "stand"
+  },
+  "skateboard": {
+   "w": 230,
+   "h": 56,
+   "sits": "stand"
+  },
+  "hammer": {
+   "w": 110,
+   "h": 190,
+   "sits": "stand"
+  },
+  "spanner": {
+   "w": 60,
+   "h": 190,
+   "sits": "stand"
+  },
+  "drill": {
+   "w": 200,
+   "h": 160,
+   "sits": "stand"
+  },
+  "ladder": {
+   "w": 180,
+   "h": 640,
+   "sits": "stand"
+  },
+  "paint-bucket": {
+   "w": 130,
+   "h": 140,
+   "sits": "stand"
+  },
+  "magnifying-glass": {
+   "w": 110,
+   "h": 190,
+   "sits": "stand"
+  },
+  "bomb": {
+   "w": 120,
+   "h": 150,
+   "sits": "stand"
+  },
+  "mask": {
+   "w": 150,
+   "h": 110,
+   "sits": "stand"
+  },
+  "shield": {
+   "w": 180,
+   "h": 220,
+   "sits": "stand"
+  },
+  "sword": {
+   "w": 80,
+   "h": 300,
+   "sits": "stand"
+  },
+  "wand": {
+   "w": 40,
+   "h": 180,
+   "sits": "stand"
+  },
+  "question-mark": {
+   "w": 110,
+   "h": 180,
+   "sits": "float"
+  },
+  "exclamation-mark": {
+   "w": 70,
+   "h": 180,
+   "sits": "float"
+  },
+  "tick": {
+   "w": 140,
+   "h": 120,
+   "sits": "float"
+  },
+  "cross": {
+   "w": 120,
+   "h": 120,
+   "sits": "float"
+  },
+  "arrow": {
+   "w": 210,
+   "h": 110,
+   "sits": "float"
+  },
+  "cigarette": {
+   "w": 110,
+   "h": 24,
+   "sits": "stand"
+  },
+  "dice": {
+   "w": 90,
+   "h": 90,
+   "sits": "stand"
+  },
+  "playing-card": {
+   "w": 110,
+   "h": 156,
+   "sits": "stand"
+  },
+  "table": {
+   "w": 560,
+   "h": 350,
+   "sits": "stand",
+   "holds": true
+  },
+  "round-table": {
+   "w": 420,
+   "h": 340,
+   "sits": "stand",
+   "holds": true
+  },
+  "desk": {
+   "w": 640,
+   "h": 350,
+   "sits": "stand",
+   "holds": true
+  },
+  "stool": {
+   "w": 170,
+   "h": 250,
+   "sits": "stand",
+   "holds": true
+  },
+  "chair": {
+   "w": 230,
+   "h": 480,
+   "sits": "stand",
+   "holds": true
+  },
+  "office-chair": {
+   "w": 280,
+   "h": 540,
+   "sits": "stand",
+   "holds": true
+  },
+  "armchair": {
+   "w": 400,
+   "h": 430,
+   "sits": "stand",
+   "holds": true
+  },
+  "sofa": {
+   "w": 860,
+   "h": 420,
+   "sits": "stand",
+   "holds": true
+  },
+  "bed": {
+   "w": 900,
+   "h": 430,
+   "sits": "stand",
+   "holds": true
+  },
+  "cot": {
+   "w": 420,
+   "h": 380,
+   "sits": "stand"
+  },
+  "bookshelf": {
+   "w": 430,
+   "h": 800,
+   "sits": "stand",
+   "holds": true
+  },
+  "shelf": {
+   "w": 380,
+   "h": 160,
+   "sits": "wall",
+   "holds": true
+  },
+  "wardrobe": {
+   "w": 470,
+   "h": 830,
+   "sits": "stand"
+  },
+  "drawers": {
+   "w": 420,
+   "h": 380,
+   "sits": "stand",
+   "holds": true
+  },
+  "nightstand": {
+   "w": 230,
+   "h": 290,
+   "sits": "stand",
+   "holds": true
+  },
+  "rug": {
+   "w": 820,
+   "h": 90,
+   "sits": "stand"
+  },
+  "mirror": {
+   "w": 240,
+   "h": 560,
+   "sits": "wall"
+  },
+  "picture": {
+   "w": 240,
+   "h": 190,
+   "sits": "wall"
+  },
+  "curtain": {
+   "w": 200,
+   "h": 900,
+   "sits": "wall"
+  },
+  "coat-rack": {
+   "w": 200,
+   "h": 760,
+   "sits": "stand"
+  },
+  "counter": {
+   "w": 720,
+   "h": 350,
+   "sits": "stand",
+   "holds": true
+  },
+  "fridge": {
+   "w": 350,
+   "h": 800,
+   "sits": "stand",
+   "holds": true
+  },
+  "cooker": {
+   "w": 360,
+   "h": 380,
+   "sits": "stand",
+   "holds": true
+  },
+  "microwave": {
+   "w": 280,
+   "h": 160,
+   "sits": "stand"
+  },
+  "sink": {
+   "w": 320,
+   "h": 210,
+   "sits": "stand"
+  },
+  "cupboards": {
+   "w": 720,
+   "h": 260,
+   "sits": "wall"
+  },
+  "bath": {
+   "w": 760,
+   "h": 340,
+   "sits": "stand",
+   "lit": true
+  },
+  "toilet": {
+   "w": 250,
+   "h": 380,
+   "sits": "stand"
+  },
+  "washing-machine": {
+   "w": 330,
+   "h": 370,
+   "sits": "stand",
+   "holds": true,
+   "lit": true
+  },
+  "bin": {
+   "w": 170,
+   "h": 230,
+   "sits": "stand"
+  },
+  "waste-basket": {
+   "w": 150,
+   "h": 170,
+   "sits": "stand"
+  },
+  "door": {
+   "w": 380,
+   "h": 860,
+   "sits": "stand"
+  },
+  "window": {
+   "w": 420,
+   "h": 480,
+   "sits": "wall"
+  },
+  "plant": {
+   "w": 230,
+   "h": 420,
+   "sits": "stand"
+  },
+  "cactus": {
+   "w": 170,
+   "h": 260,
+   "sits": "stand"
+  },
+  "vase": {
+   "w": 120,
+   "h": 300,
+   "sits": "stand"
+  },
+  "tree": {
+   "w": 440,
+   "h": 860,
+   "sits": "stand"
+  },
+  "pine": {
+   "w": 330,
+   "h": 760,
+   "sits": "stand"
+  },
+  "palm": {
+   "w": 420,
+   "h": 820,
+   "sits": "stand"
+  },
+  "bush": {
+   "w": 330,
+   "h": 180,
+   "sits": "stand"
+  },
+  "grass": {
+   "w": 200,
+   "h": 60,
+   "sits": "stand"
+  },
+  "bench": {
+   "w": 560,
+   "h": 300,
+   "sits": "stand",
+   "holds": true
+  },
+  "street-light": {
+   "w": 240,
+   "h": 980,
+   "sits": "stand",
+   "lit": true
+  },
+  "traffic-light": {
+   "w": 130,
+   "h": 860,
+   "sits": "stand"
+  },
+  "bus-stop": {
+   "w": 420,
+   "h": 800,
+   "sits": "stand"
+  },
+  "post-box": {
+   "w": 170,
+   "h": 420,
+   "sits": "stand"
+  },
+  "fence": {
+   "w": 620,
+   "h": 240,
+   "sits": "stand"
+  },
+  "tent": {
+   "w": 620,
+   "h": 440,
+   "sits": "stand"
+  },
+  "campfire": {
+   "w": 260,
+   "h": 260,
+   "sits": "stand"
+  },
+  "cloud": {
+   "w": 320,
+   "h": 150,
+   "sits": "float"
+  },
+  "sun": {
+   "w": 260,
+   "h": 260,
+   "sits": "float"
+  },
+  "moon": {
+   "w": 200,
+   "h": 200,
+   "sits": "float"
+  },
+  "mountain": {
+   "w": 900,
+   "h": 560,
+   "sits": "stand"
+  },
+  "car": {
+   "w": 720,
+   "h": 280,
+   "sits": "stand",
+   "holds": true
+  },
+  "taxi": {
+   "w": 720,
+   "h": 320,
+   "sits": "stand"
+  },
+  "bus": {
+   "w": 1000,
+   "h": 470,
+   "sits": "stand"
+  },
+  "bicycle": {
+   "w": 440,
+   "h": 300,
+   "sits": "stand"
+  },
+  "scooter": {
+   "w": 330,
+   "h": 420,
+   "sits": "stand"
+  },
+  "plane": {
+   "w": 640,
+   "h": 260,
+   "sits": "float"
+  },
+  "rocket": {
+   "w": 220,
+   "h": 460,
+   "sits": "stand"
+  },
+  "boat": {
+   "w": 520,
+   "h": 420,
+   "sits": "stand"
+  },
+  "house": {
+   "w": 760,
+   "h": 720,
+   "sits": "stand"
+  },
+  "shop": {
+   "w": 720,
+   "h": 700,
+   "sits": "stand"
+  },
+  "building": {
+   "w": 460,
+   "h": 1100,
+   "sits": "stand"
+  },
+  "trolley": {
+   "w": 330,
+   "h": 400,
+   "sits": "stand",
+   "holds": true
+  },
+  "till": {
+   "w": 260,
+   "h": 210,
+   "sits": "stand"
+  },
+  "market-stall": {
+   "w": 700,
+   "h": 720,
+   "sits": "stand",
+   "holds": true
+  },
+  "podium": {
+   "w": 330,
+   "h": 460,
+   "sits": "stand",
+   "holds": true
+  },
+  "piano": {
+   "w": 620,
+   "h": 480,
+   "sits": "stand"
+  },
+  "hospital-bed": {
+   "w": 820,
+   "h": 420,
+   "sits": "stand"
+  },
+  "treadmill": {
+   "w": 520,
+   "h": 480,
+   "sits": "stand",
+   "lit": true
+  },
+  "rocks": {
+   "w": 260,
+   "h": 130,
+   "sits": "stand"
+  },
+  "robot": {
+   "w": 230,
+   "h": 400,
+   "sits": "stand"
+  },
+  "ghost": {
+   "w": 210,
+   "h": 280,
+   "sits": "stand"
+  },
+  "snowman": {
+   "w": 260,
+   "h": 430,
+   "sits": "stand"
+  },
+  "christmas-tree": {
+   "w": 440,
+   "h": 760,
+   "sits": "stand"
+  }
+ },
+ "also": {
+  "sticky-note": "note",
+  "post-it": "note",
+  "post-it-note": "note",
+  "memo": "note",
+  "coffee-cup": "coffee",
+  "takeaway-coffee": "coffee",
+  "coffee-mug": "mug",
+  "cup": "mug",
+  "tea": "tea-cup",
+  "teacup": "tea-cup",
+  "smartphone": "phone",
+  "mobile": "phone",
+  "mobile-phone": "phone",
+  "iphone": "phone",
+  "computer": "laptop",
+  "pc": "monitor",
+  "screen": "monitor",
+  "television": "tv",
+  "ipad": "tablet",
+  "headset": "headphones",
+  "earphones": "headphones",
+  "mic": "microphone",
+  "controller": "game-controller",
+  "gamepad": "game-controller",
+  "camcorder": "video-camera",
+  "charger": "plug",
+  "alarm": "alarm-clock",
+  "wall-clock": "clock",
+  "wristwatch": "watch",
+  "timer": "hourglass",
+  "table-lamp": "lamp",
+  "bedside-lamp": "lamp",
+  "light": "lamp",
+  "lightbulb": "bulb",
+  "light-bulb": "bulb",
+  "flashlight": "torch",
+  "switch": "light-switch",
+  "document": "paper",
+  "page": "paper",
+  "sheet": "paper",
+  "bill": "receipt",
+  "invoice": "receipt",
+  "letter": "envelope",
+  "mail": "envelope",
+  "post": "envelope",
+  "diary": "notebook",
+  "journal": "notebook",
+  "planner": "notebook",
+  "magazine": "newspaper",
+  "boarding-pass": "ticket",
+  "passport": "book",
+  "novel": "book",
+  "textbook": "book",
+  "recipe": "clipboard",
+  "checklist": "clipboard",
+  "list": "clipboard",
+  "to-do-list": "clipboard",
+  "diploma": "certificate",
+  "sale-sign": "sign",
+  "board": "whiteboard",
+  "blackboard": "whiteboard",
+  "chalkboard": "whiteboard",
+  "brush": "paintbrush",
+  "card": "credit-card",
+  "bank-card": "credit-card",
+  "money": "cash",
+  "notes": "cash",
+  "banknotes": "cash",
+  "wad": "cash",
+  "change": "coins",
+  "penny": "coin",
+  "pound": "coin",
+  "purse": "wallet",
+  "savings-jar": "piggy-bank",
+  "moneybox": "piggy-bank",
+  "present": "gift",
+  "parcel": "box",
+  "package": "box",
+  "cardboard-box": "box",
+  "delivery-box": "box",
+  "bag": "shopping-bag",
+  "carrier-bag": "shopping-bag",
+  "grocery-bag": "groceries",
+  "shopping": "groceries",
+  "luggage": "suitcase",
+  "rucksack": "backpack",
+  "keys": "key",
+  "lock": "padlock",
+  "wine": "wine-glass",
+  "water-glass": "glass",
+  "water": "glass",
+  "glass-of-water": "glass",
+  "water-bottle": "bottle",
+  "soda": "can",
+  "soda-can": "can",
+  "beer": "bottle",
+  "dish": "plate",
+  "soup": "bowl",
+  "cereal": "bowl",
+  "ramen": "noodles",
+  "pasta": "noodles",
+  "frying-pan": "pan",
+  "skillet": "pan",
+  "fried-egg": "fried-egg-pan",
+  "saucepan": "pot",
+  "casserole": "pot",
+  "teapot": "kettle",
+  "chip": "fries",
+  "chips": "fries",
+  "loaf": "bread",
+  "hamburger": "burger",
+  "birthday-cake": "cake",
+  "muffin": "cupcake",
+  "biscuit": "cookie",
+  "doughnut": "donut",
+  "spud": "potato",
+  "potatoes": "potato",
+  "tomatoes": "tomato",
+  "medicine": "pill-bottle",
+  "pills": "pill-bottle",
+  "spectacles": "glasses",
+  "trainer": "shoe",
+  "trainers": "shoe",
+  "sneaker": "shoe",
+  "shoes": "shoe",
+  "shirt": "t-shirt",
+  "tee": "t-shirt",
+  "cap": "hat",
+  "mop": "broom",
+  "towel": "t-shirt",
+  "tissue": "tissues",
+  "cushion": "pillow",
+  "teddy-bear": "teddy",
+  "toy": "teddy",
+  "bandage": "plaster",
+  "soccer-ball": "football",
+  "roses": "bouquet",
+  "flowers": "bouquet",
+  "rose": "flower",
+  "award": "trophy",
+  "loudspeaker": "megaphone",
+  "dumb-bell": "dumbbell",
+  "weights": "dumbbell",
+  "wrench": "spanner",
+  "paint": "paint-bucket",
+  "magnifier": "magnifying-glass",
+  "die": "dice",
+  "check": "tick",
+  "checkmark": "tick",
+  "x": "cross",
+  "coffee-table": "round-table",
+  "dining-table": "table",
+  "kitchen-table": "table",
+  "worktop": "counter",
+  "couch": "sofa",
+  "settee": "sofa",
+  "crib": "cot",
+  "bookcase": "bookshelf",
+  "shelves": "bookshelf",
+  "closet": "wardrobe",
+  "dresser": "drawers",
+  "chest-of-drawers": "drawers",
+  "filing-cabinet": "drawers",
+  "side-table": "nightstand",
+  "bedside-table": "nightstand",
+  "carpet": "rug",
+  "painting": "picture",
+  "artwork": "picture",
+  "refrigerator": "fridge",
+  "freezer": "fridge",
+  "oven": "cooker",
+  "stove": "cooker",
+  "bathtub": "bath",
+  "washer": "washing-machine",
+  "dryer": "washing-machine",
+  "trash-can": "bin",
+  "trash": "bin",
+  "rubbish": "bin",
+  "rubbish-bin": "bin",
+  "dustbin": "bin",
+  "garbage-can": "bin",
+  "wastebasket": "waste-basket",
+  "waste-paper-basket": "waste-basket",
+  "doorway": "door",
+  "front-door": "door",
+  "house-plant": "plant",
+  "houseplant": "plant",
+  "pot-plant": "plant",
+  "palm-tree": "palm",
+  "pine-tree": "pine",
+  "hedge": "bush",
+  "streetlight": "street-light",
+  "lamp-post": "street-light",
+  "mailbox": "post-box",
+  "letterbox": "post-box",
+  "camp-fire": "campfire",
+  "fire": "campfire",
+  "van": "car",
+  "truck": "car",
+  "food-truck": "market-stall",
+  "bike": "bicycle",
+  "aeroplane": "plane",
+  "airplane": "plane",
+  "spaceship": "rocket",
+  "ship": "boat",
+  "skyscraper": "building",
+  "tower": "building",
+  "office": "building",
+  "home": "house",
+  "store": "shop",
+  "cart": "trolley",
+  "shopping-cart": "trolley",
+  "cash-register": "till",
+  "register": "till",
+  "stall": "market-stall",
+  "lectern": "podium",
+  "rock": "rocks",
+  "stones": "rocks"
+ },
+ "places": [
+  "kitchen",
+  "bedroom",
+  "living-room",
+  "office",
+  "boardroom",
+  "cafe",
+  "restaurant",
+  "bathroom",
+  "hallway",
+  "doorstep",
+  "supermarket",
+  "shop",
+  "classroom",
+  "library",
+  "hospital",
+  "gym",
+  "stage",
+  "studio",
+  "room",
+  "workshop",
+  "garage",
+  "bus",
+  "car",
+  "plane",
+  "airport",
+  "street",
+  "alley",
+  "rooftop",
+  "park",
+  "garden",
+  "forest",
+  "camp",
+  "beach",
+  "field",
+  "mountain",
+  "snow",
+  "playground",
+  "farm",
+  "market",
+  "outdoors",
+  "underwater",
+  "space",
+  "club"
+ ],
+ "place_also": {
+  "lounge": "living-room",
+  "livingroom": "living-room",
+  "sofa": "living-room",
+  "home": "living-room",
+  "house": "living-room",
+  "flat": "living-room",
+  "apartment": "living-room",
+  "toilet": "bathroom",
+  "shower": "bathroom",
+  "corridor": "hallway",
+  "hall": "hallway",
+  "stairs": "hallway",
+  "porch": "doorstep",
+  "front-door": "doorstep",
+  "doorway": "hallway",
+  "store": "shop",
+  "boutique": "shop",
+  "grocery": "supermarket",
+  "school": "classroom",
+  "lecture": "classroom",
+  "clinic": "hospital",
+  "doctor": "hospital",
+  "ward": "hospital",
+  "theatre": "stage",
+  "theater": "stage",
+  "comedy": "stage",
+  "bar": "club",
+  "nightclub": "club",
+  "disco": "club",
+  "party": "living-room",
+  "diner": "restaurant",
+  "meeting": "boardroom",
+  "desk": "office",
+  "studio": "studio",
+  "backdrop": "studio",
+  "plain": "studio",
+  "train": "bus",
+  "tube": "bus",
+  "metro": "bus",
+  "taxi": "car",
+  "driving": "car",
+  "city": "street",
+  "town": "street",
+  "road": "street",
+  "pavement": "street",
+  "roof": "rooftop",
+  "balcony": "rooftop",
+  "woods": "forest",
+  "jungle": "forest",
+  "campsite": "camp",
+  "camping": "camp",
+  "seaside": "beach",
+  "island": "beach",
+  "countryside": "field",
+  "meadow": "field",
+  "hills": "mountain",
+  "summit": "mountain",
+  "winter": "snow",
+  "ocean": "underwater",
+  "sea": "underwater",
+  "moon": "space",
+  "planet": "space",
+  "yard": "garden",
+  "backyard": "garden",
+  "shed": "workshop",
+  "warehouse": "garage",
+  "basement": "garage"
+ },
+ "actions": [
+  "idle",
+  "talk",
+  "wave",
+  "walk",
+  "walk-sad",
+  "march",
+  "sneak",
+  "run",
+  "jump",
+  "nod",
+  "shake-head",
+  "shrug",
+  "point",
+  "point-up",
+  "point-self",
+  "laugh",
+  "shock",
+  "think",
+  "scratch-head",
+  "cry",
+  "dance",
+  "type",
+  "write",
+  "read",
+  "peer",
+  "scroll",
+  "sigh",
+  "yawn",
+  "stretch",
+  "facepalm",
+  "clap",
+  "handshake",
+  "high-five",
+  "hug",
+  "cheer",
+  "celebrate",
+  "sleep",
+  "drink",
+  "eat",
+  "crossed-arms",
+  "hands-on-hips",
+  "hold-out",
+  "give",
+  "reach",
+  "pick-up",
+  "take",
+  "peel",
+  "press",
+  "open",
+  "put-down",
+  "drop",
+  "throw",
+  "catch",
+  "carry",
+  "lift",
+  "push",
+  "pull",
+  "stir",
+  "chop",
+  "shake",
+  "knock",
+  "look-around",
+  "look-up",
+  "look-down",
+  "look-back",
+  "whisper",
+  "shout",
+  "hide",
+  "shiver",
+  "flex",
+  "thumbs-up",
+  "salute",
+  "pray",
+  "bow",
+  "trip",
+  "collapse",
+  "sit",
+  "kneel",
+  "float",
+  "fall",
+  "meditate",
+  "check-watch"
+ ],
+ "feelings": [
+  "neutral",
+  "happy",
+  "sad",
+  "surprised",
+  "angry",
+  "smug",
+  "tired",
+  "love",
+  "scared",
+  "proud",
+  "confused",
+  "bored",
+  "excited",
+  "worried",
+  "determined",
+  "embarrassed"
+ ],
+ "hair": [
+  "short",
+  "long",
+  "bun",
+  "curly",
+  "bald",
+  "cap",
+  "ponytail",
+  "buzz",
+  "afro",
+  "bob",
+  "quiff",
+  "messy",
+  "wavy",
+  "braids",
+  "pixie",
+  "mohawk",
+  "beanie",
+  "hijab",
+  "side-part",
+  "locs"
+ ],
+ "outfits": [
+  "tee",
+  "hoodie",
+  "sweater",
+  "dress",
+  "skirt",
+  "suit",
+  "apron",
+  "jacket",
+  "coat",
+  "lab-coat",
+  "chef",
+  "stripes",
+  "shorts",
+  "tank",
+  "crop",
+  "pyjamas",
+  "overalls",
+  "shirt"
+ ],
+ "accessories": [
+  "none",
+  "glasses",
+  "sunglasses",
+  "headphones",
+  "scarf",
+  "earrings",
+  "backpack",
+  "medal",
+  "crown",
+  "chef-hat",
+  "party-hat"
+ ]
+}

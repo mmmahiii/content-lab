@@ -278,6 +278,8 @@ export interface CharacterLayer extends Motion {
   }>;
   expression?: string;
   facing?: 'left' | 'right';
+  /** Set by code: the height of the seat they sit on (figure units), or that they are in bed. */
+  perch?: { seat?: number; bed?: boolean };
   /** kid | adult | old */
   age?: string;
   /** none | stubble | beard | moustache | goatee */
@@ -426,6 +428,8 @@ export interface ObjectLayer extends Motion {
   h?: number;
   /** 1 = its natural size next to the people in the scene. */
   size?: number;
+  /** Many of them: a wall of notes, a pile of boxes, a sky of balloons. */
+  many?: number;
   colors?: string[];
   /** What is written on it. */
   says?: string;

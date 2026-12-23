@@ -10,8 +10,9 @@ import { PACE } from './poses';
 
 const STRONG = new Set(['shock', 'cry', 'laugh', 'facepalm', 'scream', 'shout', 'yawn', 'whisper', 'pray', 'sigh', 'think', 'sleep']);
 const FELT = new Set(['surprised', 'sad', 'angry', 'scared', 'love', 'excited', 'embarrassed', 'worried', 'tired', 'proud']);
-const TOUCH = new Set(['pick-up', 'take', 'catch', 'peel', 'press', 'open', 'put-down', 'write', 'type', 'stir', 'chop', 'knock', 'read', 'scroll', 'drink', 'eat', 'lift']);
+const TOUCH = new Set(['pick-up', 'take', 'catch', 'peel', 'press', 'open', 'put-down', 'write', 'type', 'stir', 'chop', 'knock', 'read', 'peer', 'scroll', 'drink', 'eat', 'lift']);
 const WHOLE = new Set(['dance', 'jump', 'celebrate', 'cheer', 'trip', 'fall', 'collapse', 'throw', 'push', 'pull', 'give', 'handshake', 'high-five', 'hug', 'bow', 'hide', 'kneel', 'float', 'march', 'sneak', 'stretch']);
+const GESTURE = new Set(['thumbs-up', 'wave', 'shrug', 'clap', 'salute', 'flex', 'point-up', 'point-self', 'hands-on-hips', 'crossed-arms', 'check-watch', 'pray', 'scratch-head']);
 const MAX_HOLD = 2.3;
 const MIN_HOLD = 0.75;
 
@@ -59,12 +60,17 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
         const small = stage.objects.find((o) => o.id === on);
         // First the reach with the whole upper body, then what the hand is on.
         beats.push({ at: Math.max(0, at - 0.12), shot: { size: ['drink', 'eat'].includes(act.action) ? 'close' : 'medium', on: a.id, move: 'push' }, weight: 5 + bias });
-        const touch = reach && reach.mode !== 'look' ? reach.touch : at + 0.4;
-        if (small && small.thing.w * small.k < 420 && end - touch > 1.1 && ['peel', 'press', 'open', 'pick-up', 'take', 'write', 'type', 'read', 'scroll'].includes(act.action)) beats.push({ at: touch + (act.action === 'peel' ? -0.05 : 0.25), shot: { size: 'close', on, move: 'drift' }, weight: 4 + bias });
+        const touch = reach && reach.mode !== 'look' ? reach.touch : at + (act.action === 'peer' ? 0.55 : 0.4);
+        if (small && small.thing.w * small.k < 420 && end - touch > 1.1 && ['peel', 'press', 'open', 'pick-up', 'take', 'write', 'type', 'read', 'peer', 'scroll'].includes(act.action)) beats.push({ at: touch + (act.action === 'peel' ? -0.05 : 0.25), shot: { size: 'close', on, move: 'drift' }, weight: 4 + bias });
         return;
       }
       if (WHOLE.has(act.action)) {
         beats.push({ at: Math.max(0, at - 0.1), shot: { size: 'full', on: crowd && ['give', 'handshake', 'high-five', 'hug'].includes(act.action) ? 'both' : a.id, move: ['dance', 'jump', 'celebrate', 'cheer'].includes(act.action) ? 'handheld' : 'drift' }, weight: 4 + bias });
+        return;
+      }
+      if (GESTURE.has(act.action)) {
+        // Said with the hands: they have to be in the picture.
+        beats.push({ at, shot: { size: 'medium', on: a.id, move: 'push' }, weight: 4 + bias });
         return;
       }
       if (STRONG.has(act.action) || (act.expression && FELT.has(act.expression) && act.expression !== list[i - 1]?.expression)) {

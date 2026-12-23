@@ -54,6 +54,8 @@ export interface Frame extends Pose {
   sweat?: boolean;
   /** Sitting on something: a stool is drawn if the place has nothing there. */
   seat?: boolean;
+  /** Legs under a blanket. */
+  tucked?: boolean;
   zzz?: boolean;
 }
 
@@ -84,6 +86,25 @@ export const FEELINGS: Record<string, Partial<Frame>> = {
   worried: { smile: -0.4, knit: 0.9, brow: 0.35, shL: 6, shR: 6, gx: 0.6 },
   determined: { smile: 0.05, knit: -0.7, brow: -0.25, lid: 0.15, pitch: 0.1, lean: 8 },
   embarrassed: { smile: 0.35, knit: 0.7, lid: 0.25, tilt: -7, pitch: 0.2, gx: -0.7, gy: 0.4, shL: 12, shR: 12 },
+};
+
+/** How people stand when they are not doing anything in particular. */
+const STANCE: Record<string, Partial<Frame>> = {
+  happy: { hLx: -10, hLy: 498, hRx: 16, hRy: 494, handL: 'grip', handR: 'flat', front: true },
+  sad: { hLx: 50, hLy: 446, handL: 'grip', front: true, hRx: 80, hRy: 540 },
+  worried: { hLx: 2, hLy: 414, hRx: 26, hRy: 404, handL: 'grip', handR: 'flat', front: true },
+  proud: { hLx: -62, hLy: 532, hRx: 66, hRy: 532, handL: 'fist', handR: 'fist' },
+  smug: { hLx: 56, hLy: 424, hRx: -52, hRy: 412, handL: 'flat', handR: 'fist', front: true, eL: 1, eR: 1 },
+  bored: { hLx: 56, hLy: 424, hRx: -52, hRy: 412, handL: 'flat', handR: 'fist', front: true, eL: 1, eR: 1 },
+  tired: { hLx: -50, hLy: 548, hRx: 66, hRy: 548 },
+  love: { hLx: 4, hLy: 380, hRx: 22, hRy: 370, handL: 'flat', handR: 'flat', front: true },
+  confused: { hLx: -62, hLy: 532, handL: 'fist', hRx: 128, hRy: 424, handR: 'open', wR: -58 },
+  excited: { hLx: -42, hLy: 392, hRx: 60, hRy: 386, handL: 'fist', handR: 'fist' },
+  scared: { hLx: -16, hLy: 300, hRx: 28, hRy: 296, handL: 'fist', handR: 'fist', front: true },
+  angry: { hLx: -108, hLy: 508, hRx: 112, hRy: 506, handL: 'fist', handR: 'fist' },
+  determined: { hLx: -62, hLy: 532, handL: 'fist', hRx: 92, hRy: 520, handR: 'fist' },
+  embarrassed: { hRx: 68, hRy: 252, handR: 'flat', eR: -0.4, hLx: -72, hLy: 540 },
+  surprised: { hLx: -112, hLy: 430, hRx: 116, hRy: 426, handL: 'open', handR: 'open', wL: 30, wR: -30 },
 };
 
 const s = Math.sin;
@@ -212,9 +233,12 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
       return { lean: 14, curl: 10, hLx: 74, hLy: 456 - 9 * Math.abs(s(u * 21)), hRx: 132, hRy: 456 - 9 * Math.abs(s(u * 17 + 1)), handL: 'flat', handR: 'flat', wL: 40, wR: 40, front: true, pitch: 0.4, yaw: 0.55, gx: 0.5 + 0.35 * s(u * 3.1), gy: 0.6, smile: 0, knit: -0.2, turned: 0.45 };
     case 'write':
       return { lean: 18, curl: 16, hRx: 104 + 26 * ((u * 0.9) % 1) + 4 * s(u * 26), hRy: 458 + 4 * c(u * 26), handR: 'pinch', hLx: 52, hLy: 462, handL: 'flat', front: true, wR: 30, pitch: 0.55, gx: 0.6, gy: 0.8, smile: 0, turned: 0.45, yaw: 0.5 };
-    case 'read':
     case 'scroll':
-      return { hRx: 84, hRy: 404, handR: 'grip', wR: -46, hLx: 58, hLy: action === 'scroll' ? 392 - 16 * beat(u, 0.9) : 420, handL: action === 'scroll' ? 'point' : 'grip', front: true, pitch: 0.45, gx: 0.5 + 0.2 * s(u * 2.4), gy: 0.7, smile: 0.05, turned: 0.4 };
+      return { hRx: 92, hRy: 372, handR: 'grip', wR: -30, pitch: 0.4, gx: 0.45 + 0.2 * s(u * 2.4), gy: 0.65, smile: 0.05, turned: 0.45, hip: -8, tilt: 3 };
+    case 'read':
+      return { hRx: 84, hRy: 404, handR: 'grip', wR: -46, hLx: 58, hLy: 420, handL: 'grip', front: true, pitch: 0.45, gx: 0.5 + 0.2 * s(u * 2.4), gy: 0.7, smile: 0.05, turned: 0.4 };
+    case 'peer':
+      return { lean: 40 * k, drop: 12 * k, curl: 14, neck: 16 * k, pitch: 0.3, yaw: 0.7, gx: 0.75, gy: 0.35, hRx: 74, hRy: 520, handR: 'flat', hLx: -70, hLy: 520, handL: 'fist', turned: 0.6, brow: 0.25, hip: -10, lid: 0.1 };
     case 'sigh': {
       const q = smooth(u / 0.7);
       const out = smooth((u - 0.6) / 0.9);
@@ -251,6 +275,8 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
       return { hRx: 96, hRy: 160 + 70 * beat(u, 1.8), handR: 'fist', hLx: -100, hLy: 440, handL: 'fist', drop: 26 * beat(u, 1.8), smile: 1, open: 0.5, round: 0.1, teeth: 1, knit: -0.3, lid: 0.45, cheek: 0.6, pitch: -0.2 };
     case 'sleep':
       return { curl: 24 + 5 * s(u * 1.6), pitch: 0.75, tilt: 12 + 2 * s(u * 1.6), lid: 1, smile: 0.1, open: 0.12 + 0.1 * s(u * 1.6), round: 0.9, shL: -8, shR: -8, zzz: true, brow: 0.2 };
+    case 'lie':
+      return { lid: 0.05, gy: -0.3, gx: 0.2, pitch: -0.1, smile: -0.05 };
     case 'drink': {
       const q = smooth(u / 0.55);
       return { hRx: lerp(104, 52, q), hRy: lerp(440, 268, q), handR: 'grip', wR: -90 - 10 * q, pitch: -0.32 * q, lid: 0.15 + 0.6 * q, smile: 0.3, hLx: -84 };
@@ -351,18 +377,33 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
       return { hLx: 48, hLy: 412, handL: 'fist', front: true, hRx: 84, hRy: 452, eR: 3, handR: 'relax', pitch: 0.45, gx: 0.3, gy: 0.8, knit: -0.3 };
     case 'idle':
     default:
-      return { hip: 5 * s(u * 0.9), tilt: 1.5 * s(u * 0.8), hLy: 532 + 2 * s(u * 1.9) };
+      return { hip: 5 * s(u * 0.9), tilt: 1.5 * s(u * 0.8) };
   }
+}
+
+/** Moves nobody makes sitting down. */
+export const ON_FEET = new Set(['walk', 'walk-sad', 'march', 'sneak', 'run', 'jump', 'dance', 'cheer', 'celebrate', 'push', 'pull', 'lift', 'kneel', 'float', 'fall', 'trip', 'collapse', 'bow', 'hide', 'handshake', 'high-five', 'hug']);
+export type Posture = 'stand' | 'sit' | 'bed' | 'lie';
+
+/** The same acting, sitting on something `high` units off the floor, or in bed. */
+export function settled(f: Frame, how: Posture, high: number): Frame {
+  if (how === 'stand') return f;
+  if (how === 'sit') {
+    const drop = 258 - high;
+    return { ...f, drop, fLx: 84, fRx: 122, fLy: 0, fRy: 0, aL: 0, aR: 0, turned: Math.max(0.5, Math.min(0.7, f.turned)), hip: 0, air: 0, spin: 0, seat: high === 140, ...(f.hLy > 500 && f.hRy > 500 ? { hLx: 46, hLy: 512, hRx: 88, hRy: 508, front: true } : {}) };
+  }
+  if (how === 'bed') return { ...f, drop: 0, hip: 0, air: 0, spin: 0, tucked: true, ...(f.hLy > 480 && f.hRy > 480 ? { hLx: 34, hLy: 478, hRx: 82, hRy: 474, handL: 'flat' as const, handR: 'flat' as const, front: true } : {}) };
+  return { ...f, drop: 0, hip: 0, lean: 0, curl: 0, tilt: 4, neck: 0, yaw: 0.45, air: 32, spin: -90, tucked: true, pitch: 0, turned: 0.4, ...(f.hLy > 380 && f.hRy > 380 ? { hLx: -30, hLy: 520, hRx: 50, hRy: 520 } : {}) };
 }
 
 export const ACTIONS = [
   'idle', 'talk', 'wave', 'walk', 'walk-sad', 'march', 'sneak', 'run', 'jump', 'nod', 'shake-head', 'shrug', 'point', 'point-up',
-  'point-self', 'laugh', 'shock', 'think', 'scratch-head', 'cry', 'dance', 'type', 'write', 'read', 'scroll', 'sigh', 'yawn',
+  'point-self', 'laugh', 'shock', 'think', 'scratch-head', 'cry', 'dance', 'type', 'write', 'read', 'peer', 'scroll', 'sigh', 'yawn',
   'stretch', 'facepalm', 'clap', 'handshake', 'high-five', 'hug', 'cheer', 'celebrate', 'sleep', 'drink', 'eat', 'crossed-arms',
   'hands-on-hips', 'hold-out', 'give', 'reach', 'pick-up', 'take', 'peel', 'press', 'open', 'put-down', 'drop', 'throw', 'catch',
   'carry', 'lift', 'push', 'pull', 'stir', 'chop', 'shake', 'knock', 'look-around', 'look-up', 'look-down', 'look-back', 'whisper',
   'shout', 'hide', 'shiver', 'flex', 'thumbs-up', 'salute', 'pray', 'bow', 'trip', 'collapse', 'sit', 'kneel', 'float', 'fall',
-  'meditate', 'check-watch',
+  'meditate', 'check-watch', 'lie',
 ];
 
 const KEYS = Object.keys(REST).filter((k) => typeof REST[k as keyof Frame] === 'number') as Array<keyof Pose>;
@@ -389,7 +430,8 @@ export function framed(action: string, feeling: string | undefined, u: number, d
   const a = act(action, u, dur);
   // An asked-for feeling shows through whatever the body is doing.
   const felt = feeling && feeling !== 'neutral' ? FEELINGS[feeling] ?? {} : {};
-  const out = { ...f, ...a } as Frame;
+  const free = a.hLx === undefined && a.hRx === undefined && a.hLy === undefined && a.hRy === undefined && !a.zzz;
+  const out = { ...f, ...(free ? STANCE[feeling ?? ''] ?? {} : {}), ...a } as Frame;
   for (const k of ['smile', 'knit', 'brow'] as const) if (felt[k] !== undefined) out[k] = lerp(a[k] ?? felt[k]!, felt[k]!, 0.6);
   for (const k of ['curl', 'lean', 'pitch', 'tilt'] as const) if (felt[k] !== undefined && a[k] !== undefined) out[k] = a[k]! + felt[k]! * 0.6;
   return out;

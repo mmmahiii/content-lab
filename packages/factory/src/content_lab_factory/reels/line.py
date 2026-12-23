@@ -1834,7 +1834,13 @@ class ReelLine:
                 continue
             layers = scene.setdefault("layers", [])
             layer = spoken_captions.layer_for(
-                text, seconds, layers, palette, camera=str(scene.get("camera") or ""), near=near
+                text,
+                seconds,
+                layers,
+                palette,
+                camera=str(scene.get("camera") or ""),
+                near=near,
+                staged=art.staged(scene),
             )
             if layer is not None:
                 near = float(layer["y"])

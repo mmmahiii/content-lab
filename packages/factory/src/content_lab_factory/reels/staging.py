@@ -1,31 +1,81 @@
 """Staging: an animation reel shows what its script says happens.
 
-REEL_0040's script asked for raised arms, a handshake, a high five and a window at dawn. The
-reel showed one person clapping in the same spot of the same office five times. The designer
-had no way to draw most of it, and nothing compared the drawing with the script.
+REEL_0040's script asked for raised arms, a handshake and a window at dawn, and the reel
+showed one person clapping in the same office five times. REEL_0041's founder pointed at a
+blank square instead of peeling a note off the wall. The designer could not draw most of it,
+and nothing compared the drawing with the script.
 
-This reads each scene's written action and setting, tells the designer in plain words what
-has to be seen, and afterwards puts back whatever is missing: the gesture, the second
-person it needs, the time of day, the place. It then makes sure two scenes in a row are not
-the same picture. A scene that already shows its action is left as the designer drew it.
+This knows what can be drawn (assets/toon/catalog.json, written by the renderer), reads each
+scene's written action, tells the designer in plain words what has to be seen, and
+afterwards puts back whatever is missing: the thing, what is done to it, the second person,
+the hour, the place. Where people stand, how they get to things and how the camera sees it is
+the renderer's job (toon/rehearse.ts, toon/director.ts). A scene that already shows its
+action is left as the designer drew it.
 """
 
 from __future__ import annotations
 
 import itertools
+import json
 import re
+from pathlib import Path
 from typing import Any
 
-from content_lab_factory.reels import colour
+CATALOG = Path(__file__).resolve().parents[5] / ("packages/reel-templates/assets/toon/catalog.json")
 
-# Gestures two people make together. They stand REACH apart so that their hands meet.
+
+def _load() -> dict[str, Any]:
+    try:
+        return json.loads(CATALOG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+_CATALOG = _load()
+THINGS: dict[str, dict[str, Any]] = _CATALOG.get("things") or {}
+_ALSO: dict[str, str] = _CATALOG.get("also") or {}
+PLACES: list[str] = _CATALOG.get("places") or ["kitchen", "bedroom", "office", "street", "room"]
+_PLACE_ALSO: dict[str, str] = _CATALOG.get("place_also") or {}
+ACTIONS: list[str] = _CATALOG.get("actions") or ["idle", "talk", "walk"]
+FEELINGS: list[str] = _CATALOG.get("feelings") or ["neutral", "happy", "sad"]
+HAIR: list[str] = _CATALOG.get("hair") or ["short", "long", "bun"]
+OUTFITS: list[str] = _CATALOG.get("outfits") or ["tee", "hoodie", "dress"]
+ACCESSORIES: list[str] = _CATALOG.get("accessories") or ["none", "glasses"]
+
+# Gestures two people make together.
 CONTACT = ("handshake", "high-five", "hug")
 TIMES = ("day", "dawn", "dusk", "night")
-VIEWS = ("wide", "left", "right", "close", "mirrored")
 FRONTS = ("none", "desk", "table", "counter")
-REACH = 330.0  # px between two people at the standard height of 820
-FRONT_LINE = 478.0  # where a desk cuts across a figure (figure units, 820 tall)
+FEET = 1580.0  # where people stand in a drawn place (px down the frame)
+FRONT_Y = 1262.0  # the edge of a desk somebody sits behind
 MIN_ACTION = 0.7
+
+
+def key(name: Any) -> str:
+    return re.sub(r"[\s_]+", "-", str(name or "").strip().lower())
+
+
+def thing_name(name: Any) -> str | None:
+    """The library's name for a thing, whatever it was called ("yellow sticky notes")."""
+
+    k = key(name)
+    while k:
+        for form in (k, re.sub(r"s$", "", k), re.sub(r"es$", "", k)):
+            if form in THINGS:
+                return form
+            if form in _ALSO:
+                return _ALSO[form]
+        # "old desk lamp": the words at the end say what it is.
+        _, _, k = k.partition("-")
+    return None
+
+
+def place_name(name: Any) -> str | None:
+    k = key(name)
+    return k if k in PLACES else _PLACE_ALSO.get(k)
+
+
+# ---- reading a written action ------------------------------------------------------------
 
 _GESTURES: list[tuple[str, str]] = [
     ("handshake", r"handshakes?|shak(?:e|es|ing) (?:\w+ ){0,2}hands?"),
@@ -42,6 +92,7 @@ _GESTURES: list[tuple[str, str]] = [
     ("sleep", r"asleep|sleeps|sleeping|doz(?:es|ing)|naps|napping"),
     ("type", r"(?:re)?types|(?:re)?typing|deletes (?:a|the|one|that) (?:line|sentence|word)"),
     ("drink", r"(?:sips?|sipping|drinks|drinking)"),
+    ("eat", r"(?:eats|eating|bites into|munch(?:es|ing))"),
     ("wave", r"waving|waves (?:at|to|hello|goodbye|back)"),
     ("jump", r"jumps|jumping|leaps"),
     ("dance", r"dances|dancing"),
@@ -50,14 +101,77 @@ _GESTURES: list[tuple[str, str]] = [
     ("cry", r"cries|crying|sobs|sobbing"),
     ("laugh", r"laughs|laughing"),
     ("shrug", r"shrugs|shrugging"),
+    ("yawn", r"yawns|yawning"),
+    ("sigh", r"sighs|sighing"),
+    ("stretch", r"stretches (?:out|her|his|their)|stretching"),
+    ("whisper", r"whispers|whispering"),
+    ("shout", r"shouts|shouting|yells|yelling|screams|screaming"),
+    ("salute", r"salutes|saluting"),
+    ("bow", r"bows|takes a bow"),
+    ("kneel", r"kneels|kneeling|crouches|crouching"),
+    ("trip", r"trips over|stumbles"),
+    ("collapse", r"collapses|flops (?:down|onto)|slumps"),
+    ("hide", r"hides|hiding|ducks (?:behind|under)"),
+    ("shiver", r"shivers|shivering"),
+    ("think", r"ponders|deep in thought|scratches (?:her|his|their) chin"),
+    ("scratch-head", r"scratch(?:es|ing) (?:her|his|their) head"),
+    ("hands-on-hips", r"hands? on (?:\w+ )?hips?"),
+    ("crossed-arms", r"(?:arms crossed|cross(?:es|ing) (?:\w+ )?arms)"),
+    ("check-watch", r"(?:check|look|glanc)(?:e?s|ing) (?:at )?(?:\w+ )?(?:watch|wrist)"),
+    ("thumbs-up", r"thumbs?[- ]up"),
+    ("sit", r"sits|sitting"),
     ("run", r"sprints?|sprinting|running (?:in|to|after|away|for|towards?|across)"),
     ("walk", r"walks|walking"),
     ("point", r"points at|pointing"),
+]
+# What people do to things. These only count when a thing we can draw comes right after.
+_HANDLING: list[tuple[str, str]] = [
+    ("peel", r"peel(?:s|ing)?|(?:tears|tearing|rips|ripping|pulls|pulling)(?= (?:\w+ ){1,5}off)"),
+    ("press", r"(?:turn|switch|flick)(?:s|es|ing)?(?= (?:\w+ ){0,5}(?:on|off)\b)|press(?:es|ing)|taps|tapping|slaps"),
+    ("open", r"opens|opening|unlocks|unlocking"),
+    ("throw", r"throws|throwing|toss(?:es|ing)|chucks|chucking|flings|hurls"),
+    ("drop", r"drops|dropping"),
+    ("put-down", r"(?:puts|putting|sets|setting|lays|laying|places|placing|props|propping|slides|sliding)"),
+    ("give", r"(?:gives|giving|hands(?= (?:over|the|a|an|her|his|their|them|him)\b)|handing|passes|passing)"),
+    ("knock", r"knocks|knocking"),
+    ("push", r"pushes|pushing|shoves|shoving"),
+    ("pull", r"pulls|pulling|drags|dragging"),
+    ("stir", r"stirs|stirring|whisks|whisking"),
+    ("chop", r"chops|chopping|slices|slicing"),
+    ("write", r"writes|writing|scribbles|scribbling|jots|crosses out|signs|signing"),
+    ("read", r"reads|reading"),
+    ("scroll", r"scrolls|scrolling|swipes|swiping"),
+    ("carry", r"carries|carrying|lugs|lugging"),
+    ("hold-out", r"holds (?:out|up)|holding (?:out|up)|shows"),
+    ("pick-up", r"(?:picks|picking|lifts|lifting|grabs|grabbing|takes|taking|collects)"),
+]  # fmt: skip
+# Any of these on screen counts as the others.
+_ALIKE = [
+    {"pick-up", "take", "lift", "carry", "catch", "give"},
+    {"press", "open"},
+    {"throw", "drop", "put-down"},
+    {"think", "scratch-head"},
+    {"cheer", "celebrate"},
+    {"read", "scroll", "look-down"},
+    {"walk", "walk-sad", "march", "sneak"},
+    {"shout", "talk"},
+    {"write", "type"},
 ]
 _DENIED = re.compile(
     r"(?:\b(?:no|not|nobody|no one|never|without|stops?|instead of)|n't)\W+(?:\w+\W+){0,2}$"
 )
 _NOT_A_PERSON = re.compile(r"\b(?:cat|dog|bird|puppy|kitten|pet|crowd|audience)\W+(?:\w+\W+)?$")
+
+# Words that name a thing but in a sentence usually mean something else, or are the place itself.
+_NOT_A_THING = {
+    "light", "post", "cap", "change", "notes", "board", "home", "house", "office", "screen", "card",
+    "page", "list", "bill", "store", "shop", "fire", "water", "switch", "x", "check", "cross", "record",
+    "tick", "star", "heart", "sun", "moon", "ring", "cloud", "arrow", "mask", "shield", "tower",
+    "register", "stall", "rock", "toy", "building", "mountain", "timer", "award", "brush", "case",
+    "present", "picture", "mail", "cup", "pound", "penny", "weights", "medicine", "post-it",
+    "sheet", "document", "bag", "watch", "table-light", "chip", "chips", "die", "carpet", "curtain",
+}  # fmt: skip
+_KEEP_ANYWAY = {"post-it", "cup", "bag", "bill", "carpet", "curtain", "sheet", "document"}
 
 _TIME_WORDS: list[tuple[str, str]] = [
     ("dawn", r"dawn|sunrise|first light|daybreak|[56] ?am|window (?:\w+ ){0,2}pale|sun comes up"),
@@ -68,14 +182,45 @@ _TIME_WORDS: list[tuple[str, str]] = [
 _PLACE_NAMES = {
     "kitchen": r"kitchen",
     "bedroom": r"bedroom|in bed",
-    "office": r"office|workplace",
+    "living-room": r"living room|lounge|sitting room|on the sofa|on the couch",
+    "office": r"office|workplace|cubicle",
+    "boardroom": r"boardroom|meeting room|conference room",
     "cafe": r"caf[eé]|coffee shop",
-    "stage": r"on stage|onstage|the stage",
-    "park": r"park",
-    "street": r"street|pavement|sidewalk",
+    "restaurant": r"restaurant|diner",
+    "bathroom": r"bathroom|shower",
+    "hallway": r"hallway|corridor",
+    "doorstep": r"doorstep|front door|porch",
+    "supermarket": r"supermarket|grocery store|aisle",
+    "shop": r"shop|boutique|corner store",
     "classroom": r"classroom",
+    "library": r"library",
+    "hospital": r"hospital|clinic|ward",
     "gym": r"gym",
-    "beach": r"beach",
+    "stage": r"on stage|onstage|the stage",
+    "studio": r"studio",
+    "workshop": r"workshop|shed",
+    "garage": r"garage",
+    "bus": r"(?:on|inside) (?:the|a) (?:bus|train|tube|metro)",
+    "car": r"(?:in|inside) (?:the|a|her|his|their) (?:\w+ )?(?:car|van|taxi)|driver'?s seat",
+    "plane": r"(?:on|inside) (?:the|a) plane|plane cabin",
+    "airport": r"airport|departure gate",
+    "street": r"street|pavement|sidewalk",
+    "alley": r"alley|alleyway",
+    "rooftop": r"rooftop|on the roof|balcony",
+    "park": r"park",
+    "garden": r"garden|backyard|back yard",
+    "forest": r"forest|woods|jungle",
+    "camp": r"campsite|camping|campfire",
+    "beach": r"beach|seaside",
+    "field": r"field|meadow",
+    "mountain": r"mountain|summit|hillside",
+    "snow": r"in the snow|snowy|blizzard",
+    "playground": r"playground",
+    "farm": r"farm|barn",
+    "market": r"farmers'? market|street market|market stall",
+    "underwater": r"underwater|under the sea|ocean floor",
+    "space": r"outer space|in space|spaceship|on the moon",
+    "club": r"nightclub|dance floor|at the bar",
 }
 
 
@@ -95,16 +240,69 @@ def denied(before: str) -> bool:
 def gestures(text: str) -> list[str]:
     """The gestures a written action asks a person for, in the order it asks."""
 
-    found: list[tuple[int, str]] = []
+    return [name for _, name, _ in events(text) if name in dict(_GESTURES)]
+
+
+def things_in(text: str) -> list[tuple[int, str]]:
+    """Every thing a text names that can be drawn, with where it says so."""
+
     low = text.lower()
+    words = [(m.start(), m.group()) for m in re.finditer(r"[a-z][a-z'-]*", low)]
+    out: list[tuple[int, str]] = []
+    i = 0
+    while i < len(words):
+        for n in (3, 2, 1):
+            run = words[i : i + n]
+            if len(run) < n:
+                continue
+            said = "-".join(re.sub(r"'s$|'", "", w) for _, w in run)
+            forms = {said, re.sub(r"s$", "", said), re.sub(r"es$", "", said)}
+            if n == 1 and forms & _NOT_A_THING and not forms & _KEEP_ANYWAY:
+                continue
+            hit = next((THINGS.get(f) and f or _ALSO.get(f) for f in sorted(forms, key=len, reverse=True) if f in THINGS or f in _ALSO), None)  # fmt: skip
+            if hit and not _DENIED.search(low[: run[0][0]]):
+                out.append((run[0][0], hit))
+                i += n - 1
+                break
+        i += 1
+    seen: set[str] = set()
+    return [(at, t) for at, t in out if not (t in seen or seen.add(t))]
+
+
+def events(text: str) -> list[tuple[int, str, str | None]]:
+    """What happens, in order: (where in the text, the action, the thing it is done to)."""
+
+    low = text.lower()
+    named = things_in(low)
+    found: list[tuple[int, str, str | None]] = []
     for name, words in _GESTURES:
         for m in re.finditer(rf"\b(?:{words})\b", low):
             before = low[: m.start()]
             if _DENIED.search(before) or _NOT_A_PERSON.search(before):
                 continue
-            found.append((m.start(), name))
+            thing = None
+            if name in CONTACT:
+                # "high-fives the fridge": one person and a thing, not two people.
+                near = m.end() + len(re.match(r"(?:\W+\w+){0,3}", low[m.end() :]).group())  # type: ignore[union-attr]
+                thing = next((t for at, t in named if m.end() <= at < near), None)
+            found.append((m.start(), "press" if thing else name, thing))
             break
-    return [name for _, name in sorted(found)]
+    for name, words in _HANDLING:
+        for m in re.finditer(rf"\b(?:{words})", low):
+            before = low[: m.start()]
+            if _DENIED.search(before) or _NOT_A_PERSON.search(before):
+                continue
+            rest = low[m.end() :]
+            stop = re.search(r"[.;,]| and | then | while | as ", rest)
+            limit = m.end() + (stop.start() if stop else len(rest))
+            hit = next((t for at, t in named if m.end() <= at < limit), None)
+            if hit is None:
+                continue
+            if any(at == m.start() for at, _, _ in found):
+                continue
+            found.append((m.start(), name, hit))
+            break
+    return sorted(found, key=lambda e: e[0])
 
 
 def time_of_day(text: str) -> str | None:
@@ -122,12 +320,15 @@ def named_place(setting: str) -> str | None:
 
 def wanted(spec: dict[str, Any]) -> dict[str, Any]:
     text = _text(spec)
-    acts = gestures(text)
+    action = str(spec.get("action") or spec.get("picture") or "").lower()
+    happens = events(action)
     return {
-        "gestures": acts,
-        "two": any(a in CONTACT for a in acts),
+        "events": happens,
+        "gestures": [name for _, name, _ in happens],
+        "things": [t for _, t in things_in(action)][:6],
+        "two": any(name in CONTACT for _, name, _ in happens),
         "time": time_of_day(text),
-        "place": named_place(str(spec.get("setting") or "")),
+        "place": named_place(str(spec.get("setting") or "")) or named_place(action),
     }
 
 
@@ -136,15 +337,22 @@ def brief(spec: dict[str, Any]) -> str:
 
     want = wanted(spec)
     must = []
-    if want["gestures"]:
-        must.append("actions " + ", ".join(want["gestures"]))
+    if want["events"]:
+        must.append(
+            "acts " + ", ".join(f"{name} the {t}" if t else name for _, name, t in want["events"])
+        )
+    if want["things"]:
+        must.append("things " + ", ".join(want["things"]))
     if want["two"]:
         must.append("two people, hands meeting")
     if want["time"]:
-        must.append(f"background.time {want['time']}")
+        must.append(f"time {want['time']}")
     if want["place"]:
         must.append(f"place {want['place']}")
     return "; ".join(must)
+
+
+# ---- putting back what is missing --------------------------------------------------------
 
 
 def _num(value: Any, fallback: float) -> float:
@@ -164,27 +372,41 @@ def _acts_of(layer: dict[str, Any]) -> list[dict[str, Any]]:
     return [a for a in layer.get("actions") or [] if isinstance(a, dict) and a.get("action")]
 
 
-def _timeline(names: list[str], spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Each gesture at the moment the narrator names it, else spread evenly."""
+def _alike(a: str) -> set[str]:
+    return next((group for group in _ALIKE if a in group), {a})
+
+
+_FACES = {"sleep": "tired", "type": "neutral", "cry": "sad", "facepalm": "embarrassed", "yawn": "tired", "sigh": "sad", "read": "neutral", "peel": "determined", "throw": "determined", "press": "neutral", "shiver": "scared", "hide": "scared", "collapse": "tired", "think": "confused", "shrug": "confused", "drop": "surprised"}  # fmt: skip
+
+
+def _timeline(
+    happens: list[tuple[int, str, str | None]], spec: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Each event at the moment the narrator names it, else spread evenly."""
 
     seconds = max(0.8, _num(spec.get("seconds"), 3.0))
-    names = names[: max(1, int(seconds / MIN_ACTION))]
+    happens = happens[: max(1, int(seconds / MIN_ACTION))]
     said = str(spec.get("said") or "").lower()
-    even = [seconds * i / len(names) for i in range(len(names))]
+    even = [seconds * i / len(happens) for i in range(len(happens))]
+    patterns = dict([*_GESTURES, *_HANDLING])
     heard = []
-    for i, name in enumerate(names):
-        m = (
-            re.search(rf"\b(?:{dict(_GESTURES)[name]})\b", said)
-            if name in dict(_GESTURES)
-            else None
-        )
+    for i, (_, name, _) in enumerate(happens):
+        m = re.search(rf"\b(?:{patterns[name]})\b", said) if name in patterns else None
         heard.append(max(0.0, seconds * m.start() / len(said) - 0.2) if m and i else even[i])
     fits = all(b - a >= MIN_ACTION for a, b in itertools.pairwise(heard))
     times = heard if fits and seconds - heard[-1] >= MIN_ACTION else even
-    faces = {"sleep": "tired", "type": "neutral", "cry": "sad", "facepalm": "tired"}
+    # A hand needs a moment to get to a thing: nobody starts the scene already touching it.
+    if happens[0][2] and times[0] < 0.5 and seconds > 1.8:
+        times[0] = min(0.7, (times[1] - MIN_ACTION) if len(times) > 1 else 0.7)
+        times[0] = max(0.0, times[0])
     return [
-        {"at": round(at, 2), "action": name, "expression": faces.get(name, "happy")}
-        for at, name in zip(times, names, strict=True)
+        {
+            "at": round(at, 2),
+            "action": name,
+            "expression": _FACES.get(name, "happy"),
+            **({"target": thing} if thing else {}),
+        }
+        for at, (_, name, thing) in zip(times, happens, strict=True)
     ]
 
 
@@ -201,6 +423,7 @@ def _partner(
         dark = str(lead.get("skin") or "").lower() in ("#8d5524", "#5c3a21", "#c68642")
         top = next((c for c in colours[3:] + colours[:3] if c != lead.get("top_color")), "#e8590c")
         other = {
+            "id": "friend",
             "hair": "bun" if lead.get("hair") != "bun" else "short",
             "hair_color": "#8d5524" if dark else "#111111",
             "skin": "#f1c27d" if dark else "#8d5524",
@@ -209,96 +432,80 @@ def _partner(
             "outfit": "jacket" if lead.get("outfit") != "jacket" else "tee",
         }
     keep = (
-        "hair", "hair_color", "skin", "top_color", "bottom_color", "outfit", "build", "accessory",
+        "id", "hair", "hair_color", "skin", "top_color", "bottom_color", "outfit", "build",
+        "accessory", "age", "beard", "eye_color", "shoe_color",
     )  # fmt: skip
     return {"kind": "character", **{k: other[k] for k in keep if other.get(k)}}
 
 
-_PACE = {"walk": 140.0, "run": 380.0}  # px a second (Character.tsx)
-MAX_APPROACH = 280.0
-
-
-def _approach(lead: dict[str, Any]) -> float:
-    """How far the lead walks before the first shared gesture.
-
-    Travel carries over between actions, so whoever walks up must start that much further
-    back. A long walk starts later instead of from outside the frame, and nobody walks off
-    between two shared gestures.
-    """
-
-    acts = sorted(_acts_of(lead), key=lambda a: _num(a.get("at"), 0))
-    contacts = [i for i, a in enumerate(acts) if a["action"] in CONTACT]
-    travel = 0.0
-    for i in range(contacts[-1] - 1, -1, -1):
-        pace = _PACE.get(acts[i]["action"])
-        if not pace:
-            continue
-        start, end = _num(acts[i].get("at"), 0), _num(acts[i + 1].get("at"), 0)
-        left = MAX_APPROACH - travel
-        if i > contacts[0] or left <= 0:
-            acts[i]["action"] = "idle"
-            continue
-        if (end - start) * pace > left:
-            late = round(end - left / pace, 2)
-            acts.insert(i, {**acts[i], "action": "idle"})
-            acts[i + 1]["at"], start = late, late
-        travel += (end - start) * pace
-    lead["actions"] = acts
-    return travel
-
-
-def _meet(scene: dict[str, Any], lead: dict[str, Any], other: dict[str, Any]) -> None:
-    """Stand two people face to face, close enough that their hands touch."""
+def _meet(lead: dict[str, Any], other: dict[str, Any]) -> None:
+    """Two people face to face. The renderer closes the last bit of distance between them."""
 
     h = min(max(_num(lead.get("h"), 820), 700), 900)
-    w = 420.0
-    apart = REACH * h / 820
-    y = _num(lead.get("y"), 880)
-    walker, travel = lead, _approach(lead)
+    y = _num(lead.get("y"), 780)
     if (lead.get("facing") or "right") == "left":
         lead, other = other, lead
-    for la, x, facing in ((lead, 540 - apart / 2, "right"), (other, 540 + apart / 2, "left")):
-        back = travel * (1 if facing == "left" else -1) if la is walker else 0.0
-        la.update(x=round(x + back - w / 2, 1), y=y, w=w, h=h, facing=facing)
+    for la, x, facing in ((lead, 330.0, "right"), (other, 750.0, "left")):
+        la.update(x=x - 210, y=y, w=420.0, h=h, facing=facing)
         # Actions run on each person's own clock: both must start with the scene.
         for timed in ("delay", "until", "exit"):
             la.pop(timed, None)
-    if scene.get("camera") in ("close-up", "reaction-zoom"):
-        scene["camera"] = "push"  # a close-up on one face would cut the other person out
 
 
-def tint(colours: list[str], time: str) -> list[str]:
-    """A place's colours in the light of that time of day."""
+def add_thing(layers: list[dict[str, Any]], name: str, near: float = 760.0) -> dict[str, Any]:
+    """Put a thing into a scene somewhere it makes sense: small things on something."""
 
-    toward, amount = {
-        "night": ("#141a38", 0.62),
-        "dawn": ("#f2b8a0", 0.3),
-        "dusk": ("#c8694f", 0.34),
-    }.get(time, ("#ffffff", 0.0))
-    out = []
-    for c in colours:
-        lum = colour.lum(c)
-        if lum is None or (time == "night" and lum < 0.12):
-            out.append(c)
-            continue
-        a = [int(_hex6(c)[i : i + 2], 16) for i in (0, 2, 4)]
-        b = [int(toward[i : i + 2], 16) for i in (1, 3, 5)]
-        out.append(
-            "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in zip(a, b, strict=True))
+    spec = THINGS.get(name) or {}
+    layer: dict[str, Any] = {"kind": "object", "id": name, "thing": name, "x": near}
+    small = spec.get("w", 200) < 300 and spec.get("h", 200) < 320
+    if spec.get("sits") == "wall":
+        layer["place"] = "wall"
+    elif spec.get("sits") == "float":
+        layer["place"] = "air"
+    elif small and not spec.get("holds"):
+        table = next(
+            (
+                la
+                for la in layers
+                if la.get("kind") == "object"
+                and (THINGS.get(thing_name(la.get("thing")) or "") or {}).get("holds")
+                and thing_name(la.get("thing")) not in ("box", "car", "fridge", "bookshelf")
+            ),
+            None,
         )
-    return out
+        if table is None:
+            table = {"kind": "object", "id": "table", "thing": "table", "x": near, "place": "floor"}
+            layers.insert(0, table)
+        layer["place"] = str(table.get("id") or "table")
+        layer["x"] = _num(table.get("x"), near)
+    else:
+        layer["place"] = "floor"
+    layers.insert(0, layer)
+    return layer
 
 
-def _hex6(value: str) -> str:
-    v = value.lstrip("#")
-    return "".join(ch * 2 for ch in v[:3]) if len(v) in (3, 4) else v[:6]
+def _has_thing(scene: dict[str, Any], name: str) -> bool:
+    for la in scene.get("layers") or []:
+        if not isinstance(la, dict):
+            continue
+        if la.get("kind") == "object" and name in (
+            thing_name(la.get("thing")), thing_name(la.get("id")), key(la.get("id")),
+        ):  # fmt: skip
+            return True
+        if la.get("kind") == "character" and thing_name(la.get("prop")) == name:
+            return True
+        if (
+            la.get("kind") == "svg"
+            and name.replace("-", " ") in str(la.get("markup") or "").lower()
+        ):
+            return True
+    return False
 
 
 def stage(
     raw: list[dict[str, Any]],
     scenes: list[dict[str, Any]],
     palette: list[str],
-    places: list[str],
     notes: list[str],
 ) -> None:
     """Put back what the script asked for and the design left out. Edits ``raw`` in place."""
@@ -312,64 +519,134 @@ def stage(
         spec = scenes[beat]
         want = wanted(spec)
         bg = sc.get("background")
-        if isinstance(bg, dict) and bg.get("world") in places:
+        if isinstance(bg, dict) and bg.get("kind") == "world" and place_name(bg.get("world")):
+            bg["world"] = place_name(bg["world"])
             if not want["time"] and last and bg.get("time") not in TIMES:
                 # The same room stays at the same hour until the script says otherwise.
                 want["time"] = last[1] if last[0] == (want["place"] or bg["world"]) else None
-            _set_place(bg, want, palette, notes, beat)
+            _set_place(bg, want, notes, beat)
             last = (bg["world"], bg["time"]) if bg.get("time") else None
         people = _figures(sc)
         if not people:
             continue  # drawn another way (an animal, the designer's own artwork)
         lead = people[0]
+        layers = sc["layers"]
+        placed = bool(isinstance(bg, dict) and place_name(bg.get("world")))
+        if placed:
+            absent = [t for t in want["things"] if not _has_thing(sc, t)][:4]
+            at = 760.0 if _num(lead.get("x"), 210) < 420 else 320.0
+            for t in absent:
+                add_thing(layers, t, at)
+            if absent:
+                notes.append(f"scene {beat}: drew the {', '.join(absent)} the script names")
         shown = {a["action"] for la in people for a in _acts_of(la)}
-        missing = [g for g in want["gestures"] if g not in shown]
+        missing = [e for e in want["events"] if not _alike(e[1]) & shown]
         if missing:
-            extras = [
-                a["action"]
-                for a in _acts_of(lead)
-                if a["action"] not in want["gestures"] and a["action"] not in ("idle", "talk")
-            ]
-            room = int(_num(spec.get("seconds"), 3.0) / 1.6) - len(want["gestures"])
-            lead["actions"] = _timeline([*want["gestures"], *extras[: max(0, room)]], spec)
-            notes.append(f"scene {beat}: added {', '.join(missing)} from the script")
-        together = [a for a in _acts_of(lead) if a["action"] in CONTACT]
-        if not together:
-            for la in people[1:]:
-                together = [a for a in _acts_of(la) if a["action"] in CONTACT]
-                if together:
-                    lead["actions"] = [dict(a) for a in _acts_of(la)]
-                    break
-        if together:
-            if len(people) == 1:
-                other = _partner(lead, cast, palette)
-                sc["layers"].insert(sc["layers"].index(lead) + 1, other)
-                notes.append(f"scene {beat}: added the second person")
+            meant = {a["action"] for la in people for a in _acts_of(la)} - _FILLER
+            if len(meant) >= 2:
+                missing = _fit_in(lead, missing, want["events"], spec)
             else:
-                other = people[1]
-            # The other person makes the same gesture at the same moment, or no hands meet.
-            other["actions"] = [
-                dict(a) if a["action"] in (*CONTACT, "cheer", "clap", "laugh", "jump")
-                else {"at": a.get("at", 0), "action": "nod", "expression": "happy"}
-                for a in _acts_of(lead)
-            ]  # fmt: skip
-            for la in (lead, other):
-                la["prop"] = "none"
-            _meet(sc, lead, other)
-        _seat(sc, people, bool(together))
-    _vary(raw, places, notes)
+                _act_it_out(lead, want["events"], spec)
+        if missing:
+            notes.append(
+                f"scene {beat}: added {', '.join(name for _, name, _ in missing)} from the script"
+            )
+        _together(sc, lead, people, cast, palette, notes, beat)
+        _seat(sc, people, any(a["action"] in CONTACT for a in _acts_of(lead)))
 
 
-def _set_place(
-    bg: dict[str, Any], want: dict[str, Any], palette: list[str], notes: list[str], beat: int
+# What a designer writes when nothing in particular happens.
+_FILLER = {"idle", "talk", "nod", "think", "look-up", "look-down", "shrug", "point", "hands-on-hips"}
+
+
+def _act_it_out(
+    lead: dict[str, Any], events: list[tuple[int, str, str | None]], spec: dict[str, Any]
 ) -> None:
+    """The scene had nothing much going on: the lead does what the script says happens."""
+
+    wants = {name for _, name, _ in events}
+    timed = _timeline(events, spec)
+    seconds = _num(spec.get("seconds"), 3.0)
+    for a in _acts_of(lead):
+        # What they did besides stays where it still has room.
+        t = _num(a.get("at"), 0)
+        if (
+            a["action"] not in wants
+            and a["action"] not in ("idle", "talk")
+            and t <= seconds - MIN_ACTION
+            and all(abs(t - b["at"]) >= MIN_ACTION for b in timed)
+        ):
+            timed.append(a)
+    lead["actions"] = sorted(timed, key=lambda a: _num(a.get("at"), 0))
+
+
+def _fit_in(
+    lead: dict[str, Any],
+    missing: list[tuple[int, str, str | None]],
+    events: list[tuple[int, str, str | None]],
+    spec: dict[str, Any],
+) -> list[tuple[int, str, str | None]]:
+    """A scene the designer directed keeps its acts. What it left out goes where nothing
+    much happens; returns what found a place."""
+
+    when = {(a["action"], a.get("target")): a for a in _timeline(events, spec)}
+    acts = _acts_of(lead)
+    fitted = []
+    for event in missing:
+        new = when.get((event[1], event[2]))
+        if new is None:
+            continue
+        near = [a for a in acts if abs(_num(a.get("at"), 0) - new["at"]) < MIN_ACTION]
+        if any(a["action"] not in _FILLER for a in near):
+            continue
+        acts = [a for a in acts if a not in near] + [new]
+        fitted.append(event)
+    lead["actions"] = sorted(acts, key=lambda a: _num(a.get("at"), 0))
+    return fitted
+
+
+def _together(
+    sc: dict[str, Any],
+    lead: dict[str, Any],
+    people: list[dict[str, Any]],
+    cast: list[dict[str, Any]],
+    palette: list[str],
+    notes: list[str],
+    beat: int,
+) -> None:
+    together = [a for a in _acts_of(lead) if a["action"] in CONTACT]
+    if not together:
+        for la in people[1:]:
+            together = [a for a in _acts_of(la) if a["action"] in CONTACT]
+            if together:
+                lead["actions"] = [dict(a) for a in _acts_of(la)]
+                break
+    if not together:
+        return
+    if len(people) == 1:
+        other = _partner(lead, cast, palette)
+        sc["layers"].insert(sc["layers"].index(lead) + 1, other)
+        notes.append(f"scene {beat}: added the second person")
+    else:
+        other = people[1]
+    # The other person makes the same gesture at the same moment, or no hands meet.
+    other["actions"] = [
+        dict(a) if a["action"] in (*CONTACT, "cheer", "clap", "laugh", "jump")
+        else {"at": a.get("at", 0), "action": "nod", "expression": "happy"}
+        for a in _acts_of(lead)
+    ]  # fmt: skip
+    for la in (lead, other):
+        la["prop"] = "none"
+    _meet(lead, other)
+
+
+def _set_place(bg: dict[str, Any], want: dict[str, Any], notes: list[str], beat: int) -> None:
     if want["place"] and want["place"] != bg["world"]:
         notes.append(f"scene {beat}: moved from the {bg['world']} to the {want['place']}")
         bg["world"] = want["place"]
     time = want["time"] or (bg.get("time") if bg.get("time") in TIMES else None)
     if time:
         bg["time"] = time
-        bg["colors"] = tint(list(bg.get("colors") or palette[:4]), time)
 
 
 def _seat(sc: dict[str, Any], people: list[dict[str, Any]], together: bool) -> None:
@@ -383,63 +660,15 @@ def _seat(sc: dict[str, Any], people: list[dict[str, Any]], together: bool) -> N
         return
     first = _acts_of(people[0])
     seated = bool(first) and first[0]["action"] in ("type", "sleep")
-    indoors = bg.get("world") in ("office", "bedroom", "classroom", "kitchen", "cafe")
-    if seated and indoors and bg.get("front") not in FRONTS[1:]:
+    indoors = bg.get("world") in ("office", "bedroom", "classroom", "kitchen", "cafe", "library")
+    lying = any(
+        thing_name(la.get("thing")) in ("bed", "sofa", "desk", "table")
+        for la in _figures(sc, "object")
+    )
+    if seated and indoors and not lying and bg.get("front") not in FRONTS[1:]:
         bg["front"] = "table" if bg["world"] in ("kitchen", "cafe") else "desk"
     if bg.get("front") in FRONTS[1:] and people[0].get("prop") == "laptop":
         people[0]["prop"] = "none"  # it is on the desk
-
-
-def _same_shot(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    """Whether two scenes show the same place, framed the same, with people in the same spots."""
-
-    def frame(sc: dict[str, Any]) -> tuple[Any, ...]:
-        bg = sc.get("background") if isinstance(sc.get("background"), dict) else {}
-        return (
-            bg.get("world"),
-            bg.get("view") or "wide",
-            bg.get("front") or "none",
-            sc.get("camera") in ("close-up", "reaction-zoom"),
-            len(_figures(sc)),
-        )
-
-    return frame(a) == frame(b) and all(
-        abs(_num(p.get("x"), 330) - _num(q.get("x"), 330)) < 150
-        and abs(_num(p.get("h"), 820) - _num(q.get("h"), 820)) < 150
-        for p, q in zip(_figures(a), _figures(b), strict=True)
-    )
-
-
-def _vary(raw: list[dict[str, Any]], places: list[str], notes: list[str]) -> None:
-    """Two scenes in a row are never the same shot: same place, same spot, same size."""
-
-    turn = 0
-    for prev, sc in itertools.pairwise(raw):
-        bg = sc.get("background")
-        people = _figures(sc)
-        if (
-            len(people) != 1
-            or not isinstance(bg, dict)
-            or bg.get("world") not in places
-            or not _same_shot(prev, sc)
-        ):
-            continue
-        lead = people[0]
-        for _ in range(3):
-            shot = ("right", "close", "left")[turn % 3]
-            turn += 1
-            bg["view"] = shot
-            if shot == "close":
-                lead.update(x=250, y=860, w=560, h=1130)
-            else:
-                lead.update(
-                    x=520 if shot == "right" else 110,
-                    y=880, w=420, h=820,
-                    facing="left" if shot == "right" else "right",
-                )  # fmt: skip
-            if not _same_shot(prev, sc):
-                break
-        notes.append(f"scene {int(_num(sc.get('beat'), 0))}: reframed, it repeated the last shot")
 
 
 def front_line(layers: list[dict[str, Any]]) -> tuple[float, float] | None:
@@ -448,7 +677,4 @@ def front_line(layers: list[dict[str, Any]]) -> tuple[float, float] | None:
     who = next((la for la in layers if la.get("kind") == "character"), None)
     if who is None:
         return None
-    h = float(who["h"])
-    return round(float(who["y"]) + FRONT_LINE * h / 820, 1), round(
-        float(who["x"]) + float(who["w"]) / 2, 1
-    )
+    return FRONT_Y, round(float(who["x"]) + float(who["w"]) / 2, 1)

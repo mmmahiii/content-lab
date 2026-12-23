@@ -41,6 +41,9 @@ interface Inks {
   w: number;
 }
 
+/** What people can wear, for the art director's list. */
+export const OUTFITS = ['tee', 'hoodie', 'sweater', 'dress', 'skirt', 'suit', 'apron', 'jacket', 'coat', 'lab-coat', 'chef', 'stripes', 'shorts', 'tank', 'crop', 'pyjamas', 'overalls', 'shirt'];
+export const ACCESSORIES = ['none', 'glasses', 'sunglasses', 'headphones', 'scarf', 'earrings', 'backpack', 'medal', 'crown', 'chef-hat', 'party-hat'];
 const LONG = new Set(['hoodie', 'suit', 'jacket', 'shirt', 'sweater', 'coat', 'chef', 'lab-coat', 'stripes', 'pyjamas']);
 
 export const ActorView: React.FC<{
@@ -80,7 +83,7 @@ export const ActorView: React.FC<{
   return (
     <div style={{ position: 'absolute', left: layer.x + f.moment.moved, top: layer.y, width: layer.w, height: layer.h, ...toStyle(look) }}>
       <svg width={layer.w} height={layer.h} viewBox={`${-layer.w / 2 / scale} 0 ${layer.w / scale} 820`} style={{ overflow: 'visible' }}>
-        {layer.shadow !== false && <GroundShadow f={f} b={b} light={light} flip={flip} tall={m.tall} />}
+        {layer.shadow !== false && !f.tucked && <GroundShadow f={f} b={b} light={light} flip={flip} tall={m.tall} />}
         <Trails f={f} since={since} flip={flip} />
         <g transform={`translate(0 800) scale(${flip * m.tall * (1 - bounce * 0.7)} ${m.tall * (1 + bounce)}) translate(0 ${-800 - f.air}) rotate(${f.spin} 0 520)`}>
           <Body layer={layer} f={f} b={b} m={m} L={L} inks={inks} sway={sway} index={index} held={held} face={drawn.face} fw={clamp(lw || 0.7, 0.7, 1.3)} since={since} />
@@ -288,8 +291,8 @@ const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
       {layer.accessory === 'backpack' ? <Backpack b={b} fill={c.accent} inks={inks} /> : null}
       {f.seat ? <Stool b={b} fill={c.accent} inks={inks} /> : null}
       {f.front ? null : armL}
-      {leg(b.hipL, b.kL, b.aL, f.aL, 'll', true)}
-      {leg(b.hipR, b.kR, b.aR, f.aR, 'lr', false)}
+      {f.tucked ? null : leg(b.hipL, b.kL, b.aL, f.aL, 'll', true)}
+      {f.tucked ? null : leg(b.hipR, b.kR, b.aR, f.aR, 'lr', false)}
       <Torso layer={layer} outfit={outfit} b={b} m={m} L={L} c={c} inks={inks} index={index} />
       {head}
       {f.front ? armL : null}

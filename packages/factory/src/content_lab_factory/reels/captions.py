@@ -21,6 +21,9 @@ MAX_CHARS = 16
 BAND_H = 260
 ONE_ROW_H = 110
 SPOTS = (1220, 1000, 1440, 780)
+# A scene that is staged and filmed (toon/director.ts): the camera keeps faces, hands and
+# things above this line, so the captions never move and never cover anybody.
+STAGED_Y = 1252
 # Layers that carry words or blocks a caption must not land on.
 _WORDY = {"text", "wordwall", "chat", "note", "list", "card", "chart", "counter"}
 
@@ -174,13 +177,14 @@ def layer_for(
     *,
     camera: str = "",
     near: float | None = None,
+    staged: bool = False,
 ) -> dict[str, Any] | None:
     found = chunks(text, VOICE_START, seconds)
     if not found:
         return None
     # Two rows of big type, or one row of smaller type where only that misses the cast.
-    size = 108
-    y, covers = spot(layers, camera=camera, near=near)
+    size = 100 if staged else 108
+    y, covers = (STAGED_Y, 0.0) if staged else spot(layers, camera=camera, near=near)
     if covers > 0.5:
         small_y, small = spot(layers, camera=camera, near=near, band=ONE_ROW_H)
         if small < covers:

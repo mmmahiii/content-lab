@@ -14,7 +14,7 @@ import { momentOf } from './acting';
 import { down, inkOf, Kit, up } from './kit';
 import { drawPlace, lightIn, placeFor, type Plane } from './Places';
 import { clamp, DAYLIGHT, lerp, LightContext, mix, type Light } from './rig';
-import { aimOf, cameraAt, heldBy, lampsAt, markOf, mirrored, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
+import { aimOf, bedOf, cameraAt, heldBy, lampsAt, markOf, mirrored, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
 
 const box: React.CSSProperties = { position: 'absolute', inset: 0, overflow: 'visible' };
 
@@ -39,7 +39,7 @@ const Loose: React.FC<{ o: StageObject; stage: Stage; t: number; style: VisualSt
   const look = combine(enter(o.layer.effect ?? 'none', life.p, 0, o.index), exit(o.layer.exit, life.exitP));
   const flip = o.layer.flip ? -1 : 1;
   const ink = inkOf(style);
-  const kit = new Kit({ t, light: { ...light, from: (light.from * flip) as -1 | 1 }, ink: { ...ink, w: ink.w * Math.min(1.25, stage.scale / m.k) }, colors: o.layer.colors, on: m.on, says: o.layer.says, seed: o.index, id: `o${o.index}` });
+  const kit = new Kit({ t, light: { ...light, from: (light.from * flip) as -1 | 1 }, ink: { ...ink, w: ink.w * Math.min(1.25, stage.scale / m.k) }, colors: o.layer.colors, on: m.on, says: o.layer.says, seed: o.index, id: `o${o.index}`, mirrored: flip < 0 });
   const stands = (o.thing.sits ?? 'stand') === 'stand' && Math.abs(m.rot) < 30;
   return (
     <div style={{ position: 'absolute', left: m.x - 1, top: m.y - 1, width: 2, height: 2, opacity: m.alpha, ...withAlpha(toStyle(look), m.alpha) }}>
@@ -47,7 +47,31 @@ const Loose: React.FC<{ o: StageObject; stage: Stage; t: number; style: VisualSt
         {stands ? <ellipse cx={-light.from * 10 * m.k} cy={1} rx={o.thing.w * 0.52 * m.k} ry={Math.min(24, 6 + o.thing.w * 0.03) * m.k} fill="#0b0620" opacity={0.2} /> : null}
         {/* turns about its own middle, and rests on its lowest edge when it has toppled */}
         <g transform={`translate(0 ${(-o.thing.h * m.k * 0.5 * Math.abs(Math.cos((m.rot * Math.PI) / 180)) - (o.thing.w * m.k * 0.5) * Math.abs(Math.sin((m.rot * Math.PI) / 180))).toFixed(1)}) rotate(${m.rot.toFixed(1)}) translate(0 ${(o.thing.h * m.k * 0.5).toFixed(1)}) scale(${(flip * m.k).toFixed(4)} ${m.k.toFixed(4)})`}>
-          {o.layer.says && flip < 0 ? <g transform="scale(-1 1)">{o.thing.draw(kit)}</g> : o.thing.draw(kit)}
+          {o.thing.draw(kit)}
+        </g>
+      </svg>
+    </div>
+  );
+};
+
+/** The blanket over whoever is in bed: legs under it, and pulled up when they lie down. */
+const Blanket: React.FC<{ bed: StageObject; flat: number; stage: Stage; t: number; style: VisualStyle; light: Light }> = ({ bed, flat, stage, t, style, light }) => {
+  const m = markOf(stage, bed, t);
+  const flip = bed.layer.flip ? -1 : 1;
+  const ink = inkOf(style);
+  const k = new Kit({ t, light: { ...light, from: (light.from * flip) as -1 | 1 }, ink, id: `bl${bed.index}` });
+  const c = k.c(0, bed.layer.colors?.[0] ?? '#5f7fd9');
+  const b = 5 * Math.sin(t * 1.7) * flat; // breathing
+  const x = lerp(-96, -186, flat);
+  const top = lerp(-286, -352, flat) - b;
+  const shape = `M${x} -150C${x - 26} ${top + 60} ${x - 10} ${top + 6} ${x + 60} ${top}C${x + 190} ${top - 14} 130 -${lerp(318, 356, flat) + b} 250 -322C350 -300 402 -290 402 -230V-100H${x + 6}Q${x - 10} -120 ${x} -150Z`;
+  return (
+    <div style={{ position: 'absolute', left: m.x - 1, top: m.y - 1, width: 2, height: 2 }}>
+      <svg width={2} height={2} viewBox="-1 -1 2 2" style={{ overflow: 'visible', display: 'block' }}>
+        <g transform={`scale(${(flip * m.k).toFixed(4)} ${m.k.toFixed(4)})`}>
+          {k.p(shape, c)}
+          {k.p(`M${x} -150C${x - 26} ${top + 60} ${x - 10} ${top + 6} ${x + 60} ${top}C${x + 92} ${top + 2} ${x + 84} ${top + 60} ${x + 78} -100H${x + 6}Q${x - 10} -120 ${x} -150Z`, up(c, 0.34))}
+          {k.s(`M120 ${top + 40}Q96 -220 122 -118M268 -300Q246 -200 272 -112M196 -330Q170 -280 178 -240`, down(c, 0.16), 6)}
         </g>
       </svg>
     </div>
@@ -134,14 +158,17 @@ export const StageView: React.FC<{
           const mk = markOf(stage, has, t);
           const s = has.k / ((a.layer.h / 820) * a.shape.tall);
           const g = has.thing.grip ?? [0, -Math.min(has.thing.h * 0.45, 90)];
-          // Lettering reads the right way round whichever way they face.
-          const way = has.layer.says ? m.flip : mirrored(has.thing) ? -1 : 1;
+          const way = mirrored(has.thing) ? -1 : 1;
           const ink = inkOf(style);
-          const kit = new Kit({ t, light: { ...light, from: (light.from * m.flip * way) as -1 | 1 }, ink: { ...ink, w: ink.w / Math.max(0.6, s) }, colors: has.layer.colors, on: mk.on, says: has.layer.says, seed: has.index, id: `h${index}${who}` });
+          const kit = new Kit({ t, light: { ...light, from: (light.from * m.flip * way) as -1 | 1 }, ink: { ...ink, w: ink.w / Math.max(0.6, s) }, colors: has.layer.colors, on: mk.on, says: has.layer.says, seed: has.index, id: `h${index}${who}`, mirrored: way * m.flip < 0 });
           return <g transform={`rotate(${tipOf(m.cur.action, m.u).toFixed(1)}) scale(${(way * s).toFixed(3)} ${s.toFixed(3)}) translate(${-g[0]} ${-g[1]})`}>{has.thing.draw(kit)}</g>;
         }
       : undefined;
     items.push({ z: a.layer.y + (a.layer.h * 800) / 820, node: <ActorView key={`a${who}`} layer={a.layer} t={t} sceneSeconds={seconds} index={a.index + index * 31} aim={aimOf(stage, who, t)} held={hold} /> });
+  });
+  stage.actors.forEach((a, who) => {
+    const at = bedOf(stage, who, t);
+    if (at) items.push({ z: a.layer.y + (a.layer.h * 800) / 820 + 0.2, node: <Blanket key={`q${who}`} bed={at.bed} flat={at.flat} stage={stage} t={t} style={style} light={light} /> });
   });
   stage.animals.forEach((a) => items.push({ z: a.layer.y + (a.layer.w ?? 400) * 0.8, node: <AnimalView key={`b${a.index}`} layer={a.layer} t={t} sceneSeconds={seconds} index={a.index + index * 31} /> }));
   scene.layers.forEach((l, i) => {

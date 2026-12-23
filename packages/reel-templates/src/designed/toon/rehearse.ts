@@ -7,7 +7,7 @@ import type { CharacterLayer, ObjectLayer, Scene } from '../schema';
 import { momentOf, sorted, type Act } from './acting';
 import type { Thing } from './kit';
 import { nameOf } from './library';
-import { PACE } from './poses';
+import { ON_FEET, PACE } from './poses';
 import { clamp } from './rig';
 
 export const FLOOR = 1580;
@@ -18,6 +18,8 @@ export interface Prop {
   id: string;
   /** Someone walks in holding it. */
   hand?: string;
+  /** Already exactly where it goes (one of many). */
+  fixed?: boolean;
 }
 
 const key = (s: string | undefined) => (s ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-');
@@ -35,6 +37,13 @@ export function findProp(props: Prop[], name: string | undefined): Prop | undefi
   return props.find((p) => p.id === id) ?? props.find((p) => key(p.layer.thing) === id) ?? props.find((p) => kind !== undefined && nameOf(p.layer.thing) === kind) ?? props.find((p) => p.id.includes(id) || id.includes(p.id));
 }
 
+/** Read where they are, not picked up like a letter. */
+const SCREENS = new Set(['laptop', 'monitor', 'tv', 'computer', 'whiteboard', 'blackboard', 'billboard', 'calendar', 'poster', 'picture', 'clock', 'road-sign', 'open-sign', 'till', 'door', 'window']);
+export const staysPut = (p: { layer: ObjectLayer; thing: Thing }): boolean => p.thing.sits === 'wall' || SCREENS.has(nameOf(p.layer.thing) ?? '') || p.thing.h > 330 || p.thing.w > 340;
+
+/** Things made for sitting on. */
+export const SEATS = new Set(['sofa', 'armchair', 'chair', 'office-chair', 'stool', 'bench']);
+
 /** Put every object somewhere it could really be. */
 export function dress(scene: Scene, props: Prop[], feet: number): void {
   const front = scene.background.front && scene.background.front !== 'none' ? scene.background.front_y : undefined;
@@ -44,6 +53,7 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
   const settle = (p: Prop, depth: number): void => {
     if (done.has(p) || depth > 4) return;
     done.add(p);
+    if (p.fixed) return;
     const l = p.layer;
     const wide = p.thing.w * p.k;
     let where = key(l.place);
@@ -84,7 +94,7 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
   // Nothing stands inside its neighbour: spread what shares a surface, a wall or the floor.
   const rows = new Map<string, Prop[]>();
   for (const p of props) {
-    if (p.hand || (p.layer.moves ?? []).some((m) => ['fly', 'drive'].includes(m.do))) continue;
+    if (p.hand || p.fixed || (p.layer.moves ?? []).some((m) => ['fly', 'drive'].includes(m.do))) continue;
     const row = `${p.thing.sits ?? 'stand'}:${Math.round(p.layer.y / 60)}`;
     rows.set(row, [...(rows.get(row) ?? []), p]);
   }
@@ -108,7 +118,7 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
 }
 
 /** How far from the middle of the body the thing should be, in figure units. */
-const GAP: Record<string, number> = { 'pick-up': 122, take: 128, catch: 130, reach: 150, peel: 132, lift: 118, press: 138, open: 128, knock: 128, 'put-down': 124, throw: 420, point: 0, give: 250, handshake: 262, 'high-five': 250, hug: 118, whisper: 180, push: 120, pull: 130, stir: 112, chop: 112, sit: 0, type: 112 };
+const GAP: Record<string, number> = { 'pick-up': 122, take: 128, catch: 130, reach: 150, peel: 132, lift: 118, press: 138, open: 128, knock: 128, write: 124, peer: 168, 'put-down': 124, throw: 420, point: 0, give: 250, handshake: 262, 'high-five': 250, hug: 118, whisper: 180, push: 120, pull: 130, stir: 112, chop: 112, sit: 0, type: 112 };
 const BUSY = new Set(Object.keys(GAP));
 const WITH_PEOPLE = new Set(['give', 'handshake', 'high-five', 'hug', 'whisper']);
 
@@ -122,6 +132,44 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
     let touched = false;
     for (let i = 0; i < acts.length; i++) {
       const a = acts[i]!;
+      if (layer.perch?.bed && !acts.slice(0, i + 1).some((b) => ON_FEET.has(b.action))) {
+        // From under the blanket they turn to things, they don't walk to them.
+        const to = findProp(props, a.target)?.layer.x;
+        if (to !== undefined) a.facing = to < layer.x + layer.w / 2 ? 'left' : 'right';
+        touched = true;
+        continue;
+      }
+      if (a.action === 'sit') {
+        const seat = findProp(props, a.target) ?? props.filter((p) => SEATS.has(nameOf(p.layer.thing) ?? '')).sort((p, q) => Math.abs(p.layer.x - layer.x) - Math.abs(q.layer.x - layer.x))[0];
+        if (seat && SEATS.has(nameOf(seat.layer.thing) ?? '')) {
+          a.target = seat.id;
+          layer.perch = { seat: nameOf(seat.layer.thing) === 'stool' ? 150 : 165 };
+          const taken = actors.findIndex((m, n) => n < who && m.perch?.seat && Math.abs(m.x + m.w / 2 - seat.layer.x) < 60);
+          const roomy = seat.thing.w * seat.k > 480;
+          const spot = roomy && actors.length > 1 ? seat.layer.x + (taken >= 0 || who > 0 ? 1 : -1) * 0.2 * seat.thing.w * seat.k * (layer.x + layer.w / 2 < (actors[1 - Math.min(1, who)]?.x ?? 0) + 210 ? -1 : 1) * (who > 0 ? 1 : -1) : seat.layer.x;
+          if (i === 0 || !touched) {
+            const from = i > 0 ? momentOf({ ...layer, actions: acts.slice(0, i) }, a.at, seconds).moved : 0;
+            const far = spot - (layer.x + layer.w / 2 + from);
+            const prev = acts[i - 1];
+            if (prev && Math.abs(far) > 60 && a.at - prev.at > 0.5) {
+              const time = clamp(Math.abs(far) / 260, 0.4, a.at - prev.at);
+              if (PACE[prev.action]) prev.to = spot;
+              else {
+                acts.splice(i, 0, { at: a.at - time, action: 'walk', to: spot, expression: prev.expression });
+                i++;
+              }
+            } else layer.x += far;
+          }
+          touched = true;
+          continue;
+        }
+      }
+      // A screen or a sign is read where it is: lean in and look.
+      if (a.action === 'read' || a.action === 'scroll') {
+        const what = findProp(props, a.target);
+        const taken = acts.slice(0, i).some((b) => ['peel', 'pick-up', 'take', 'catch', 'lift'].includes(b.action) && findProp(props, b.target) === what);
+        if (what && !taken && staysPut(what) && what.hand === undefined) a.action = 'peer';
+      }
       const gap = GAP[a.action];
       if (gap === undefined) continue;
       const prop = findProp(props, a.target);
@@ -136,16 +184,17 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         const big = (prop.thing.w * prop.k) / 2;
         const kind = nameOf(prop.layer.thing);
         // A button, a cord, a handle on the near side is the one they use.
-        if (g[0] && !prop.layer.says && ['press', 'open'].includes(a.action) && kind !== 'door' && prop.layer.flip === undefined) {
+        if (g[0] && ['press', 'open'].includes(a.action) && kind !== 'door' && prop.layer.flip === undefined) {
           const come = Math.sign(prop.layer.x - (layer.x + layer.w / 2)) || 1;
           prop.layer.flip = g[0] * come > 0;
         }
         if (gap && kind !== 'door' && kind !== 'fridge') {
           // They stand beside it, not inside it.
           tx = prop.layer.x;
-          want = Math.min(Math.max(want, big + 66 * unit), 215 * unit + Math.abs(g[0]) * prop.k);
+          want = a.action === 'peer' ? big + 172 * unit : Math.min(Math.max(want, big + 66 * unit), 215 * unit + Math.abs(g[0]) * prop.k);
         }
         if ((a.action === 'push' || a.action === 'pull') && big > 60) want = big + 70 * unit;
+        if (kind === 'fridge') tx = prop.layer.x - 138 * prop.k;
         if (kind === 'door') tx = prop.layer.x + 128 * prop.k * (prop.layer.flip ? -1 : 1);
         // On a table the body stops at the edge; the arm does the rest.
         const g2 = prop.thing.h * prop.k;

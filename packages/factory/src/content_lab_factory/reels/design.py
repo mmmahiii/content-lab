@@ -32,7 +32,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import colour, staging, styles
+from content_lab_factory.reels import colour, staging, storyboard, styles
 from content_lab_factory.reels.subject_icons import ICONS, fallback
 from content_lab_factory.spend import SpendBlocked
 
@@ -202,26 +202,15 @@ WORLDS = [
     "road",
     "rain-window",
     "clouds",
-    "forest",
     "desert",
-    "underwater",
-    "space",
     "liquid",
     "geometric",
     "fire",
     "snowfield",
-    # places for characters to act in (floor at y=1500)
-    "kitchen",
-    "bedroom",
-    "office",
-    "cafe",
-    "stage",
-    "park",
-    "street",
-    "classroom",
-    "gym",
-    "beach",
+    # and every drawn place people can act in
+    *staging.PLACES,
 ]
+ABSTRACT = [w for w in WORLDS if w not in staging.PLACES]
 PATTERNS = [
     "dots",
     "grid",
@@ -362,40 +351,19 @@ FILTERS = [
     "sepia",
 ]
 MOVES = ["none", "push", "pull", "pan-left", "pan-right", "rise", "sink", "handheld"]
-CHAR_ACTIONS = [
-    "idle",
-    "talk",
-    "wave",
-    "walk",
-    "run",
-    "jump",
-    "nod",
-    "shake-head",
-    "shrug",
-    "point",
-    "laugh",
-    "shock",
-    "think",
-    "cry",
-    "dance",
-    "type",
-    "sigh",
-    "facepalm",
-    "clap",
-    # two people, hands meeting
-    "handshake",
-    "high-five",
-    "hug",
-    "cheer",
-    "sleep",
-    "drink",
-]
-CHAR_HAIR = ["short", "long", "bun", "curly", "bald", "cap", "ponytail", "buzz", "afro", "bob"]
-CHAR_EXPRESSIONS = ["neutral", "happy", "sad", "surprised", "angry", "smug", "tired", "love"]
-CHAR_ACCESSORIES = ["none", "glasses", "headphones", "scarf"]
-CHAR_OUTFITS = ["tee", "hoodie", "dress", "suit", "apron", "jacket", "stripes"]
+CHAR_ACTIONS = staging.ACTIONS
+CHAR_HAIR = staging.HAIR
+CHAR_EXPRESSIONS = staging.FEELINGS
+CHAR_ACCESSORIES = staging.ACCESSORIES
+CHAR_OUTFITS = staging.OUTFITS
+_ALSO_WORN = {
+    "dressing-gown": "coat", "robe": "coat", "raincoat": "coat", "t-shirt": "tee", "tshirt": "tee",
+    "jumper": "sweater", "cardigan": "sweater", "blazer": "suit", "uniform": "shirt",
+    "dungarees": "overalls", "tracksuit": "hoodie", "vest": "tank", "blouse": "shirt",
+    "pajamas": "pyjamas", "gown": "dress", "scrubs": "lab-coat", "tuxedo": "suit",
+}  # fmt: skip
 CHAR_BUILDS = ["slim", "regular", "broad"]
-CHAR_PROPS = ["none", "phone", "mug", "pan", "laptop", "book", "sign", "flower", "microphone"]
+CHAR_PROPS = ["none", *staging.THINGS]
 SKIN_TONES = ["#8d5524", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21"]
 
 CAMERAS = [
@@ -557,14 +525,18 @@ ANIM_MOVEMENTS = [
     }
 ]
 ANIM_LAYOUTS = [
-    "a drawn character acting the line out in a drawn place, speech bubble above",
-    "two drawn characters in one place reacting to each other",
-    "wide shot of the place, the character walks in, then a close-up for the feeling",
-    "the character and a pet: the pet reacts to everything the character does",
-    "a big animated world with the character small inside it, short words up top",
-    "your own animated SVG of the key object drawing itself while the character points",
-    "thought-bubble scenes: the character imagines it and the idea appears as a drawing",
-    "reaction-zoom on the character's face on every turn, wide shots in between",
+    "one person and one object that keeps changing what it means",
+    "two people who want different things in the same place",
+    "open close on a thing nobody expects there, then show where we are",
+    "an object is the hero: nobody on screen, things move by themselves",
+    "an imagined scene breaks in: the same person on the moon, under the sea, on a stage",
+    "an animal does what the person can't",
+    "something piles up, grows or multiplies from shot to shot",
+    "the same person in three places, a different job in each",
+    "somebody follows a thing through different places",
+    "the camera travels with someone who never stops moving",
+    "the same spot at four times of day",
+    "big thing, tiny person: play with size",
 ]
 
 
@@ -605,6 +577,9 @@ class DAction(BaseModel):
     at: float = Field(description="seconds into the scene this action starts")
     action: str
     expression: str | None = None
+    facing: str | None = None
+    to: float | None = None
+    target: str | None = None
 
 
 class DLayer(BaseModel):
@@ -692,6 +667,16 @@ class DLayer(BaseModel):
     prop: str | None = None
     outfit: str | None = None
     build: str | None = None
+    age: str | None = None
+    beard: str | None = None
+    shoe_color: str | None = None
+    # object (a drawn thing) and anyone an action or a shot refers to
+    id: str | None = None
+    thing: str | None = None
+    place: str | None = None
+    says: str | None = None
+    on: bool | None = None
+    moves: list[dict[str, Any]] | None = None
     # card / chart / sticker
     values: list[float] | None = None
     sticker: str | None = None
@@ -757,6 +742,7 @@ class DScene(BaseModel):
         " framing (a punch-in or back out), one every 1.5-2 s on longer scenes",
     )
     tint: str | None = None
+    shots: list[dict[str, Any]] | None = None
 
 
 class DDirection(BaseModel):
@@ -781,6 +767,40 @@ class ReelDesign(BaseModel):
     model_config = ConfigDict(extra="forbid")
     direction: DDirection
     scenes: list[DScene]
+
+
+class BScene(BaseModel):
+    """One scene of an animation reel, as a director writes it (storyboard.py)."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+    beat: int = Field(description="Which script beat this scene shows (0-based)")
+    place: str | None = Field(default=None, description="one of PLACES")
+    time: str | None = None
+    colors: list[str] | None = Field(
+        default=None, description="optional: main wall, second wall, detail, floor (hex)"
+    )
+    front: str | None = None
+    background: DBackground | None = Field(
+        default=None, description="only when the scene is in no place at all"
+    )
+    weather: list[storyboard.Weather] = Field(default_factory=list)
+    people: list[storyboard.Present] = Field(default_factory=list)
+    animals: list[storyboard.Animal] = Field(default_factory=list)
+    things: list[storyboard.Thing] = Field(default_factory=list)
+    acts: list[storyboard.Act] = Field(default_factory=list)
+    shots: list[storyboard.Shot] = Field(default_factory=list)
+    layers: list[DLayer] = Field(default_factory=list, description="words on the glass, optional")
+    transition: str = "cut"
+    tint: str | None = None
+
+
+class Board(BaseModel):
+    """What the art director writes for an animation reel."""
+
+    model_config = ConfigDict(extra="ignore")
+    direction: DDirection
+    cast: list[storyboard.Person] = Field(default_factory=list)
+    scenes: list[BScene]
 
 
 # ---- prompt ----------------------------------------------------------------------------
@@ -854,10 +874,8 @@ def _catalogue() -> str:
             f"SHAPES: {', '.join(SHAPES)} (draw: true draws strokes on; fill)",
             (
                 f"ANIMATED WORLDS (background kind 'world'): {', '.join(WORLDS)} (colors = palette, speed;"
-                " kitchen/bedroom/office/cafe/stage/park/street/classroom/gym/beach are places for characters, floor at y 1500."
-                f" Places also take time: {'/'.join(staging.TIMES)} (window, sky and light follow);"
-                f" view: {'/'.join(staging.VIEWS)} (which part of the place the shot shows);"
-                f" front: {'/'.join(staging.FRONTS)} (furniture in front of the character, who then sits at it))"
+                " kitchen, office, street and the like are drawn places people can act in, and also"
+                f" take time: {'/'.join(staging.TIMES)})"
             ),
             f"PATTERNS (background kind 'pattern'): {', '.join(PATTERNS)}",
             f"GRADIENT styles: {', '.join(GRADIENTS)}",
@@ -917,11 +935,10 @@ def _catalogue() -> str:
                 f"{', '.join(CHAR_ACTIONS)}; EXPRESSIONS: {', '.join(CHAR_EXPRESSIONS)}; "
                 f"hair: {', '.join(CHAR_HAIR)}; hair_color, skin (a skin-tone colour), "
                 f"top_color, bottom_color, accessory: {', '.join(CHAR_ACCESSORIES)}; prop held: "
-                f"{', '.join(CHAR_PROPS)}; outfit: {', '.join(CHAR_OUTFITS)}; build: "
+                f"{'none, phone, mug, book, laptop, sign, any other thing'}; outfit: {', '.join(CHAR_OUTFITS)}; build: "
                 f"{', '.join(CHAR_BUILDS)}; facing "
                 "left/right. Use two characters for a conversation; walk/run travel sideways. "
-                "handshake, high-five and hug need TWO characters facing each other, both with "
-                "that action at the same time."
+                "handshake, high-five and hug need TWO characters, both with that action at the same time."
             ),
             "Sizes: text `size` is px (hook 90-220, lines 56-120, labels 34-50); x/y/w/h px.",
         ]
@@ -936,23 +953,10 @@ KIND_GUIDE = {
         "animated world."
     ),
     "animation": (
-        "This is an ANIMATION reel: everything on screen is DRAWN and MOVES, in any style you "
-        "like. Never use the `media` pictures: a still picture with zooms and moving words is "
-        "not an animation, and any you use are thrown away. Every scene needs something drawn "
-        "that acts: a CHARACTER or ANIMAL layer with `actions` timed across the scene, or your "
-        "own inline SVG with CSS @keyframes changing its pose, path or shape (objects, "
-        "diagrams, abstract motion). Moving captions, camera moves, cuts or weather alone do "
-        "not count. When the story describes a physical action, animate the subject doing it. "
-        "Put it in animated worlds (background kind 'world'). A recurring character keeps the "
-        "SAME look in every scene and acts out what the narrator says. Draw the exact event "
-        "in 'what happens': its gestures, its people, its objects (as your own large SVG when "
-        "the catalogue lacks them), its place and its time of day. A person standing in a room "
-        "is not a scene. Every scene is a DIFFERENT shot from the one before: another place, "
-        "view, position, size or number of people. If none of the drawn places is the script's "
-        "place, draw it yourself: a solid background plus a first svg layer 1080x1920. Vary "
-        "shot sizes like an edit: wide to set the place, close-up or reaction-zoom for the "
-        "turn. Make the "
-        "strongest frame the first one, keep the subject clear on mute and loop naturally."
+        "This is an ANIMATION reel: everything on screen is DRAWN and MOVES. Every scene has "
+        "something that acts (people, animals, things, or your own animated drawing); words "
+        "moving over a still picture is not an animation. Draw the exact event in 'what "
+        "happens': its people, its things with their words on them, its place and its hour."
     ),
     "real": (
         "This is a REAL-LIFE VIDEO reel: the footage is the star. Mostly full-bleed media "
@@ -961,6 +965,106 @@ KIND_GUIDE = {
         "handheld cameras on the beat."
     ),
 }
+
+
+def _beat_rows(scenes: list[dict[str, Any]], kind: str) -> str:
+    rows = []
+    for i, s in enumerate(scenes):
+        row = (
+            f"Beat {i} ({s['role']}, {s['seconds']:.1f}s): lines:"
+            f" {json.dumps(s['lines'], ensure_ascii=False)}"
+        )
+        if s.get("said"):
+            row += f" | narrator says: {json.dumps(s['said'], ensure_ascii=False)}"
+        if kind == "animation":
+            row += f" | what happens (draw it): {s.get('action') or s['picture']}"
+            row += f" | where: {s.get('setting') or 'your choice'}"
+            if must := staging.brief(s):
+                row += f" | MUST BE SEEN: {must}"
+        else:
+            row += f" | media {s['media']}: {s['picture']}"
+        rows.append(row)
+    return "\n".join(rows)
+
+
+def _point(script: dict[str, Any]) -> str:
+    if not script.get("intention"):
+        return ""
+    return (
+        "The one thing a first-time viewer must get from what you DRAW (not from the notes):"
+        f" {script['intention']}. Every object, word and action the point depends on must be"
+        " visible: if it hinges on what a note, screen or sign says, draw those words on it."
+    )
+
+
+def board_prompt(
+    *,
+    script: dict[str, Any],
+    scenes: list[dict[str, Any]],
+    seed: dict[str, str],
+    recent_looks: list[str],
+    page: dict[str, Any] | None,
+    looks: dict[str, Any] | None = None,
+) -> str:
+    """What the director of an animation reel is given: the script, and what can be drawn."""
+
+    dna = (page or {}).get("dna") or {}
+    about = {k: dna.get(k) for k in ("niche", "tone", "audience") if dna.get(k)}
+    parts = [
+        storyboard.catalogue(
+            atmospheres=ATMOSPHERES,
+            animals=ANIMALS,
+            animal_actions=ANIMAL_ACTIONS,
+            hair=CHAR_HAIR,
+            outfits=CHAR_OUTFITS,
+            accessories=CHAR_ACCESSORIES,
+            builds=CHAR_BUILDS,
+            transitions=TRANSITIONS,
+        ),
+        "WORDS on the glass (`layers`, optional): kind text with text, font, size (60-200), color,"
+        " x 80-930, y 250-650, w, align, effect, delay, until, plate (none, box, pill, sticker,"
+        " speech...), emphasis; or kind counter, note, chat, list, card, chart when the story is on a"
+        " screen. FONTS: "
+        + "; ".join(f"{f['id']} ({f['vibe']})" for f in font_catalog())
+        + ". A scene in no place at all may use `background` (gradient, pattern or world: "
+        + ", ".join(w for w in WORLDS if w not in PLACES)
+        + ") with a kind svg layer 1080x1920 of your own.",
+        storyboard.EXAMPLE,
+        script.get("ideas", ""),
+        KIND_GUIDE["animation"],
+        f"Story and action to show: {script.get('story', '')}",
+        _point(script),
+        str(script.get("drawing_feedback") or ""),
+        f"Opening: {script.get('first_frame', '')}. Reaction wanted: {script.get('reaction', '')}",
+        (
+            "Optional starting ideas, freely ignore or adapt:\n- look: "
+            f"{seed['movement']}\n- staging: {seed['layout']}\n- motion: {seed['motion']}"
+        ),
+        "direction.palette: six colours with real contrast between them, chosen for this story"
+        " (not dark by default).\n\n"
+        + styles.brief(
+            (looks or {}).get("home"),
+            (looks or {}).get("chosen"),
+            (looks or {}).get("others") or [],
+        )
+        + " The page's look is line, colour and how people are drawn. The script alone decides"
+        " the place, the hour, the light and what is in the scene.",
+        "Looks this page used recently (do something else): "
+        + (" | ".join(recent_looks[:12]) or "none"),
+        f"Page: {(page or {}).get('handle', '')} {json.dumps(about, ensure_ascii=False)}",
+        (
+            f"The subject is {script.get('subject', '')}: show it in the first frame. "
+            f"Recognisable visuals: {script.get('subject_visuals', [])}. "
+            f"Hook {json.dumps(script.get('hook', ''), ensure_ascii=False)}; "
+            f"concept: {script.get('concept', '')}"
+        ),
+        "Scenes to stage (one per beat, same order):\n" + _beat_rows(scenes, "animation"),
+        (
+            "Return direction, cast and one scene per beat. Something new happens at least every 2 "
+            "seconds, and what the narrator says is what we are looking at while it is said."
+        ),
+    ]
+    return "\n\n".join(p for p in parts if p)
 
 
 def design_prompt(
@@ -973,22 +1077,14 @@ def design_prompt(
     page: dict[str, Any] | None,
     looks: dict[str, Any] | None = None,
 ) -> str:
-    rows = []
-    for i, s in enumerate(scenes):
-        rows.append(
-            f"Beat {i} ({s['role']}, {s['seconds']:.1f}s): lines: {json.dumps(s['lines'], ensure_ascii=False)}"
-            + (
-                f" | narrator says: {json.dumps(s['said'], ensure_ascii=False)}"
-                if s.get("said")
-                else ""
-            )
-            + (
-                f" | what happens (draw it): {s.get('action') or s['picture']}"
-                f" | where: {s.get('setting') or 'your choice'}"
-                + (f" | MUST BE SEEN: {must}" if (must := staging.brief(s)) else "")
-                if kind == "animation"
-                else f" | media {s['media']}: {s['picture']}"
-            )
+    if kind == "animation":
+        return board_prompt(
+            script=script,
+            scenes=scenes,
+            seed=seed,
+            recent_looks=recent_looks,
+            page=page,
+            looks=looks,
         )
     dna = (page or {}).get("dna") or {}
     return "\n\n".join(
@@ -996,14 +1092,7 @@ def design_prompt(
             _catalogue(),
             script.get("ideas", ""),
             f"Story and action to show: {script.get('story', '')}",
-            (
-                f"The one thing a first-time viewer must get from what you DRAW (not from the"
-                f" notes): {script['intention']}. Every object, word and action the point"
-                " depends on must be visible: if it hinges on what a note, screen or sign says,"
-                " draw those words on it."
-                if script.get("intention")
-                else ""
-            ),
+            _point(script),
             str(script.get("drawing_feedback") or ""),
             f"Opening intention: {script.get('first_frame', '')}. Reaction: {script.get('reaction', '')}",
             KIND_GUIDE.get(kind, KIND_GUIDE["text"]),
@@ -1011,14 +1100,7 @@ def design_prompt(
                 "Optional starting ideas, freely ignore or adapt:\n- look: "
                 f"{seed['movement']}\n- layout: {seed['layout']}\n- motion: {seed['motion']}"
             ),
-            "Choose your own colours and fonts with strong contrast.\n\n"
-            + styles.brief(
-                (looks or {}).get("home"),
-                (looks or {}).get("chosen"),
-                (looks or {}).get("others") or [],
-            )
-            if kind == "animation"
-            else colour.theme_brief(seed.get("theme") or colour.pick_theme(str(seed))),
+            colour.theme_brief(seed.get("theme") or colour.pick_theme(str(seed))),
             "Looks this page used recently (consider alternatives): "
             + (" | ".join(recent_looks[:12]) or "none"),
             f"Page: {(page or {}).get('handle', '')} {json.dumps({k: dna.get(k) for k in ('niche', 'tone', 'visual_style', 'audience') if dna.get(k)}, ensure_ascii=False)}",
@@ -1031,14 +1113,9 @@ def design_prompt(
                 f"Script: hook {json.dumps(script.get('hook', ''), ensure_ascii=False)}; "
                 f"concept: {script.get('concept', '')}"
             ),
-            (
-                "Scenes to design (one scene per beat, same order):\n"
-                if kind == "animation"
-                else "Scenes to design (one scene per beat, same order; `media` is the index of the "
-                "footage/picture available for that beat, use it via background kind 'media' or "
-                "a media layer, or don't use it):\n"
-            )
-            + "\n".join(rows),
+            "Scenes to design (one scene per beat, same order; `media` is the index of the "
+            "footage/picture available for that beat, use it via background kind 'media' or "
+            "a media layer, or don't use it):\n" + _beat_rows(scenes, kind),
             (
                 "Return the direction and one scene per beat. Choose layout and treatment across "
                 "scenes while keeping one coherent look. Something new every 2 seconds: in a "
@@ -1110,9 +1187,9 @@ def design_reel(
             try:
                 design = writer.structured(
                     purpose="design_reel",
-                    system=SYSTEM,
+                    system=storyboard.SYSTEM if kind == "animation" else SYSTEM,
                     prompt=prompt,
-                    output=ReelDesign,
+                    output=Board if kind == "animation" else ReelDesign,
                     subject=reel_id,
                     max_tokens=DESIGN_OUTPUT_TOKENS,
                     effort="low",
@@ -1121,11 +1198,10 @@ def design_reel(
                 )
                 if not any(0 <= scene.beat < len(scenes) for scene in design.scenes):
                     raise WriterUnavailable("no usable scenes")
-                return (
-                    _themed(design.model_dump(by_alias=True, exclude_none=True), seed),
-                    provider,
-                    seed,
-                )
+                document = design.model_dump(by_alias=True, exclude_none=True)
+                if kind == "animation":
+                    document = storyboard.compile_board(document)
+                return _themed(document, seed), provider, seed
             except WriterUnavailable as exc:
                 reason = str(exc)
             except SpendBlocked as exc:
@@ -1277,6 +1353,9 @@ def _show_subject(
     if not subject or not design["scenes"]:
         return
     first = design["scenes"][0]
+    if staged(first) and any(la["kind"] in ("character", "object", "animal") for la in first["layers"]):
+        # The scene itself shows it: a label or a sticker pasted on top only gets in the way.
+        return
     words = set(re.findall(r"\w+", subject.casefold()))
     for layer in first["layers"]:
         if (
@@ -1351,29 +1430,30 @@ def procedural_design(
         "glitchy": "flicker",
         "elastic": "wiggle",
     }.get(key, rng.choice(["none", "breathe", "float"]))
+    if kind == "animation":
+        palette = list(colour.theme_palette(seed["theme"])) if seed.get("theme") else pal
+        board = storyboard.improvise(
+            scenes,
+            lead=_lead(reel_id, palette),
+            palette=palette,
+            place_for=lambda beats: _place_for(beats, reel_id),
+            subject=subject,
+        )
+        board["direction"] = {
+            "name": f"{seed['movement'].split(':')[0]} / {seed['palette']}",
+            "why": "staged from the script's own directions",
+            "palette": palette,
+            "texture": "none",
+            "furniture": "none",
+        }
+        return storyboard.compile_board(board)
     transitions = rng.sample(TRANSITIONS[1:], 4)
     out_scenes = []
     for i, s in enumerate(scenes):
         lines = [ln for ln in s["lines"] if ln.strip()]
         layout = rng.choice(["top", "left", "giant", "card", "lower", "framed", "split-words"])
-        if kind == "animation":
-            bg: dict[str, Any] = {"kind": "world", "world": rng.choice(WORLDS), "colors": pal}
-            if rng.random() < 0.5:
-                bg["world"] = rng.choice(
-                    [
-                        "kitchen",
-                        "bedroom",
-                        "office",
-                        "cafe",
-                        "stage",
-                        "park",
-                        "street",
-                        "classroom",
-                        "gym",
-                        "beach",
-                    ]
-                )
-        elif kind == "real" or (layout == "framed" and s.get("has_media")):
+        bg: dict[str, Any]
+        if kind == "real" or (layout == "framed" and s.get("has_media")):
             bg = {"kind": "media", "media": s["media"], "move": rng.choice(MOVES[1:]), "dim": 0.15}
         else:
             bg = rng.choice(
@@ -1392,7 +1472,7 @@ def procedural_design(
                         "pattern": rng.choice(PATTERNS),
                         "colors": [pal[0], pal[1], pal[2]],
                     },
-                    {"kind": "world", "world": rng.choice(WORLDS), "colors": pal},
+                    {"kind": "world", "world": rng.choice(ABSTRACT), "colors": pal},
                 ]
             )
         layers: list[dict[str, Any]] = []
@@ -1461,32 +1541,6 @@ def procedural_design(
                 "idle": idle,
             }
             layers.append({k: v for k, v in layer.items() if v is not None})
-        if kind == "animation" and rng.random() < 0.75:
-            cast = 2 if rng.random() < 0.5 else 1
-            moods = ["talk", "wave", "shrug", "laugh", "think", "nod", "point", "dance", "shock"]
-            for c in range(cast):
-                first, then = rng.sample(moods, 2)
-                layers.append(
-                    {
-                        "kind": "character",
-                        "x": 330 if cast == 1 else (110 if c == 0 else 560),
-                        "y": 1000,
-                        "w": 420,
-                        "h": 820,
-                        "facing": "right" if c == 0 else "left",
-                        "hair": rng.choice(CHAR_HAIR),
-                        "skin": rng.choice(SKIN_TONES),
-                        "hair_color": rng.choice(["#2b1d14", "#111111", "#8d5524", "#e0b04a"]),
-                        "top_color": pal[1 + c],
-                        "accessory": rng.choice(CHAR_ACCESSORIES),
-                        "outfit": rng.choice(CHAR_OUTFITS),
-                        "build": rng.choice(CHAR_BUILDS),
-                        "actions": [
-                            {"at": 0, "action": first, "expression": "happy"},
-                            {"at": round(float(s["seconds"]) * 0.5, 2), "action": then},
-                        ],
-                    }
-                )
         if rng.random() < 0.5 and lines:
             layers.append(
                 {
@@ -1502,24 +1556,6 @@ def procedural_design(
                     "draw": True,
                     "delay": 0.5,
                     "duration": 0.7,
-                }
-            )
-        if kind == "animation" and rng.random() < 0.25:
-            layers.append(
-                {
-                    "kind": "animal",
-                    "species": rng.choice(ANIMALS),
-                    "x": rng.choice([60, 640]),
-                    "y": 1380,
-                    "w": 340,
-                    "facing": rng.choice(["left", "right"]),
-                    "actions": [
-                        {"at": 0, "action": rng.choice(["wag", "look", "sit", "hop"])},
-                        {
-                            "at": round(float(s["seconds"]) * 0.5, 2),
-                            "action": rng.choice(["jump", "speak", "eat", "sleep"]),
-                        },
-                    ],
                 }
             )
         sticker = _sticker_for(" ".join(lines))
@@ -1538,7 +1574,7 @@ def procedural_design(
                 },
             )
         atmo = []
-        if kind == "animation" or rng.random() < 0.35:
+        if rng.random() < 0.35:
             atmo.append(
                 {
                     "kind": rng.choice(
@@ -1691,9 +1727,7 @@ def police_design(
     if kind == "animation":
         design = draw_the_stills(design, scenes, notes, subject=subject)
         colours = [c for c in (design.get("direction") or {}).get("palette") or [] if _colour(c)]
-        staging.stage(
-            design["scenes"], scenes, colours or colour.theme_palette("newsprint"), PLACES, notes
-        )
+        staging.stage(design["scenes"], scenes, colours or colour.theme_palette("newsprint"), notes)
     direction = dict(design.get("direction") or {})
     palette = [c for c in (_colour(c) for c in direction.get("palette") or []) if c][:6]
     if kind == "animation":
@@ -1713,13 +1747,6 @@ def police_design(
             key=str(direction.get("name") or ""),
         )
         style["palette"] = list(palette)
-        if style["light"] == "noir":
-            # The light falls away at the edges of the frame: darken the places themselves, so
-            # the contrast checks see the walls the words will really sit on.
-            for sc in design["scenes"]:
-                bg = sc.get("background")
-                if isinstance(bg, dict) and bg.get("kind") == "world" and bg.get("time") != "night":
-                    bg["colors"] = staging.tint(list(bg.get("colors") or palette[:4]), "night")
     direction = {
         "subject_path": direction.get("subject_path"),
         "name": str(direction.get("name") or "untitled")[:80],
@@ -1762,7 +1789,8 @@ def police_design(
                 [spec], kind="text", seed=creative_seed(f"fill{i}"), reel_id=f"fill{i}"
             )["scenes"][0]
         out_scenes.append(_police_scene(sc, spec, i, palette, media_count, notes))
-        out_scenes[-1]["cuts"] = _rhythm(sc.get("cuts"), out_scenes[-1])
+        shots = [q["at"] for q in out_scenes[-1].get("shots") or [] if q["at"] > 0]
+        out_scenes[-1]["cuts"] = shots or _rhythm(sc.get("cuts"), out_scenes[-1])
     _cast_continuity(out_scenes)
     _frame_zero(out_scenes)
     _loop_end(out_scenes)
@@ -1831,6 +1859,8 @@ _PLACE_WORDS = {
     "gym": ("gym", "workout", "lift", "run", "rep", "protein"),
     "beach": ("beach", "sea", "sun", "holiday", "swim", "waves"),
 }
+# Places that suit a story which names none.
+ANYWHERE = ["street", "living-room", "cafe", "park", "kitchen", "office", "rooftop", "studio"]
 _CARD_FURNITURE = {"list", "counter", "chart", "card", "tier", "scoreboard"}
 _PICTURE_BACKGROUNDS = {"media", "split", "grid"}
 
@@ -1840,19 +1870,22 @@ def _place_for(scenes: list[dict[str, Any]], key: str) -> str:
         " ".join([*s.get("lines", []), str(s.get("said") or ""), str(s.get("picture") or "")])
         for s in scenes
     ).lower()
+    named = staging.named_place(text)
+    if named:
+        return named
     words = set(re.findall(r"[a-z0-9]+", text))
-    best = max(PLACES, key=lambda p: sum(w in words for w in _PLACE_WORDS.get(p, ())))
-    if any(w in words for w in _PLACE_WORDS.get(best, ())):
+    best = max(_PLACE_WORDS, key=lambda p: sum(w in words for w in _PLACE_WORDS[p]))
+    if any(w in words for w in _PLACE_WORDS[best]):
         return best
-    return PLACES[int(hashlib.sha256(key.encode()).hexdigest(), 16) % len(PLACES)]
+    return ANYWHERE[int(hashlib.sha256(key.encode()).hexdigest(), 16) % len(ANYWHERE)]
 
 
 def _lead(key: str, palette: list[str]) -> dict[str, Any]:
     rng = random.Random(int(hashlib.sha256(("lead" + key).encode()).hexdigest(), 16))
     return {
         "kind": "character",
-        "x": 330,
-        "y": 1000,
+        "x": 220,
+        "y": staging.FEET - 800,
         "w": 420,
         "h": 820,
         "facing": "right",
@@ -1860,8 +1893,10 @@ def _lead(key: str, palette: list[str]) -> dict[str, Any]:
         "skin": rng.choice(SKIN_TONES),
         "hair_color": rng.choice(["#2b1d14", "#111111", "#8d5524", "#e0b04a"]),
         "top_color": (palette[3] if len(palette) > 3 else "#4a6cff"),
-        "accessory": rng.choice(CHAR_ACCESSORIES),
-        "outfit": rng.choice(CHAR_OUTFITS),
+        "accessory": rng.choice(["none", "none", "glasses", "earrings", "headphones", "scarf"]),
+        "outfit": rng.choice(
+            ["tee", "hoodie", "sweater", "shirt", "jacket", "stripes", "overalls"]
+        ),
         "build": rng.choice(CHAR_BUILDS),
     }
 
@@ -1954,7 +1989,7 @@ def draw_the_stills(
 
 
 def _acts(layer: dict[str, Any]) -> bool:
-    return layer.get("kind") in ("character", "animal", "svg")
+    return layer.get("kind") in ("character", "animal", "svg", "object")
 
 
 def still_scenes(design: dict[str, Any]) -> list[int]:
@@ -1969,13 +2004,22 @@ def still_scenes(design: dict[str, Any]) -> list[int]:
     ]
 
 
+def staged(scene: dict[str, Any]) -> bool:
+    """A scene that happens somewhere: the renderer blocks and films it (toon/Stage.tsx)."""
+
+    bg = scene.get("background") or {}
+    return (bg.get("kind") == "world" and bg.get("world") in PLACES) or any(
+        la.get("kind") in ("character", "object", "animal") for la in scene.get("layers") or []
+    )
+
+
 def make_it_move(scenes: list[dict[str, Any]], notes: list[str]) -> None:
     """Animate the surviving artwork after layout repairs, without replacing it."""
     # These renderers apply continuous layer motion. A camera move alone
     # does nothing to a solid background, and an SVG may be entirely static.
     movable = {"shape", "svg", "media", "note", "counter", "card", "chart", "wordwall", "text"}
     for index, scene in enumerate(scenes):
-        if scene["background"]["kind"] == "world":
+        if scene["background"]["kind"] == "world" or staged(scene):
             continue
         layers = [
             layer
@@ -2071,7 +2115,15 @@ def _frame_zero(scenes: list[dict[str, Any]]) -> None:
     if not scenes:
         return
     for la in scenes[0]["layers"]:
-        pictured = la["kind"] in ("character", "animal", "sticker", "svg", "shape", "media")
+        pictured = la["kind"] in (
+            "character",
+            "animal",
+            "object",
+            "sticker",
+            "svg",
+            "shape",
+            "media",
+        )
         if pictured and float(la.get("delay") or 0) < 0.6:
             la["delay"] = 0
             if la.get("effect") not in VISIBLE_AT_ZERO:
@@ -2160,11 +2212,12 @@ def _police_scene(
             bg_out["gutter"] = _num(bg.get("gutter", 14), 0, 60, 14)
             bg_out["radius"] = _num(bg.get("radius", 0), 0, 60, 0)
     if kind == "world":
-        bg_out["world"] = _pick(bg.get("world"), WORLDS, "blobs")
-        if bg_out["world"] in PLACES:
-            for key, allowed in (("time", staging.TIMES), ("view", staging.VIEWS)):
-                if bg.get(key) in allowed:
-                    bg_out[key] = bg[key]
+        world = (
+            bg.get("world") if bg.get("world") in WORLDS else staging.place_name(bg.get("world"))
+        )
+        bg_out["world"] = world or "blobs"
+        if bg_out["world"] in PLACES and bg.get("time") in staging.TIMES:
+            bg_out["time"] = bg["time"]
     if kind == "pattern":
         bg_out["pattern"] = _pick(bg.get("pattern"), PATTERNS, "dots")
     if kind == "gradient":
@@ -2191,7 +2244,7 @@ def _police_scene(
             atmos.append(item)
 
     layers = []
-    for raw in (sc.get("layers") or [])[:14]:
+    for raw in (sc.get("layers") or [])[:24]:
         if not isinstance(raw, dict):
             continue
         layer = _police_layer(raw, seconds, palette, media_count)
@@ -2204,13 +2257,17 @@ def _police_scene(
     # Stickers decorate: they sit under the words, never over them.
     layers.sort(key=lambda la: la["kind"] != "sticker")
 
-    _keep_script(layers, spec, index, palette, bg_out, notes)
-    _no_collisions(layers, seconds)
+    here = staged({"background": bg_out, "layers": layers})
+    if here:
+        _known_targets(layers, bg_out)
+    _keep_script(layers, spec, index, palette, bg_out, notes, spoken=here)
+    if here:
+        _on_the_glass(layers, seconds)
+    else:
+        _no_collisions(layers, seconds)
     if index == 0:
         _hook_visible(layers, spec["lines"][0] if spec["lines"] else "")
-    busy = bg_out["kind"] in ("media", "split", "world", "pattern") and (
-        bg_out.get("world") not in PLACES
-    )
+    busy = not here and bg_out["kind"] in ("media", "split", "world", "pattern")
     for layer in layers:
         if layer["kind"] == "text" and layer.get("plate") in ("speech", "thought", "shout"):
             layer["shadow"] = "none"
@@ -2219,27 +2276,8 @@ def _police_scene(
             layer.pop("gradient", None)
         elif layer["kind"] == "text" and busy:
             _readable(layer, palette)
-    _contrast(layers, bg_out, palette)
-    if bg_out.get("world") in PLACES:
-        # Windows, pictures and shelves sit on a room's walls: a soft halo in the wall's
-        # colour keeps words readable where they cross one, and is invisible elsewhere.
-        cols = bg_out.get("colors") or []
-        wall = (
-            cols[1]
-            if bg_out["world"] in _WALL_FIRST and len(cols) > 1
-            else (cols or ["#ffffff"])[0]
-        )
-        for layer in layers:
-            plain = layer["kind"] == "text" and layer.get("plate", "none") in ("none", "underline")
-            if plain and bg_out["world"] in _SKY_PLACES:
-                # Clouds drift across an outdoor sky mid-scene, behind whatever words are
-                # there (a cream cloud swallowed cream words): a real outline, always.
-                _readable(layer, palette)
-            elif plain and not layer.get("stroke_width") and layer.get("shadow", "none") == "none":
-                layer["shadow"] = "glow"
-                layer["shadow_color"] = wall
-            elif layer["kind"] == "wordwall" and not layer.get("shadow"):
-                layer["shadow"] = wall
+    if not here:
+        _contrast(layers, bg_out, palette)
     _scrim(layers, bg_out, bg.get("scrim"))
     out = {
         "seconds": round(seconds, 3),
@@ -2249,6 +2287,10 @@ def _police_scene(
         "transition": _pick(sc.get("transition"), TRANSITIONS, "cut") if index else "cut",
         "camera": _pick(sc.get("camera"), CAMERAS, "none"),
     }
+    if here:
+        shots = _police_shots(sc.get("shots"), layers, seconds)
+        if shots:
+            out["shots"] = shots
     if out["camera"] in FIGURE_CAMERAS and not any(
         lay.get("kind") in ("character", "animal") for lay in layers
     ):
@@ -2256,6 +2298,144 @@ def _police_scene(
     if _colour(sc.get("tint")):
         out["tint"] = _colour(sc.get("tint"))
     return out
+
+
+def _known_targets(layers: list[dict[str, Any]], bg: dict[str, Any]) -> None:
+    """Every hand reaches for something that is there: a thing an act names and the scene
+    lacks is put in; one that can't be drawn is forgotten."""
+
+    ids = {str(la["id"]) for la in layers if la.get("id")}
+    kinds = {staging.thing_name(la.get("thing")) for la in layers if la["kind"] == "object"}
+    held = {staging.thing_name(la.get("prop")) for la in layers if la["kind"] == "character"}
+    for who in [la for la in layers if la["kind"] == "character"]:
+        for act in who["actions"]:
+            target = act.get("target")
+            if not target or target in ids or target in ("other", "lead"):
+                continue
+            name = staging.thing_name(target)
+            if name and name in kinds | held:
+                act["target"] = next(
+                    (la["id"] for la in layers if la["kind"] == "object" and staging.thing_name(la["thing"]) == name),
+                    name,
+                )  # fmt: skip
+            elif name and bg.get("world") in PLACES:
+                x = 760.0 if float(who["x"]) < 420 else 320.0
+                before = [id(la) for la in layers]
+                staging.add_thing(layers, name, x)
+                for k, la in enumerate(layers):
+                    if id(la) not in before:
+                        layers[k] = _police_layer(la, 60.0, ["#ffffff"] * 6, 0) or la
+                kinds.add(name)
+                act["target"] = name
+            else:
+                act.pop("target")
+
+
+def _police_shots(
+    raw: Any, layers: list[dict[str, Any]], seconds: float
+) -> list[dict[str, Any]] | None:
+    """The director's shots, kept sane: real subjects, no stutter, no long hold. Too few to
+    carry the scene and the renderer cuts it instead (toon/shots.ts)."""
+
+    ids = {str(la["id"]) for la in layers if la.get("id")}
+    people = [str(la.get("id") or "lead") for la in layers if la["kind"] in ("character", "animal")]
+    kinds = {
+        staging.thing_name(la.get("thing")): str(la["id"])
+        for la in layers
+        if la["kind"] == "object"
+    }
+    out: list[dict[str, Any]] = []
+    for q in sorted(
+        (q for q in raw or [] if isinstance(q, dict)), key=lambda q: _num(q.get("at"), 0, 1e3, 0)
+    )[:12]:
+        at = round(_num(q.get("at", 0), 0, seconds, 0), 2)
+        if not out:
+            at = 0.0
+        elif at - out[-1]["at"] < 0.6 or at > seconds - 0.45:
+            continue
+        shot: dict[str, Any] = {
+            "at": at,
+            "size": _pick(q.get("size"), storyboard.SHOT_SIZES, "medium"),
+            "move": _pick(q.get("move"), storyboard.SHOT_MOVES, "drift"),
+        }
+        on = staging.key(q.get("on"))
+        if on in ids or on in ("both", "all", "place"):
+            shot["on"] = on
+        elif staging.thing_name(on) in kinds:
+            shot["on"] = kinds[staging.thing_name(on)]
+        elif people:
+            shot["on"] = people[0]
+        if out and q.get("enter") in storyboard.SHOT_ENTERS:
+            shot["enter"] = q["enter"]
+        if out and (out[-1]["size"], out[-1].get("on")) == (shot["size"], shot.get("on")):
+            shot["size"] = {"wide": "medium", "full": "close", "medium": "close"}.get(
+                shot["size"], "medium"
+            )
+        out.append(shot)
+    if not out:
+        return None
+    closer = {"wide": "medium", "full": "close", "medium": "full", "close": "full", "extreme": "medium"}  # fmt: skip
+    filled: list[dict[str, Any]] = []
+    for q, end in zip(out, [*(n["at"] for n in out[1:]), seconds], strict=True):
+        filled.append(q)
+        gap = end - q["at"]
+        extra = math.ceil(gap / 2.7) - 1
+        for k in range(1, extra + 1):
+            last = filled[-1]
+            filled.append(
+                {
+                    "at": round(q["at"] + gap * k / (extra + 1), 2),
+                    "size": closer[last["size"]],
+                    "move": "push" if k % 2 else "drift",
+                    **(
+                        {"on": people[0]}
+                        if people
+                        else {"on": last["on"]}
+                        if last.get("on")
+                        else {}
+                    ),
+                }
+            )
+    return filled
+
+
+GLASS_TOP, GLASS_LOW = 236.0, 780.0
+
+
+def _on_the_glass(layers: list[dict[str, Any]], seconds: float) -> None:
+    """Words over a staged scene. The camera keeps faces and hands clear of the top of the
+    frame when words are there, so words live there, one under the other, never on top."""
+
+    figures = any(la["kind"] in ("character", "animal", "object") for la in layers)
+    words = [la for la in layers if la["kind"] in BLOCKERS and la["kind"] not in ("character", "animal", "media")]  # fmt: skip
+    if not figures or not words:
+        _no_collisions(layers, seconds)
+        return
+
+    def span(la: dict[str, Any]) -> tuple[float, float]:
+        return float(la.get("delay") or 0), float(la.get("until") or seconds)
+
+    def tall(la: dict[str, Any]) -> float:
+        b = colour.box(la)
+        return (b[3] - b[1]) if b else 300.0
+
+    words.sort(key=lambda la: float(la.get("y") or 0))
+    done: list[dict[str, Any]] = []
+    for la in words:
+        together = [
+            o for o in done if span(o)[0] < span(la)[1] - 0.05 and span(la)[0] < span(o)[1] - 0.05
+        ]
+        low = max((float(o["y"]) + tall(o) + 14 for o in together), default=GLASS_TOP)
+        plain = la["kind"] == "text"
+        y = max(low, min(float(la.get("y") or GLASS_TOP), GLASS_LOW - 260 if plain else GLASS_TOP + 60))  # fmt: skip
+        la["y"] = round(y, 1)
+        if plain:
+            la["size"] = min(float(la["size"]), 190.0)
+            room = max(110.0, GLASS_LOW - y)
+            la["max_h"] = round(min(float(la.get("max_h") or room), room), 1)
+        elif la["kind"] == "wordwall":
+            la["max_h"] = round(min(float(la.get("max_h") or 700), 700.0), 1)
+        done.append(la)
 
 
 def _motion(raw: dict[str, Any], out: dict[str, Any], seconds: float, default_effect: str) -> None:
@@ -2505,20 +2685,34 @@ def _police_layer(
         out["style"] = _pick(raw.get("style"), WORDWALL_STYLES, "slam")
         _motion(raw, out, seconds, "none")
         return out
+    if kind == "object":
+        return _police_object(raw, out, seconds)
     if kind == "character":
+        # People stand on the floor of the place; the camera, not their size, brings them near.
+        h = _num(raw.get("h", 820), 560, 900, 820)
+        w = _num(raw.get("w", 420), 200, 700, 420)
         out.update(
-            x=x,
-            y=min(max(y, 300), H - 300),
-            w=_num(raw.get("w", 420), 200, 700, 420),
-            h=_num(raw.get("h", 820), 400, 1300, 820),
+            x=min(max(x, -w / 2), W - w / 2),
+            y=round(staging.FEET - 800 * h / 820, 1),
+            w=w,
+            h=h,
         )
+        if raw.get("id"):
+            out["id"] = staging.key(raw["id"])[:40]
         acts = []
-        for a in (raw.get("actions") or [])[:10]:
-            if isinstance(a, dict) and a.get("action") in CHAR_ACTIONS:
-                item = {"at": round(_num(a.get("at", 0), 0, seconds, 0), 3), "action": a["action"]}
-                if a.get("expression") in CHAR_EXPRESSIONS:
-                    item["expression"] = a["expression"]
-                acts.append(item)
+        for a in (raw.get("actions") or [])[:12]:
+            if not isinstance(a, dict) or a.get("action") not in CHAR_ACTIONS:
+                continue
+            item = {"at": round(_num(a.get("at", 0), 0, seconds, 0), 3), "action": a["action"]}
+            if a.get("expression") in CHAR_EXPRESSIONS:
+                item["expression"] = a["expression"]
+            if a.get("facing") in ("left", "right"):
+                item["facing"] = a["facing"]
+            if a.get("to") is not None:
+                item["to"] = _num(a["to"], -200, W + 200, 540)
+            if a.get("target"):
+                item["target"] = staging.key(a["target"])[:40]
+            acts.append(item)
         out["actions"] = acts or [{"at": 0, "action": "idle"}]
         out["expression"] = _pick(raw.get("expression"), CHAR_EXPRESSIONS, "neutral")
         out["facing"] = "left" if raw.get("facing") == "left" else "right"
@@ -2528,12 +2722,18 @@ def _police_layer(
         out["top_color"] = _colour(raw.get("top_color"), palette[2 % len(palette)])
         out["bottom_color"] = _colour(raw.get("bottom_color"), "#263238")
         out["accessory"] = _pick(raw.get("accessory"), CHAR_ACCESSORIES, "none")
-        out["prop"] = _pick(raw.get("prop"), CHAR_PROPS, "none")
-        out["outfit"] = _pick(raw.get("outfit"), CHAR_OUTFITS, "tee")
+        out["prop"] = staging.thing_name(raw.get("prop")) or "none"
+        wears = staging.key(raw.get("outfit"))
+        out["outfit"] = _pick(_ALSO_WORN.get(wears, wears), CHAR_OUTFITS, "tee")
         out["build"] = _pick(raw.get("build"), CHAR_BUILDS, "regular")
-        if _colour(raw.get("accent")):
-            out["accent"] = _colour(raw.get("accent"))
-        _motion(raw, out, seconds, "rise")
+        if raw.get("age") in ("kid", "old"):
+            out["age"] = raw["age"]
+        if raw.get("beard") in storyboard.BEARDS[1:]:
+            out["beard"] = raw["beard"]
+        for name in ("accent", "shoe_color"):
+            if _colour(raw.get(name)):
+                out[name] = _colour(raw.get(name))
+        _motion(raw, out, seconds, "none")
         return out
     if kind == "media":
         if media_count == 0:
@@ -2554,6 +2754,57 @@ def _police_layer(
         _motion(raw, out, seconds, "pop")
         return out
     return None
+
+
+def _police_object(
+    raw: dict[str, Any], out: dict[str, Any], seconds: float
+) -> dict[str, Any] | None:
+    """A drawn thing: one the library knows, or the designer's own drawing of it."""
+
+    name = staging.thing_name(raw.get("thing"))
+    if raw.get("markup"):
+        art = sanitize_svg(str(raw["markup"]))
+        if art:
+            # Things are posed by the scene; loops of their own would fight it.
+            out["markup"] = re.sub(
+                r"<(style|animate\w*)\b.*?(</\1\s*>|/>)", "", art, flags=re.IGNORECASE | re.DOTALL
+            )
+            for side in ("w", "h"):
+                out[side] = _num(raw.get(side, 200), 24, 1400, 200)
+    if not name and "markup" not in out:
+        return None
+    label = " ".join(str(raw.get("thing") or name).split())[:40]
+    out.update(
+        thing=label if "markup" in out else name,
+        id=staging.key(raw.get("id") or label)[:40],
+        x=round(_num(raw.get("x", 760), -200, W + 200, 760), 1),
+        # 0: the renderer works out the height from where it is.
+        y=round(_num(raw.get("y", 0), 0, H, 0), 1),
+    )
+    if raw.get("place"):
+        out["place"] = staging.key(raw["place"])[:60]
+    if raw.get("size") is not None:
+        out["size"] = _num(raw["size"], 0.3, 4, 1)
+    cols = [c for c in (_colour(c) for c in raw.get("colors") or []) if c][:4]
+    if cols:
+        out["colors"] = cols
+    if str(raw.get("says") or "").strip():
+        out["says"] = " ".join(str(raw["says"]).split())[:60]
+    if raw.get("on") is not None:
+        out["on"] = bool(raw["on"])
+    moves = []
+    for m in (raw.get("moves") or [])[:6]:
+        if not isinstance(m, dict) or m.get("do") not in storyboard.THING_MOVES:
+            continue
+        move = {"at": round(_num(m.get("at", 0), 0, seconds, 0), 2), "do": m["do"]}
+        for name_, lo, hi in (("x", -700, W + 700), ("y", -400, H), ("seconds", 0.1, 6)):
+            if m.get(name_) is not None:
+                move[name_] = _num(m[name_], lo, hi, 0)
+        moves.append(move)
+    if moves:
+        out["moves"] = moves
+    _motion(raw, out, seconds, "none")
+    return out
 
 
 def _screen_layer(
@@ -2680,6 +2931,8 @@ def _keep_script(
     palette: list[str],
     bg: dict[str, Any],
     notes: list[str],
+    *,
+    spoken: bool = False,
 ) -> None:
     """Every word on screen comes from the script, and every script line is on screen."""
 
@@ -2697,13 +2950,16 @@ def _keep_script(
             continue
         extra = [
             w
-            for w in _layer_words(layer)
+            for w in ([] if layer["kind"] == "object" else _layer_words(layer))
             if w not in script_words and w not in allowance and not w.isdigit()
         ]
         if len(extra) > 3:
             notes.append(f"scene {index}: removed text not in the script ({' '.join(extra[:6])})")
             layers.remove(layer)
     shown = {w for la in layers for w in _layer_words(la)}
+    if spoken and index:
+        # The captions already show what the narrator says; a second copy is clutter.
+        shown |= set(_words(str(spec.get("said") or "")))
     missing = [
         line for line in spec["lines"] if (lw := _words(line)) and not _line_shown(lw, shown)
     ]
@@ -2726,9 +2982,9 @@ def _keep_script(
                 "w": 840,
                 "max_h": 270,
                 "font": font,
-                "size": 72,
+                "size": 104 if spoken else 72,
                 "color": palette[0] if busy else palette[-1],
-                "plate": "box" if busy else "none",
+                "plate": "box" if busy and not spoken else "none",
                 "plate_color": palette[-1],
                 "align": "center",
                 "effect": "settle" if index == 0 else "rise",
@@ -2814,23 +3070,7 @@ def _hook_visible(layers: list[dict[str, Any]], hook: str) -> None:
             layer["effect"] = "none"
 
 
-# Drawn rooms and places for characters: flat walls and floors, text needs no edge there.
-PLACES = [
-    "kitchen",
-    "bedroom",
-    "office",
-    "cafe",
-    "stage",
-    "park",
-    "street",
-    "classroom",
-    "gym",
-    "beach",
-]
-# Drawn places whose main surface is the second palette colour (a wall), not the first.
-_WALL_FIRST = {"kitchen", "office", "park"}
-# Outdoor places whose sky has clouds drifting through it.
-_SKY_PLACES = {"park", "street", "beach"}
+PLACES = staging.PLACES  # everywhere people can act
 # Worlds drawn in lines and specks: text crossing them stays readable whatever its colour.
 _THIN_WORLDS = {
     "stars",
@@ -2894,7 +3134,7 @@ def _contrast(layers: list[dict[str, Any]], bg: dict[str, Any], palette: list[st
     colours = bg.get("colors") or []
     if bg["kind"] in ("media", "split") or not colours:
         return
-    surface = colours[1] if bg.get("world") in _WALL_FIRST and len(colours) > 1 else colours[0]
+    surface = colours[0]
     if bg["kind"] == "gradient" and len(colours) > 1:
         lums = [x for x in (_lum(c) for c in colours[:3]) if x is not None]
         back = sum(lums) / len(lums) if lums else None

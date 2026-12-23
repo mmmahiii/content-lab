@@ -6,7 +6,7 @@ import { THINGS } from './Things';
 export const LIBRARY: Record<string, Thing> = { ...THINGS, ...FURNITURE };
 
 /** Other names for the same drawing. */
-const ALSO: Record<string, string> = {
+export const ALSO: Record<string, string> = {
   'sticky-note': 'note', 'post-it': 'note', 'post-it-note': 'note', memo: 'note', 'coffee-cup': 'coffee', 'takeaway-coffee': 'coffee', 'coffee-mug': 'mug', cup: 'mug', tea: 'tea-cup', teacup: 'tea-cup',
   smartphone: 'phone', mobile: 'phone', 'mobile-phone': 'phone', iphone: 'phone', computer: 'laptop', pc: 'monitor', screen: 'monitor', television: 'tv', ipad: 'tablet', headset: 'headphones', earphones: 'headphones', mic: 'microphone', controller: 'game-controller', gamepad: 'game-controller', camcorder: 'video-camera', charger: 'plug',
   alarm: 'alarm-clock', 'wall-clock': 'clock', wristwatch: 'watch', timer: 'hourglass', 'table-lamp': 'lamp', 'bedside-lamp': 'lamp', light: 'lamp', lightbulb: 'bulb', 'light-bulb': 'bulb', flashlight: 'torch', switch: 'light-switch',

@@ -44,13 +44,21 @@ class Set_ {
   night() {
     return this.time === 'night';
   }
-  /** The place's colour number `i`, or its usual one. */
+  /** The place's colour number `i`, or its usual one. The reel picks the hue; how light a wall
+   *  or a sky is stays the place's own business, or noon comes out black. */
   col(i: number, usual: string) {
-    return this.c[i] ?? usual;
+    const own = this.c[i];
+    if (!own) return usual;
+    const want = lum(usual);
+    for (const k of [0, 0.25, 0.45, 0.65, 0.85]) {
+      const c = blend(own, usual, k);
+      if (Math.abs(lum(c) - want) < 0.2) return c;
+    }
+    return usual;
   }
   /** Furniture in the reel's colour without shouting over the people. */
   calm(i: number, usual: string, k = 0.35) {
-    return blend(this.c[i] ?? usual, usual, k);
+    return blend(this.col(i, usual), usual, k);
   }
   r(n: number) {
     return this.k.r(n);
@@ -401,13 +409,12 @@ const PLACES: Record<string, Place> = {
   // ---- outdoors ----
   street: { indoor: false, draw: (s) => {
     const day = !s.night() && s.time !== 'dusk';
-    const go = ((s.t * s.speed * 330 + s.r(9) * 900) % 3400) - 900;
     return { planes: [
       plane(0.3, s.openSky(s.col(0, '#a9dcff'))),
       plane(0.55, s.skyline(1200, blend(s.col(1, '#8f9fc4'), day ? '#c9d6ea' : '#2a2f5c', 0.5), 3)),
       plane(0.86, s.put('shop', 190, GROUND - 4, 1.12, { on: day ? 0 : 1, colors: [s.calm(3, '#f3d9b8', 0.6), s.col(2, '#e8453f')], says: pick(s, 7, ['BAKERY', 'CORNER SHOP', 'FLOWERS', 'BOOKS', 'CAFE']), shadow: false }), s.put('shop', 960, GROUND - 4, 1.02, { on: day ? 0 : 1, colors: [s.calm(1, '#cfe0d3', 0.6), s.col(3, '#3f8f7a')], says: pick(s, 8, ['RECORDS', 'DELI', 'BARBER', 'TOYS', 'PIZZA']), shadow: false }), s.ground('#b9b2a8')),
       plane(0.94, s.put('street-light', 610, 1480, 1.06, { on: day ? 0 : 1 }), s.put('bin', 700, 1484, 0.72), <g key="road"><rect x={-400} y={1640} width={1880} height={700} fill={s.k.lit('#5b5f70')} /><rect x={-400} y={1628} width={1880} height={22} fill={s.k.lit('#d9d3c8')} />{[0, 1, 2, 3, 4, 5].map((i) => <rect key={i} x={-360 + i * 330} y={1800} width={180} height={18} fill="#fff" opacity={0.65} />)}</g>),
-    ], near: [{ depth: 1.12, node: s.put(pick(s, 12, ['car', 'taxi', 'car', 'bus']), go, 1900, 1.02, { on: 1, colors: [s.col(2, '#3f8fe8')] }) }] };
+    ], near: [] };
   } },
   alley: { indoor: false, time: 'night', lamp: '#ffd98a', draw: (s) => ({ planes: [
     plane(0.4, s.openSky('#a9c6e0', 1500), s.skyline(1440, '#4a4f78', 6, 0.9)),
@@ -452,7 +459,7 @@ const PLACES: Record<string, Place> = {
   beach: { indoor: false, draw: (s) => ({ planes: [
     plane(0.2, s.openSky(s.col(0, '#8fd3ff'), 1000), s.night() ? null : s.put('sun', 760, 620, 0.9, { shadow: false })),
     plane(0.4, <rect key="sea" x={-400} y={980} width={1880} height={520} fill={s.k.lit(s.calm(1, '#3fa9d8', 0.4))} />, [0, 1, 2, 3, 4].map((i) => <path key={i} d={`M${-420 + ((s.t * 26 * s.speed + i * 60) % 120)} ${1030 + i * 74}q30 -16 60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0`} stroke="#fff" strokeWidth={5 + i} fill="none" opacity={0.35} />), s.put('boat', 250, 1040, 0.4, { shadow: false })),
-    plane(0.9, <path key="foam" d={`M-400 ${1400 + 16 * Math.sin(s.t * 1.1)}Q100 ${1350 + 20 * Math.sin(s.t * 1.1 + 1)} 560 ${1410 + 14 * Math.sin(s.t * 1.1 + 2)}T1480 ${1390 + 16 * Math.sin(s.t * 1.1)}V2300H-400Z`} fill="#fff" opacity={0.8} />, <path key="sand" d="M-400 1440Q100 1396 560 1450T1480 1430V2300H-400Z" fill={s.k.lit(s.calm(2, '#f6dba6', 0.75))} />, s.put('palm', 960, 1500, 1.16), <g key="u">{s.put('umbrella', 200, 1530, 1.25, { colors: [s.col(2, '#ff5a5f')] })}</g>, <ellipse key="t" cx={260} cy={1556} rx={170} ry={24} fill={s.k.lit(s.col(3, '#3fa7a0'))} />),
+    plane(0.9, <path key="foam" d={`M-400 ${1400 + 16 * Math.sin(s.t * 1.1)}Q100 ${1350 + 20 * Math.sin(s.t * 1.1 + 1)} 560 ${1410 + 14 * Math.sin(s.t * 1.1 + 2)}T1480 ${1390 + 16 * Math.sin(s.t * 1.1)}V2300H-400Z`} fill="#fff" opacity={0.8} />, <path key="sand" d="M-400 1440Q100 1396 560 1450T1480 1430V2300H-400Z" fill={s.k.lit(s.calm(2, '#f6dba6', 0.75))} />, s.put('palm', 960, 1500, 1.16), <g key="u">{s.put('umbrella', 200, 1530, 1.1, { colors: [s.col(2, '#ff5a5f')] })}</g>, <ellipse key="t" cx={260} cy={1556} rx={170} ry={24} fill={s.k.lit(s.col(3, '#3fa7a0'))} />),
   ] }) },
   field: { indoor: false, draw: (s) => ({ planes: [
     plane(0.2, s.openSky(s.col(0, '#a9dcff'), 1400)),
@@ -504,7 +511,7 @@ const PLACES: Record<string, Place> = {
 };
 
 /** Other words for the same places. */
-const ALSO: Record<string, string> = {
+export const PLACE_ALSO: Record<string, string> = {
   lounge: 'living-room', livingroom: 'living-room', sofa: 'living-room', home: 'living-room', house: 'living-room', flat: 'living-room', apartment: 'living-room', toilet: 'bathroom', shower: 'bathroom', corridor: 'hallway', hall: 'hallway', stairs: 'hallway', porch: 'doorstep', 'front-door': 'doorstep', doorway: 'hallway', store: 'shop', boutique: 'shop', grocery: 'supermarket', school: 'classroom', lecture: 'classroom', clinic: 'hospital', doctor: 'hospital', ward: 'hospital', theatre: 'stage', theater: 'stage', comedy: 'stage', bar: 'club', nightclub: 'club', disco: 'club', party: 'living-room', diner: 'restaurant', meeting: 'boardroom', desk: 'office', studio: 'studio', backdrop: 'studio', plain: 'studio', train: 'bus', tube: 'bus', metro: 'bus', taxi: 'car', driving: 'car', city: 'street', town: 'street', road: 'street', pavement: 'street', roof: 'rooftop', balcony: 'rooftop', woods: 'forest', jungle: 'forest', campsite: 'camp', camping: 'camp', seaside: 'beach', island: 'beach', countryside: 'field', meadow: 'field', hills: 'mountain', summit: 'mountain', winter: 'snow', ocean: 'underwater', sea: 'underwater', moon: 'space', planet: 'space', yard: 'garden', backyard: 'garden', shed: 'workshop', warehouse: 'garage', basement: 'garage',
 };
 
@@ -512,7 +519,7 @@ export const PLACE_NAMES = Object.keys(PLACES);
 export const placeFor = (name: string | undefined): string | undefined => {
   if (!name) return undefined;
   const key = name.trim().toLowerCase().replace(/[\s_]+/g, '-');
-  return PLACES[key] ? key : ALSO[key];
+  return PLACES[key] ? key : PLACE_ALSO[key];
 };
 
 /** The light a place throws on people standing in it. */

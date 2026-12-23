@@ -68,9 +68,11 @@ export class Kit {
   readonly says?: string;
   private readonly own: string[];
   private readonly id: string;
+  /** Drawn mirrored: lettering turns itself back. */
+  private readonly mir: boolean;
   private clips = 0;
 
-  constructor(o: { t: number; light: Light; ink: Ink; colors?: string[]; on?: number; says?: string; seed?: number; id: string }) {
+  constructor(o: { t: number; light: Light; ink: Ink; colors?: string[]; on?: number; says?: string; seed?: number; id: string; mirrored?: boolean }) {
     this.t = o.t;
     this.L = o.light;
     this.ink = o.ink;
@@ -79,6 +81,7 @@ export class Kit {
     this.says = o.says;
     this.seed = o.seed ?? 0;
     this.id = o.id;
+    this.mir = !!o.mirrored;
   }
 
   /** The thing's colour number `i`, or its usual one. */
@@ -168,7 +171,7 @@ export class Kit {
     const step = size * 1.08;
     const top = y + (h - lines.length * step) / 2 + size * 0.84;
     const mid = o.align === 'start' ? x : x + w / 2;
-    return (
+    const text_ = (
       <text textAnchor={o.align === 'start' ? 'start' : 'middle'} fontFamily={`"cl-${font}", "cl-inter", sans-serif`} fontWeight={o.weight ?? 700} fontSize={size} fill={o.fill ?? '#1d1a22'} transform={o.rotate ? `rotate(${o.rotate} ${x + w / 2} ${y + h / 2})` : undefined}>
         {lines.map((l, i) => (
           <tspan key={i} x={mid} y={top + i * step}>
@@ -177,6 +180,7 @@ export class Kit {
         ))}
       </text>
     );
+    return this.mir ? <g transform={`translate(${2 * x + w} 0) scale(-1 1)`}>{text_}</g> : text_;
   }
   /** Dark or light lettering, whichever reads on this colour. */
   on_(fill: string): string {
@@ -216,6 +220,10 @@ export interface Thing {
   sits?: 'stand' | 'wall' | 'float';
   /** Its usual height off the floor when it stands on something or hangs, in figure units. */
   up?: number;
+  /** Held up over the head, not in front of the chest (an umbrella). */
+  over?: boolean;
+  /** Held by a handle: turned so the handle is on the holder's side. */
+  turn?: boolean;
   /** Lit from the start (a lamp, a screen) unless told otherwise. */
   lit?: boolean;
   /** Draws with its base middle at 0,0. */
