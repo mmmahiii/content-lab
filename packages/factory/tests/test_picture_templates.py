@@ -193,6 +193,11 @@ def _make(factory, deck, monkeypatch, pictures):
         )
         return plan, "claude"
 
+    # Which picture each scene gets is settled before anything is drawn.
+    monkeypatch.setattr(line, "render_reel", lambda _c, _t, video, **_k: video.write_bytes(b"x"))
+    monkeypatch.setattr(factory.line, "_soundtrack", lambda *_a, **_k: (None, {}))
+    monkeypatch.setattr(line.qa, "check_media", lambda *_a, **_k: ([], {}))
+    monkeypatch.setattr(line.frame_check, "inspect", lambda *_a, **_k: ([], {"vision": True}))
     monkeypatch.setattr(line, "plan_reel", script)
     monkeypatch.setattr(
         factory.line, "_picture_budget", lambda _r, n, **_k: line.PictureBudget(pictures, n)
