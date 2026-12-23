@@ -104,7 +104,7 @@ const LOOSE = new Set(['drink', 'eat', 'read', 'scroll', 'hold-out', 'throw', 'd
 const ONE_HANDED = new Set(['thumbs-up', 'facepalm', 'scratch-head', 'salute', 'think', 'wave', 'point', 'point-up', 'point-self', 'whisper', 'press', 'open', 'knock', 'write', 'flex', 'cheer', 'cry', 'yawn', 'check-watch', 'high-five']);
 const word = (s: string | undefined) => (s ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-');
 /** What it is in the library, whatever the scene called it. */
-const kindOf = (l: ObjectLayer) => nameOf(l.thing) ?? word(l.thing);
+export const kindOf = (l: ObjectLayer) => nameOf(l.thing) ?? word(l.thing);
 
 function gripOf(thing: Thing): [number, number] {
   return thing.grip ?? [0, -Math.min(thing.h * 0.45, 90)];
@@ -121,7 +121,7 @@ function tip(action: string, u: number): number {
 
 // ---- where things are --------------------------------------------------------------------
 
-function floorLine(stage: Stage): number {
+export function floorLine(stage: Stage): number {
   const lead = stage.actors[0];
   return lead ? lead.layer.y + lead.layer.h * (800 / 820) : 1580;
 }

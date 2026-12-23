@@ -135,6 +135,8 @@ const arms = (degrees: number, len = 188) => {
 
 /** px a second along the ground, matched to the stride so feet don't skate. */
 export const PACE: Record<string, number> = { walk: 190, run: 520, sneak: 80, 'walk-sad': 110, march: 200 };
+/** Strides a second: each foot comes down once in every one. */
+export const STEPS: Record<string, number> = { walk: 1.12, run: 2.15, sneak: 0.62, 'walk-sad': 0.82, march: 1.25 };
 
 function gait(u: number, pace: number, hz: number, lift: number, extra: Partial<Frame>): Partial<Frame> {
   // While planted (half a cycle) a foot moves back 2 strides, exactly as far as the body moves on.
@@ -171,15 +173,15 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
     case 'wave':
       return { hRx: 122 + 26 * s(u * 11), hRy: 172, eR: 1, wR: 20 * s(u * 11 - 0.6), handR: 'open', smile: 0.9, cheek: 0.4, brow: 0.5, tilt: -5, hip: -8, shR: 10 };
     case 'walk':
-      return gait(u, PACE.walk!, 1.12, 34, {});
+      return gait(u, PACE.walk!, STEPS.walk!, 34, {});
     case 'walk-sad':
-      return gait(u, PACE['walk-sad']!, 0.82, 14, { curl: 22, pitch: 0.7, lean: 16, hLx: -20, hRx: 22 });
+      return gait(u, PACE['walk-sad']!, STEPS['walk-sad']!, 14, { curl: 22, pitch: 0.7, lean: 16, hLx: -20, hRx: 22 });
     case 'march':
-      return gait(u, PACE.march!, 1.25, 62, { curl: -10, pitch: -0.2, handL: 'fist', handR: 'fist' });
+      return gait(u, PACE.march!, STEPS.march!, 62, { curl: -10, pitch: -0.2, handL: 'fist', handR: 'fist' });
     case 'sneak':
-      return { ...gait(u, PACE.sneak!, 0.62, 60, { curl: 26, lean: 30, hLx: 40, hLy: 400, hRx: 90, hRy: 390, handL: 'flat', handR: 'flat', wR: 40, wL: 40 }), drop: 34 + 8 * c(u * 11), gx: 0.8 * s(u * 1.7) };
+      return { ...gait(u, PACE.sneak!, STEPS.sneak!, 60, { curl: 26, lean: 30, hLx: 40, hLy: 400, hRx: 90, hRy: 390, handL: 'flat', handR: 'flat', wR: 40, wL: 40 }), drop: 34 + 8 * c(u * 11), gx: 0.8 * s(u * 1.7) };
     case 'run': {
-      const f = gait(u, PACE.run!, 2.15, 104, {});
+      const f = gait(u, PACE.run!, STEPS.run!, 104, {});
       const sw = s(u * 2.15 * TAU + 0.6);
       return {
         ...f, turned: 1, lean: 42, air: 20 * Math.abs(s(u * 2.15 * TAU)), drop: 10,

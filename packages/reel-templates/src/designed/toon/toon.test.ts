@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AnimalLayer, CaptionsLayer, CharacterLayer, Layer, ObjectLayer, Scene } from '../schema';
 import { bonesOf, frameAt, onScreen, palmOf } from './acting';
 import { BEAST_ACTIONS, beastPose, CREATURES } from './creatures';
+import { cuesOf, type Cue } from './cues';
 import { aimOf, brokenFor, cameraAt, CAPTION_TOP, faceOf, markOf, setStage, type Stage } from './director';
 import { ACTIONS, FEELINGS } from './poses';
 import { limbLine, tube } from './rig';
@@ -129,5 +130,27 @@ describe('the camera', () => {
     const cam = cameraAt(stage, 0.5);
     const [, y] = faceOf(stage, 0, 0.5);
     expect((y - cam.c[1]) * cam.z + cam.s[1]).toBeLessThan(CAPTION_TOP - 60);
+  });
+});
+
+describe('sounds', () => {
+  const at = (list: Cue[], what: string) => list.filter((c) => c.what === what).map((c) => c.at);
+
+  it('land on the frame the thing happens', () => {
+    const cat = { kind: 'animal', id: 'cat', species: 'cat', x: 300, y: 1600, actions: [{ at: 0, action: 'idle' }, { at: 0.8, action: 'knock', target: 'mug' }] } as unknown as AnimalLayer;
+    const layers = [thing('table', 'table', 640, 1600), thing('mug', 'mug', 700, 1240, { on: 'table' } as Partial<ObjectLayer>), cat];
+    const list = cuesOf(scene(layers, 'kitchen', 4));
+    const mug = stageOf(layers, 'kitchen', 4).objects.find((o) => o.id === 'mug')!;
+    const [smash] = at(list, 'smash');
+    expect(smash, JSON.stringify(list)).toBeGreaterThan(0.8);
+    expect(brokenFor(mug, smash! - 0.05)).toBeUndefined();
+    expect(brokenFor(mug, smash! + 0.05)).toBeDefined();
+  });
+
+  it('are heard for each foot of someone walking, and stop when they arrive', () => {
+    const steps = at(cuesOf(scene([person('jo', 200, [{ at: 0, action: 'walk', to: 800 }])], 'office', 6)), 'step');
+    expect(steps.length).toBeGreaterThan(3);
+    expect(Math.max(...steps)).toBeLessThan(5);
+    expect(cuesOf(scene([person('jo', 540, [{ at: 0, action: 'talk' }])]))).toEqual([]);
   });
 });

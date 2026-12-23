@@ -41,11 +41,63 @@ def test_every_generated_sound_is_clean():
 
 def test_starter_effects_are_in_the_bank_once(factory):
     sounds = factory.bank.list(kind="sound", limit=500)
-    assert len(sounds) == len(pack_sounds()) == 42
+    assert len(sounds) == len(pack_sounds()) == 76
     assert all(s["rights"]["licence"] == "CC0-1.0" for s in sounds)
-    from content_lab_factory.sounds import ensure_pack
+    from content_lab_factory.sounds import PACK_SETTING, ensure_pack
 
     assert ensure_pack(factory.bank, factory.db) == 0
+    # A bank filled by an older version of the app gets the new effects and no second copies.
+    new = next(s for s in sounds if s["provenance"]["id"] == "impact-heavy-firm")
+    factory.db.execute(
+        "UPDATE assets SET provenance = ? WHERE id = ?", ('{"source": "sfx-kit"}', new["id"])
+    )
+    factory.db.set_setting(PACK_SETTING, 42)
+    assert ensure_pack(factory.bank, factory.db) == 1
+    assert len(factory.bank.list(kind="sound", limit=500)) == 77
+
+
+def test_what_happens_in_the_picture_is_heard_when_it_happens(factory, tmp_path):
+    doc = {
+        "scenes": [
+            {"seconds": 2.0, "background": {"kind": "world", "world": "kitchen"}, "layers": []},
+            {"seconds": 2.0, "background": {"kind": "world", "world": "kitchen"}, "layers": []},
+        ]
+    }
+    cues = [
+        [
+            {"at": 0.4, "what": "step", "loud": 0.3},
+            {"at": 0.9, "what": "step", "loud": 0.3},
+            {"at": 1.2, "what": "smash", "loud": 1.0},
+            {"at": 1.22, "what": "set down", "loud": 0.4},  # lost under the smash
+            {"at": 1.5, "what": "a word nobody knows", "loud": 1.0},
+        ],
+        [{"at": 0.5, "what": "door", "loud": 0.7}],
+    ]
+    scored = director.score_design(director.Design(mode="asmr"), doc, 4.0, ["", ""], cues)
+    acts = [(la.word, round(la.start, 2)) for la in scored.layers if la.act]
+    assert acts == [("step", 0.4), ("step", 0.9), ("smash", 1.2), ("door", 2.5)]
+    assert any("heard as it happens" in w for w in scored.why)
+
+    out, _ = director.mix(
+        scored,
+        total=4.0,
+        shelf=factory.line.shelf,
+        music=None,
+        out=tmp_path / "s.wav",
+        page_id=None,
+        reel_id="r",
+    )
+    with wave.open(str(out)) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), np.int16).reshape(-1, w.getnchannels())
+        rate = w.getframerate()
+    x = np.abs(x.astype(float)).max(axis=1)
+    smash = x[int(1.2 * rate) : int(1.35 * rate)].max()
+    assert smash > 2.5 * x[int(1.0 * rate) : int(1.18 * rate)].max()  # it stands out
+
+
+def test_recordings_are_measured_where_they_are_strongest():
+    quiet, loud = foley.make("clap", "a") * 0.1, foley.make("clap", "a")
+    assert abs((director._strength(loud) - director._strength(quiet)) - 20) < 0.1
 
 
 def test_shelf_makes_a_few_takes_then_reuses(factory):

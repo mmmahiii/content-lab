@@ -29,6 +29,7 @@ from content_lab_factory.render.edit import LOW_PRIORITY, Cut, render_reel
 
 ROOT = Path(__file__).resolve().parents[5]
 RENDERER = ROOT / "packages" / "reel-templates" / "render" / "designed-render.mjs"
+CUES = RENDERER.with_name("cues.mjs")
 TAIL = 0.5  # seconds of extra footage after each scene, for transitions
 
 
@@ -103,6 +104,36 @@ def render_plates(
             )
         media.append({"src": name, "type": "video"})
     return media
+
+
+def stage_cues(
+    props: dict[str, Any], folder: Path, *, timeout: int = 40
+) -> list[list[dict[str, Any]]]:
+    """What happens in each drawn scene and when (a mug lands, a door opens), asked of the same
+    stage that draws it. Nothing is drawn; [] when it can't be worked out."""
+
+    node = node_binary()
+    if node is None or not CUES.exists():
+        return []
+    path = folder / "cues-job.json"
+    path.write_text(json.dumps({"props": props}), encoding="utf-8")
+    try:
+        proc = subprocess.run(
+            [node, str(CUES), str(path)],
+            cwd=str(CUES.parent.parent),
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            encoding="utf-8",
+            errors="replace",
+        )
+        found = json.loads(proc.stdout.strip().splitlines()[-1])
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+        return []
+    finally:
+        path.unlink(missing_ok=True)
+    return list(found.get("cues") or []) if found.get("ok") else []
 
 
 def _run_node(
@@ -213,9 +244,7 @@ def render_designed(
     return {"ms": result.get("ms")}
 
 
-def first_frame_jpeg(
-    video: Path, out: Path, *, ffmpeg: str = "ffmpeg", at: float = 0.05
-) -> bool:
+def first_frame_jpeg(video: Path, out: Path, *, ffmpeg: str = "ffmpeg", at: float = 0.05) -> bool:
     done = subprocess.run(
         [
             ffmpeg,

@@ -516,6 +516,76 @@ def egg_crack(rng: np.random.Generator) -> np.ndarray:
     return _stereo(x, x)
 
 
+def smash(rng: np.random.Generator) -> np.ndarray:
+    """China hitting a hard floor: the knock, the break, then pieces skittering to a stop."""
+
+    n = int(1.25 * SR)
+    out = np.zeros((n, 2))
+    k = int(0.002 * SR)
+    burst = np.zeros(int(0.3 * SR))
+    burst[:k] = rng.standard_normal(k)
+    base = rng.uniform(140, 200)
+    knock = _resonate(burst, [(base, 0.035, 1.0), (base * 2.6, 0.02, 0.6)])
+    out[: len(knock)] += (knock / (np.max(np.abs(knock)) + 1e-9) * 0.55)[:, None]
+    g = int(0.09 * SR)
+    crack = _band(rng.standard_normal(g) * np.exp(-np.arange(g) / (g / 5)), 1800, 9000)
+    out[:g] += (crack / (np.max(np.abs(crack)) + 1e-9) * 0.8)[:, None]
+    # The pieces: many at once, then fewer, smaller and quieter as they come to rest.
+    for _ in range(int(rng.integers(26, 38))):
+        at = min(rng.exponential(0.16), 0.95) + 0.004
+        i = int(at * SR)
+        length = min(int(rng.uniform(0.05, 0.16) * SR), n - i)
+        hit = np.zeros(length)
+        hit[: min(48, length)] = rng.standard_normal(min(48, length))
+        f0 = rng.uniform(2100, 5200)
+        ring = _resonate(
+            hit,
+            [
+                (f0 * r, rng.uniform(0.012, 0.045), 1 / (1 + j))
+                for j, r in enumerate((1, 1.83, 2.71))
+            ],
+        )
+        ring /= np.max(np.abs(ring)) + 1e-9
+        pan = rng.uniform(0.25, 0.75)
+        gain = rng.uniform(0.12, 0.42) * np.exp(-at / 0.45)
+        out[i : i + length, 0] += ring * gain * (1 - pan) * 2
+        out[i : i + length, 1] += ring * gain * pan * 2
+    return out
+
+
+def footstep(rng: np.random.Generator, *, soft: bool = False) -> np.ndarray:
+    """One shoe coming down: heel, then sole. On grass or sand there is only the brush of it."""
+
+    n = int(0.2 * SR)
+    out = np.zeros(n)
+    k = int(0.004 * SR)
+    burst = np.zeros(n)
+    burst[:k] = rng.standard_normal(k) * np.hanning(k)
+    base = rng.uniform(85, 125)
+    heel = _resonate(burst, [(base, 0.03, 1.0), (base * 2.3, 0.018, 0.5), (base * 5.2, 0.008, 0.2)])
+    out += heel / (np.max(np.abs(heel)) + 1e-9) * (0.35 if soft else 0.8)
+    late = int(rng.uniform(0.028, 0.045) * SR)
+    g = int((0.11 if soft else 0.045) * SR)
+    shape = np.hanning(2 * g)[g:] * np.linspace(0.4, 1, g) ** 0.5
+    grains = rng.standard_normal(g) * (rng.random(g) < (0.35 if soft else 1.0)) * shape
+    sole = _band(grains, 900 if soft else 500, 5200 if soft else 2600)
+    out[late : late + g] += sole / (np.max(np.abs(sole)) + 1e-9) * (0.8 if soft else 0.3)
+    return _stereo(out, np.roll(out, int(0.0004 * SR)))
+
+
+def clap(rng: np.random.Generator, *, one_hand: bool = False) -> np.ndarray:
+    """Two palms meeting (or one on a forehead): a cupped pop of air with a bright edge."""
+
+    n = int(0.16 * SR)
+    noise = rng.standard_normal(n)
+    t = np.arange(n) / SR
+    body = _band(noise * np.exp(-t / 0.012), 700, 1900 if one_hand else 2800)
+    edge = _band(noise * np.exp(-t / 0.0035), 2500, 9000)
+    hit = body / (np.max(np.abs(body)) + 1e-9)
+    hit += edge / (np.max(np.abs(edge)) + 1e-9) * (0.25 if one_hand else 0.5)
+    return _stereo(hit, np.roll(hit, int(0.0003 * SR)))
+
+
 # ---- the catalogue ---------------------------------------------------------------------
 
 
@@ -552,6 +622,11 @@ RECIPES: dict[str, Recipe] = {
     "whisk": Recipe("hit", whisk, "Whisking in a bowl"),
     "pour": Recipe("hit", pour, "Pouring"),
     "egg crack": Recipe("hit", egg_crack, "Egg cracking"),
+    "smash": Recipe("hit", smash, "China smashing on the floor"),
+    "step": Recipe("hit", footstep, "Footstep on a hard floor"),
+    "soft step": Recipe("hit", lambda r: footstep(r, soft=True), "Footstep on grass"),
+    "clap": Recipe("hit", clap, "One clap"),
+    "slap": Recipe("hit", lambda r: clap(r, one_hand=True), "A palm on a forehead"),
 }
 
 

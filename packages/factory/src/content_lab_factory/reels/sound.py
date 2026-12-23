@@ -167,6 +167,9 @@ class Layer:
     duck: float = 0.0  # how far music dips under it, dB
     air: bool = False  # background air (room tone, a world's bed): never sets the level
     top_hz: float = 0.0  # muffled above this (heard through a wall, or a hushed look); 0 = open
+    act: bool = (
+        False  # something that happens in the picture: heard at its own level, not the bed's
+    )
 
 
 @dataclass
@@ -522,6 +525,16 @@ def _muffled(x: np.ndarray, path: Path, top_hz: float, cache: dict[str, np.ndarr
     return cache[key]
 
 
+def _strength(x: np.ndarray) -> float:
+    """How strong a one-shot is where it is strongest (dBFS over 80 ms): recorded and made
+    sounds come at very different levels, and a door should not be louder than a smash."""
+
+    win = int(0.08 * SR)
+    power = np.cumsum(np.pad(np.mean(x**2, axis=1), (win, win)))
+    best = float(np.max(power[win:] - power[:-win])) / win
+    return 10 * math.log10(max(best, 1e-9))
+
+
 def _rate(x: np.ndarray, rate: float) -> np.ndarray:
     if abs(rate - 1) < 1e-3:
         return x
@@ -566,6 +579,7 @@ def mix(
     n = int(total * SR)
     buf = np.zeros((n, 2))
     air_buf = np.zeros((n, 2))  # room tone and world beds: heard, but never set the level
+    act_buf = np.zeros((n, 2))  # what happens in the picture: a smash, a door, shoes
     duck = np.zeros(n)  # dB the music dips, per sample
     cache: dict[str, np.ndarray] = {}
     used: list[dict[str, Any]] = []
@@ -576,7 +590,14 @@ def mix(
     def sound_for(word: str, k: int) -> Path | None:
         # Up to 3 different takes per word in one reel (chops rotate through them).
         takes = picked.setdefault(word, [])
-        if len(takes) < (3 if WORDS.get(word) and WORDS[word].kind == "hit" else 1):
+        made = (
+            WORDS[word].kind
+            if word in WORDS
+            else foley.RECIPES[word].kind
+            if word in foley.RECIPES
+            else ""
+        )
+        if len(takes) < (3 if made == "hit" else 1):
             path, rec = shelf.get(
                 word,
                 page_id=page_id,
@@ -622,8 +643,9 @@ def mix(
         else:
             seg = _rate(x, lay.rate)
             seg = seg[: n - start]
-        target = air_buf if lay.air else buf
-        target[start : start + len(seg)] += seg * _db(lay.gain_db)
+        target = act_buf if lay.act else air_buf if lay.air else buf
+        level = lay.gain_db - _strength(x) if lay.act else lay.gain_db
+        target[start : start + len(seg)] += seg * _db(level)
         if lay.duck:
             a, b = start, min(n, start + int(0.45 * SR))
             duck[a:b] = np.maximum(duck[a:b], lay.duck)
@@ -674,10 +696,10 @@ def mix(
                 continue
             seg = x[: n - start]
             vbuf[start : start + len(seg)] += seg
-        return _master_voiced(vbuf, buf, air_buf, out, ffmpeg), used
+        return _master_voiced(vbuf, buf, air_buf, out, ffmpeg, acts=act_buf), used
     # Without a narrator the sounds are all there is: level them as before (a quieter
     # target left sparse sound designs near silent).
-    return _master(buf, out, ffmpeg, air=air_buf), used
+    return _master(buf + act_buf, out, ffmpeg, air=air_buf), used
 
 
 def _smooth(x: np.ndarray, win: int) -> np.ndarray:
@@ -748,28 +770,38 @@ AIR_LIFT_DB = 3.0
 QUIET_LUFS = -24.0
 BED_UNDER_VOICE_LU = 17.0  # how far below the narrator the sounds and music sit
 DUCK_UNDER_SPEECH_DB = 7.0  # and the extra dip while words are being spoken
+ACTS_UNDER_SPEECH_DB = 3.0  # what happens in the picture dips less: it is part of the story
+ACT_PEAK_DB = -15.0  # the loudest thing that can happen, over 80 ms (the narrator sits near -14)
 
 
 def _master_voiced(
-    voice: np.ndarray, bed: np.ndarray, air: np.ndarray, out: Path, ffmpeg: str
+    voice: np.ndarray,
+    bed: np.ndarray,
+    air: np.ndarray,
+    out: Path,
+    ffmpeg: str,
+    *,
+    acts: np.ndarray | None = None,
 ) -> Path:
     """The narrator at normal loudness; music and sounds far under it, dipping further while
-    words are spoken, then the usual peak catch."""
+    words are spoken, then the usual peak catch. What happens in the picture (``acts``) is
+    already at its own level and only makes a little room for the words."""
 
     measured_v = _loudness(voice, out.with_suffix(".v.wav"), ffmpeg)
     gain_v = 0.0 if measured_v is None else max(-20.0, min(TARGET_LUFS - measured_v, 20.0))
     voice = voice * (10 ** (gain_v / 20))
     rest = bed + air
     measured_b = _loudness(rest, out.with_suffix(".b.wav"), ffmpeg)
+    # Speech envelope: 1 while talking, easing in and out over ~0.25 s.
+    level = np.abs(voice).max(axis=1)
+    env = np.clip(_smooth((level > 0.02).astype(float), max(1, int(0.25 * SR))), 0, 1)
     if measured_b is not None:
         gain_b = min(TARGET_LUFS - BED_UNDER_VOICE_LU - measured_b, 6.0)
         # Background air is only ever turned down: on its own it stays as faint as designed.
         rest = bed * (10 ** (gain_b / 20)) + air * (10 ** (min(gain_b, 0.0) / 20))
-        # Speech envelope: 1 while talking, easing in and out over ~0.25 s.
-        level = np.abs(voice).max(axis=1)
-        win = max(1, int(0.25 * SR))
-        env = _smooth((level > 0.02).astype(float), win)
-        rest = rest * (10 ** (-DUCK_UNDER_SPEECH_DB * np.clip(env, 0, 1) / 20))[:, None]
+        rest = rest * (10 ** (-DUCK_UNDER_SPEECH_DB * env / 20))[:, None]
+    if acts is not None:
+        rest = rest + acts * (10 ** (-ACTS_UNDER_SPEECH_DB * env / 20))[:, None]
     return _master(voice + rest, out, ffmpeg, target=TARGET_LUFS, lift=0.0)
 
 
@@ -963,8 +995,83 @@ def _wordwall_rows(text: str, row_chars: int = 11) -> list[str]:
     return rows
 
 
-def _scene_events(scene: dict[str, Any], start: float, mode: str) -> list[Layer]:
-    """What the scene's own pieces sound like as they appear, in time order."""
+# What the stage says happened (toon/cues.ts), as a sound word and a trim in dB.
+ACT_SOUND: dict[str, tuple[str, float]] = {
+    "smash": ("smash", 0.0),
+    "crash": ("crash", 0.0),
+    "thud": ("thud", -1.0),
+    "land": ("land", -2.0),
+    "knock": ("knock", -3.0),
+    "clap": ("clap", -3.0),
+    "slap": ("slap", -6.0),
+    "door": ("door", -3.0),
+    "door shut": ("door shut", -2.0),
+    "switch": ("switch", -6.0),
+    "box open": ("box open", -5.0),
+    "alarm": ("alarm", -4.0),
+    "phone buzz": ("phone buzz", -4.0),
+    "coin": ("coin", -4.0),
+    "glass": ("glass", -5.0),
+    "set down": ("set down", -4.0),
+    "paper": ("paper", -4.0),
+    "slide": ("slide", -6.0),
+    "rustle": ("rustle", -6.0),
+    "throw": ("swish-soft", -6.0),
+    "pass": ("pass", -4.0),
+    "pop": ("pop-small-in", -6.0),
+    "poof": ("poof", -5.0),
+    "flap": ("flap", -4.0),
+    "tap": ("tap", -8.0),
+    "press": ("press", -6.0),
+    "crunch": ("crunch", -4.0),
+    "chop": ("chop", -4.0),
+    "chalk": ("chalk", -6.0),
+    "marker": ("marker", -6.0),
+    "writing": ("writing", -6.0),
+    "step": ("step", -5.0),
+    "soft step": ("soft step", -6.0),
+}
+_STEPS = {"step", "soft step"}
+_ACTS_PER_SECOND = 2.2  # beyond this a scene is a racket; shoes don't count
+
+
+def _act_events(cues: list[dict[str, Any]], start: float, seconds: float) -> list[Layer]:
+    """What happens in a drawn scene, on the frame it happens."""
+
+    known = [c for c in cues if c.get("what") in ACT_SOUND and 0 <= float(c["at"]) < seconds]
+    big = sorted((c for c in known if c["what"] not in _STEPS), key=lambda c: -float(c["loud"]))
+    kept: list[dict[str, Any]] = []
+    for c in big:
+        if len(kept) >= max(2, round(seconds * _ACTS_PER_SECOND)):
+            break
+        # Two things at once: the louder one is the one you hear.
+        if all(abs(float(c["at"]) - float(k["at"])) >= 0.09 for k in kept):
+            kept.append(c)
+    kept += [c for c in known if c["what"] in _STEPS]
+    out: list[Layer] = []
+    for c in sorted(kept, key=lambda c: float(c["at"])):
+        word, trim = ACT_SOUND[c["what"]]
+        gain = ACT_PEAK_DB + trim + 20 * math.log10(max(0.05, min(1.0, float(c["loud"]))))
+        # No two shoes, claps or knocks sound quite the same.
+        rate = 1.0 + 0.05 * math.sin(len(out) * 2.4 + float(c["at"]) * 7)
+        out.append(
+            Layer(
+                word,
+                start + float(c["at"]),
+                gain,
+                rate=rate,
+                act=True,
+                duck=3.0 if trim > -4 else 0.0,
+            )
+        )
+    return out
+
+
+def _scene_events(
+    scene: dict[str, Any], start: float, mode: str, *, acted: bool = False
+) -> list[Layer]:
+    """What the scene's own pieces sound like as they appear, in time order. ``acted``: what
+    the people in it do is heard already (``_act_events``)."""
 
     seconds = float(scene.get("seconds") or 0)
     end = start + seconds
@@ -1036,7 +1143,7 @@ def _scene_events(scene: dict[str, Any], start: float, mode: str) -> list[Layer]
             word = "impact-light-firm" if style == "slam" else "pop-small-in"
             for i in range(min(len(rows), 6)):  # one hit as each row lands or lights
                 out.append(Layer(word, at0 + i * max(every, 0.18), -16.0 + soft))
-        elif kind == "character":
+        elif kind == "character" and not acted:
             for act in la.get("actions") or []:
                 at = start + float(act.get("at") or 0)
                 if act.get("action") == "type":
@@ -1058,12 +1165,17 @@ def _scene_events(scene: dict[str, Any], start: float, mode: str) -> list[Layer]
 
 
 def score_design(
-    d: Design, doc: dict[str, Any], total: float, story: list[str] | None = None
+    d: Design,
+    doc: dict[str, Any],
+    total: float,
+    story: list[str] | None = None,
+    cues: list[list[dict[str, Any]]] | None = None,
 ) -> Design:
     """The first mix's design, re-scored to the art director's scenes (see above).
 
     ``story``: what the script says happens in each scene, and where. With the scene's drawn
-    place and hour and the reel's visual style it decides the background (reels/ambience.py)."""
+    place and hour and the reel's visual style it decides the background (reels/ambience.py).
+    ``cues``: what happens in each drawn scene and when, from the drawing itself."""
 
     if d.mode == "silent":
         return d
@@ -1093,6 +1205,7 @@ def score_design(
         layers.append(lay)
     why = [w for w in d.why if not w.startswith(("Each text bubble", "Typing sounds", "A page"))]
     worlds: list[str] = []
+    heard_acts: list[str] = []
     events = 0
     bed: Layer | None = None
     given = list(layers)  # sounds the scenes came with, before any background is added
@@ -1141,13 +1254,23 @@ def score_design(
             for a in sc.get("atmosphere") or []
         ):
             layers.append(Layer("shimmer-short-soft", s + 0.15, -18.0))
-        scene_events = _scene_events(sc, s, d.mode)
+        happens = cues[i] if cues and i < len(cues) else []
+        scene_events = _scene_events(sc, s, d.mode, acted=bool(happens))
         events += len(scene_events)
         layers += scene_events
+        acts = _act_events(happens, s, e - s)
+        heard_acts += [la.word for la in acts]
+        layers += acts
     why.append(
         f"Scored to the design: {events} sounds land on what appears on screen "
         "(transitions, words arriving, messages, lists, counters)."
     )
+    if heard_acts:
+        why.append(
+            "What happens in the picture is heard as it happens: "
+            + ", ".join(dict.fromkeys(heard_acts))
+            + "."
+        )
     if worlds:
         why.append("Each drawn world has its own air: " + "; ".join(dict.fromkeys(worlds)) + ".")
     if style:
@@ -1157,7 +1280,7 @@ def score_design(
         )
         layers = [
             la
-            if la.air or la.word in WORDS
+            if la.air or la.act or la.word in WORDS
             else replace(la, gain_db=la.gain_db + look["hits"], top_hz=look["hits_top"])
             for la in layers
         ]

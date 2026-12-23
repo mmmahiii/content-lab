@@ -3,6 +3,166 @@
  "license": "CC0-1.0",
  "sounds": [
   {
+   "id": "appear-poof",
+   "name": "Poof",
+   "category": "appear-and-vanish",
+   "description": "A poof: something vanishing in a puff of smoke, a few glints as it clears.",
+   "use_for": [
+    "Something vanishing, magically",
+    "An icon or problem disappearing",
+    "A quick change of scene"
+   ],
+   "avoid_for": [
+    "Things that simply slide or fade (a whoosh suits those)"
+   ],
+   "tags": [
+    "appear",
+    "disappear",
+    "reveal",
+    "poof",
+    "motion graphics",
+    "natural"
+   ],
+   "duration": 0.62,
+   "sync_at": 0.026,
+   "lufs": -23
+  },
+  {
+   "id": "celebration-applause-small",
+   "name": "Applause, a few people",
+   "category": "celebration",
+   "description": "A few people applauding warmly.",
+   "use_for": [
+    "Praise for a person or a team",
+    "A small win or a milestone",
+    "A presentation or a demo ending"
+   ],
+   "avoid_for": [
+    "Serious or sensitive moments",
+    "On top of speech: it's busy"
+   ],
+   "tags": [
+    "celebration",
+    "party",
+    "success",
+    "applause small",
+    "applause",
+    "clapping",
+    "crowd",
+    "natural"
+   ],
+   "duration": 2.938,
+   "sync_at": 0,
+   "lufs": -24
+  },
+  {
+   "id": "celebration-popper",
+   "name": "Party popper",
+   "category": "celebration",
+   "description": "A party popper: a sharp pop and streamers rustling out.",
+   "use_for": [
+    "Congratulations, birthdays, anniversaries",
+    "A celebration starting",
+    "A new feature or milestone unveiled"
+   ],
+   "avoid_for": [
+    "Serious or sensitive moments",
+    "On top of speech: it's busy"
+   ],
+   "tags": [
+    "celebration",
+    "party",
+    "success",
+    "popper",
+    "natural"
+   ],
+   "duration": 0.953,
+   "sync_at": 0.01,
+   "lufs": -21
+  },
+  {
+   "id": "cinematic-thunder-big",
+   "name": "Cinematic thunderclap, big",
+   "category": "cinematic-hits",
+   "description": "A thunderclap: a sharp crack and a rolling rumble.",
+   "use_for": [
+    "A shock or a big turn in the story",
+    "A dramatic warning or reveal",
+    "Power, scale and storms",
+    "Big moments: a title, a reveal, a turning point"
+   ],
+   "avoid_for": [
+    "On top of speech: the bass masks it",
+    "Calm, understated or friendly films",
+    "Small elements and UI"
+   ],
+   "tags": [
+    "cinematic",
+    "impact",
+    "hit",
+    "trailer",
+    "bass",
+    "sub",
+    "thunder",
+    "big",
+    "natural"
+   ],
+   "duration": 3.813,
+   "sync_at": 0.011,
+   "lufs": -20
+  },
+  {
+   "id": "click-tap-soft",
+   "name": "Tap, soft",
+   "category": "interface",
+   "description": "A soft fingertip tap on glass.",
+   "use_for": [
+    "Touchscreen taps in app demos",
+    "A finger tapping a card or tile",
+    "Selecting an item on a phone screen"
+   ],
+   "avoid_for": [
+    "Moments that need to be noticed over music",
+    "Mouse clicks (use mouse)"
+   ],
+   "tags": [
+    "click",
+    "tap",
+    "soft",
+    "ui",
+    "interface",
+    "natural"
+   ],
+   "duration": 0.016,
+   "sync_at": 0.009,
+   "lufs": -29
+  },
+  {
+   "id": "foley-card-slide",
+   "name": "Card slide",
+   "category": "foley",
+   "description": "A card slid across a table: a smooth little zip.",
+   "use_for": [
+    "Cards dealt or placed",
+    "Business or credit cards",
+    "Tickets and labels",
+    "Something sliding into or across the frame"
+   ],
+   "avoid_for": [
+    "Single taps (use touch)"
+   ],
+   "tags": [
+    "foley",
+    "card",
+    "slide",
+    "material",
+    "natural"
+   ],
+   "duration": 0.362,
+   "sync_at": 0,
+   "lufs": -25
+  },
+  {
    "id": "foley-card-touch",
    "name": "Card touch",
    "category": "foley",
@@ -26,6 +186,81 @@
    "duration": 0.05,
    "sync_at": 0.01,
    "lufs": -24
+  },
+  {
+   "id": "foley-fabric-slide",
+   "name": "Fabric slide",
+   "category": "foley",
+   "description": "A cloth swish, soft and airy.",
+   "use_for": [
+    "Clothing, bags and soft products",
+    "Gentle, human touches",
+    "Covers lifting",
+    "Something sliding into or across the frame"
+   ],
+   "avoid_for": [
+    "Single taps (use touch)"
+   ],
+   "tags": [
+    "foley",
+    "fabric",
+    "slide",
+    "material",
+    "natural"
+   ],
+   "duration": 0.44,
+   "sync_at": 0.006,
+   "lufs": -25
+  },
+  {
+   "id": "foley-fabric-touch",
+   "name": "Fabric touch",
+   "category": "foley",
+   "description": "A soft pat and rustle of fabric.",
+   "use_for": [
+    "Clothing, bags and soft products",
+    "Gentle, human touches",
+    "Covers lifting",
+    "Something being touched, tapped or set down"
+   ],
+   "avoid_for": [
+    "Long movements (use slide)"
+   ],
+   "tags": [
+    "foley",
+    "fabric",
+    "touch",
+    "material",
+    "natural"
+   ],
+   "duration": 0.265,
+   "sync_at": 0.022,
+   "lufs": -24
+  },
+  {
+   "id": "foley-glass-slide",
+   "name": "Glass slide",
+   "category": "foley",
+   "description": "Glass gliding on a surface, faintly singing.",
+   "use_for": [
+    "Glasses and bottles",
+    "Glass screens and panels",
+    "A toast or a clink of success",
+    "Something sliding into or across the frame"
+   ],
+   "avoid_for": [
+    "Single taps (use touch)"
+   ],
+   "tags": [
+    "foley",
+    "glass",
+    "slide",
+    "material",
+    "natural"
+   ],
+   "duration": 0.645,
+   "sync_at": 0.002,
+   "lufs": -25
   },
   {
    "id": "foley-glass-touch",
@@ -54,6 +289,31 @@
    "lufs": -24
   },
   {
+   "id": "foley-paper-slide",
+   "name": "Paper slide",
+   "category": "foley",
+   "description": "Paper sliding across a desk: a soft, dry hiss.",
+   "use_for": [
+    "Documents, letters and invoices appearing",
+    "Pages turning or notes being handled",
+    "Paperwork and forms",
+    "Something sliding into or across the frame"
+   ],
+   "avoid_for": [
+    "Single taps (use touch)"
+   ],
+   "tags": [
+    "foley",
+    "paper",
+    "slide",
+    "material",
+    "natural"
+   ],
+   "duration": 0.492,
+   "sync_at": 0.006,
+   "lufs": -25
+  },
+  {
    "id": "foley-paper-touch",
    "name": "Paper touch",
    "category": "foley",
@@ -79,6 +339,56 @@
    "lufs": -24
   },
   {
+   "id": "foley-plastic-touch",
+   "name": "Plastic touch",
+   "category": "foley",
+   "description": "A hollow tap on plastic.",
+   "use_for": [
+    "Plastic products and packaging",
+    "Devices and cases",
+    "Containers opening or being set down",
+    "Something being touched, tapped or set down"
+   ],
+   "avoid_for": [
+    "Long movements (use slide)"
+   ],
+   "tags": [
+    "foley",
+    "plastic",
+    "touch",
+    "material",
+    "natural"
+   ],
+   "duration": 0.079,
+   "sync_at": 0.01,
+   "lufs": -24
+  },
+  {
+   "id": "foley-wood-slide",
+   "name": "Wood slide",
+   "category": "foley",
+   "description": "Wood sliding on wood: a grainy rub.",
+   "use_for": [
+    "Wooden objects and furniture",
+    "Knocking on a surface",
+    "Natural, crafted products",
+    "Something sliding into or across the frame"
+   ],
+   "avoid_for": [
+    "Single taps (use touch)"
+   ],
+   "tags": [
+    "foley",
+    "wood",
+    "slide",
+    "material",
+    "natural"
+   ],
+   "duration": 0.585,
+   "sync_at": 0.01,
+   "lufs": -25
+  },
+  {
    "id": "foley-wood-touch",
    "name": "Wood touch",
    "category": "foley",
@@ -102,6 +412,61 @@
    "duration": 0.128,
    "sync_at": 0.012,
    "lufs": -24
+  },
+  {
+   "id": "impact-heavy-firm",
+   "name": "Impact, heavy, on a firm surface",
+   "category": "impacts",
+   "description": "A deep, weighty knock: a heavy object landing on a wooden floor.",
+   "use_for": [
+    "Big elements landing",
+    "A product or device set down with weight",
+    "Section openers and emphatic beats",
+    "Natural, everyday landings"
+   ],
+   "avoid_for": [
+    "Small elements"
+   ],
+   "tags": [
+    "impact",
+    "hit",
+    "land",
+    "drop",
+    "knock",
+    "heavy",
+    "natural"
+   ],
+   "duration": 0.3,
+   "sync_at": 0.011,
+   "lufs": -19
+  },
+  {
+   "id": "impact-heavy-soft",
+   "name": "Impact, heavy, on a soft surface",
+   "category": "impacts",
+   "description": "A heavy, muffled thump: weight landing on something soft.",
+   "use_for": [
+    "Big elements landing",
+    "A product or device set down with weight",
+    "Section openers and emphatic beats",
+    "Gentle, friendly landings"
+   ],
+   "avoid_for": [
+    "Small elements",
+    "Moments that need a crisp edge"
+   ],
+   "tags": [
+    "impact",
+    "hit",
+    "land",
+    "drop",
+    "thud",
+    "heavy",
+    "natural"
+   ],
+   "duration": 0.32,
+   "sync_at": 0.018,
+   "lufs": -19
   },
   {
    "id": "impact-light-firm",
@@ -131,6 +496,34 @@
    "lufs": -25
   },
   {
+   "id": "impact-light-soft",
+   "name": "Impact, light, on a soft surface",
+   "category": "impacts",
+   "description": "A light, muffled landing: something small dropping onto a cushion.",
+   "use_for": [
+    "Small elements landing or snapping into place",
+    "Icons dropping into a grid",
+    "Labels and tags settling",
+    "Gentle, friendly landings"
+   ],
+   "avoid_for": [
+    "Big, heavy moves",
+    "Moments that need a crisp edge"
+   ],
+   "tags": [
+    "impact",
+    "hit",
+    "land",
+    "drop",
+    "thud",
+    "light",
+    "natural"
+   ],
+   "duration": 0.166,
+   "sync_at": 0.012,
+   "lufs": -25
+  },
+  {
    "id": "impact-medium-firm",
    "name": "Impact, medium, on a firm surface",
    "category": "impacts",
@@ -155,6 +548,34 @@
    ],
    "duration": 0.175,
    "sync_at": 0.012,
+   "lufs": -22
+  },
+  {
+   "id": "impact-medium-soft",
+   "name": "Impact, medium, on a soft surface",
+   "category": "impacts",
+   "description": "A soft, padded thud: something landing on fabric.",
+   "use_for": [
+    "Cards and panels landing",
+    "Objects dropping into frame",
+    "A title setting into place",
+    "Gentle, friendly landings"
+   ],
+   "avoid_for": [
+    "Tiny details",
+    "Moments that need a crisp edge"
+   ],
+   "tags": [
+    "impact",
+    "hit",
+    "land",
+    "drop",
+    "thud",
+    "medium",
+    "natural"
+   ],
+   "duration": 0.21,
+   "sync_at": 0.013,
    "lufs": -22
   },
   {
@@ -285,6 +706,176 @@
    "duration": 1.532,
    "sync_at": 0,
    "lufs": -27
+  },
+  {
+   "id": "mechanical-latch-heavy",
+   "name": "Latch, heavy",
+   "category": "mechanical",
+   "description": "A door latch catching: a slide and a solid click home.",
+   "use_for": [
+    "A door, lid or panel closing",
+    "Something clicking securely into place",
+    "Locking a card or module in"
+   ],
+   "avoid_for": [
+    "Small, delicate UI (use light)"
+   ],
+   "tags": [
+    "mechanical",
+    "latch",
+    "heavy",
+    "physical",
+    "natural"
+   ],
+   "duration": 0.191,
+   "sync_at": 0.078,
+   "lufs": -22.5
+  },
+  {
+   "id": "mechanical-latch-light",
+   "name": "Latch, light",
+   "category": "mechanical",
+   "description": "A small latch clicking shut, like a cabinet door.",
+   "use_for": [
+    "A door, lid or panel closing",
+    "Something clicking securely into place",
+    "Locking a card or module in"
+   ],
+   "avoid_for": [
+    "Big, heavy objects (use heavy)"
+   ],
+   "tags": [
+    "mechanical",
+    "latch",
+    "light",
+    "physical",
+    "natural"
+   ],
+   "duration": 0.112,
+   "sync_at": 0.052,
+   "lufs": -25
+  },
+  {
+   "id": "mechanical-shutter-light",
+   "name": "Shutter, light",
+   "category": "mechanical",
+   "description": "A compact camera shutter: a quick ka-chik.",
+   "use_for": [
+    "A screenshot or photo being taken",
+    "Capturing a moment, snapshot transitions",
+    "Camera icons"
+   ],
+   "avoid_for": [
+    "Big, heavy objects (use heavy)"
+   ],
+   "tags": [
+    "mechanical",
+    "shutter",
+    "light",
+    "physical",
+    "natural"
+   ],
+   "duration": 0.11,
+   "sync_at": 0.01,
+   "lufs": -25
+  },
+  {
+   "id": "mechanical-switch-light",
+   "name": "Switch, light",
+   "category": "mechanical",
+   "description": "A light switch flicked: a crisp snap.",
+   "use_for": [
+    "A setting switched on",
+    "Lights or power coming on",
+    "A physical-feeling toggle"
+   ],
+   "avoid_for": [
+    "Big, heavy objects (use heavy)"
+   ],
+   "tags": [
+    "mechanical",
+    "switch",
+    "light",
+    "physical",
+    "natural"
+   ],
+   "duration": 0.032,
+   "sync_at": 0.01,
+   "lufs": -25
+  },
+  {
+   "id": "money-coin-drop",
+   "name": "Coin drop",
+   "category": "money",
+   "description": "A coin dropped on a table: it rings, bounces and rattles flat.",
+   "use_for": [
+    "A saving or a small payment",
+    "Tips, change, a coin of the realm",
+    "One coin landing on a graph or pile"
+   ],
+   "avoid_for": [
+    "Abstract money moments that are better as a chart or a number (use data sounds)"
+   ],
+   "tags": [
+    "money",
+    "cash",
+    "payment",
+    "coin drop",
+    "coin",
+    "natural"
+   ],
+   "duration": 0.681,
+   "sync_at": 0.01,
+   "lufs": -24
+  },
+  {
+   "id": "money-coins-pour",
+   "name": "Coins pouring",
+   "category": "money",
+   "description": "A handful of coins poured onto a pile: a dense, short clatter.",
+   "use_for": [
+    "Savings, revenue or rewards piling up",
+    "A jackpot or a big win",
+    "Money flowing in"
+   ],
+   "avoid_for": [
+    "Abstract money moments that are better as a chart or a number (use data sounds)"
+   ],
+   "tags": [
+    "money",
+    "cash",
+    "payment",
+    "coins pour",
+    "coin",
+    "natural"
+   ],
+   "duration": 1.125,
+   "sync_at": 0,
+   "lufs": -23
+  },
+  {
+   "id": "money-register",
+   "name": "Cash register",
+   "category": "money",
+   "description": "A cash register: a key, the bell's ching and the drawer sliding open.",
+   "use_for": [
+    "A sale made, revenue in",
+    "Ka-ching: profit, pricing and offers",
+    "Shops and retail"
+   ],
+   "avoid_for": [
+    "Abstract money moments that are better as a chart or a number (use data sounds)"
+   ],
+   "tags": [
+    "money",
+    "cash",
+    "payment",
+    "register",
+    "natural"
+   ],
+   "duration": 0.912,
+   "sync_at": 0.093,
+   "lufs": -22
   },
   {
    "id": "notification-message-in-clear",
@@ -447,6 +1038,30 @@
    "lufs": -22.5
   },
   {
+   "id": "phone-ring-classic",
+   "name": "Classic phone ring",
+   "category": "phone",
+   "description": "A classic telephone ring: bells rattling, twice.",
+   "use_for": [
+    "A call in a classic or retro scene",
+    "Phones ringing off the hook: demand",
+    "Old ways of doing things"
+   ],
+   "avoid_for": [
+    "On top of speech: its tones sit in the voice's range"
+   ],
+   "tags": [
+    "phone",
+    "mobile",
+    "call",
+    "ring classic",
+    "natural"
+   ],
+   "duration": 2.906,
+   "sync_at": 0,
+   "lufs": -22
+  },
+  {
    "id": "phone-vibrate-hand",
    "name": "Phone vibrating in the hand",
    "category": "phone",
@@ -597,6 +1212,78 @@
    "lufs": -25
   },
   {
+   "id": "props-book-close",
+   "name": "Book closing",
+   "category": "everyday-props",
+   "description": "A book closing: a puff of air and a thud of its cover.",
+   "use_for": [
+    "Closing a chapter or a case",
+    "Finished: done reading or learning",
+    "Education and books"
+   ],
+   "avoid_for": [
+    "Abstract ideas better shown with a UI or motion sound"
+   ],
+   "tags": [
+    "props",
+    "objects",
+    "foley",
+    "book close",
+    "natural"
+   ],
+   "duration": 0.204,
+   "sync_at": 0.052,
+   "lufs": -24
+  },
+  {
+   "id": "props-box-open",
+   "name": "Box opening",
+   "category": "everyday-props",
+   "description": "A cardboard box opening: two flaps scraping and thumping open.",
+   "use_for": [
+    "Unboxing a product",
+    "A delivery arriving",
+    "Opening something new"
+   ],
+   "avoid_for": [
+    "Abstract ideas better shown with a UI or motion sound"
+   ],
+   "tags": [
+    "props",
+    "objects",
+    "foley",
+    "box open",
+    "natural"
+   ],
+   "duration": 0.688,
+   "sync_at": 0,
+   "lufs": -25
+  },
+  {
+   "id": "props-doorbell",
+   "name": "Doorbell",
+   "category": "everyday-props",
+   "description": "A doorbell: two chime bars, ding and dong.",
+   "use_for": [
+    "Someone at the door: a visitor, a delivery",
+    "Opportunity knocking",
+    "Home and deliveries"
+   ],
+   "avoid_for": [
+    "Abstract ideas better shown with a UI or motion sound"
+   ],
+   "tags": [
+    "props",
+    "objects",
+    "foley",
+    "doorbell",
+    "natural"
+   ],
+   "duration": 1.712,
+   "sync_at": 0,
+   "lufs": -22
+  },
+  {
    "id": "props-drip",
    "name": "Drips",
    "category": "everyday-props",
@@ -646,6 +1333,30 @@
    "lufs": -26
   },
   {
+   "id": "props-shop-bell",
+   "name": "Shop door bell",
+   "category": "everyday-props",
+   "description": "A shop door bell: a small brass bell jingling on its spring.",
+   "use_for": [
+    "A customer walking into a shop",
+    "Retail, small businesses and cafés",
+    "A new arrival"
+   ],
+   "avoid_for": [
+    "Abstract ideas better shown with a UI or motion sound"
+   ],
+   "tags": [
+    "props",
+    "objects",
+    "foley",
+    "shop bell",
+    "natural"
+   ],
+   "duration": 1.415,
+   "sync_at": 0,
+   "lufs": -23
+  },
+  {
    "id": "props-splash",
    "name": "Splash",
    "category": "everyday-props",
@@ -669,6 +1380,30 @@
    "duration": 0.673,
    "sync_at": 0.013,
    "lufs": -23
+  },
+  {
+   "id": "props-zip",
+   "name": "Zip",
+   "category": "everyday-props",
+   "description": "A zip pulled: its teeth clicking by, faster and faster.",
+   "use_for": [
+    "Packing a bag, zipping up",
+    "Closing or securing something",
+    "Travel and clothing"
+   ],
+   "avoid_for": [
+    "Abstract ideas better shown with a UI or motion sound"
+   ],
+   "tags": [
+    "props",
+    "objects",
+    "foley",
+    "zip",
+    "natural"
+   ],
+   "duration": 0.611,
+   "sync_at": 0,
+   "lufs": -25
   },
   {
    "id": "shimmer-medium-soft",
@@ -773,6 +1508,30 @@
    "duration": 0.223,
    "sync_at": 0.085,
    "lufs": -24
+  },
+  {
+   "id": "time-alarm",
+   "name": "Alarm clock",
+   "category": "time",
+   "description": "An alarm clock ringing: a hammer rattling between two bells.",
+   "use_for": [
+    "Wake-up calls, reminders",
+    "A problem demanding attention",
+    "Starting the day"
+   ],
+   "avoid_for": [
+    "Calm scenes",
+    "On top of speech: it's loud and long"
+   ],
+   "tags": [
+    "time",
+    "clock",
+    "alarm",
+    "natural"
+   ],
+   "duration": 2.314,
+   "sync_at": 0,
+   "lufs": -21
   },
   {
    "id": "time-stopwatch",
@@ -989,6 +1748,34 @@
    "lufs": -24
   },
   {
+   "id": "whoosh-slow-medium",
+   "name": "Whoosh, slow and medium",
+   "category": "whooshes",
+   "description": "A slow, full sweep of air with a gentle swell and a long, settled tail.",
+   "use_for": [
+    "Large panels or maps sliding",
+    "Slow pans across a scene",
+    "Deliberate reveals"
+   ],
+   "avoid_for": [
+    "Fast cuts",
+    "Small UI elements"
+   ],
+   "tags": [
+    "whoosh",
+    "swish",
+    "transition",
+    "movement",
+    "air",
+    "natural",
+    "slow",
+    "balanced"
+   ],
+   "duration": 1.002,
+   "sync_at": 0.438,
+   "lufs": -20.5
+  },
+  {
    "id": "whoosh-slow-soft",
    "name": "Whoosh, slow and soft",
    "category": "whooshes",
@@ -1015,6 +1802,84 @@
    "duration": 1.049,
    "sync_at": 0.452,
    "lufs": -24
+  },
+  {
+   "id": "writing-chalk-write",
+   "name": "Chalk writing",
+   "category": "writing-and-drawing",
+   "description": "Chalk on a blackboard, writing a word or two.",
+   "use_for": [
+    "Handwritten words appearing",
+    "Whiteboard and hand-drawn explainers",
+    "Notes, signatures and labels being written"
+   ],
+   "avoid_for": [
+    "Typed text (use keyboard)",
+    "Loud moments: it's a quiet, close sound"
+   ],
+   "tags": [
+    "writing",
+    "drawing",
+    "chalk",
+    "write",
+    "handwriting",
+    "whiteboard",
+    "natural"
+   ],
+   "duration": 1.372,
+   "sync_at": 0,
+   "lufs": -25
+  },
+  {
+   "id": "writing-eraser",
+   "name": "Eraser",
+   "category": "writing-and-drawing",
+   "description": "A rubber eraser rubbing out pencil on paper.",
+   "use_for": [
+    "Mistakes being rubbed out",
+    "Changing a plan or a sketch"
+   ],
+   "avoid_for": [
+    "Typed text (use keyboard)",
+    "Loud moments: it's a quiet, close sound"
+   ],
+   "tags": [
+    "writing",
+    "drawing",
+    "eraser",
+    "handwriting",
+    "natural"
+   ],
+   "duration": 0.764,
+   "sync_at": 0,
+   "lufs": -27
+  },
+  {
+   "id": "writing-marker-write",
+   "name": "Whiteboard marker writing",
+   "category": "writing-and-drawing",
+   "description": "A marker on a whiteboard, writing a word or two.",
+   "use_for": [
+    "Handwritten words appearing",
+    "Whiteboard and hand-drawn explainers",
+    "Notes, signatures and labels being written"
+   ],
+   "avoid_for": [
+    "Typed text (use keyboard)",
+    "Loud moments: it's a quiet, close sound"
+   ],
+   "tags": [
+    "writing",
+    "drawing",
+    "marker",
+    "write",
+    "handwriting",
+    "whiteboard",
+    "natural"
+   ],
+   "duration": 1.341,
+   "sync_at": 0,
+   "lufs": -25
   },
   {
    "id": "writing-pen-write",

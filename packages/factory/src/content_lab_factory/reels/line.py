@@ -78,6 +78,7 @@ from content_lab_factory.render.designed import (
     first_frame_jpeg,
     render_designed,
     scenes_using_media,
+    stage_cues,
 )
 from content_lab_factory.render.designed import available as render_available
 from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
@@ -1994,7 +1995,11 @@ class ReelLine:
         }
 
     def _score_sound(
-        self, reel_id: str, design_doc: dict[str, Any], base: Path | None
+        self,
+        reel_id: str,
+        design_doc: dict[str, Any],
+        base: Path | None,
+        cues: list[list[dict[str, Any]]] | None = None,
     ) -> Path | None:
         """The sound re-scored to the art director's scenes; the first mix if that fails."""
 
@@ -2008,7 +2013,7 @@ class ReelLine:
             shutil.copyfile(classic, base)
         try:
             scored = director.score_design(
-                state["design"], design_doc, state["total"], state["story"]
+                state["design"], design_doc, state["total"], state["story"], cues
             )
             out, used = director.mix(
                 scored,
@@ -2641,7 +2646,8 @@ class ReelLine:
                 json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
             )
             base_sound, _ = mix.result()
-            sound = self._score_sound(reel_id, design, base_sound)
+            cues = stage_cues(props, folder) if kind == "animation" else []
+            sound = self._score_sound(reel_id, design, base_sound, cues)
             # One heavy drawing job at a time. Other reels can plan, fetch, mix
             # and check their finished movies meanwhile.
             self._bundle.wait()
