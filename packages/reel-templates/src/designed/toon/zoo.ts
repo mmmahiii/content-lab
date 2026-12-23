@@ -169,10 +169,14 @@ export interface World {
   /** Somewhere to go: a thing (its top, its foot, half its width), a person, another animal. */
   spot(name: string | undefined, t: number, self: Animal): { x: number; top: number; foot: number; half: number; kind: 'thing' | 'person' | 'animal'; id: string; face?: Pt } | undefined;
   shove(id: string, t: number, way: number): void;
+  /** Into its mouth, or its arms if it has any. */
+  grab(id: string, t: number, by: Animal): void;
+  /** Out of its mouth again: at somebody's feet, into their hands, onto a thing. */
+  letGo(t: number, by: Animal, target: string | undefined): void;
 }
 
 const RESTS = new Set(['sit', 'sleep', 'lie', 'idle', 'stare', 'look', 'lick', 'scratch', 'stand']);
-const TOUCHES = new Set(['paw', 'push', 'knock', 'swipe', 'eat', 'drink', 'sniff', 'peck', 'scratch', 'lick']);
+const TOUCHES = new Set(['paw', 'push', 'knock', 'swipe', 'eat', 'drink', 'sniff', 'peck', 'scratch', 'lick', 'take']);
 
 /** Where it is when the scene opens. */
 export function settleIn(a: Animal, world: World): void {
@@ -207,7 +211,7 @@ export function settleIn(a: Animal, world: World): void {
 function standOff(a: Animal, action: string, half: number): number {
   const e = extentOf(a.c);
   const nose = (e.w * 0.5 + (a.c.family === 'four' ? a.c.leg * 0.2 : 0)) * a.k;
-  return action === 'eat' || action === 'drink' || action === 'sniff' || action === 'peck' ? nose * 0.86 : nose * 0.94 + Math.min(half, 60);
+  return action === 'eat' || action === 'drink' || action === 'sniff' || action === 'peck' || action === 'take' ? nose * 0.86 : nose * 0.94 + Math.min(half, 60);
 }
 
 export function playBeast(a: Animal, i: number, world: World): void {
@@ -231,6 +235,33 @@ export function playBeast(a: Animal, i: number, world: World): void {
     return dur;
   };
 
+  if (act.action === 'carry' && at?.kind === 'thing' && t < 0.06) {
+    // It walks in with it.
+    world.grab(at.id, -4, a);
+    act.target = undefined;
+    return playBeast(a, i, world);
+  }
+  if ((act.action === 'fetch' || act.action === 'carry') && at?.kind === 'thing') {
+    // Out to it, into the mouth, and back to where it came from (or off with it).
+    const speed = pace! * leg * a.k;
+    const goal: Pt = [at.x - face * standOff(a, 'take', at.half), at.foot < world.feet - 60 ? at.foot : here[1]];
+    const time = clamp(Math.abs(goal[0] - here[0]) / speed, 0.15, (next - t) * 0.42);
+    const got = t + time + 0.27;
+    a.steps.push({ t, dur: time, kind: 'go', from: here, to: goal, flip: face });
+    a.acts.splice(i + 1, 0, { at: t + time, action: 'take', expression: act.expression });
+    world.grab(at.id, got, a);
+    if (next - got > 0.5) {
+      const back = got + 0.2;
+      const home: Pt = act.to !== undefined ? [act.to, world.feet + 10] : act.action === 'carry' ? [goal[0] + face * speed * Math.min(2, next - back), world.feet + 10] : [here[0], world.feet + 10];
+      a.steps.push({ t: back, dur: clamp(Math.abs(goal[0] - home[0]) / speed, 0.2, next - back), kind: 'go', from: goal, to: home, flip: Math.sign(home[0] - goal[0]) || -face });
+      a.acts.splice(i + 2, 0, { at: back, action: act.action === 'carry' ? 'walk' : 'run', expression: act.expression });
+    }
+    return;
+  }
+  if (act.action === 'drop') {
+    world.letGo(t + 0.2, a, act.target);
+    return turn();
+  }
   if (pace !== undefined) {
     const speed = pace * leg * a.k * (floaty ? 2.4 : 1);
     const dur = Math.max(0.2, next - t);
@@ -289,6 +320,7 @@ export function playBeast(a: Animal, i: number, world: World): void {
       a.acts.splice(i, 0, { at: t, action: 'walk', expression: act.expression });
       a.acts[i + 1] = { ...act, at: start };
     }
+    if (act.action === 'take') world.grab(at.id, start + 0.27, a);
     if (['paw', 'push', 'knock', 'swipe'].includes(act.action) && at.kind === 'thing') world.shove(at.id, start + 0.24, face);
     return;
   }

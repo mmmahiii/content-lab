@@ -94,7 +94,7 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
   // Nothing stands inside its neighbour: spread what shares a surface, a wall or the floor.
   const rows = new Map<string, Prop[]>();
   for (const p of props) {
-    if (p.hand || p.fixed || (p.layer.moves ?? []).some((m) => ['fly', 'drive'].includes(m.do))) continue;
+    if (p.hand || p.fixed || (p.layer.moves ?? []).some((m) => ['fly', 'drive', 'roll'].includes(m.do))) continue;
     const row = `${p.thing.sits ?? 'stand'}:${Math.round(p.layer.y / 60)}`;
     rows.set(row, [...(rows.get(row) ?? []), p]);
   }

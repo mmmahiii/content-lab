@@ -553,6 +553,23 @@ def smash(rng: np.random.Generator) -> np.ndarray:
     return out
 
 
+def splat(rng: np.random.Generator) -> np.ndarray:
+    """Something soft and wet meeting the floor: a dull slap, then the drops round it."""
+
+    n = int(0.6 * SR)
+    t = np.arange(n) / SR
+    noise = rng.standard_normal(n)
+    low = _band(noise * np.exp(-t / 0.03), 90, 420)
+    wet = _band(noise * np.exp(-t / 0.05), 500, 2600)
+    out = low / (np.max(np.abs(low)) + 1e-9) * 0.8 + wet / (np.max(np.abs(wet)) + 1e-9) * 0.6
+    for _ in range(int(rng.integers(7, 13))):
+        drop = _bubble(rng.uniform(500, 1500), rng, 0.16)
+        at = int((0.05 + rng.exponential(0.09)) * SR)
+        if at + len(drop) < n:
+            out[at : at + len(drop)] += drop
+    return _stereo(out, np.roll(out, int(0.0005 * SR)))
+
+
 def footstep(rng: np.random.Generator, *, soft: bool = False) -> np.ndarray:
     """One shoe coming down: heel, then sole. On grass or sand there is only the brush of it."""
 
@@ -623,6 +640,7 @@ RECIPES: dict[str, Recipe] = {
     "pour": Recipe("hit", pour, "Pouring"),
     "egg crack": Recipe("hit", egg_crack, "Egg cracking"),
     "smash": Recipe("hit", smash, "China smashing on the floor"),
+    "splat": Recipe("hit", splat, "Something soft hitting the floor"),
     "step": Recipe("hit", footstep, "Footstep on a hard floor"),
     "soft step": Recipe("hit", lambda r: footstep(r, soft=True), "Footstep on grass"),
     "clap": Recipe("hit", clap, "One clap"),

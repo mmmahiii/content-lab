@@ -408,6 +408,8 @@ export interface AnimalLayer extends Motion {
   w?: number;
   color?: string;
   accent?: string;
+  /** In its mouth or its arms from the start: any drawn thing. */
+  prop?: string;
   facing?: 'left' | 'right';
   /** How open its mouth is on each frame while it talks (filled by code from the voice track). */
   voice?: number[];

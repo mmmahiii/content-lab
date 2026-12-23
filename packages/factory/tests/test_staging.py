@@ -136,3 +136,25 @@ def test_someone_who_walks_up_shakes_hands_on_the_same_beat(facing: str) -> None
     assert not walker.get("delay") and not other.get("delay")
     shake = [next(a["at"] for a in p["actions"] if a["action"] == "handshake") for p in pair]
     assert shake[0] == shake[1]
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("The dog fetches a shoe.", {"dog": [("fetch", "shoe")]}),
+        ("A seagull grabs the chips and flies away.", {"seagull": [("take", "fries"), ("fly", None)]}),
+        ("The dog drops a ball at the man's feet.", {"dog": [("drop", "ball")]}),
+        # Nothing it could have in its mouth.
+        ("The dog takes the bus.", {"dog": []}),
+    ],
+)  # fmt: skip
+def test_what_an_animal_does_with_a_thing(
+    text: str, want: dict[str, list[tuple[str, str]]]
+) -> None:
+    assert staging.creature_events(text) == want
+
+
+def test_words_that_only_sound_like_things_are_not_drawn() -> None:
+    assert (
+        staging.things_in("She takes the lead, a fan of the orange dress, and sticks to it") == []
+    )

@@ -41,8 +41,10 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
   const people = stage.actors.length > 1;
   const crowd = stage.actors.length + stage.animals.length > 1;
   // Something that flies past or falls is one of the performers.
-  const stirs = stage.objects.some((o) => (o.layer.moves ?? []).some((m) => ['fall', 'fly', 'drive', 'slide', 'appear', 'grow'].includes(m.do)));
+  const stirs = stage.objects.some((o) => o.segs.some((s) => s.steady) || (o.layer.moves ?? []).some((m) => ['fall', 'fly', 'drive', 'slide', 'roll', 'appear', 'grow'].includes(m.do)));
   const everyone = stage.animals.length || stirs ? 'all' : 'both';
+  // Whole bodies of two: both of them, or the other one is half an arm at the edge.
+  const pair = stage.actors.length + stage.animals.length === 2;
   if (!stage.actors.length && !stage.animals.length) {
     // Nobody here: a look round the place, or at the thing that matters.
     const star = stage.objects.find((o) => o.thing.w * o.k < 700)?.id ?? 'place';
@@ -74,7 +76,7 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
         return;
       }
       if (WHOLE.has(act.action)) {
-        beats.push({ at: Math.max(0, at - 0.1), shot: { size: 'full', on: people && ['give', 'handshake', 'high-five', 'hug'].includes(act.action) ? 'both' : a.id, move: ['dance', 'jump', 'celebrate', 'cheer'].includes(act.action) ? 'handheld' : 'drift' }, weight: 4 + bias });
+        beats.push({ at: Math.max(0, at - 0.1), shot: { size: 'full', on: pair ? everyone : people && ['give', 'handshake', 'high-five', 'hug'].includes(act.action) ? 'both' : a.id, move: ['dance', 'jump', 'celebrate', 'cheer'].includes(act.action) ? 'handheld' : 'drift' }, weight: 4 + bias });
         return;
       }
       if (GESTURE.has(act.action)) {
@@ -97,13 +99,13 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
       const at = Math.max(0, act.at);
       const felt = act.expression !== undefined && FELT.has(act.expression) && act.expression !== a.acts[i - 1]?.expression;
       if (BEAST_PACE[act.action] || BEAST_WHOLE.has(act.action)) {
-        if (at > 0.05 || act.target || act.to !== undefined) beats.push({ at: Math.max(0, at - 0.1), shot: { size: 'full', on: a.id, move: BEAST_PACE[act.action] ? 'follow' : 'drift' }, weight: (act.target ? 5.5 : 4.5) + bias });
+        if (at > 0.05 || act.target || act.to !== undefined) beats.push({ at: Math.max(0, at - 0.1), shot: { size: 'full', on: pair ? everyone : a.id, move: BEAST_PACE[act.action] ? 'follow' : 'drift' }, weight: (act.target ? 5.5 : 4.5) + bias });
       } else if (BEAST_TOUCH.has(act.action) || (act.target && stage.objects.some((o) => o.id === act.target))) beats.push({ at: Math.max(0, at - 0.1), shot: { size: 'medium', on: a.id, move: 'push' }, weight: 5 + bias });
       else if (BEAST_FACE.has(act.action) || felt) beats.push({ at, shot: { size: 'close', on: a.id, move: 'push', enter: act.action === 'shock' || act.expression === 'surprised' ? 'snap' : 'cut' }, weight: 4 + bias });
     });
   });
   stage.objects.forEach((o) => (o.layer.moves ?? []).forEach((m) => {
-    if (['fall', 'fly', 'drive', 'slide', 'open', 'on', 'off', 'appear'].includes(m.do)) beats.push({ at: Math.max(0, m.at - 0.15), shot: { size: m.do === 'drive' ? 'wide' : o.thing.w * o.k < 420 && ['open', 'on', 'off', 'appear', 'shake'].includes(m.do) ? 'medium' : 'full', on: o.id, move: 'drift' }, weight: 3 });
+    if (['fall', 'fly', 'drive', 'slide', 'roll', 'open', 'on', 'off', 'appear'].includes(m.do)) beats.push({ at: Math.max(0, m.at - 0.15), shot: { size: m.do === 'drive' ? 'wide' : o.thing.w * o.k < 420 && ['open', 'on', 'off', 'appear', 'shake'].includes(m.do) ? 'medium' : 'full', on: o.id, move: 'drift' }, weight: 3 });
   }));
   // Pushed off, dropped, knocked over: follow it down and look at what is left.
   stage.objects.forEach((o) => o.segs.forEach((s) => {

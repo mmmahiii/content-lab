@@ -998,6 +998,7 @@ def _wordwall_rows(text: str, row_chars: int = 11) -> list[str]:
 # What the stage says happened (toon/cues.ts), as a sound word and a trim in dB.
 ACT_SOUND: dict[str, tuple[str, float]] = {
     "smash": ("smash", 0.0),
+    "splat": ("splat", -2.0),
     "crash": ("crash", 0.0),
     "thud": ("thud", -1.0),
     "land": ("land", -2.0),

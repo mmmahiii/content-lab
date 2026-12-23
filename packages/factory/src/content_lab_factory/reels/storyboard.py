@@ -25,7 +25,7 @@ from content_lab_factory.reels import colour, staging
 SHOT_SIZES = ["wide", "full", "medium", "close", "extreme"]
 SHOT_MOVES = ["still", "drift", "push", "pull", "follow", "handheld", "shake", "rise", "sink", "tilt", "pan"]  # fmt: skip
 SHOT_ENTERS = ["cut", "glide", "snap", "whip"]
-THING_MOVES = ["on", "off", "open", "close", "slide", "fly", "fall", "shake", "bounce", "spin", "grow", "shrink", "vanish", "appear", "drive"]  # fmt: skip
+THING_MOVES = ["on", "off", "open", "close", "slide", "fly", "fall", "shake", "bounce", "spin", "grow", "shrink", "vanish", "appear", "drive", "roll"]  # fmt: skip
 AGES = ["kid", "adult", "old"]
 BEARDS = ["none", "stubble", "beard", "moustache", "goatee"]
 SPOTS = {"far-left": 150, "left": 320, "centre": 540, "center": 540, "middle": 540, "right": 760, "far-right": 930}  # fmt: skip
@@ -110,6 +110,7 @@ class Animal(_Loose):
     )
     at: str | float | None = None
     size: float | None = None
+    holding: str | None = Field(default=None, description="a thing in its mouth or arms from the start")  # fmt: skip
     color: str | None = None
     accent: str | None = None
     facing: str | None = None
@@ -208,9 +209,10 @@ def catalogue(*, atmospheres: list[str], hair: list[str], outfits: list[str], ac
             (
                 f"ANIMALS and creatures (`species`): {_names(list(staging.CREATURES))}; other breeds and "
                 "kinds become the nearest one, so give `color` and `accent`. `where`: floor, air, a thing "
-                "it is on, 'in <thing>' (a box, a basket) or 'arms of <person>'. Their acts (`who` = its id): "
+                "it is on, 'in <thing>' (a box, a basket) or 'arms of <person>'; `holding` = a thing in its mouth or arms. Their acts (`who` = its id): "
                 f"{_names(staging.CREATURE_ACTIONS)}; with a target they go to it (push a mug off the "
-                "table, jump on the sofa, chase the ball, stare at someone). People can pet, hug, pick up, "
+                "table, jump on the sofa, take the sandwich, fetch the ball and bring it back, drop it, chase "
+                "someone, stare at someone). People can pet, hug, pick up, "
                 "feed and give things to them. An animal can lead a reel: put it in `cast` with `species`."
             ),
             f"SHOTS: size {_names(SHOT_SIZES)}; move {_names(SHOT_MOVES)}; enter {_names(SHOT_ENTERS)}.",
@@ -270,6 +272,20 @@ def compile_board(board: dict[str, Any]) -> dict[str, Any]:
     return {"direction": dict(board.get("direction") or {}), "scenes": out}
 
 
+def _swims(it: dict[str, Any], sc: dict[str, Any], acts: list[dict[str, Any]]) -> bool:
+    """Is this fish somebody in the scene, or something on a plate?"""
+
+    kind = staging.creature_name(it.get("species") or it.get("thing") or it.get("id"))
+    if kind not in staging.CATCHES:
+        return False
+    names = {staging.key(it.get(k)) for k in ("id", "species", "thing") if it.get(k)}
+    return (
+        staging.place_name(sc.get("place")) == "underwater"
+        or staging.key(it.get("where")) in ("air", "water", "in-water")
+        or any(staging.key(a.get("who")) in names for a in acts)
+    )
+
+
 def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> dict[str, Any]:
     layers: list[dict[str, Any]] = []
     acts = [a for a in sc.get("acts") or [] if isinstance(a, dict)]
@@ -286,11 +302,18 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
     present = [p for p in present if not beastly(staging.key(p["id"]))]
     for t in list(things):
         name = t.get("thing")
-        if staging.creature_name(name) and not staging.thing_name(name) and not t.get("svg"):
+        if t.get("svg") or not staging.creature_name(name):
+            continue
+        if not staging.thing_name(name) or _swims(t, sc, acts):
             things.remove(t)
             animals.append(
                 {**{k: t.get(k) for k in ("id", "where", "at", "size")}, "species": name}
             )
+    for a in list(animals):
+        kind = staging.creature_name(a.get("species") or a.get("id"))
+        if kind in staging.CATCHES and not _swims(a, sc, acts):
+            animals.remove(a)
+            things.append({**{k: a.get(k) for k in ("id", "where", "at", "size")}, "thing": kind})
     beasts = {staging.key(a.get("id") or a.get("species")) for a in animals}
     for a in acts:
         who = staging.key(a.get("who"))
@@ -354,6 +377,7 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
                 "w": w,
                 "color": a.get("color"),
                 "accent": a.get("accent"),
+                "prop": a.get("holding"),
                 "facing": a.get("facing") or ("left" if present else "right"),
                 "actions": [_act(q) for q in acts if staging.key(q.get("who")) == who],
             }

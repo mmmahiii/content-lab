@@ -881,6 +881,705 @@
    "h": 156,
    "sits": "stand"
   },
+  "fish": {
+   "w": 200,
+   "h": 84,
+   "sits": "stand"
+  },
+  "bone": {
+   "w": 170,
+   "h": 60,
+   "sits": "stand"
+  },
+  "stick": {
+   "w": 210,
+   "h": 40,
+   "sits": "stand"
+  },
+  "dog-lead": {
+   "w": 150,
+   "h": 150,
+   "sits": "stand"
+  },
+  "yarn": {
+   "w": 120,
+   "h": 112,
+   "sits": "stand"
+  },
+  "feather": {
+   "w": 60,
+   "h": 170,
+   "sits": "stand"
+  },
+  "pet-bowl": {
+   "w": 170,
+   "h": 66,
+   "sits": "stand"
+  },
+  "fishbowl": {
+   "w": 200,
+   "h": 190,
+   "sits": "stand"
+  },
+  "birdcage": {
+   "w": 190,
+   "h": 290,
+   "sits": "stand"
+  },
+  "milk": {
+   "w": 96,
+   "h": 200,
+   "sits": "stand"
+  },
+  "juice": {
+   "w": 84,
+   "h": 150,
+   "sits": "stand"
+  },
+  "cocktail": {
+   "w": 140,
+   "h": 190,
+   "sits": "stand"
+  },
+  "chocolate": {
+   "w": 150,
+   "h": 90,
+   "sits": "stand"
+  },
+  "lollipop": {
+   "w": 90,
+   "h": 190,
+   "sits": "stand"
+  },
+  "popcorn": {
+   "w": 140,
+   "h": 180,
+   "sits": "stand"
+  },
+  "sushi": {
+   "w": 210,
+   "h": 70,
+   "sits": "stand"
+  },
+  "taco": {
+   "w": 170,
+   "h": 110,
+   "sits": "stand"
+  },
+  "steak": {
+   "w": 170,
+   "h": 90,
+   "sits": "stand"
+  },
+  "drumstick": {
+   "w": 170,
+   "h": 90,
+   "sits": "stand"
+  },
+  "sausage": {
+   "w": 180,
+   "h": 60,
+   "sits": "stand"
+  },
+  "bacon": {
+   "w": 170,
+   "h": 60,
+   "sits": "stand"
+  },
+  "pancakes": {
+   "w": 200,
+   "h": 130,
+   "sits": "stand"
+  },
+  "pie": {
+   "w": 200,
+   "h": 100,
+   "sits": "stand"
+  },
+  "croissant": {
+   "w": 180,
+   "h": 90,
+   "sits": "stand"
+  },
+  "pretzel": {
+   "w": 150,
+   "h": 120,
+   "sits": "stand"
+  },
+  "butter": {
+   "w": 150,
+   "h": 80,
+   "sits": "stand"
+  },
+  "honey": {
+   "w": 110,
+   "h": 140,
+   "sits": "stand"
+  },
+  "jar": {
+   "w": 110,
+   "h": 150,
+   "sits": "stand"
+  },
+  "flour-bag": {
+   "w": 140,
+   "h": 190,
+   "sits": "stand"
+  },
+  "orange": {
+   "w": 100,
+   "h": 104,
+   "sits": "stand"
+  },
+  "strawberry": {
+   "w": 90,
+   "h": 110,
+   "sits": "stand"
+  },
+  "grapes": {
+   "w": 110,
+   "h": 150,
+   "sits": "stand"
+  },
+  "watermelon": {
+   "w": 210,
+   "h": 116,
+   "sits": "stand"
+  },
+  "pineapple": {
+   "w": 120,
+   "h": 230,
+   "sits": "stand"
+  },
+  "broccoli": {
+   "w": 130,
+   "h": 140,
+   "sits": "stand"
+  },
+  "corn": {
+   "w": 90,
+   "h": 200,
+   "sits": "stand"
+  },
+  "mushroom": {
+   "w": 120,
+   "h": 116,
+   "sits": "stand"
+  },
+  "chilli": {
+   "w": 150,
+   "h": 90,
+   "sits": "stand"
+  },
+  "pepper": {
+   "w": 116,
+   "h": 130,
+   "sits": "stand"
+  },
+  "cucumber": {
+   "w": 210,
+   "h": 60,
+   "sits": "stand"
+  },
+  "lettuce": {
+   "w": 150,
+   "h": 120,
+   "sits": "stand"
+  },
+  "toaster": {
+   "w": 200,
+   "h": 170,
+   "sits": "stand"
+  },
+  "blender": {
+   "w": 150,
+   "h": 270,
+   "sits": "stand"
+  },
+  "baking-tray": {
+   "w": 250,
+   "h": 60,
+   "sits": "stand",
+   "lit": true
+  },
+  "measuring-jug": {
+   "w": 130,
+   "h": 150,
+   "sits": "stand"
+  },
+  "chopsticks": {
+   "w": 60,
+   "h": 210,
+   "sits": "stand"
+  },
+  "oven-glove": {
+   "w": 130,
+   "h": 180,
+   "sits": "stand"
+  },
+  "scales": {
+   "w": 200,
+   "h": 130,
+   "sits": "stand"
+  },
+  "colander": {
+   "w": 210,
+   "h": 110,
+   "sits": "stand"
+  },
+  "frisbee": {
+   "w": 150,
+   "h": 40,
+   "sits": "stand"
+  },
+  "kite": {
+   "w": 190,
+   "h": 330,
+   "sits": "float"
+  },
+  "toy-car": {
+   "w": 150,
+   "h": 80,
+   "sits": "stand"
+  },
+  "toy-blocks": {
+   "w": 190,
+   "h": 160,
+   "sits": "stand"
+  },
+  "chessboard": {
+   "w": 230,
+   "h": 90,
+   "sits": "stand"
+  },
+  "chess-piece": {
+   "w": 80,
+   "h": 160,
+   "sits": "stand"
+  },
+  "jigsaw": {
+   "w": 120,
+   "h": 120,
+   "sits": "stand"
+  },
+  "doll": {
+   "w": 110,
+   "h": 200,
+   "sits": "stand"
+  },
+  "spinning-top": {
+   "w": 110,
+   "h": 120,
+   "sits": "stand"
+  },
+  "bubbles": {
+   "w": 180,
+   "h": 190,
+   "sits": "float"
+  },
+  "joystick": {
+   "w": 130,
+   "h": 150,
+   "sits": "stand"
+  },
+  "violin": {
+   "w": 130,
+   "h": 330,
+   "sits": "stand"
+  },
+  "trumpet": {
+   "w": 230,
+   "h": 100,
+   "sits": "stand"
+  },
+  "tambourine": {
+   "w": 140,
+   "h": 140,
+   "sits": "stand"
+  },
+  "music-stand": {
+   "w": 190,
+   "h": 430,
+   "sits": "stand"
+  },
+  "easel": {
+   "w": 270,
+   "h": 560,
+   "sits": "stand"
+  },
+  "crayons": {
+   "w": 150,
+   "h": 140,
+   "sits": "stand"
+  },
+  "scissors": {
+   "w": 110,
+   "h": 190,
+   "sits": "stand"
+  },
+  "tape": {
+   "w": 110,
+   "h": 110,
+   "sits": "stand"
+  },
+  "glue": {
+   "w": 70,
+   "h": 160,
+   "sits": "stand"
+  },
+  "ruler": {
+   "w": 220,
+   "h": 40,
+   "sits": "stand"
+  },
+  "globe": {
+   "w": 170,
+   "h": 230,
+   "sits": "stand"
+  },
+  "telescope": {
+   "w": 290,
+   "h": 400,
+   "sits": "stand"
+  },
+  "binoculars": {
+   "w": 140,
+   "h": 110,
+   "sits": "stand"
+  },
+  "microscope": {
+   "w": 170,
+   "h": 240,
+   "sits": "stand"
+  },
+  "test-tube": {
+   "w": 60,
+   "h": 170,
+   "sits": "stand"
+  },
+  "flask": {
+   "w": 140,
+   "h": 180,
+   "sits": "stand"
+  },
+  "fishing-rod": {
+   "w": 330,
+   "h": 470,
+   "sits": "stand"
+  },
+  "surfboard": {
+   "w": 120,
+   "h": 480,
+   "sits": "stand"
+  },
+  "paddle": {
+   "w": 80,
+   "h": 420,
+   "sits": "stand"
+  },
+  "sleeping-bag": {
+   "w": 420,
+   "h": 80,
+   "sits": "stand"
+  },
+  "compass": {
+   "w": 110,
+   "h": 120,
+   "sits": "stand"
+  },
+  "lantern": {
+   "w": 110,
+   "h": 190,
+   "sits": "stand",
+   "lit": true
+  },
+  "axe": {
+   "w": 120,
+   "h": 260,
+   "sits": "stand"
+  },
+  "shovel": {
+   "w": 110,
+   "h": 360,
+   "sits": "stand"
+  },
+  "watering-can": {
+   "w": 210,
+   "h": 170,
+   "sits": "stand"
+  },
+  "wheelbarrow": {
+   "w": 340,
+   "h": 200,
+   "sits": "stand"
+  },
+  "traffic-cone": {
+   "w": 140,
+   "h": 180,
+   "sits": "stand"
+  },
+  "helmet": {
+   "w": 170,
+   "h": 120,
+   "sits": "stand"
+  },
+  "yoga-mat": {
+   "w": 200,
+   "h": 70,
+   "sits": "stand"
+  },
+  "kettlebell": {
+   "w": 120,
+   "h": 150,
+   "sits": "stand"
+  },
+  "boxing-glove": {
+   "w": 140,
+   "h": 160,
+   "sits": "stand"
+  },
+  "tennis-racket": {
+   "w": 120,
+   "h": 300,
+   "sits": "stand"
+  },
+  "tennis-ball": {
+   "w": 70,
+   "h": 70,
+   "sits": "stand"
+  },
+  "golf": {
+   "w": 110,
+   "h": 400,
+   "sits": "stand"
+  },
+  "skis": {
+   "w": 110,
+   "h": 430,
+   "sits": "stand"
+  },
+  "sled": {
+   "w": 300,
+   "h": 110,
+   "sits": "stand"
+  },
+  "pram": {
+   "w": 280,
+   "h": 300,
+   "sits": "stand"
+  },
+  "wheelchair": {
+   "w": 260,
+   "h": 330,
+   "sits": "stand"
+  },
+  "walking-stick": {
+   "w": 80,
+   "h": 340,
+   "sits": "stand"
+  },
+  "crutch": {
+   "w": 80,
+   "h": 460,
+   "sits": "stand"
+  },
+  "bandage": {
+   "w": 120,
+   "h": 100,
+   "sits": "stand"
+  },
+  "syringe": {
+   "w": 210,
+   "h": 50,
+   "sits": "stand"
+  },
+  "stethoscope": {
+   "w": 150,
+   "h": 220,
+   "sits": "stand"
+  },
+  "hairdryer": {
+   "w": 180,
+   "h": 160,
+   "sits": "stand"
+  },
+  "hand-mirror": {
+   "w": 150,
+   "h": 270,
+   "sits": "stand"
+  },
+  "lipstick": {
+   "w": 50,
+   "h": 130,
+   "sits": "stand"
+  },
+  "perfume": {
+   "w": 100,
+   "h": 130,
+   "sits": "stand"
+  },
+  "handbag": {
+   "w": 180,
+   "h": 190,
+   "sits": "stand"
+  },
+  "tie": {
+   "w": 70,
+   "h": 220,
+   "sits": "stand"
+  },
+  "dress": {
+   "w": 210,
+   "h": 290,
+   "sits": "stand"
+  },
+  "scarf": {
+   "w": 120,
+   "h": 200,
+   "sits": "stand"
+  },
+  "laundry-basket": {
+   "w": 260,
+   "h": 210,
+   "sits": "stand"
+  },
+  "vacuum": {
+   "w": 280,
+   "h": 380,
+   "sits": "stand"
+  },
+  "fan": {
+   "w": 190,
+   "h": 260,
+   "sits": "stand"
+  },
+  "radio": {
+   "w": 220,
+   "h": 150,
+   "sits": "stand"
+  },
+  "record-player": {
+   "w": 260,
+   "h": 120,
+   "sits": "stand"
+  },
+  "old-phone": {
+   "w": 200,
+   "h": 150,
+   "sits": "stand"
+  },
+  "typewriter": {
+   "w": 260,
+   "h": 200,
+   "sits": "stand"
+  },
+  "cctv-camera": {
+   "w": 180,
+   "h": 110,
+   "sits": "stand"
+  },
+  "drone": {
+   "w": 240,
+   "h": 110,
+   "sits": "float"
+  },
+  "treasure-chest": {
+   "w": 270,
+   "h": 210,
+   "sits": "stand",
+   "lit": true
+  },
+  "pumpkin": {
+   "w": 200,
+   "h": 170,
+   "sits": "stand",
+   "lit": true
+  },
+  "cauldron": {
+   "w": 230,
+   "h": 200,
+   "sits": "stand"
+  },
+  "potion": {
+   "w": 110,
+   "h": 160,
+   "sits": "stand"
+  },
+  "crystal-ball": {
+   "w": 150,
+   "h": 170,
+   "sits": "stand"
+  },
+  "magic-lamp": {
+   "w": 230,
+   "h": 140,
+   "sits": "stand"
+  },
+  "gravestone": {
+   "w": 210,
+   "h": 250,
+   "sits": "stand"
+  },
+  "skull": {
+   "w": 130,
+   "h": 140,
+   "sits": "stand"
+  },
+  "speech-bubble": {
+   "w": 200,
+   "h": 150,
+   "sits": "float"
+  },
+  "bell": {
+   "w": 120,
+   "h": 140,
+   "sits": "stand"
+  },
+  "ribbon": {
+   "w": 130,
+   "h": 170,
+   "sits": "stand"
+  },
+  "target": {
+   "w": 230,
+   "h": 240,
+   "sits": "stand"
+  },
+  "justice-scales": {
+   "w": 260,
+   "h": 300,
+   "sits": "stand"
+  },
+  "puddle": {
+   "w": 280,
+   "h": 40,
+   "sits": "stand"
+  },
+  "leaf": {
+   "w": 90,
+   "h": 130,
+   "sits": "stand"
+  },
+  "snowball": {
+   "w": 80,
+   "h": 80,
+   "sits": "stand"
+  },
+  "anchor": {
+   "w": 170,
+   "h": 220,
+   "sits": "stand"
+  },
+  "lightning": {
+   "w": 120,
+   "h": 200,
+   "sits": "float"
+  },
+  "planet": {
+   "w": 260,
+   "h": 180,
+   "sits": "float"
+  },
   "table": {
    "w": 560,
    "h": 350,
@@ -1443,6 +2142,156 @@
   "check": "tick",
   "checkmark": "tick",
   "x": "cross",
+  "tuna": "fish",
+  "salmon": "fish",
+  "sardine": "fish",
+  "twig": "stick",
+  "branch": "stick",
+  "leash": "dog-lead",
+  "lead": "dog-lead",
+  "wool": "yarn",
+  "ball-of-wool": "yarn",
+  "ball-of-yarn": "yarn",
+  "quill": "feather",
+  "dog-bowl": "pet-bowl",
+  "cat-bowl": "pet-bowl",
+  "food-bowl": "pet-bowl",
+  "aquarium": "fishbowl",
+  "fish-tank": "fishbowl",
+  "cage": "birdcage",
+  "milk-carton": "milk",
+  "carton": "milk",
+  "smoothie": "juice",
+  "orange-juice": "juice",
+  "lemonade": "juice",
+  "milkshake": "juice",
+  "martini": "cocktail",
+  "chocolate-bar": "chocolate",
+  "sweet": "lollipop",
+  "sweets": "lollipop",
+  "candy": "lollipop",
+  "burrito": "taco",
+  "wrap": "taco",
+  "meat": "steak",
+  "chicken-leg": "drumstick",
+  "fried-chicken": "drumstick",
+  "hot-dog": "sausage",
+  "hotdog": "sausage",
+  "pancake": "pancakes",
+  "waffle": "pancakes",
+  "pastry": "croissant",
+  "margarine": "butter",
+  "jam": "jar",
+  "pickles": "jar",
+  "pickle": "cucumber",
+  "courgette": "cucumber",
+  "zucchini": "cucumber",
+  "flour": "flour-bag",
+  "sugar": "flour-bag",
+  "rice": "flour-bag",
+  "satsuma": "orange",
+  "clementine": "orange",
+  "peach": "orange",
+  "mango": "orange",
+  "berry": "strawberry",
+  "raspberry": "strawberry",
+  "cherry": "strawberry",
+  "grape": "grapes",
+  "blueberries": "grapes",
+  "melon": "watermelon",
+  "cauliflower": "broccoli",
+  "sweetcorn": "corn",
+  "toadstool": "mushroom",
+  "chili": "chilli",
+  "hot-pepper": "chilli",
+  "bell-pepper": "pepper",
+  "cabbage": "lettuce",
+  "food-processor": "blender",
+  "mixer": "blender",
+  "oven-tray": "baking-tray",
+  "tray-of-cookies": "baking-tray",
+  "tray": "baking-tray",
+  "jug": "measuring-jug",
+  "pitcher": "measuring-jug",
+  "oven-mitt": "oven-glove",
+  "oven-mitts": "oven-glove",
+  "kitchen-scales": "scales",
+  "scale": "scales",
+  "sieve": "colander",
+  "strainer": "colander",
+  "disc": "frisbee",
+  "lego": "toy-blocks",
+  "blocks": "toy-blocks",
+  "chess": "chessboard",
+  "board-game": "chessboard",
+  "pawn": "chess-piece",
+  "puzzle": "jigsaw",
+  "jigsaw-piece": "jigsaw",
+  "puzzle-piece": "jigsaw",
+  "bubble": "bubbles",
+  "fiddle": "violin",
+  "cello": "violin",
+  "saxophone": "trumpet",
+  "horn": "trumpet",
+  "canvas": "easel",
+  "crayon-box": "crayons",
+  "crayon": "crayons",
+  "coloured-pencils": "crayons",
+  "shears": "scissors",
+  "sellotape": "tape",
+  "duct-tape": "tape",
+  "glue-stick": "glue",
+  "measuring-tape": "ruler",
+  "world": "globe",
+  "beaker": "flask",
+  "vial": "test-tube",
+  "oar": "paddle",
+  "fire-lantern": "lantern",
+  "hatchet": "axe",
+  "spade": "shovel",
+  "cone": "traffic-cone",
+  "hard-hat": "helmet",
+  "crash-helmet": "helmet",
+  "boxing-gloves": "boxing-glove",
+  "racket": "tennis-racket",
+  "racquet": "tennis-racket",
+  "golf-club": "golf",
+  "ski": "skis",
+  "sledge": "sled",
+  "sleigh": "sled",
+  "pushchair": "pram",
+  "stroller": "pram",
+  "buggy": "pram",
+  "cane": "walking-stick",
+  "crutches": "crutch",
+  "needle": "syringe",
+  "injection": "syringe",
+  "hair-dryer": "hairdryer",
+  "makeup": "lipstick",
+  "laundry": "laundry-basket",
+  "hoover": "vacuum",
+  "vacuum-cleaner": "vacuum",
+  "stereo": "radio",
+  "turntable": "record-player",
+  "vinyl": "record-player",
+  "landline": "old-phone",
+  "telephone": "old-phone",
+  "rotary-phone": "old-phone",
+  "security-camera": "cctv-camera",
+  "cctv": "cctv-camera",
+  "treasure": "treasure-chest",
+  "chest": "treasure-chest",
+  "jack-o-lantern": "pumpkin",
+  "elixir": "potion",
+  "tombstone": "gravestone",
+  "grave": "gravestone",
+  "headstone": "gravestone",
+  "text-bubble": "speech-bubble",
+  "message": "speech-bubble",
+  "rosette": "ribbon",
+  "dartboard": "target",
+  "bullseye": "target",
+  "lightning-bolt": "lightning",
   "coffee-table": "round-table",
   "dining-table": "table",
   "kitchen-table": "table",
@@ -2155,7 +3004,11 @@
   "cower",
   "fly",
   "swim",
-  "peck"
+  "peck",
+  "fetch",
+  "take",
+  "carry",
+  "drop"
  ],
  "actions": [
   "idle",

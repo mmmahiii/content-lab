@@ -22,11 +22,12 @@ export interface Cue {
 
 const SOFT_GROUND = new Set(['park', 'field', 'forest', 'garden', 'camp', 'farm', 'beach', 'desert', 'snow', 'underwater', 'space', 'sky', 'dream']);
 const PAPER = new Set(['note', 'paper', 'letter', 'envelope', 'receipt', 'poster', 'newspaper', 'map', 'ticket', 'calendar', 'photo', 'list', 'money']);
-const GLASSY = new Set(['mug', 'glass', 'plate', 'bowl', 'tea-cup', 'wine-glass', 'jar', 'bottle', 'vase', 'cocktail']);
-const SWITCHES = new Set(['lamp', 'floor-lamp', 'desk-lamp', 'light-switch', 'torch']);
+const GLASSY = new Set(['mug', 'glass', 'plate', 'bowl', 'tea-cup', 'wine-glass', 'jar', 'bottle', 'vase', 'cocktail', 'juice', 'honey', 'fishbowl', 'flask', 'test-tube', 'potion', 'perfume', 'measuring-jug', 'crystal-ball']);
+const SWITCHES = new Set(['lamp', 'floor-lamp', 'desk-lamp', 'light-switch', 'torch', 'lantern']);
 const DOORS = new Set(['door', 'fridge', 'wardrobe', 'cupboard', 'window', 'cooker', 'microwave']);
 const SCREENS = new Set(['phone', 'tablet', 'calculator', 'remote', 'till', 'button', 'doorbell']);
 const COINS = new Set(['coin', 'coins', 'piggy-bank', 'money-bag']);
+const SOFT = new Set(['egg', 'snowball', 'pumpkin', 'watermelon', 'tomato', 'pie', 'cake', 'ice-cream', 'pizza-slice', 'cupcake', 'pancakes', 'burger', 'noodles']);
 const HEAVY = 260;
 
 const put = (kind: string): string => (PAPER.has(kind) ? 'paper' : GLASSY.has(kind) ? 'glass' : COINS.has(kind) ? 'coin' : 'set down');
@@ -42,7 +43,7 @@ function things(stage: Stage, o: StageObject, out: Cue[]): void {
       if (drop < 60) return;
       const hit = s.t + Math.sqrt((2 * drop) / 5200);
       const breaks = brokenFor(o, hit + 0.01) !== undefined;
-      out.push(breaks ? { at: hit, what: 'smash', loud: 1 } : PAPER.has(kind) ? { at: hit, what: 'paper', loud: 0.4 } : { at: hit, what: big > HEAVY ? 'crash' : 'thud', loud: clamp01(0.45 + drop / 1600) });
+      out.push(SOFT.has(kind) ? { at: hit, what: 'splat', loud: 0.8 } : breaks ? { at: hit, what: 'smash', loud: 1 } : PAPER.has(kind) ? { at: hit, what: 'paper', loud: 0.4 } : { at: hit, what: big > HEAVY ? 'crash' : 'thud', loud: clamp01(0.45 + drop / 1600) });
     } else if (s.kind === 'held') {
       // Out of the wall, off the table, or from somebody else's hands.
       if (before) out.push({ at: s.t, what: PAPER.has(kind) ? 'paper' : before.kind === 'held' ? 'rustle' : put(kind), loud: before.kind === 'held' ? 0.35 : 0.5 });
@@ -51,6 +52,10 @@ function things(stage: Stage, o: StageObject, out: Cue[]): void {
     } else if (s.kind === 'fly') {
       out.push({ at: s.t, what: 'throw', loud: 0.5 });
       if (s.to[0] > -200 && s.to[0] < 1280) out.push({ at: s.t + s.dur, what: PAPER.has(kind) ? 'paper' : 'thud', loud: 0.55 });
+    } else if (s.kind === 'roll') {
+      // It hops along, less and less.
+      const hops = Math.min(s.dur, stage.seconds - s.t);
+      for (let n = 1; (n * Math.PI) / 6.4 < hops; n++) out.push({ at: s.t + (n * Math.PI) / 6.4, what: 'land', loud: 0.4 * (s.steady ? 0.7 : (1 - (n * Math.PI) / 6.4 / s.dur) ** 2) });
     } else if (s.kind === 'drive') out.push({ at: s.t, what: 'pass', loud: 0.6 });
   });
   for (const c of o.changes) {

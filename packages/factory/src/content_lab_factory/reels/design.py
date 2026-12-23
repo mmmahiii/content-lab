@@ -2315,7 +2315,7 @@ def _known_targets(layers: list[dict[str, Any]], bg: dict[str, Any]) -> None:
 
     ids = {str(la["id"]) for la in layers if la.get("id")}
     kinds = {staging.thing_name(la.get("thing")) for la in layers if la["kind"] == "object"}
-    held = {staging.thing_name(la.get("prop")) for la in layers if la["kind"] == "character"}
+    held = {staging.thing_name(la.get("prop")) for la in layers if la["kind"] in ("character", "animal")}  # fmt: skip
     for who in [la for la in layers if la["kind"] in ("character", "animal")]:
         for act in who["actions"]:
             target = act.get("target")
@@ -2648,6 +2648,8 @@ def _police_layer(
             out["place"] = staging.key(raw["place"])[:60]
         if raw.get("expression") in CHAR_EXPRESSIONS:
             out["expression"] = raw["expression"]
+        if staging.thing_name(raw.get("prop")):
+            out["prop"] = staging.thing_name(raw["prop"])
         for key in ("color", "accent"):
             if _colour(raw.get(key)):
                 out[key] = _colour(raw.get(key))

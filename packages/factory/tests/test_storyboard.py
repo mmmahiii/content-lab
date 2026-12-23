@@ -199,7 +199,8 @@ def test_a_move_by_any_other_name_is_still_made() -> None:
              "stare": "look-down", "smiles": "laugh", "run-away": "run", "wave": "wave"}  # fmt: skip
     for said, does in names.items():
         assert staging.action_name(said) == does
-    assert staging.action_name("fetch", animal=True) == "run"
+    assert staging.action_name("retrieve", animal=True) == "fetch"
+    assert staging.action_name("race", animal=True) == "run"
     assert staging.action_name("barks", animal=True) == "speak"
     assert staging.action_name("photosynthesise") is None
     # Every stand-in is something that can really be drawn.
@@ -240,3 +241,39 @@ def test_somebody_can_talk_straight_to_whoever_is_watching() -> None:
     assert not layers(scenes[0], "object") or all(
         o["thing"] != "camera" for o in layers(scenes[0], "object")
     )
+
+
+def test_an_animal_is_handed_things_carries_them_and_puts_them_down() -> None:
+    cast = [{"id": "rex", "species": "dog"}, {"id": "ana"}]
+    scenes, _ = film(
+        cast,
+        [
+            {
+                "beat": 0,
+                "place": "living-room",
+                "people": [{"id": "ana", "at": "left"}],
+                "animals": [{"id": "rex", "at": "right", "holding": "tennis ball"}],
+                "acts": [{"at": 0.4, "who": "rex", "do": "bring", "target": "ana"}],
+            }
+        ],
+        [beat("The dog brings the woman a tennis ball.", "living room, day")],
+    )
+    rex = next(la for la in scenes[0]["layers"] if la["kind"] == "animal")
+    assert rex["prop"] == "tennis-ball"
+    assert [a["action"] for a in rex["actions"]] == ["carry"]
+    # In its mouth already: not drawn a second time on a table.
+    assert not [la for la in scenes[0]["layers"] if la["kind"] == "object"]
+
+
+def test_a_fish_is_dinner_unless_it_is_swimming() -> None:
+    assert not staging.creatures_in("a cat walks along carrying a fish")[1:]
+    assert staging.creature_events("the cat steals the fish") == {"cat": [("take", "fish")]}
+    assert [c for *_, c in staging.creatures_in("a fish swims past")] == ["fish"]
+    assert [c for *_, c in staging.creatures_in("deep under the sea, a fish")] == ["fish"]
+
+    def kinds(place: str, **more: Any) -> list[str]:
+        board = {"scenes": [{"beat": 0, "place": place, "things": [{"thing": "fish", **more}]}]}
+        return [la["kind"] for la in storyboard.compile_board(board)["scenes"][0]["layers"]]
+
+    assert kinds("kitchen", where="table") == ["object"]
+    assert kinds("underwater") == ["animal"]

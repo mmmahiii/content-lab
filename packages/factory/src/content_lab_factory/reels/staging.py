@@ -162,17 +162,21 @@ _DOES = {
 _ALSO_DOES = {w: act for act, words in _DOES.items() for w in words.split() if act in ACTIONS}
 _BEAST_DOES = {
     "push": "knock shove nudge",
-    "paw": "swipe bat press point open type tap grab dig pick-up",
+    "paw": "swipe bat press point open type tap dig",
+    "take": "grab pick-up pick snatch steal catch hold bite",
+    "fetch": "retrieve bring-back",
+    "carry": "bring deliver drag",
+    "drop": "put-down release give let-go spit-out",
     "speak": "bark meow quack moo oink neigh woof",
     "roar": "shout scream growl snarl",
     "howl": "sing cry whine",
     "stare": "watch read glare",
     "sniff": "peer smell inspect search",
     "look": "look-up look-down point-up look-around look-back listen",
-    "walk": "march walk-sad follow trot waddle enter leave go approach arrive carry",
-    "run": "gallop sprint flee race fetch escape dash",
+    "walk": "march walk-sad follow trot waddle enter leave go approach arrive",
+    "run": "gallop sprint flee race escape dash",
     "jump": "climb leap bounce",
-    "pounce": "attack bite snatch steal catch",
+    "pounce": "attack",
     "cheer": "celebrate laugh clap play smile",
     "wave": "high-five handshake",
     "tilt": "think shrug wonder",
@@ -327,6 +331,10 @@ _NOT_A_PERSON = re.compile(rf"\b(?:{_CREATURE_WORDS}|crowd|audience)s?\W+(?:\w+\
 _SOMEONE = r"person|owner|man|woman|boy|girl|kid|child|mum|mom|dad|baby|postman|human|friend|boss"
 # What animals do, in the words scripts use for it.
 _BEASTLY: list[tuple[str, str]] = [
+    ("fetch", r"fetch(?:es)?|retrieves?|brings? back|(?:runs?|goes|races?) to get"),
+    ("take", r"steal(?:s)?|stealing|grab(?:s)?|takes?|picks? up|snatch(?:es)?|catch(?:es)?"),
+    ("carry", r"carr(?:y|ies|ying)|bring(?:s|ing)?|deliver(?:s|ing)?|drag(?:s|ging)?|holds?|holding"),
+    ("drop", r"drops?|puts? down|lets? go of|spits? out"),
     ("push", r"knock(?:s)?|push(?:es)?|swipe(?:s)?|nudge(?:s)?|bat(?:s)?|shove(?:s)?|tip(?:s)?"),
     ("pounce", r"pounce(?:s)?|lunge(?:s)?"),
     ("chase", r"chase(?:s)?|race(?:s)? after|run(?:s)? after"),
@@ -371,8 +379,11 @@ _NOT_A_THING = {
     "register", "stall", "rock", "toy", "building", "mountain", "timer", "award", "brush", "case",
     "present", "picture", "mail", "cup", "pound", "penny", "weights", "medicine", "post-it",
     "sheet", "document", "bag", "watch", "window", "table-light", "chip", "chips", "die", "carpet", "curtain",
+    "lead", "horn", "branch", "needle", "cone", "grave", "chest", "message", "world", "disc", "scale", "target",
+    "orange", "stick", "fan", "honey", "sweet", "sweets", "candy", "wrap", "block", "blocks", "ruler", "racket", "wool",
+    "fiddle", "buggy", "dress", "tie", "scarf", "helmet", "lightning", "ribbon", "bubble", "tape", "ski", "pickle", "jam",
 }  # fmt: skip
-_KEEP_ANYWAY = {"post-it", "cup", "bag", "bill", "carpet", "curtain", "sheet", "document"}
+_KEEP_ANYWAY = {"post-it", "chips", "cup", "bag", "bill", "carpet", "curtain", "sheet", "document"}
 
 _TIME_WORDS: list[tuple[str, str]] = [
     ("dawn", r"dawn|sunrise|first light|daybreak|[56] ?am|window (?:\w+ ){0,2}pale|sun comes up"),
@@ -516,15 +527,33 @@ def events(text: str) -> list[tuple[int, str, str | None]]:
     return sorted(found, key=lambda e: e[0])
 
 
+# Animals that are more often dinner than somebody in the scene, unless they are up to something.
+CATCHES = {"fish"}
+_IN_WATER = re.compile(
+    r"\b(?:underwater|under ?water|under the sea|ocean|the sea|pond|river|lake|tank|aquarium|coral|reef)\b"
+)
+_ALIVE = re.compile(
+    r"^s?\W+(?:\w+\W+){0,3}?(?:swim|say|talk|look|star|blink|jump|leap|flop|float|gasp|watch|escap|wink|sing|danc|shak|nod|think|wait|wave)"
+)
+
+
 def creatures_in(text: str) -> list[tuple[int, int, str]]:
     """Every animal a text puts in the picture: (from, to, which)."""
 
     out = []
-    for m in _CREATURE.finditer(text.lower()):
+    low = text.lower()
+    for m in _CREATURE.finditer(low):
         name = creature_name(m.group(1)) or ("dog" if m.group(1) == "pet" else None)
+        if name in CATCHES and not _IN_WATER.search(low) and not _ALIVE.search(low[m.end(1) :]):
+            continue  # what the cat walks off with
         if name and not _DENIED.search(text.lower()[: m.start()]):
             out.append((m.start(), m.end(), name))
     return out
+
+
+def _portable(name: str) -> bool:
+    spec = THINGS.get(name) or {}
+    return max(spec.get("w", 200), spec.get("h", 200)) <= 420 and not spec.get("holds")
 
 
 def creature_events(text: str) -> dict[str, list[tuple[str, str | None]]]:
@@ -561,6 +590,14 @@ def creature_events(text: str) -> dict[str, list[tuple[str, str | None]]]:
                 target = "person"
             elif target is None and other != who and i == len(hits) - 1:
                 target = other
+            if name in ("fetch", "take", "carry", "drop"):
+                # What it has in its mouth, whoever it is for. "Takes the bus" and "brings her
+                # joy" leave it with nothing.
+                target = next(
+                    (t for at, t in named if e + end <= at < end + to and _portable(t)), None
+                )
+                if target is None:
+                    continue
             acts.append((name, target))
     return out
 
@@ -769,7 +806,7 @@ def _has_thing(scene: dict[str, Any], name: str) -> bool:
             for n in (thing_name(la.get("thing")), thing_name(la.get("id")), key(la.get("id")))
         ):
             return True
-        if la.get("kind") == "character" and _same(thing_name(la.get("prop")), name):
+        if la.get("kind") in ("character", "animal") and _same(thing_name(la.get("prop")), name):
             return True
         if (
             la.get("kind") == "svg"

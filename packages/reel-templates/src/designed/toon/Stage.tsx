@@ -94,7 +94,7 @@ const Loose: React.FC<{ o: StageObject; stage: Stage; t: number; style: VisualSt
   const since = brokenFor(o, t);
   const kit = new Kit({ t, light: { ...light, from: (light.from * flip) as -1 | 1 }, ink: { ...ink, w: ink.w * Math.min(1.25, stage.scale / m.k) }, colors: o.layer.colors, on: since === undefined ? m.on : 0, says: o.layer.says, seed: o.index, id: `o${o.index}`, mirrored: flip < 0 });
   if (since !== undefined) return <Broken o={o} m={m} kit={kit} since={since} flip={flip} light={light} />;
-  const stands = (o.thing.sits ?? 'stand') === 'stand' && Math.abs(m.rot) < 30;
+  const stands = m.pet === undefined && (o.thing.sits ?? 'stand') === 'stand' && Math.abs(m.rot) < 30;
   return (
     <div style={{ position: 'absolute', left: m.x - 1, top: m.y - 1, width: 2, height: 2, opacity: m.alpha, ...withAlpha(toStyle(look), m.alpha) }}>
       <svg width={2} height={2} viewBox="-1 -1 2 2" style={{ overflow: 'visible', display: 'block' }}>
@@ -231,6 +231,7 @@ export const StageView: React.FC<{
   const items: Array<{ z: number; node: React.ReactNode }> = [];
   const zOf = (o: StageObject): number => {
     const m = markOf(stage, o, t);
+    if (m.pet !== undefined) return petAt(stage, m.pet, t).y + 0.6;
     if (o.thing.sits === 'wall') return -5000 + o.index;
     if (desk && Math.abs(m.y - (bg.front_y ?? 0)) < 40) return 20000 + o.index;
     const moving = Math.abs(m.y - o.layer.y) > 4 || Math.abs(m.x - o.layer.x) > 4;

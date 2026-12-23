@@ -3,7 +3,7 @@ import type { AnimalLayer, CaptionsLayer, CharacterLayer, Layer, ObjectLayer, Sc
 import { bonesOf, frameAt, onScreen, palmOf } from './acting';
 import { BEAST_ACTIONS, beastPose, CREATURES } from './creatures';
 import { cuesOf, type Cue } from './cues';
-import { aimOf, brokenFor, cameraAt, CAPTION_TOP, faceOf, markOf, setStage, type Stage } from './director';
+import { aimOf, brokenFor, cameraAt, CAPTION_TOP, faceOf, kindOf, markOf, setStage, type Stage } from './director';
 import { ACTIONS, FEELINGS } from './poses';
 import { limbLine, tube } from './rig';
 import { beastAt } from './zoo';
@@ -88,6 +88,42 @@ describe('doing things to things', () => {
   });
 });
 
+describe('animals with things', () => {
+  const beast = (id: string, species: string, x: number, actions: AnimalLayer['actions'], more: Partial<AnimalLayer> = {}): AnimalLayer =>
+    ({ kind: 'animal', id, species, x: x - 190, y: 1286, w: 380, facing: 'right', actions, ...more }) as AnimalLayer;
+  const from = (stage: Stage, id: string, t: number) => {
+    const o = stage.objects.find((it) => it.id === id)!;
+    const m = markOf(stage, o, t);
+    const b = beastAt(stage.animals[0]!, t, stage.seconds);
+    return { mark: m, away: Math.abs(m.x - b.x) };
+  };
+
+  it('fetch a shoe and come back with it in their mouth', () => {
+    const stage = stageOf([person('ana', 260, [{ at: 0, action: 'idle' }]), beast('rex', 'dog', 480, [{ at: 0, action: 'fetch', target: 'shoe' }]), thing('shoe', 'shoe', 960, 1600)], 'living-room', 4);
+    expect(from(stage, 'shoe', 0).mark.pet).toBeUndefined();
+    const end = from(stage, 'shoe', 3.9);
+    expect(end.mark.pet).toBe(0);
+    expect(end.away).toBeLessThan(260);
+    expect(end.mark.x).toBeLessThan(700);
+  });
+
+  it('take what a person gives them', () => {
+    const stage = stageOf([person('mia', 330, [{ at: 0.4, action: 'give', target: 'bolt' }], { prop: 'teddy' } as Partial<CharacterLayer>), beast('bolt', 'robot', 740, [{ at: 0, action: 'idle' }], { facing: 'left' })], 'bedroom', 4);
+    const teddy = stage.objects.find((o) => o.thing && kindOf(o.layer) === 'teddy')!;
+    expect(markOf(stage, teddy, 0).by).toBe(0);
+    expect(markOf(stage, teddy, 3.8).pet).toBe(0);
+  });
+
+  it('let go of what they drop', () => {
+    const stage = stageOf([beast('rex', 'dog', 540, [{ at: 0, action: 'idle' }, { at: 1.2, action: 'drop' }], { prop: 'ball' })], 'park', 4);
+    const ball = stage.objects[0]!;
+    expect(markOf(stage, ball, 0.5).pet).toBe(0);
+    const after = markOf(stage, ball, 3.8);
+    expect(after.pet).toBeUndefined();
+    expect(after.y).toBeGreaterThan(markOf(stage, ball, 0.5).y);
+  });
+});
+
 describe('chases', () => {
   const run = [{ at: 0, action: 'run', expression: 'scared' }];
   it('keep going past the end of the park, with the camera alongside', () => {
@@ -138,7 +174,7 @@ describe('sounds', () => {
 
   it('land on the frame the thing happens', () => {
     const cat = { kind: 'animal', id: 'cat', species: 'cat', x: 300, y: 1600, actions: [{ at: 0, action: 'idle' }, { at: 0.8, action: 'knock', target: 'mug' }] } as unknown as AnimalLayer;
-    const layers = [thing('table', 'table', 640, 1600), thing('mug', 'mug', 700, 1240, { on: 'table' } as Partial<ObjectLayer>), cat];
+    const layers = [thing('table', 'table', 640, 1600), thing('mug', 'mug', 700, 1240, { place: 'table' }), cat];
     const list = cuesOf(scene(layers, 'kitchen', 4));
     const mug = stageOf(layers, 'kitchen', 4).objects.find((o) => o.id === 'mug')!;
     const [smash] = at(list, 'smash');

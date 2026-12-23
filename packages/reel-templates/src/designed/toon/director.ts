@@ -25,19 +25,25 @@ export interface Mark {
   rot: number;
   on: number;
   alpha: number;
+  /** The animal holding it, if any. */
+  pet?: number;
   /** The actor holding it, if any (then the actor draws it). */
   by?: number;
 }
 
 interface Seg {
   t: number;
-  kind: 'rest' | 'held' | 'glide' | 'fall' | 'fly' | 'drive';
+  kind: 'rest' | 'held' | 'glide' | 'fall' | 'fly' | 'drive' | 'roll';
   from: Pt;
   to: Pt;
   dur: number;
   by?: number;
+  /** Held by an animal instead of a person. */
+  pet?: number;
   rot?: number;
   turnTo?: number;
+  /** Rolling ahead of whoever runs after it: it never slows down. */
+  steady?: boolean;
   /** Gone when it lands (into a bin, a box, off the edge). */
   gone?: boolean;
 }
@@ -93,7 +99,7 @@ export interface Stage {
   roams: boolean;
 }
 
-const LAMPS = new Set(['lamp', 'floor-lamp', 'desk-lamp', 'light-switch', 'bulb', 'candle', 'torch']);
+const LAMPS = new Set(['lamp', 'floor-lamp', 'desk-lamp', 'light-switch', 'bulb', 'candle', 'torch', 'lantern']);
 const HOLDERS = new Set(['bin', 'waste-basket', 'box', 'bucket', 'basket', 'suitcase', 'shopping-bag', 'fridge', 'post-box', 'envelope']);
 /** Doing these with a thing means it is already in your hand. */
 const WITH = new Set(['read', 'scroll', 'drink', 'eat', 'carry', 'hold-out', 'write', 'stir', 'chop', 'shake', 'wave', 'celebrate', 'cheer', 'lift', 'talk', 'check-watch']);
@@ -134,7 +140,7 @@ function held(stage: Stage, who: number, t: number): Obj | undefined {
 }
 export const heldBy = held;
 
-const FRAGILE = new Set(['mug', 'glass', 'plate', 'bowl', 'vase', 'tea-cup', 'wine-glass', 'jar', 'bulb', 'light-bulb', 'bottle', 'snow-globe', 'piggy-bank', 'mirror', 'picture', 'milk', 'candle', 'cocktail', 'egg', 'trophy-glass']);
+const FRAGILE = new Set(['mug', 'glass', 'plate', 'bowl', 'vase', 'tea-cup', 'wine-glass', 'jar', 'bulb', 'bottle', 'piggy-bank', 'mirror', 'picture', 'candle', 'cocktail', 'egg', 'juice', 'honey', 'fishbowl', 'flask', 'test-tube', 'potion', 'perfume', 'hand-mirror', 'crystal-ball', 'measuring-jug', 'snowball', 'pumpkin', 'watermelon', 'photo-frame']);
 /** Seconds since it hit the floor and broke; undefined while it is in one piece. */
 export function brokenFor(o: Obj, t: number): number | undefined {
   if (/^(broken|smashed|shattered|cracked)-/.test(word(o.layer.thing))) return 9;
@@ -158,7 +164,13 @@ export function markOf(stage: Stage, o: Obj, t: number): Mark {
   const u = t - seg.t;
   const m: Mark = { x: seg.to[0], y: seg.to[1], k: o.k, rot: seg.rot ?? 0, on: o.layer.on ?? o.thing.lit ? 1 : 0, alpha: 1 };
   if (o.layer.on === false) m.on = 0;
-  if (seg.kind === 'held') {
+  if (seg.kind === 'held' && seg.pet !== undefined) {
+    const at = mouthOf(stage, seg.pet, t, o);
+    const q = seg.dur > 0 ? smooth(u / seg.dur) : 1;
+    m.x = lerp(seg.from[0], at[0], q);
+    m.y = lerp(seg.from[1], at[1], q);
+    m.pet = seg.pet;
+  } else if (seg.kind === 'held') {
     const at = handAt(stage, seg.by!, t);
     const g = gripOf(o.thing);
     m.x = at.p[0] - g[0] * o.k * (mirrored(o.thing) ? -at.flip : at.flip);
@@ -170,6 +182,12 @@ export function markOf(stage: Stage, o: Obj, t: number): Mark {
     m.y = lerp(seg.from[1], seg.to[1], q);
     m.rot = lerp(seg.rot ?? 0, seg.turnTo ?? 0, q);
     if (seg.gone && q >= 1) m.alpha = 0;
+  } else if (seg.kind === 'roll') {
+    const q = clamp(u / seg.dur, 0, 1);
+    m.x = lerp(seg.from[0], seg.to[0], seg.steady ? q : 1 - (1 - q) ** 1.7);
+    const hop = Math.abs(Math.sin(u * 6.4)) * 74 * o.k;
+    m.y = lerp(seg.from[1], seg.to[1], q) - hop * (seg.steady ? 1 : (1 - q) ** 2);
+    if (!seg.steady && q >= 1) m.on = 0;
   } else if (seg.kind === 'fall') {
     // Gravity, then two smaller bounces.
     const drop = Math.max(1, seg.to[1] - seg.from[1]);
@@ -199,6 +217,19 @@ export function markOf(stage: Stage, o: Obj, t: number): Mark {
     if (c.what === 'spin') m.rot += 360 * smooth(q);
   }
   return m;
+}
+
+/** Those with arms hold a thing in front of them; everybody else has a mouth. */
+const ARMED = new Set(['robot', 'alien', 'monster', 'ghost', 'octopus']);
+/** Where the foot of a thing goes when an animal has it. */
+function mouthOf(stage: Stage, i: number, t: number, o: Obj): Pt {
+  const a = stage.animals[i]!;
+  const m = beastAt(a, t, stage.seconds, armsOf(stage));
+  if (ARMED.has(a.c.family)) return [m.x + m.flip * extentOf(a.c).w * 0.16 * a.k, m.y - extentOf(a.c).h * (a.c.family === 'robot' ? 0.4 : 0.34) * a.k + (o.thing.h * o.k) / 2];
+  const h = beastHead(a, t, stage.seconds, armsOf(stage));
+  const g = gripOf(o.thing);
+  const beak = a.c.family === 'bird' ? 1.3 : 0.74;
+  return [h.p[0] + m.flip * h.r * beak - g[0] * o.k * (o.layer.flip ? -1 : 1), h.p[1] + h.r * (a.c.family === 'bird' ? 0.12 : 0.46) - g[1] * o.k];
 }
 
 /** Where someone's front palm is, in frame px. */
@@ -389,6 +420,15 @@ function perform(stage: Stage, who: number, a: Act, next: number): void {
     }
     if (a.action === 'give' && has) {
       const at = t + quick(0.5);
+      if (!staysPut(has)) {
+        // Into its mouth, or its arms.
+        const to = stage.animals.indexOf(pet);
+        const g = gripOf(has.thing);
+        const spot = mouthOf(stage, to, at, has);
+        put({ touch: at, done: at + 0.12, to: [spot[0] + g[0] * has.k, spot[1] + g[1] * has.k], mode: 'place' });
+        has.segs.push({ t: at + 0.04, kind: 'held', from: base(stage, has, at + 0.04), to: [0, 0], dur: 0.16, pet: to });
+        return;
+      }
       const spot: Pt = [head.p[0] - flip * (head.r + 30), floorLine(stage) + 6];
       put({ touch: at, done: at + 0.1, to: spot, mode: 'place' });
       has.segs.push({ t: at, kind: 'glide', from: base(stage, has, at), to: spot, dur: 0.18 });
@@ -558,6 +598,21 @@ function worldOf(stage: Stage): World {
       }
       return undefined;
     },
+    grab(id, t, by) {
+      const o = stage.objects.find((q) => q.id === id);
+      const pet = stage.animals.indexOf(by);
+      if (o && pet >= 0 && !staysPut(o)) o.segs.push({ t, kind: 'held', from: base(stage, o, t), to: [0, 0], dur: 0.12, pet });
+    },
+    letGo(t, by, target) {
+      const pet = stage.animals.indexOf(by);
+      const o = stage.objects.find((q) => segAt(q, t).pet === pet && segAt(q, t).kind === 'held');
+      if (!o) return;
+      const n = find(stage, target);
+      const from = base(stage, o, t);
+      const on = n.obj && n.obj !== o ? topOf(stage, n.obj, t) : undefined;
+      if (on) o.segs.push({ t, kind: 'glide', from, to: on, dur: 0.2 });
+      else o.segs.push({ t, kind: 'fall', from, to: [from[0], floorLine(stage) + 10], dur: 1, turnTo: 6 });
+    },
     shove(id, t, way) {
       const o = stage.objects.find((q) => q.id === id);
       // The scene may already say what becomes of it.
@@ -704,6 +759,13 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
     if (mine) mine.hand = ids[who]!;
     else add({ kind: 'object', thing: layer.prop, id: `${ids[who]}-${word(layer.prop)}`, x: layer.x, y: layer.y + layer.h, place: `hand of ${ids[who]}` }, 900 + who);
   });
+  scene.layers.forEach((l, i) => {
+    if (l.kind !== 'animal' || !l.prop || l.prop === 'none') return;
+    const id = word(l.id) || word(l.species) || 'animal';
+    const mine = findProp(props, l.prop);
+    if (mine) mine.hand = id;
+    else add({ kind: 'object', thing: l.prop, id: `${id}-${word(l.prop)}`, x: l.x, y: 1500, place: `hand of ${id}` }, 930 + i);
+  });
   // Whoever writes on something needs a pen for it.
   cast.forEach(({ layer }, who) => {
     if (sorted(layer).some((a) => a.action === 'write' && a.target) && !props.some((p) => ['pen', 'pencil'].includes(nameOf(p.layer.thing) ?? '')))
@@ -718,7 +780,8 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
     if (animals.some((q) => q.id === a.id)) a.id = `${a.id}-${animals.length + 1}`;
     animals.push(a);
   });
-  const roams = roam(scene.background.world ?? '', cast.map((c) => c.layer), animals, scene.seconds);
+  const race = roam(scene.background.world ?? '', cast.map((c) => c.layer), animals, scene.seconds);
+  const roams = race !== undefined;
   block(cast.map((c) => c.layer), ids, props, scene.seconds, animals.map((a) => ({ id: a.id, x: a.home[0], half: (extentOf(a.c).w * a.k) / 2 })));
   cast.forEach((c, i) => actors.push({ ...c, id: ids[i]!, shape: shapeOf(c.layer, body) }));
   for (const p of props) {
@@ -726,9 +789,23 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
     const o: Obj = { layer: p.layer, index: p.index, id: p.id, thing: p.thing, k: p.k, segs: [{ t: -10, kind: 'rest', from: at, to: at, dur: 0, rot: p.layer.rotate ?? 0 }], changes: [] };
     const by = p.hand ? Math.max(0, p.hand === 'other' ? 1 : ids.indexOf(p.hand)) : -1;
     if (p.hand && actors[by]) o.segs.push({ t: -5, kind: 'held', from: [0, 0], to: [0, 0], dur: 0, by });
+    const pet = p.hand ? animals.findIndex((a) => a.id === p.hand) : -1;
+    if (pet >= 0) o.segs[1] = { t: -5, kind: 'held', from: [0, 0], to: [0, 0], dur: 0, pet };
     objects.push(o);
   }
   const stage: Stage = { roams, seconds: scene.seconds, scale, actors, objects, animals, reaches: new Map(), shots: [], frames: [], zones: [], captioned: scene.layers.some((l) => l.kind === 'captions'), taken: titled(scene) ? new Set([...takenBy(objects), 'lettering']) : takenBy(objects), mine: objects.filter((o) => o.segs.length < 2 || o.segs[1]!.t > 0).filter((o) => o.thing.w * o.k < 420).map((o) => [o.layer.x - (o.thing.w * o.k) / 2 - 12, o.layer.y - o.thing.h * o.k - 10, o.thing.w * o.k + 24, o.thing.h * o.k + 10]) };
+  if (race) {
+    // The ball they are after stays just ahead of them for as long as they run.
+    for (const o of objects) {
+      const mv = (o.layer.moves ?? []).find((q) => ['fly', 'roll', 'slide', 'drive'].includes(q.do));
+      if (!mv || mv.at > race.at + 0.8 || Math.sign((mv.x ?? o.layer.x + race.dir) - o.layer.x) !== race.dir) continue;
+      const ahead = race.x + race.dir * (race.half + (o.thing.w * o.k) / 2 + 80 * scale);
+      o.layer.moves = (o.layer.moves ?? []).filter((q) => q !== mv);
+      const y = o.layer.y;
+      o.segs.push({ t: race.at - 0.01, kind: mv.do === 'drive' || mv.do === 'slide' ? 'drive' : 'roll', steady: true, from: [ahead, y], to: [ahead + race.dir * race.pace * (race.until - race.at), y], dur: race.until - race.at });
+      o.changes.push({ t: race.at, what: 'on', to: 1, over: 0.05 });
+    }
+  }
   // Play the choreography through in order: every move knows what the ones before it did.
   const cues: Array<{ t: number; go: () => void }> = [];
   actors.forEach((a, who) => {
@@ -783,6 +860,7 @@ function moveBy(stage: Stage, o: Obj, mv: NonNullable<ObjectLayer['moves']>[numb
     case 'on': case 'open': return change('on', 1, mv.do === 'open' ? 0.45 : 0.08);
     case 'off': case 'close': return change('on', 0, mv.do === 'close' ? 0.45 : 0.08);
     case 'slide': o.segs.push({ t: mv.at, kind: 'glide', from, to, dur }); return;
+    case 'roll': o.segs.push({ t: mv.at, kind: 'roll', from, to: [mv.x ?? from[0] + 560, to[1]], dur: mv.seconds ?? 1.6 }); change('on', 1, 0.05); return;
     case 'drive': o.segs.push({ t: mv.at, kind: 'drive', from, to: [mv.x ?? from[0] + 1500, to[1]], dur: mv.seconds ?? 2.4 }); change('on', 1, 0.05); return;
     case 'fly': o.segs.push({ t: mv.at, kind: 'fly', from, to, dur, turnTo: 0 }); return;
     case 'fall': o.segs.push({ t: mv.at, kind: 'fall', from, to: [mv.x ?? from[0], mv.y ?? floorLine(stage) + 10], dur: 1, turnTo: o.thing.h > o.thing.w * 1.3 ? 84 : 10 }); return;
@@ -816,6 +894,8 @@ interface Framing extends Cam {
   /** Track this actor sideways, or this animal. */
   follow?: number;
   chase?: number;
+  /** Where the middle of the shot is, seen from whoever is tracked. */
+  off?: number;
 }
 interface Zone {
   top: number;
@@ -825,6 +905,8 @@ type Box = [number, number, number, number]; // left top right bottom
 
 const SIZES: Record<string, number> = { full: 1.42, medium: 2.2, close: 3.5, extreme: 5.6 };
 export const CAPTION_TOP = 1285;
+/** As far back as the camera can go before it sees past the edge of the drawing. */
+const FURTHEST = 0.84;
 
 function shotsOf(scene: Scene): Shot[] | undefined {
   const list = [...(scene.shots ?? [])].filter((s) => Number.isFinite(s.at)).sort((a, b) => a.at - b.at);
@@ -899,7 +981,7 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   const beasts = all_ ? stage.animals.map((_, i) => i) : named.animal !== undefined ? [named.animal] : [];
   const people = on === 'both' || all_ ? stage.actors.map((_, i) => i) : named.who !== undefined && named.who >= 0 ? [named.who] : [];
   const mainObj = named.obj;
-  const stirring = all_ ? stage.objects.filter((o) => (o.layer.moves ?? []).some((m) => ['fall', 'fly', 'drive', 'slide', 'appear', 'grow'].includes(m.do) && m.at < end && m.at + (m.seconds ?? 1.5) > shot.at) || o.segs.some((s) => s.kind === 'fall' && s.t < end && s.t + 0.6 > shot.at && s.to[1] - s.from[1] > 170)) : [];
+  const stirring = all_ ? stage.objects.filter((o) => (o.layer.moves ?? []).some((m) => ['fall', 'fly', 'drive', 'slide', 'roll', 'appear', 'grow'].includes(m.do) && m.at < end && m.at + (m.seconds ?? 1.5) > shot.at) || o.segs.some((s) => s.steady) || o.segs.some((s) => s.kind === 'fall' && s.t < end && s.t + 0.6 > shot.at && s.to[1] - s.from[1] > 170)) : [];
 
   // Close on a thing: it fills the picture, whoever is holding it.
   if (mainObj && size !== 'wide' && size !== 'full') {
@@ -910,6 +992,10 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
     const fill = size === 'medium' ? 0.42 : size === 'close' ? 0.66 : 0.86;
     const z = clamp(Math.min((940 * fill) / (box[2] - box[0]), (room * fill) / (box[3] - box[1])), 1, 6);
     return within({ c: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], s: [540, (zone.top + zone.bottom) / 2], z, roll: 0 }, stage);
+  }
+  if (stage.roams && !mainObj && !(people.length + beasts.length === 1 && ['close', 'extreme', people.length ? 'medium' : ''].includes(size))) {
+    const nobody = !people.length && !beasts.length;
+    return alongside(stage, nobody && stage.actors.length ? [0] : people, nobody && !stage.actors.length ? [0] : beasts, stage.objects.filter((o) => stirring.includes(o) || o.segs.some((s) => s.steady)), times, size, zone);
   }
   // An animal: its face, or all of it, and the camera runs along when it runs.
   if (named.animal !== undefined && size !== 'wide') {
@@ -950,10 +1036,6 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
     let head = Infinity;
     stage.actors.forEach((_, i) => times.forEach((t) => (head = Math.min(head, headBox(stage, i, t)[1]))));
     const shift = Number.isFinite(head) ? clamp(zone.top - head, 0, 250) : 0;
-    if (stage.roams) {
-      const first = stage.actors.length ? headBox(stage, 0, times[3]!) : beastBox(stage, 0, times[3]!);
-      return within({ c: [(first[0] + first[2]) / 2, 1040], s: [540, 960 + shift], z: 1.1, roll: 0, ...(stage.actors.length ? { follow: 0 } : { chase: 0 }) }, stage);
-    }
     return within({ c: [540, 1040], s: [540, 960 + shift], z: 1.1, roll: 0 }, stage);
   }
   const who = people.length || beasts.length || mainObj ? people : [0];
@@ -1032,7 +1114,7 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   if (size === 'full' || (beasts.length > 0 && who.length > 0)) {
     const top = all[1] - 14 * k;
     const low = Math.max(feet || all[3], all[3]);
-    const z = clamp(Math.min(want, (1720 - zone.top) / (low - top), 960 / (all[2] - all[0])), 1, 3);
+    const z = clamp(Math.min(want, (1720 - zone.top) / (low - top), 960 / (all[2] - all[0])), FURTHEST, 3);
     const cx = (all[0] + all[2]) / 2;
     return within({ c: [cx, top], s: [540, Math.max(zone.top, 1700 - (low - top) * z)], z, roll: 0, follow: walks ? who[0] : undefined }, stage);
   }
@@ -1043,6 +1125,35 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   const slack = room - high;
   const sTop = zone.top + slack * (size === 'medium' ? 0.42 : 0.5);
   return within({ c: [cx, all[1]], s: [540, sTop], z, roll: 0, follow: walks ? who[0] : undefined }, stage);
+}
+
+/** Everyone in the shot is running: the camera runs beside them, and whoever is behind stays in it. */
+function alongside(stage: Stage, who: number[], beasts: number[], things: Obj[], times: number[], size: string, zone: Zone): Framing {
+  const lead = (t: number) => (who.length ? faceOf(stage, who[0]!, t)[0] : petAt(stage, beasts[0]!, t).x);
+  const k = stage.scale;
+  let all: Box | undefined;
+  let heads: Box | undefined;
+  for (const t of times) {
+    const x = lead(t);
+    const past = (b: Box): Box => [b[0] - x, b[1], b[2] - x, b[3]];
+    for (const i of who) {
+      const a = stage.actors[i]!;
+      const h = past(headBox(stage, i, t));
+      const mid = (h[0] + h[2]) / 2;
+      heads = join(heads, h);
+      all = join(all, [mid - 170 * k, h[1], mid + 150 * k, size !== 'medium' ? a.layer.y + (a.layer.h * 806) / 820 : h[3] + 150 * k]);
+    }
+    for (const i of beasts) all = join(all, past(beastBox(stage, i, t)));
+    for (const o of things) {
+      const b = past(objBox(stage, o, t));
+      if (markOf(stage, o, t).alpha > 0.5 && b[0] > -900 && b[2] < 900) all = join(all, b);
+    }
+  }
+  const box = all as Box;
+  const z = clamp(Math.min((size === 'wide' ? 1.1 : SIZES[size] ?? 2.2) / k, (1720 - zone.top) / (box[3] - box[1]), 985 / (box[2] - box[0])), FURTHEST, 3);
+  const off = (box[0] + box[2]) / 2;
+  const at = times[3]!;
+  return within({ c: [lead(at) + off, box[1] - 14 * k], s: [540, Math.max(zone.top, 1700 - (box[3] - box[1]) * z)], z, roll: 0, off, ...(who.length ? { follow: who[0] } : { chase: beasts[0] }) }, stage);
 }
 
 /**
@@ -1090,7 +1201,7 @@ function clearOf(stage: Stage, shot: Shot, end: number, zone: Zone, f: Framing):
   if (was < 0.22) return f;
   let best = { f, cost: was };
   for (const zoom of [1, 0.88, 0.76, 0.64, 1.2, 1.4]) {
-    const z = Math.max(1, f.z * zoom);
+    const z = Math.max(Math.min(1, f.z), f.z * zoom);
     for (let dy = -520; dy <= 420; dy += 47) {
       for (const dx of f.follow !== undefined || f.chase !== undefined ? [0] : [0, -120, 120, -240, 240, -360, 360]) {
         const g = within({ ...f, z, c: [f.c[0] + dx / z, f.c[1]], s: [f.s[0], f.s[1] + dy] }, stage);
@@ -1105,9 +1216,19 @@ function clearOf(stage: Stage, shot: Shot, end: number, zone: Zone, f: Framing):
 /** Places without walls that can go on for ever: seen again in the mirror, nobody can tell. */
 const OPEN = new Set(['park', 'field', 'forest', 'beach', 'snow', 'mountain', 'garden', 'camp', 'desert', 'underwater', 'space', 'street', 'farm', 'road']);
 
+interface Race {
+  at: number;
+  until: number;
+  x: number;
+  dir: number;
+  pace: number;
+  /** Half the width of whoever is in front. */
+  half: number;
+}
+
 /** Whoever is left to run with nowhere to get to keeps running, and the world goes by. */
-function roam(place: string, cast: CharacterLayer[], animals: Animal[], seconds: number): boolean {
-  if (!OPEN.has(place)) return false;
+function roam(place: string, cast: CharacterLayer[], animals: Animal[], seconds: number): Race | undefined {
+  if (!OPEN.has(place)) return undefined;
   type Run = { act: { at: number; action: string; to?: number; target?: string }; from: number; dir: number; pace: number; until: number };
   const runs: Array<Run | undefined> = [];
   const pick = (acts: Run['act'][], pace: (action: string) => number | undefined, at: (t: number) => { x: number; dir: number }) => {
@@ -1127,10 +1248,13 @@ function roam(place: string, cast: CharacterLayer[], animals: Animal[], seconds:
   cast.forEach((l) => pick(sorted(l), (a) => (PACE[a] === undefined ? undefined : PACE[a]! * (l.h / 820)), (t) => ({ x: l.x + l.w / 2 + momentOf(l, t, seconds).moved, dir: momentOf(l, t, seconds).flip })));
   animals.forEach((a) => pick(a.acts, (q) => (BEAST_PACE[q] === undefined ? undefined : BEAST_PACE[q]! * (a.c.family === 'four' ? a.c.leg : a.c.family === 'bird' ? a.c.leg + 14 : 60) * a.k), () => ({ x: a.home[0], dir: a.flip })));
   // One left standing would be out of the picture in a second.
-  if (!runs.length || runs.some((r) => !r)) return false;
+  if (!runs.length || runs.some((r) => !r)) return undefined;
   const lead = runs[0]!;
   for (const r of runs as Run[]) r.act.to = r.from + lead.dir * (r === lead ? r.pace : Math.min(r.pace, lead.pace * 1.04)) * (r.until - r.act.at);
-  return true;
+  const front = (runs as Run[]).reduce((a, b) => (b.from * lead.dir > a.from * lead.dir ? b : a));
+  const n = (runs as Run[]).indexOf(front);
+  const beast = animals[n - cast.length];
+  return { at: lead.act.at, until: lead.until, x: front.from, dir: lead.dir, pace: lead.pace, half: beast ? (extentOf(beast.c).w * beast.k) / 2 : 90 * ((cast[n]?.h ?? 820) / 820) };
 }
 
 /** Never show past the edge of the drawing. */
@@ -1158,11 +1282,11 @@ function during(stage: Stage, i: number, t: number): Cam {
   const p = clamp(u / Math.max(0.2, end - shot.at), 0, 1);
   const cam: Cam = { c: [...f.c], s: [...f.s], z: f.z, roll: 0 };
   if (f.follow !== undefined) {
-    const at = faceOf(stage, f.follow, Math.max(shot.at, t - 0.12))[0];
+    const at = faceOf(stage, f.follow, f.off === undefined ? Math.max(shot.at, t - 0.12) : t)[0] + (f.off ?? 0);
     cam.c[0] = within({ ...f, c: [at, f.c[1]] }, stage).c[0];
   }
   if (f.chase !== undefined) {
-    const at = petAt(stage, f.chase, Math.max(shot.at, t - 0.1)).x;
+    const at = petAt(stage, f.chase, stage.roams ? t : Math.max(shot.at, t - 0.1)).x + (f.off ?? 0);
     cam.c[0] = within({ ...f, c: [at, f.c[1]] }, stage).c[0];
   }
   switch (shot.move ?? 'drift') {

@@ -275,13 +275,13 @@ const sin = Math.sin;
 const pulse = (u: number, hz: number) => Math.max(0, sin(u * hz * Math.PI * 2));
 
 /** Ground covered in a second, against the length of its legs. */
-export const BEAST_PACE: Record<string, number> = { walk: 1.9, run: 6.4, sneak: 0.8, chase: 6.4, hop: 3.4, swim: 2.6, fly: 4.2, stalk: 0.8 };
+export const BEAST_PACE: Record<string, number> = { walk: 1.9, run: 6.4, sneak: 0.8, chase: 6.4, hop: 3.4, swim: 2.6, fly: 4.2, stalk: 0.8, fetch: 6.4, carry: 2.2 };
 
 export function beastAct(action: string, u: number, dur: number): Partial<BeastPose> {
   switch (action) {
-    case 'walk': return { stride: 1, lift: 0.26, hz: 1.35, tailW: 14, tailHz: 0.7, hy: 2.4 * sin(u * 17), tailA: 14, flap: 0.05 };
+    case 'carry': case 'walk': return { stride: 1, lift: 0.26, hz: 1.35, tailW: 14, tailHz: 0.7, hy: 2.4 * sin(u * 17), tailA: 14, flap: 0.05 };
     case 'sneak': case 'stalk': return { stride: 0.8, lift: 0.2, hz: 0.62, hy: 26, hx: 14, tailW: 5, ears: -0.5, lid: 0.2, squash: -0.04, pitch: 6, gx: 0.7, flap: 0 };
-    case 'run': case 'chase': return { stride: 1.65, lift: 0.5, hz: 2.5, gallop: 1, hx: 10, tailA: 26, tailW: 12, tailHz: 2.4, ears: 0.6, open: 0.22, tongue: 0.6, flap: 0.3, flapHz: 3 };
+    case 'fetch': case 'run': case 'chase': return { stride: 1.65, lift: 0.5, hz: 2.5, gallop: 1, hx: 10, tailA: 26, tailW: 12, tailHz: 2.4, ears: 0.6, open: 0.22, tongue: 0.6, flap: 0.3, flapHz: 3 };
     case 'hop': { const k = (u * 2.1) % 1; return { air: 0.42 * sin(k * Math.PI), squash: k > 0.86 || k < 0.1 ? -0.1 : 0.05, stride: 0, ears: 0.4 * sin(k * Math.PI), flap: 0.3 * sin(k * Math.PI) }; }
     case 'jump': case 'pounce': {
       const k = clamp(u / 0.75, 0, 1);
@@ -303,6 +303,8 @@ export function beastAct(action: string, u: number, dur: number): Partial<BeastP
     case 'shake-head': return { yaw: 0.9 * sin(u * 11), smile: -0.2 };
     case 'tilt': return { tilt: 22 * smooth(u / 0.18), ears: -0.8, brow: 0.6, wide: 0.2 };
     case 'eat': case 'drink': case 'sniff': { const k = smooth(u / 0.3); return { hy: 1000 * k, hx: 0, pitch: 38 * k, open: action === 'sniff' ? 0 : 0.35 * pulse(u, 2.6), tongue: action === 'drink' ? 1 : 0, ears: 0.1, tailW: 16, tailHz: 0.8, lid: 0.25 }; }
+    case 'take': { const k = smooth(u / 0.24) * (1 - smooth((u - 0.34) / 0.26)); return { hy: 1000 * k, pitch: 34 * k, open: 0.5 * smooth(u / 0.2) * (1 - smooth((u - 0.26) / 0.06)), ears: -0.3, tailW: 26, tailHz: 2 }; }
+    case 'drop': { const k = smooth(u / 0.2) * (1 - smooth((u - 0.3) / 0.25)); return { hy: 46 * k, pitch: 22 * k, open: 0.6 * smooth((u - 0.12) / 0.08) * (1 - smooth((u - 0.5) / 0.3)), tailW: 34, tailHz: 3, smile: 0.8 }; }
     case 'paw': case 'push': case 'swipe': case 'knock': { const k = smooth(u / 0.18) * (1 - smooth((u - 0.42) / 0.25)); return { pk: Math.max(0.0, k), px: 1.16 + 0.2 * smooth((u - 0.22) / 0.14), py: 0.6, hx: 8 * k, ears: -0.4, gx: 0.8, gy: 0.4, tailW: 20, tailHz: 1.2 }; }
     case 'wave': return { sit: 1, pk: 1, px: 0.8 + 0.14 * sin(u * 13), py: 1.25, smile: 1, brow: 0.5, tailW: 24, tailHz: 1.6, flap: 0.6, flapHz: 2.4 };
     case 'lick': case 'groom': return { sit: 1, pk: 1, px: 0.5, py: 1.0 + 0.06 * sin(u * 9), pitch: 16, lid: 0.8, tongue: 1, open: 0.14 + 0.12 * pulse(u, 1.6), hy: 10 };
@@ -323,7 +325,7 @@ export function beastAct(action: string, u: number, dur: number): Partial<BeastP
 
 export const BEAST_ACTIONS = [
   'idle', 'walk', 'run', 'sneak', 'chase', 'hop', 'jump', 'pounce', 'sit', 'lie', 'sleep', 'beg', 'wag', 'speak', 'talk', 'howl', 'roar', 'hiss', 'look', 'stare', 'nod', 'shake-head', 'tilt',
-  'eat', 'drink', 'sniff', 'paw', 'push', 'wave', 'lick', 'scratch', 'stretch', 'shake', 'roll', 'dance', 'cheer', 'shock', 'cower', 'fly', 'swim', 'peck',
+  'eat', 'drink', 'sniff', 'paw', 'push', 'wave', 'lick', 'scratch', 'stretch', 'shake', 'roll', 'dance', 'cheer', 'shock', 'cower', 'fly', 'swim', 'peck', 'fetch', 'take', 'carry', 'drop',
 ];
 /** Doing these it stays the way it was sitting or lying. */
 const SEATED = new Set(['speak', 'talk', 'howl', 'roar', 'look', 'stare', 'nod', 'shake-head', 'tilt', 'idle', 'wag', 'paw', 'push', 'hiss']);
