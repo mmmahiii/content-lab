@@ -1573,6 +1573,7 @@ def read_insights(reel_id: str, file: Annotated[UploadFile, File()]):
 
 def snapshots():
     from content_lab_factory.backups import Backups
+
     f = factory()
     return Backups(f.db, f.config.data_dir)
 
@@ -1584,15 +1585,63 @@ def list_backups():
 
 @app.post("/backups")
 def save_backup():
-    return snapshots().save()
+    from content_lab_factory.backups import BackupError
+
+    try:
+        return snapshots().save()
+    except BackupError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.post("/backups/{name}/restore")
 def restore_backup(name: str, confirmation: dict[str, str]):
     if confirmation.get("restore") != name:
         raise HTTPException(400, "Confirm the selected backup")
+    from content_lab_factory.backups import BackupError
+
     try:
         snapshots().restore(name)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    except BackupError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    factory().after_restore()
     return snapshots().names()
+
+
+@app.get("/reels/{reel_id}/platform/{platform}")
+def platform_package(reel_id: str, platform: str):
+    import subprocess
+
+    from starlette.background import BackgroundTask
+
+    from content_lab_factory.media import probe_av
+    from content_lab_factory.platform_packages import PROFILES, write_package
+
+    f = factory()
+    row = f.line.get(reel_id)
+    if platform not in PROFILES or not row or not row.get("package_dir"):
+        raise _not_found("platform package")
+    if row["status"] not in ("ready", "approved", "posted"):
+        raise HTTPException(409, "Finish reviewing this reel first.")
+    video = f.config.files_dir / row["package_dir"] / "reel.mp4"
+    if not video.is_file():
+        raise _not_found("video")
+    info = probe_av(video, f.config.ffprobe_bin)
+    duration = info.get("duration")
+    if not duration or not info.get("width"):
+        raise HTTPException(422, "Could not inspect the video.")
+    if platform == "shorts" and (duration > 180 or info["width"] > info["height"]):
+        raise HTTPException(422, "Shorts need a square or vertical video up to three minutes.")
+    temp = tempfile.TemporaryDirectory()
+    path = Path(temp.name) / "package.zip"
+    try:
+        report = write_package(path, video, row["plan"], platform, duration, f.config.ffmpeg_bin)
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        temp.cleanup()
+        raise HTTPException(422, "Could not prepare this video. Check FFmpeg and disk space.") from exc
+    return FileResponse(
+        path,
+        media_type="application/zip",
+        filename=f"{reel_id}-{platform}.zip",
+        headers={"X-Text-Check": report, "Cache-Control": "no-store"},
+        background=BackgroundTask(temp.cleanup),
+    )

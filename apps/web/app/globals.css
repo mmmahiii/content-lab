@@ -236,7 +236,8 @@
       min-width: 44px;
       height: auto;
     }
-    a:not(.flex, .inline-flex, .grid, .block, .hidden) {
+    /* Links inside text. A link around a whole card keeps its stacked layout. */
+    a:not(.flex, .inline-flex, .grid, .block, .hidden, :has(> div)) {
       display: inline-flex;
       align-items: center;
     }

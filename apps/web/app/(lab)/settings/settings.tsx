@@ -352,7 +352,8 @@ function BackupPanel() {
       !window.confirm(
         'Restore ' +
           name +
-          '? Finish active jobs first. We will back up current data, then replace it and reload.',
+          '? Everything made since then goes back to how it was. What you have now is backed up' +
+          ' first, so you can undo this.',
       )
     )
       return;
@@ -368,17 +369,18 @@ function BackupPanel() {
         reload();
         setMessage('Backup saved.');
       }
-    } catch {
-      setMessage('Could not finish. Check free space and the factory log.');
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Could not finish. Try again.');
     } finally {
       setBusy(false);
     }
   }
   return (
-    <Section title="Local backups" hint="Latest seven">
+    <Section title="Local backups" hint="Last seven days">
       <p className="text-sm">
-        Saved daily while running in the data folder under backups. Excludes API keys, reel ZIPs and
-        intermediate plates. Keep a separate copy off this laptop.
+        Your reels, pictures, pages and settings are copied once a day while the app is open. Your
+        saved keys are never in a backup. The copies stay on this laptop, so they don&apos;t help if
+        the laptop itself is lost.
       </p>
       <Button disabled={busy} onClick={() => run()}>
         Back up now
