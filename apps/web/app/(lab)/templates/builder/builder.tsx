@@ -583,7 +583,8 @@ export function Builder({
                         onClick={() => restyle({ paper: p.paper, ink: p.ink, accent: p.accent })}
                         className="h-9 w-9 rounded-full border-2 border-line transition-transform hover:scale-110 aria-pressed:border-fg"
                         style={{
-                          background: `linear-gradient(135deg, ${p.paper} 0 50%, ${p.accent} 50%)`,
+                          backgroundOrigin: 'border-box',
+                          backgroundImage: `linear-gradient(135deg, ${p.paper} 0 50%, ${p.accent} 50%)`,
                         }}
                       />
                     ))}
@@ -592,7 +593,7 @@ export function Builder({
                     {(['paper', 'ink', 'accent'] as const).map((k) => (
                       <label
                         key={k}
-                        className="flex cursor-pointer items-center gap-2 rounded-xl border border-line p-2 text-[11px] font-medium sm:text-xs"
+                        className="flex cursor-pointer flex-col items-start gap-1 rounded-xl border border-line p-2 text-[11px] sm:flex-row sm:items-center sm:gap-2 font-medium sm:text-xs"
                       >
                         <input
                           type="color"
