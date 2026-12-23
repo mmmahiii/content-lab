@@ -9,10 +9,12 @@ from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import ClaudeWriter
+from content_lab_factory.reels import looks
 from content_lab_factory.reels.planner import PlanContext, PlannedBeat, PlannedShot, ReelPlan
 from content_lab_factory.reels.spec import (
     BeatSpec,
     CardDeck,
+    CardScene,
     EditSpec,
     ShotSpec,
     SoundSpec,
@@ -44,6 +46,12 @@ class Copy(BaseModel):
     comment: str
 
 
+class LookCopy(Copy):
+    extras: list[list[str]] = Field(
+        description="One list per scene, in order: that scene's extras (empty list if none)"
+    )
+
+
 class QuizCopy(Copy):
     answer: str = Field(min_length=1, max_length=48, description="Short literal answer to the quiz")
 
@@ -52,18 +60,28 @@ def revise(writer: ClaudeWriter, deck: CardDeck, messages: list[str]) -> Revisio
     return writer.structured(
         purpose="template",
         system=(
-            "You design 9:16 typographic reels. Return a complete editable template and a short "
-            "friendly explanation. The current draft includes manual edits. Apply the last request "
-            "and preserve everything else unless starting over. Give each scene 1–9 seconds, "
-            "3 seconds minimum overall, 1–10 scenes. Use readable high contrast six-digit hex "
-            "colours. Poster is centred, split is left aligned with a colour band, ticket has "
-            "a border and number. Label is permanent (up to 26 characters). Text is an example "
+            "You design 9:16 text reels. Return a complete editable template and a short "
+            "friendly explanation in plain words. The current draft includes manual edits. Apply "
+            "the last request and preserve everything else unless starting over. Give each scene "
+            "1–9 seconds, 3 seconds minimum overall, 1–10 scenes. Use readable high contrast "
+            "six-digit hex colours.\n\n"
+            "Every text reel is drawn as one screen. When someone describes a feeling or an "
+            "idea, choose the screen that suits it best instead of defaulting to paper:\n"
+            f"{looks.catalogue_for_chat()}\n\n"
+            "On 'paper' each scene also has a layout: poster (centred), split (left aligned over "
+            "a band of colour), ticket (a torn-off ticket), quote (a huge quotation mark), "
+            "spotlight (words inside a big circle); mix them. Other screens ignore layout, use "
+            "poster. In texts, set each scene's side (them or me). backdrop is what moves behind "
+            "the words; motion is calm, snappy or loud; sounds adds real clicks and typing; vary "
+            "gives each reel in a batch its own colours. Star *one key word or short phrase* in a "
+            "line to make it stand out, in at most half of the lines.\n\n"
+            "Label is permanent (up to 26 characters), only drawn on paper and magazine. Text is an example "
             "of the slot, 1–105 characters, fixed only for literal wording to keep in every reel. "
             "Keep at least one variable slot. Write a specific mini-story as the example. "
             "Use direction (up to 300 characters) for repeatable style and content instructions "
             "that should work for other topics too. Name in 2–70 characters. No music or footage. "
-            "There are two types. style 'cards' (the default) is typography on coloured paper "
-            "and is silent. style 'pictures' is a still-pictures reel: every scene gets its own "
+            "There are two types. style 'cards' (the default) is the text screens above. "
+            "style 'pictures' is a still-pictures reel: every scene gets its own "
             "new still picture with a slow camera move, the words on top and a narrator reading "
             "them; it is NOT animation. For pictures, set look (how every picture looks, e.g. "
             "'soft film photo, warm window light'), words (tiktok bold, serif, sans or boxed), "
@@ -73,7 +91,7 @@ def revise(writer: ClaudeWriter, deck: CardDeck, messages: list[str]) -> Revisio
         ),
         prompt=json.dumps({"draft": deck.model_dump(), "requests": messages}),
         output=Revision,
-        max_tokens=2200,
+        max_tokens=3000,
         effort="low",
     )
 
@@ -88,8 +106,16 @@ def template(deck: CardDeck) -> TemplateSpec:
         return picture_template(deck)
     if deck.ink.lower() == deck.paper.lower():
         raise ValueError("Choose different colours for the text and paper.")
+    need = looks.screens()[deck.screen]
     for index, scene in enumerate(deck.scenes):
-        card_cut(deck, index, scene.text)
+        if deck.screen == "paper":
+            card_cut(deck, index, looks.bare(scene.text))
+        if deck.screen == "versus" and len(scene.extras) == 1:
+            raise ValueError(f"Scene {index + 1} needs two sides to choose between.")
+        if deck.screen == "quiz" and len(scene.extras) == 1:
+            raise ValueError(f"Scene {index + 1} needs at least two answers.")
+    if need["extras_min"] > 1 and not any(s.extras for s in deck.scenes):
+        raise ValueError(f"Add {need['extras'].lower()} to at least one scene.")
     return TemplateSpec(
         reel_type=deck.name,
         summary=deck.direction,
@@ -173,6 +199,22 @@ def keep_fixed(deck: CardDeck, plan: ReelPlan) -> ReelPlan:
 
 
 def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPlan:
+    return compose(writer, deck, ctx)[0]
+
+
+def _word_limit(scene: CardScene, screen: str) -> int:
+    """How many words fit this scene: what the look can show, and what its time allows."""
+
+    spare = scene.seconds - (1.2 if screen in ("texts", "notes", "terminal", "search") else 0.6)
+    return max(3, min(looks.screens()[screen]["words"], round(spare * looks.WORDS_A_SECOND) + 2))
+
+
+def compose(
+    writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext
+) -> tuple[ReelPlan, CardDeck]:
+    """Write one reel's words. Returns the plan and the deck filled with them, ready to draw."""
+
+    look = looks.screens()[deck.screen]
     prompt = json.dumps(
         {
             "themes": ctx.brief.get("themes", []),
@@ -180,8 +222,16 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
             "direction": deck.direction,
             # The sample is a visual aid. Including it verbatim can pull the writer
             # back to the example topic instead of the owner's one-line brief.
+            "screen": {"what": look["hint"], "voice": look["voice"], "heading": deck.title},
             "scenes": [
-                s.model_dump(exclude={"layout"} if s.fixed else {"layout", "text"})
+                s.model_dump(exclude={"layout"} if s.fixed else {"layout", "text", "extras"})
+                | ({} if s.fixed else {"max_words": _word_limit(s, deck.screen)})
+                | ({"side": s.side} if deck.screen == "texts" else {})
+                | (
+                    {"extras": {"what": look["extras"], "how_many": len(s.extras)}}
+                    if look["extras_max"] and not s.fixed
+                    else {}
+                )
                 for s in deck.scenes
             ],
             "earlier_plans_to_differ_from": [describe(p) for p in ctx.previous.values()],
@@ -198,7 +248,7 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
     limit = min(0.10 - writer.spend.spent_on(ctx.seed), writer.spend.reel_left_gbp(ctx.seed))
     if writer.estimate_gbp(input_tokens=inputs, output_tokens=1400, model=model) > limit:
         raise SpendBlocked("Writing this reel would exceed its budget.", reason="reel_cap")
-    quiz = any(s.kind == "question" for s in deck.scenes) and any(
+    quiz = not look["extras_max"] and any(s.kind == "question" for s in deck.scenes) and any(
         s.kind == "reveal" and not s.fixed for s in deck.scenes
     )
     copy = writer.structured(
@@ -207,7 +257,13 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
         model=model,
         system=(
             "Give a short subject label without spoiling a quiz. Show the topic in the first two seconds and the point by the end on mute. "
-            "Write one short reel on the topic. Give exactly one line per scene in order. "
+            "Write one short reel on the topic, in the voice given for its screen: the words must "
+            "read like the real thing, not like a caption about it. Give exactly one line per "
+            "scene in order, within that scene's max_words. The first line alone must make a "
+            "stranger want the second. Be specific: a real object, habit or moment beats a "
+            "general truth, and the last line earns the wait. "
+            "Star *one key word or short phrase* in up to half of the lines; no other markup. "
+            "When a scene asks for extras, give exactly how_many, each under 40 characters. "
             "Follow each kind and permanent label. Copy fixed text exactly. Write fresh lines "
             "directly about required_topic, at most 105 characters each. Aim for three words per "
             "second. Start with a concrete curiosity, pay it off with a surprising detail. "
@@ -217,7 +273,7 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
             "quotes, hashtags or emoji. Give a post caption and a separate short pinned question without labels."
         ),
         prompt=prompt,
-        output=QuizCopy if quiz else Copy,
+        output=QuizCopy if quiz else LookCopy if look["extras_max"] else Copy,
         max_tokens=1400,
         estimate_input_tokens=inputs,
         effort="low",
@@ -225,9 +281,17 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
     if len(copy.lines) != len(deck.scenes):
         raise ValueError("The writer missed a scene. Please try the reel again.")
     answer = copy.answer.strip() if isinstance(copy, QuizCopy) else ""
+    extras = copy.extras if isinstance(copy, LookCopy) else []
+    drawn = deck.model_copy(deep=True)
     beats = []
-    for scene, line in zip(deck.scenes, copy.lines, strict=True):
-        text = scene.text if scene.fixed else line.strip()
+    for i, (scene, line) in enumerate(zip(deck.scenes, copy.lines, strict=True)):
+        starred = scene.text if scene.fixed else line.strip()
+        text = looks.bare(starred)
+        if not scene.fixed and scene.extras:
+            given = [e.strip()[:44] for e in (extras[i] if i < len(extras) else []) if e.strip()]
+            if len(given) < len(scene.extras):
+                raise ValueError(f"The writer left out: {look['extras'].lower()}.")
+            drawn.scenes[i].extras = given[: len(scene.extras)]
         if answer and scene.kind == "reveal" and not scene.fixed:
             if answer.casefold() not in text.casefold():
                 combined = f"{answer.rstrip('.')}! {text}"
@@ -235,11 +299,17 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
             answer = ""
         if not 1 <= len(text) <= 105:
             raise ValueError("The writer returned an empty or oversized line.")
+        # Keep the starred version for drawing, unless the line was changed or has no room.
+        keep = looks.bare(starred) == text and len(starred) <= 105
+        drawn.scenes[i].text = starred if keep else text
+        drawn.scenes[i].seconds = round(
+            max(scene.seconds, looks.reading_seconds(drawn.scenes[i], deck.screen)), 1
+        )
         beats.append(
             PlannedBeat(
                 role=scene.kind,
                 text=text,
-                seconds=scene.seconds,
+                seconds=drawn.scenes[i].seconds,
                 shot=PlannedShot(
                     setting=scene.layout,
                     setting_tags=[],
@@ -265,19 +335,20 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
         hashtags=[],
         alt_text=" ".join(b.text for b in beats),
         music_mood="none",
-        posting_note="Silent reel.",
+        posting_note="Clicks and typing only, no music." if deck.sounds else "Silent reel.",
     )
 
     variable = {i for i, scene in enumerate(deck.scenes) if not scene.fixed}
     reason = duplicate(plan.model_dump(), ctx.previous, variable)
     if reason:
         raise ValueError(reason)
-    return plan
+    return plan, drawn
 
 
 def card_cut(deck: CardDeck, index: int, text: str) -> Cut:
-    """Compose at export resolution, fitting variable copy inside the safe area."""
+    """A plain still card, for when the browser renderer (reel-templates/src/text) can't run."""
     scene = deck.scenes[index]
+    text = looks.bare(text)
     image = Image.new("RGB", (WIDTH, HEIGHT), deck.paper)
     draw = ImageDraw.Draw(image)
     accent, ink = deck.accent, deck.ink
@@ -313,10 +384,9 @@ def card_cut(deck: CardDeck, index: int, text: str) -> Cut:
         anchor="mm" if centre else "lm",
     )
     filename = {
-        "Inter": "Inter.ttf",
         "Playfair": "PlayfairDisplay.ttf",
         "Playfair Italic": "PlayfairDisplay-Italic.ttf",
-    }[deck.font]
+    }.get(deck.font, "Inter.ttf")
     for size in range(148, 31, -4):
         font = load_font(filename, size)
         font.set_variation_by_name("Bold Italic" if "Italic" in deck.font else "Bold")

@@ -1,0 +1,20 @@
+[
+  {"id": "tomato", "paper": "#f8eed8", "ink": "#20283b", "accent": "#e95b35"},
+  {"id": "midnight", "paper": "#10162f", "ink": "#f6efdd", "accent": "#ff8a3d"},
+  {"id": "acid", "paper": "#d8ff3e", "ink": "#11140a", "accent": "#5a2bff"},
+  {"id": "cherry", "paper": "#c8102e", "ink": "#fff4e6", "accent": "#ffc2cf"},
+  {"id": "cobalt", "paper": "#1f3cff", "ink": "#ffffff", "accent": "#ffe14d"},
+  {"id": "forest", "paper": "#123524", "ink": "#f3ead2", "accent": "#f2a65a"},
+  {"id": "butter", "paper": "#ffdf6b", "ink": "#2a1a10", "accent": "#d8342b"},
+  {"id": "lilac", "paper": "#d9c8ff", "ink": "#22133f", "accent": "#ff5b2e"},
+  {"id": "bone", "paper": "#f4f1ea", "ink": "#141414", "accent": "#0f7b5f"},
+  {"id": "ink", "paper": "#0c0c0e", "ink": "#f7f7f5", "accent": "#e8ff52"},
+  {"id": "peach", "paper": "#ffb38a", "ink": "#2b1420", "accent": "#7a1fa2"},
+  {"id": "ocean", "paper": "#06343f", "ink": "#e9fbf7", "accent": "#ff7f6b"},
+  {"id": "mint", "paper": "#bff0d4", "ink": "#0f2b2a", "accent": "#ff3d7f"},
+  {"id": "plum", "paper": "#3a0f3d", "ink": "#ffe9f1", "accent": "#ffb000"},
+  {"id": "sky", "paper": "#a9d8ff", "ink": "#0b1f4b", "accent": "#ff4b3e"},
+  {"id": "clay", "paper": "#b8492a", "ink": "#fff1de", "accent": "#ffd166"},
+  {"id": "white", "paper": "#ffffff", "ink": "#111111", "accent": "#f5a400"},
+  {"id": "bubblegum", "paper": "#ff8fc4", "ink": "#2a0a2e", "accent": "#fff27a"}
+]
