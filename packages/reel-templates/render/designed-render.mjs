@@ -197,7 +197,8 @@ async function main() {
   }
   const result = { ok: true, out: job.out, ms: Date.now() - started, chip: opened.chip };
   if (job.result) writeFileSync(job.result, JSON.stringify(result));
-  process.stdout.write(`${JSON.stringify(result)}\n`);
+  // Done: helpers the renderer leaves idling kept this open for another 7 s on the laptop.
+  process.stdout.write(`${JSON.stringify(result)}\n`, () => process.exit(0));
 }
 
 main().catch((err) => {
