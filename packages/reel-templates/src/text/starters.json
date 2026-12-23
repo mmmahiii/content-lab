@@ -911,7 +911,7 @@
      "layout": "poster",
      "kind": "story",
      "label": "",
-     "text": "and finish it in the pan *with* the sauce",
+     "text": "and finish it in the pan with the *sauce*",
      "fixed": false,
      "seconds": 2.8
     },
@@ -1138,7 +1138,7 @@
      "layout": "spotlight",
      "kind": "quote",
      "label": "",
-     "text": "Good friends *also* want to leave",
+     "text": "Good friends also want to *leave*",
      "fixed": false,
      "seconds": 4.0
     }

@@ -367,9 +367,9 @@ export const Post: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accent }
   const soft = mix(paper, ink, 0.55);
   let y = 250;
   const posts = deck.scenes.map((m, i) => {
-    const f = i === 0 ? fit(m.text, ui(700), { w: 900, h: 620, max: 96, min: 58, lead: 1.22 }) : wrapAt(m.text, ui(500), 66, 800, 1.24);
+    const f = i === 0 ? fit(m.text, ui(700), { w: 900, h: 620, max: 112, min: 62, lead: 1.2 }) : wrapAt(m.text, ui(500), 76, 820, 1.22);
     const top = y;
-    const h = i === 0 ? f.height + 320 : f.height + 190;
+    const h = i === 0 ? f.height + 320 : f.height + 200;
     y += h;
     return { m, f, top, h };
   });
@@ -388,13 +388,13 @@ export const Post: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accent }
                 <Avatar name={who} size={big ? 124 : 104} color={accent} />
               </div>
               {i < index ? <div style={{ position: 'absolute', left: big ? 120 : 110, top: big ? 140 : 150, bottom: i ? -28 : big ? undefined : 0, height: big ? 0 : undefined, width: 5, background: mix(paper, ink, 0.18) }} /> : null}
-              <div style={{ position: 'absolute', left: big ? 214 : 196, top: big ? 14 : 28, fontSize: big ? 50 : 42, lineHeight: 1.25 }}>
+              <div style={{ position: 'absolute', left: big ? 214 : 196, top: big ? 14 : 28, fontSize: big ? 54 : 48, lineHeight: 1.25 }}>
                 <b>{who}</b>
-                <span style={{ color: soft, fontSize: big ? 42 : 38, ...(big ? { display: 'block' } : { marginLeft: 16 }) }}>{handle}</span>
+                <span style={{ color: soft, fontSize: big ? 46 : 42, ...(big ? { display: 'block' } : { marginLeft: 16 }) }}>{handle}</span>
               </div>
-              <div style={{ position: 'absolute', left: big ? 64 : 196, top: big ? 168 : 90 }}>
+              <div style={{ position: 'absolute', left: big ? 64 : 196, top: big ? 172 : 98 }}>
                 {f.lines.map((l, k) => (
-                  <div key={k} style={{ fontSize: f.size, lineHeight: big ? 1.22 : 1.24, fontWeight: big ? 700 : 500, whiteSpace: 'nowrap' }}>
+                  <div key={k} style={{ fontSize: f.size, lineHeight: big ? 1.2 : 1.22, fontWeight: big ? 700 : 500, whiteSpace: 'nowrap' }}>
                     {l.map((x, q) => (
                       <span key={q} style={{ color: x.em ? readable(accent, paper, 3) : undefined, fontWeight: x.em ? 800 : undefined }}>
                         {x.text}{' '}
