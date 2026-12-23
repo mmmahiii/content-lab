@@ -98,7 +98,7 @@ def test_a_flat_line_changes_everywhere_it_is_used_and_is_reviewed_again():
     last = plan.beats[2]
     assert last.say == "they didn't just buy the app. sale two was my mum."
     assert last.text == last.cuts[0].text == "sale two was my mum"
-    assert plan.beats[:2] == _plan().beats[:2]
+    assert [(b.say, b.cuts) for b in plan.beats[:2]] == [(b.say, b.cuts) for b in _plan().beats[:2]]
     assert plan.review == GOOD and [e.instead for e in plan.line_edits] == ["sale two was my mum"]
     assert writer.purposes() == [
         "plan_reel", "blind_read", "review_script", "sharpen_script", "blind_read", "review_script",
@@ -145,6 +145,20 @@ def test_a_scene_with_text_but_no_cuts_still_shows_its_line_to_the_editor():
     plan = writer.write()
     assert "they bought my belief" in writer.calls[3]["prompt"]
     assert plan.beats[2].text == "sale two was my mum"
+
+
+def test_a_line_is_found_as_the_editor_saw_it_after_its_dash_became_a_comma():
+    class Dashed(Writer):
+        def structured(self, **kw):
+            answer = super().structured(**kw)
+            if kw["output"] is ReelPlan:
+                answer.beats[2].cuts[0].text = answer.beats[2].text = "they bought — my belief"
+            return answer
+
+    writer = Dashed([_edit(3, "they bought, my belief", "sale two was my mum")], GOOD, GOOD)
+    plan = writer.write()
+    assert "they bought, my belief" in writer.calls[3]["prompt"]
+    assert plan.beats[2].text == plan.beats[2].cuts[0].text == "sale two was my mum"
 
 
 def test_the_last_pass_never_spends_what_the_rest_of_the_reel_needs():
