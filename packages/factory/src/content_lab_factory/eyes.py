@@ -296,8 +296,7 @@ class EyesStore:
             if key in allowed and value is not None:
                 reading[key] = str(value).strip()
         clean = ReelReading.model_validate({"is_reel": True, **reading}).model_dump()
-        if "lesson" in reading:
-            clean["lesson"] = reading["lesson"]
+        clean = {**reading, **clean}  # keep what other finders add: the lesson, the platform
         self._set(sighting_id, reading=clean, status="read", error=None)
         return self.require(sighting_id)
 

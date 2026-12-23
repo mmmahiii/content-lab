@@ -74,7 +74,7 @@ export function Recording({ onLearned }: { onLearned: () => void }) {
       <CardTitle>Learn from a screen recording</CardTitle>
       <p className="mb-3 text-sm">
         Scanning is free. The recording is deleted after scanning. Unconfirmed frames expire after
-        an hour. Only approved frames go to Eyes and are saved. Daily reading limit 3p.
+        an hour. Only approved frames go to Eyes and are saved. It shares the 3p a day for learning.
       </p>
       <div
         className="rounded-xl border border-dashed border-line p-4 text-sm"
@@ -105,8 +105,8 @@ export function Recording({ onLearned }: { onLearned: () => void }) {
           {progress?.stage === 'ready' && (
             <>
               <p className="mb-2">
-                Recording deleted. Found {progress.found} reels. Estimated reading cost{' '}
-                {progress.pence.toFixed(2)}p. Reading stops at your spend limits.
+                Recording deleted. Found {progress.found} reels. Reading them costs up to{' '}
+                {progress.pence.toFixed(1)}p and stops when today&apos;s 3p is used.
               </p>
               <Button variant="accent" onClick={() => void run()}>
                 Read these reels

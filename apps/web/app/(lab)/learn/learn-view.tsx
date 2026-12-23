@@ -70,7 +70,6 @@ export function LearnView() {
       {data.error && !d ? <Notice tone="danger">{data.error}</Notice> : null}
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-5">
-          <Recording onLearned={data.reload} />
           <DropBox
             npcs={d?.npcs ?? []}
             onLearned={(out) => {
@@ -78,6 +77,7 @@ export function LearnView() {
               data.reload();
             }}
           />
+          <Recording onLearned={data.reload} />
 
           {result ? (
             <Card>

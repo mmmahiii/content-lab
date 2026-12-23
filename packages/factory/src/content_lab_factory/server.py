@@ -66,6 +66,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         setup_studio()
     except Exception:
         logging.getLogger(__name__).exception("studio setup failed")
+    from content_lab_factory import scroll
+
+    scroll.clear_leftovers(factory().config.data_dir)
     worker = asyncio.create_task(_daily_checks())
     try:
         yield
