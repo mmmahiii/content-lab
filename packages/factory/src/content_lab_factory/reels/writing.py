@@ -361,7 +361,8 @@ Score each dimension 2 if it works, 1 for a minor weakness, 0 for a broken promi
   count and the speakers. Reject swapped speakers or a reply that answers the wrong person.
 - payoff: the reel leaves the viewer with its point (an answer, a punchline, a feeling,
   a result, an image) without relying on the story notes. Any form may end its own way.
-  Score 0 if the ending breaks the loop back into the opening. No required story or text.
+  An ending that leads back into the opening (a loop, so a rewatch flows) is GOOD: never
+  mark a payoff down for looping. No required story or text.
 - scroll_stop: picture frame one with the sound OFF (the first scene's picture, its hook
   line, `first_frame`). Is this the best moment first? Would a thumb stop? Score 0 for an opening that sets the scene,
   greets, titles, or shows someone just standing there.
@@ -509,14 +510,14 @@ class BlindRead(BaseModel):
     """A first-time viewer's read of the finished reel, from what is seen and heard only."""
 
     model_config = ConfigDict(extra="forbid")
-    what_happens: str = Field(max_length=300, description="what happens in the reel, plainly")
+    what_happens: str = Field(max_length=2000, description="what happens in the reel, plainly")
     point: str = Field(
-        max_length=200,
+        max_length=2000,
         description="what it is trying to do for you (make you laugh at..., show you...,"
         " make you feel...), or 'unclear' if you can't tell",
     )
-    why_watch: str = Field(max_length=200, description="why anyone would watch, send or rewatch it")
-    confused_by: str = Field(default="", max_length=200, description="anything you didn't get")
+    why_watch: str = Field(max_length=2000, description="why anyone would watch, send or rewatch it")
+    confused_by: str = Field(default="", max_length=2000, description="anything you didn't get")
 
 
 BLIND = """You just scrolled past a short reel and watched it once. You only know what was on

@@ -114,3 +114,29 @@ def test_animals_and_counters_keep_what_makes_them_different() -> None:
     seen = intent.drawn({"scenes": [scene]}, [""])[0]["on_screen"]
     assert seen[0]["species"] == "cat"
     assert (seen[1]["from"], seen[1]["to"]) == (100, 0)
+
+
+def test_long_stranger_answers_are_kept() -> None:
+    # On the laptop test, Claude's reads ran past 200-300 characters and were thrown away.
+    read = BlindRead(what_happens="x" * 900, point="y" * 600, why_watch="z" * 400)
+    assert len(read.point) == 600
+    assert intent.Match(lands=1, missing="m" * 800).lands == 1
+
+
+def test_loops_are_never_marked_down() -> None:
+    assert "never\n  mark a payoff down for looping" in writing.CRITIC
+
+
+def test_free_form_opening_words_are_kept() -> None:
+    from content_lab_factory.reels import canvas
+    from content_lab_factory.reels.planner import PlanContext, draft_plan, police
+
+    template = canvas.open_canvas(canvas.blank_animation())
+    plan = draft_plan(template, PlanContext())
+    plan.hook = "first sale! wait. who's... mum?"
+    plan.beats[0].text = "first sale!"
+    for cut in plan.beats[0].cuts:
+        cut.text = ""
+    plan.beats[0].cuts[0].text = "first sale!"
+    clean, _ = police(plan, template, PlanContext())
+    assert clean.beats[0].text == "first sale!"

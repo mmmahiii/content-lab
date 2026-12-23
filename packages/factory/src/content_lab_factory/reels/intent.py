@@ -101,7 +101,7 @@ class Match(BaseModel):
     lands: int = Field(ge=0, le=2, description="2 the stranger got it, 1 close, 0 missed it")
     missing: str = Field(
         default="",
-        max_length=300,
+        max_length=2000,
         description="what the drawing must show (or stop showing) for the stranger to get it",
     )
 

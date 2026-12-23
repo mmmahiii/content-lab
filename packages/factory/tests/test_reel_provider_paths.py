@@ -140,7 +140,10 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     beat = reel["recipe"]["beats"][0]
     assert beat["camera"] != "invalid"
     cut = beat["cuts"][0]
-    assert cut["text"] == reel["hook"] and cut["framed_by"] == "claude"
+    # Text templates print the hook on frame one; free-form (animation) reels keep the
+    # writer's own opening words when it wrote some.
+    opening = reel["hook"] if kind == "text" else reel["plan"]["beats"][0]["text"]
+    assert cut["text"] == opening and cut["framed_by"] == "claude"
     assert beat["visual_source"] == "moving_still" and "steam" in cut["life"]
     assert ("parallax" in cut["life"]) == (kind == "animation")
     sound = reel["recipe"]["sound"]

@@ -703,7 +703,9 @@ def police(
         beat["role"] = spec.role
         if spec.text == "none":
             beat["text"] = ""
-        if spec.text == "hook":
+        if spec.text == "hook" and not (template.freeform and beat["text"].strip()):
+            # Free-form reels may open on part of the hook and save the turn for scene 2
+            # ("first sale!" ... "customer: mum"); pasting the whole hook spoils it.
             beat["text"] = data["hook"]
         shot = beat["shot"]
         if shot["camera"] not in spec.shot.cameras:
