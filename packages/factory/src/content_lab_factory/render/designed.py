@@ -22,6 +22,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
+
 from content_lab_factory.render.captions import CaptionTrack
 from content_lab_factory.render.edit import LOW_PRIORITY, Cut, render_reel
 
@@ -103,35 +105,28 @@ def render_plates(
     return media
 
 
-def render_designed(
-    props: dict[str, Any],
-    folder: Path,
-    out: Path,
-    *,
-    audio: Path | None,
-    ffmpeg: str = "ffmpeg",
-    timeout: int = 1500,
+def _run_node(
+    props: dict[str, Any], folder: Path, timeout: int, job: dict[str, Any]
 ) -> dict[str, Any]:
     node = node_binary()
     if node is None or not RENDERER.exists():
         raise DesignedRenderError("Node.js or the designed renderer is not installed")
-    silent = folder / "designed-silent.mp4"
-    job = folder / "designed-job.json"
-    job.write_text(
+    path = folder / "designed-job.json"
+    path.write_text(
         json.dumps(
             {
                 "props": props,
                 "browser": browser_binary(),
                 "dir": str(folder),
-                "out": str(silent),
                 "cache": str(ROOT / "packages" / "reel-templates" / ".bundle-cache"),
             }
+            | job
         ),
         encoding="utf-8",
     )
     try:
         proc = subprocess.run(
-            [node, str(RENDERER), str(job)],
+            [node, str(RENDERER), str(path)],
             cwd=str(RENDERER.parent.parent),
             check=False,
             capture_output=True,
@@ -150,10 +145,49 @@ def render_designed(
             break
         except ValueError:
             continue
-    if proc.returncode != 0 or not result.get("ok") or not silent.exists():
+    if proc.returncode != 0 or not result.get("ok"):
         raise DesignedRenderError(
             str(result.get("error") or proc.stderr[-1500:] or "designed render failed")[:1500]
         )
+    return result
+
+
+def draw_frames(
+    props: dict[str, Any], folder: Path, frames: Sequence[int], out: Path, *, timeout: int = 300
+) -> list[Path]:
+    """Single frames of the reel at 360x640, exactly as the full render will draw them."""
+
+    out.mkdir(parents=True, exist_ok=True)
+    stills = [{"frame": f, "out": str(out / f"full-{i}.jpg")} for i, f in enumerate(frames)]
+    _run_node(props, folder, timeout, {"stills": stills})
+    paths = []
+    for i, still in enumerate(stills):
+        path = out / f"{i + 1}.jpg"
+        try:
+            with Image.open(still["out"]) as image:
+                image.convert("RGB").resize((360, 640), Image.Resampling.BICUBIC).save(
+                    path, quality=92
+                )
+        except OSError as exc:
+            raise DesignedRenderError(f"frame {frames[i]} was not drawn: {exc}") from None
+        Path(str(still["out"])).unlink(missing_ok=True)
+        paths.append(path)
+    return paths
+
+
+def render_designed(
+    props: dict[str, Any],
+    folder: Path,
+    out: Path,
+    *,
+    audio: Path | None,
+    ffmpeg: str = "ffmpeg",
+    timeout: int = 1500,
+) -> dict[str, Any]:
+    silent = folder / "designed-silent.mp4"
+    result = _run_node(props, folder, timeout, {"out": str(silent)})
+    if not silent.exists():
+        raise DesignedRenderError("designed render failed")
     total = props["durationInFrames"] / props["fps"]
     cmd = [ffmpeg, "-y", "-v", "error", "-i", str(silent)]
     if audio is not None:

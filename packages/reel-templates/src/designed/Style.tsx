@@ -3,7 +3,10 @@
  * turns them into line weights, filters, light and body shapes that every drawn thing shares.
  * Words are never filtered, so they stay sharp in every style.
  */
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useId, useLayoutEffect, useRef } from 'react';
+import { AbsoluteFill } from 'remotion';
+import { drawnBounds, FULL } from './bounds';
+import { grainImage, HATCH, mediumGrain, WASH, type Grain } from './grain';
 import type { VisualStyle } from './schema';
 
 const PLAIN: VisualStyle = {};
@@ -33,11 +36,10 @@ export function artTime(t: number, s: VisualStyle): number {
 const WOBBLE: Record<string, number> = { sketch: 9, brush: 7 };
 const FILL_WOBBLE: Record<string, number> = { watercolour: 12, chalk: 7, paper: 4 };
 
-/** The scene's own filter and CSS rules, under ids that belong to this scene only. */
-export const StyleDefs: React.FC<{ id: string; style: VisualStyle; t: number }> = ({ id, style, t }) => {
-  const amount = Math.max(WOBBLE[style.line ?? ''] ?? 0, FILL_WOBBLE[style.fill ?? ''] ?? 0);
-  // Sketchy lines are redrawn a few times a second, so they breathe.
-  const seed = style.line === 'sketch' ? 1 + (Math.floor(t * 6) % 3) : 1;
+const wobble = (s: VisualStyle) => Math.max(WOBBLE[s.line ?? ''] ?? 0, FILL_WOBBLE[s.fill ?? ''] ?? 0);
+
+/** The scene's own CSS rules, under a class that belongs to this scene only. */
+export const StyleDefs: React.FC<{ id: string; style: VisualStyle }> = ({ id, style }) => {
   const edge = PLACE_LINE[style.line ?? ''];
   const whole = ':not([width="1080"]):not([width="1480"])';
   const css = [
@@ -45,15 +47,68 @@ export const StyleDefs: React.FC<{ id: string; style: VisualStyle; t: number }> 
     style.corners === 'sharp' ? `.${id} rect${whole} { rx: 0; ry: 0; }` : '',
     style.corners === 'round' ? `.${id} rect${whole} { rx: 16px; ry: 16px; }` : '',
   ].join('\n');
+  return <style>{css}</style>;
+};
+
+/** Hand-drawn edges shift the picture's border too: draw places a little past the frame. */
+const bleed = (style: VisualStyle) => (wobble(style) ? 'scale(1.025)' : undefined);
+
+/** The shadow or halo a cut-out piece throws: across, down, blur, colour, strength. */
+function shadows(style: VisualStyle): [number, number, number, string, number][] {
+  const out: [number, number, number, string, number][] = [];
+  if (style.fill === 'paper') out.push([8, 12, 5, 'rgb(30,15,10)', 0.35]);
+  if (style.fill === 'riso') out.push([9, 5, 0, style.palette?.[4] ?? '#ff5a5a', 0x88 / 255]);
+  if (style.light === 'glow') out.push([0, 0, 26, 'rgb(255,240,200)', 0.55]);
+  return out;
+}
+
+const colouring = (style: VisualStyle) =>
+  style.light === 'noir' ? 'saturate(0.82)' : style.light === 'golden' ? 'sepia(0.14) saturate(1.15)' : '';
+
+/**
+ * One drawn thing in the reel's style: hand-made edges, pooled pigment, a paper shadow.
+ *
+ * - `place`: the scenery behind everything, which fills the frame.
+ * - `front`: the bits of scenery that stand in front of the cast.
+ * - `piece`: a figure or an object.
+ *
+ * A filter is worked out for its whole area on every frame, empty or not, so one that covers
+ * only what is drawn costs a fraction of one that covers the frame, and looks the same.
+ */
+export const Drawn: React.FC<{ style: VisualStyle; t: number; part: 'place' | 'front' | 'piece'; className?: string; children: React.ReactNode }> = ({
+  style,
+  t,
+  part,
+  className,
+  children,
+}) => {
+  const id = useId();
+  const drawing = useRef<HTMLDivElement>(null);
+  const filter = useRef<SVGFilterElement>(null);
+  const amount = wobble(style);
+  const cast = part === 'piece' ? shadows(style) : [];
+  const live = amount > 0 || cast.length > 0;
+  useLayoutEffect(() => {
+    if (!live || part === 'place' || !drawing.current || !filter.current) return;
+    const box = drawnBounds(drawing.current);
+    for (const [k, v] of Object.entries(box)) filter.current.setAttribute(k, String(v));
+  });
+  // Sketchy lines are redrawn a few times a second, so they breathe.
+  const seed = style.line === 'sketch' ? 1 + (Math.floor(t * 6) % 3) : 1;
+  const washed = style.fill === 'watercolour';
+  const css = [live ? `url("#${id}")` : '', colouring(style)].filter(Boolean).join(' ') || undefined;
   return (
-    <>
-      <style>{css}</style>
-      {amount ? (
+    <AbsoluteFill className={className} style={{ transform: part === 'piece' ? undefined : bleed(style) }}>
+      {live ? (
         <svg width={0} height={0} style={{ position: 'absolute' }}>
-          <filter id={`${id}-hand`} x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
-            <feTurbulence type="fractalNoise" baseFrequency={style.fill === 'watercolour' ? 0.007 : 0.022} numOctaves={1} seed={seed} result="n" />
-            <feDisplacementMap in="SourceGraphic" in2="n" scale={amount} xChannelSelector="R" yChannelSelector="G" result="d" />
-            {style.fill === 'watercolour' ? (
+          <filter ref={filter} id={id} filterUnits="userSpaceOnUse" {...FULL} colorInterpolationFilters="sRGB">
+            {amount ? (
+              <>
+                <feTurbulence type="fractalNoise" baseFrequency={washed ? 0.007 : 0.022} numOctaves={1} seed={seed} result="n" />
+                <feDisplacementMap in="SourceGraphic" in2="n" scale={amount} xChannelSelector="R" yChannelSelector="G" result="d" />
+              </>
+            ) : null}
+            {washed && part !== 'place' ? (
               <>
                 {/* Pigment pools: the same noise lightens and darkens the wash unevenly. */}
                 <feColorMatrix in="n" type="matrix" values="0.7 0 0 0 0.17  0.7 0 0 0 0.17  0.7 0 0 0 0.17  0 0 0 0 1" result="wash" />
@@ -61,31 +116,35 @@ export const StyleDefs: React.FC<{ id: string; style: VisualStyle; t: number }> 
                 <feComposite in="b" in2="d" operator="in" />
               </>
             ) : null}
+            {cast.map(([dx, dy, blur, color, strength], i) => (
+              <feDropShadow key={i} dx={dx} dy={dy} stdDeviation={blur} floodColor={color} floodOpacity={strength} />
+            ))}
           </filter>
         </svg>
       ) : null}
-    </>
+      <AbsoluteFill ref={drawing} style={{ filter: css }}>
+        {children}
+      </AbsoluteFill>
+      {/* A place fills the frame, so its pigment can be a picture laid over it. */}
+      {washed && part === 'place' ? (
+        <div style={{ position: 'absolute', left: WASH.x, top: WASH.y, width: WASH.spanX, height: WASH.spanY, backgroundImage: grainImage(WASH), backgroundSize: '100% 100%', mixBlendMode: 'soft-light' }} />
+      ) : null}
+    </AbsoluteFill>
   );
 };
 
-/** Hand-drawn edges shift the picture's border too: draw places a little past the frame. */
-export const bleed = (style: VisualStyle) =>
-  WOBBLE[style.line ?? ''] || FILL_WOBBLE[style.fill ?? ''] ? 'scale(1.025)' : undefined;
-
-/** CSS filter for one drawn piece. `piece` is a figure or object standing in front of the place. */
-export function artFilter(id: string, style: VisualStyle, piece: boolean): string | undefined {
-  const out: string[] = [];
-  if (WOBBLE[style.line ?? ''] || FILL_WOBBLE[style.fill ?? '']) out.push(`url(#${id}-hand)`);
-  if (piece && style.fill === 'paper') out.push('drop-shadow(8px 12px 5px rgba(30,15,10,0.35))');
-  if (piece && style.fill === 'riso') out.push(`drop-shadow(9px 5px 0 ${style.palette?.[4] ?? '#ff5a5a'}88)`);
-  if (piece && style.light === 'glow') out.push('drop-shadow(0 0 26px rgba(255,240,200,0.55))');
-  if (style.light === 'noir') out.push('saturate(0.82)');
-  if (style.light === 'golden') out.push('sepia(0.14) saturate(1.15)');
-  return out.length ? out.join(' ') : undefined;
-}
-
-const noise = (freq: string, seed: number) =>
-  `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='360' height='360'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='${freq}' numOctaves='3' seed='${seed}' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>")`;
+/** The grain each medium leaves: paper fibre, chalk dust, riso ink. */
+const FILL_GRAIN: Record<string, Grain> = {
+  watercolour: mediumGrain('0.6', 4),
+  paper: mediumGrain('0.035 0.4', 4),
+  chalk: mediumGrain('0.75', 7),
+  riso: mediumGrain('0.9', 2),
+};
+/** Everything a style needs drawn before a reel's first frame. */
+export const grainOf = (style: VisualStyle): Grain[] => {
+  const grain = FILL_GRAIN[style.fill ?? ''];
+  return [...(grain ? [grain] : []), ...(style.fill === 'hatch' ? [HATCH] : []), ...(style.fill === 'watercolour' ? [WASH] : [])];
+};
 
 /** The marks a medium leaves over the drawing (hatching, dots, paper fibre) and its light. */
 export const Medium: React.FC<{ style: VisualStyle }> = ({ style }) => {
@@ -94,10 +153,7 @@ export const Medium: React.FC<{ style: VisualStyle }> = ({ style }) => {
   const low = 'linear-gradient(180deg, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.45) 45%, #000 100%)';
   switch (style.fill) {
     case 'hatch':
-      over.push({ backgroundImage: 'repeating-linear-gradient(-52deg, rgba(0,0,0,0.6) 0 2.5px, transparent 2.5px 13px)', opacity: 0.42, maskImage: low });
-      over.push({ backgroundImage: 'repeating-linear-gradient(38deg, rgba(0,0,0,0.6) 0 2px, transparent 2px 17px)', opacity: 0.4, maskImage: 'linear-gradient(180deg, transparent 55%, #000 100%)' });
-      // Scratched highlights, so the shading also shows on a dark night.
-      over.push({ backgroundImage: 'repeating-linear-gradient(-52deg, rgba(255,255,255,0.7) 0 2px, transparent 2px 21px)', opacity: 0.16, maskImage: 'linear-gradient(115deg, #000 0%, transparent 70%)' });
+      over.push({ backgroundImage: grainImage(HATCH) });
       break;
     case 'halftone':
       over.push({ backgroundImage: 'radial-gradient(rgba(0,0,0,0.55) 30%, transparent 34%)', backgroundSize: '18px 18px', opacity: 0.5, maskImage: low });
@@ -107,13 +163,13 @@ export const Medium: React.FC<{ style: VisualStyle }> = ({ style }) => {
       break;
     case 'watercolour':
     case 'paper':
-      over.push({ backgroundImage: noise(style.fill === 'paper' ? '0.035 0.4' : '0.6', 4), mixBlendMode: 'soft-light', opacity: 0.42 });
+      over.push({ backgroundImage: grainImage(FILL_GRAIN[style.fill]!), mixBlendMode: 'soft-light', opacity: 0.42 });
       break;
     case 'chalk':
-      over.push({ backgroundImage: noise('0.75', 7), mixBlendMode: 'overlay', opacity: 0.6 });
+      over.push({ backgroundImage: grainImage(FILL_GRAIN.chalk!), mixBlendMode: 'overlay', opacity: 0.6 });
       break;
     case 'riso':
-      over.push({ backgroundImage: noise('0.9', 2), mixBlendMode: 'soft-light', opacity: 0.6 });
+      over.push({ backgroundImage: grainImage(FILL_GRAIN.riso!), mixBlendMode: 'soft-light', opacity: 0.6 });
       break;
   }
   switch (style.light) {

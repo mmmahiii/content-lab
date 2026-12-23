@@ -7,7 +7,7 @@ import React, { useMemo } from 'react';
 import { AbsoluteFill } from 'remotion';
 import { combine, enter, exit, lifecycle, toStyle } from '../motion';
 import type { Background, Layer, ObjectLayer, Scene, VisualStyle } from '../schema';
-import { artFilter, Medium, useVisualStyle } from '../Style';
+import { Drawn, Medium, useVisualStyle } from '../Style';
 import { ActorView } from './Actor';
 import { momentOf } from './acting';
 import { Beast } from './Beast';
@@ -286,17 +286,17 @@ export const StageView: React.FC<{
   return (
     <LightContext.Provider value={light}>
       <AbsoluteFill style={{ overflow: 'hidden', transform: cam.roll ? `rotate(${cam.roll.toFixed(2)}deg) scale(1.09)` : undefined }}>
-        <AbsoluteFill style={{ filter: artFilter(styleId, style, false) }}>
+        <Drawn style={style} t={t} part="place">
           {place ? <Planes planes={place.planes} cam={cam} again={stage.roams ? () => mirror().planes : undefined} /> : <AbsoluteFill className={styleId} style={{ transformOrigin: '0 0', transform: `translate(${far.x.toFixed(2)}px, ${far.y.toFixed(2)}px) scale(${far.z.toFixed(4)})` }}>{backdrop}</AbsoluteFill>}
-        </AbsoluteFill>
+        </Drawn>
         {/* The closer the shot, the more the place falls back behind the people. */}
         {place && cam.z > 1.25 ? <AbsoluteFill style={{ background: light.ambient && light.amount ? mix('#1c1a3a', light.ambient, 0.3) : '#fff8ec', opacity: clamp((cam.z - 1.25) * 0.09, 0, 0.17) }} /> : null}
-        <AbsoluteFill style={{ filter: artFilter(styleId, style, true) }}>
+        <Drawn style={style} t={t} part="piece">
           <div style={world}>{behind.map((i) => i.node)}</div>
           {desk ? <Planes planes={[desk]} cam={cam} /> : null}
           {onDesk.length ? <div style={world}>{onDesk.map((i) => i.node)}</div> : null}
           {place?.near.length ? <Planes planes={place.near} cam={cam} again={stage.roams ? () => mirror().near : undefined} /> : null}
-        </AbsoluteFill>
+        </Drawn>
         {night ? <AbsoluteFill style={{ background: 'radial-gradient(ellipse 80% 60% at 50% 52%, rgba(12,8,44,0) 30%, rgba(12,8,44,0.42) 100%)' }} /> : null}
         {gloom > 0.01 ? <AbsoluteFill style={{ background: `radial-gradient(ellipse 90% 70% at 60% 45%, rgba(14,14,58,${(0.34 * gloom).toFixed(3)}) 0%, rgba(8,8,40,${(0.74 * gloom).toFixed(3)}) 100%)` }} /> : null}
         <Medium style={style} />

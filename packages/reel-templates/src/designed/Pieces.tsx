@@ -1,7 +1,9 @@
 /** Everything that isn't plain text: media frames, backgrounds, shapes, chats, notes, lists, counters, SVG. */
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { Img, OffthreadVideo } from 'remotion';
 import { clampWeight, cssFamily } from './fonts';
+import { poseAnimations, type Posed } from './freeze';
+import { CRT_EDGES, FILM_GRAIN, grainImage } from './grain';
 import { clamp01, combine, easeOut, enter, exit, idle, lifecycle, toStyle } from './motion';
 import type {
   Background,
@@ -508,6 +510,11 @@ export const ShapeView: React.FC<{ layer: ShapeLayer; t: number; sceneSeconds: n
 /* ------------------------------------------------------------------------------- svg */
 
 export const SvgView: React.FC<{ layer: SvgLayer; t: number; sceneSeconds: number; index: number; frame: number }> = ({ layer, t, sceneSeconds, index, frame }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const posed = useRef<Posed>(new Map());
+  useLayoutEffect(() => {
+    if (box.current) poseAnimations(box.current, posed.current);
+  });
   const life = lifecycle(t, sceneSeconds, layer);
   if (!life.visible) return null;
   const look = combine(enter(layer.effect ?? 'fade', life.p, 0, index), idle(layer.idle, life.since, index), exit(layer.exit, life.exitP));
@@ -519,6 +526,7 @@ export const SvgView: React.FC<{ layer: SvgLayer; t: number; sceneSeconds: numbe
   const markup = layer.markup.replace(/<svg([^>]*)>/i, (m) => `${m}${clock}`);
   return (
     <div
+      ref={box}
       style={{ position: 'absolute', left: layer.x, top: layer.y, width: layer.w, height: layer.h, ['--t' as string]: Math.max(0, life.since).toFixed(3), ...toStyle(look) }}
       data-frame={frame}
       className="cl-svg"
@@ -772,7 +780,7 @@ export const Texture: React.FC<{ kind?: string; frame: number }> = ({ kind, fram
             inset: -40,
             opacity: kind === 'grain' ? 0.18 : 0.12,
             mixBlendMode: 'overlay',
-            backgroundImage: `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' seed='${n + 1}'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")`,
+            backgroundImage: grainImage(FILM_GRAIN[n]!),
             transform: `translate(${(n * 13) % 40}px, ${(n * 29) % 40}px)`,
           }}
         />
@@ -784,7 +792,7 @@ export const Texture: React.FC<{ kind?: string; frame: number }> = ({ kind, fram
       return (
         <>
           <div style={{ position: 'absolute', inset: 0, backgroundImage: 'repeating-linear-gradient(0deg, rgba(0,0,0,0.28) 0 2px, transparent 2px 4px)' }} />
-          {kind === 'crt' && <div style={{ position: 'absolute', inset: 0, boxShadow: 'inset 0 0 220px rgba(0,0,0,0.75)', borderRadius: 40 }} />}
+          {kind === 'crt' && <div style={{ position: 'absolute', inset: 0, backgroundImage: grainImage(CRT_EDGES), backgroundSize: '100% 100%', borderRadius: 40 }} />}
         </>
       );
     case 'paper':

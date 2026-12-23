@@ -5,12 +5,15 @@ because the screen showed one sentence while the narrator said another. Every na
 scene now carries a captions layer with the spoken words, a few at a time, the word being
 said lit up (Captions.tsx draws it). Timing comes from the voice take itself: its length is
 known after the dead air is trimmed, and each word gets a share of it by how long it takes
-to say (syllables, plus a beat after punctuation).
+to say (syllables, plus a beat after punctuation). The pauses heard in the take pin the
+sentences down: a narrator can hold a full stop for a tenth of a second or for a whole one,
+and guessing it put the words up to two thirds of a second ahead of the voice.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 # Where the narration starts inside its scene (line.py _voice_track starts it 0.15 s in).
@@ -28,40 +31,108 @@ STAGED_Y = 1252
 _WORDY = {"text", "wordwall", "chat", "note", "list", "card", "chart", "counter"}
 
 
-def _syllables(word: str) -> int:
-    w = re.sub(r"[^a-z]", "", word.lower())
+def _length(word: str) -> float:
+    """How long a word takes to say, in ordinary syllables."""
+
+    said = word.lower()
+    digits = len(re.findall(r"\d", said))
+    w = re.sub(r"[^a-z]", "", said)
+    if digits:
+        # "47" is four syllables, "2am" three, "2.92" five.
+        return digits * 1.4 + (2 if w in ("am", "pm") else 1 if w else 0)
     if not w:
-        # Numbers and symbols: about one beat per two characters ("2.92" ~ "two point nine two").
-        return max(1, len(re.sub(r"\W", "", word)) // 2 + 1)
-    groups = re.findall(r"[aeiouy]+", w)
-    n = len(groups) - (1 if w.endswith("e") and len(groups) > 1 and not w.endswith("le") else 0)
-    return max(1, n)
+        return 1
+    groups = len(re.findall(r"[aeiouy]+", w))
+    # Silent endings: "made", "makes", "looked" (but not "wanted", "boxes" or "little").
+    silent = re.search(r"([^aeiouyl]|[aeiouy]l)e$|[^aeiouydt]ed$|[^aeiouysxzhcg]es$", w)
+    return max(1, groups - (1 if silent else 0))
 
 
-def word_times(text: str, start: float, seconds: float) -> list[tuple[str, float]]:
-    """Each spoken word with the moment it starts, spread over the take by how long it takes."""
+def _pause(word: str) -> float:
+    """How long a voice usually rests after this word, in syllables."""
+
+    if re.search(r"[.!?…]$", word):
+        return 1.2
+    return 0.6 if re.search(r"[,;:—–-]$", word) else 0.0
+
+
+def _heard(ends: list[tuple[int, float]], pauses: list[tuple[float, float]]) -> dict[int, int]:
+    """Which pause belongs to which punctuated word: long ones, near where the word is
+    expected to end, in order. A word whose pause can't be heard is left out.
+
+    ``ends`` are (word, expected end) and ``pauses`` (where it falls, length), both in
+    seconds of talking.
+    """
+
+    best: list[tuple[float, dict[int, int]]] = [(0.0, {})] * (len(pauses) + 1)
+    for word, expected in ends:
+        row = [best[0]]
+        for i, (at, length) in enumerate(pauses):
+            score = best[i][0] + length - 0.7 * abs(at - expected) + 0.1
+            taken = (score, {**best[i][1], word: i})
+            row.append(max(taken, best[i + 1], row[i], key=lambda option: option[0]))
+        best = row
+    return best[-1][1]
+
+
+def word_times(
+    text: str, start: float, seconds: float, pauses: Sequence[tuple[float, float]] = ()
+) -> list[tuple[str, float]]:
+    """Each spoken word with the moment it starts, spread over the take by how long it takes.
+
+    ``pauses`` are the silences heard in the take, in seconds from its start. With them the
+    words share only the talking, and the sentences start where the voice picks up again.
+    """
 
     words = text.split()
     if not words or seconds <= 0:
         return []
-    weights = []
-    for w in words:
-        pause = 1.2 if re.search(r"[.!?]$", w) else 0.6 if re.search(r"[,;:—–-]$", w) else 0.0
-        weights.append((_syllables(w), pause))
-    total = sum(s + p for s, p in weights)
-    per = seconds / total
-    out = []
-    t = start
-    for w, (syl, pause) in zip(words, weights, strict=True):
-        out.append((w, round(t, 3)))
-        t += (syl + pause) * per
-    return out
+    rests = [_pause(w) for w in words]
+    # A voice stretches the last word before it rests.
+    syllables = [_length(w) * (1.3 if rest else 1) for w, rest in zip(words, rests, strict=True)]
+    talking = seconds - sum(end - begin for begin, end in pauses)
+    if not pauses or talking < 0.3:
+        per = seconds / (sum(syllables) + sum(rests))
+        out, t = [], start
+        for word, syl, rest in zip(words, syllables, rests, strict=True):
+            out.append((word, round(t, 3)))
+            t += (syl + rest) * per
+        return out
+
+    # Where each pause falls, counted in seconds of talking.
+    gaps, silent = [], 0.0
+    for begin, end in pauses:
+        gaps.append((begin - silent, end - begin))
+        silent += end - begin
+    per = talking / sum(syllables)
+    ends = [(i, sum(syllables[: i + 1]) * per) for i, rest in enumerate(rests[:-1]) if rest]
+    # Silence before the first word or after the last isn't a full stop.
+    inner = {i: gap for i, gap in enumerate(gaps) if 0.05 < gap[0] < talking - 0.05}
+    keys = list(inner)
+    heard = {word: keys[i] for word, i in _heard(ends, list(inner.values())).items()}
+
+    times: list[float] = []
+    first, begin = 0, 0.0
+    for last in [*sorted(heard), len(words) - 1]:
+        stop = gaps[heard[last]][0] if last in heard else talking
+        per = max(0.0, stop - begin) / sum(syllables[first : last + 1])
+        for syl in syllables[first : last + 1]:
+            times.append(begin)
+            begin += syl * per
+        first, begin = last + 1, stop
+    # Back to seconds of the take: a word starts after every pause before it.
+    return [
+        (word, round(start + t + sum(length for at, length in gaps if at <= t + 1e-6), 3))
+        for word, t in zip(words, times, strict=True)
+    ]
 
 
-def chunks(text: str, start: float, seconds: float) -> list[dict[str, Any]]:
+def chunks(
+    text: str, start: float, seconds: float, pauses: Sequence[tuple[float, float]] = ()
+) -> list[dict[str, Any]]:
     """The take's words in caption chunks of 1-3 words, each up until the next one starts."""
 
-    timed = word_times(text, start, seconds)
+    timed = word_times(text, start, seconds, pauses)
     groups: list[list[tuple[str, float]]] = []
     cur: list[tuple[str, float]] = []
     for w, at in timed:
@@ -178,8 +249,9 @@ def layer_for(
     camera: str = "",
     near: float | None = None,
     staged: bool = False,
+    pauses: Sequence[tuple[float, float]] = (),
 ) -> dict[str, Any] | None:
-    found = chunks(text, VOICE_START, seconds)
+    found = chunks(text, VOICE_START, seconds, pauses)
     if not found:
         return None
     # Two rows of big type, or one row of smaller type where only that misses the cast.

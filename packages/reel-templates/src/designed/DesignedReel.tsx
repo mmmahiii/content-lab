@@ -9,6 +9,7 @@ import { inPlace, isStaged, StageView } from './toon/Stage';
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, Sequence, useCurrentFrame, type CalculateMetadataFunction } from 'remotion';
 import { loadFonts } from './fonts';
+import { CRT_EDGES, drawGrain, FILM_GRAIN, fogBank } from './grain';
 import { backOut, clamp01, easeInOut, easeOut, lifecycle, rng } from './motion';
 import {
   BackgroundView,
@@ -24,7 +25,7 @@ import {
   Texture,
 } from './Pieces';
 import type { CaptionsLayer, DesignedReelProps, Layer, Scene, Transition } from './schema';
-import { artFilter, artTime, bleed, Medium, StyleContext, StyleDefs } from './Style';
+import { artTime, Drawn, grainOf, Medium, StyleContext, StyleDefs } from './Style';
 import { TextLayerView } from './Text';
 import { AtmosphereView } from './Worlds';
 
@@ -43,10 +44,12 @@ function fontsOf(props: DesignedReelProps): string[] {
   return [...ids, 'kalam', 'caveat', 'vt323', 'special-elite', 'space-mono', 'space-mono-bold', 'permanent-marker', 'dm-sans', 'manrope', 'space-grotesk', 'archivo-black', 'playfair-italic', 'playfair', 'inter'];
 }
 
-function useFonts(props: DesignedReelProps) {
-  const [handle] = useState(() => delayRender('Loading reel fonts'));
+function useAssets(props: DesignedReelProps) {
+  const [handle] = useState(() => delayRender('Loading reel fonts and paper grain'));
   useEffect(() => {
-    loadFonts(props.assetBase, fontsOf(props)).then(() => continueRender(handle));
+    const fog = props.scenes.flatMap((s) => (s.atmosphere ?? []).filter((a) => a.kind === 'fog').map((a) => fogBank(a.color)));
+    const grain = [...(['grain', 'dust'].includes(props.direction.texture ?? '') ? FILM_GRAIN : []), ...(props.direction.texture === 'crt' ? [CRT_EDGES] : []), ...grainOf(props.direction.style ?? {}), ...fog];
+    Promise.all([loadFonts(props.assetBase, fontsOf(props)), drawGrain(grain)]).then(() => continueRender(handle));
   }, [handle, props]);
 }
 
@@ -335,7 +338,7 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
   return (
     <StyleContext.Provider value={style}>
       <AbsoluteFill style={{ overflow: 'hidden', ...trans }}>
-        <StyleDefs id={styleId} style={style} t={t} />
+        <StyleDefs id={styleId} style={style} />
         <StageView
           scene={scene}
           index={index}
@@ -380,12 +383,12 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
   return (
     <StyleContext.Provider value={style}>
     <AbsoluteFill style={{ overflow: 'hidden', ...trans }}>
-      <StyleDefs id={styleId} style={style} t={t} />
+      <StyleDefs id={styleId} style={style} />
       <AbsoluteFill style={{ transform: cut?.transform, transformOrigin: cut?.origin }}>
       <AbsoluteFill style={{ transform: cam, transformOrigin: shot?.origin }}>
-        <AbsoluteFill className={styleId} style={{ filter: artFilter(styleId, style, false), transform: bleed(style) }}>
+        <Drawn className={styleId} style={style} t={t} part="place">
           <BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={drawnAt} seconds={seconds} seed={seed} palette={props.direction.palette} />
-        </AbsoluteFill>
+        </Drawn>
         {lastArt < 0 ? <Medium style={style} /> : null}
         {(scene.atmosphere ?? []).map((a, i) => (
           <AtmosphereView key={`a${i}`} kind={a.kind} t={t} seed={`${seed}${i}`} intensity={a.intensity ?? 0.6} color={a.color} sceneSeconds={seconds} />
@@ -395,16 +398,16 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
           (shot && !FIGURES.has(layer.kind)) || layer.kind === 'captions' ? null : (
             <React.Fragment key={i}>
               {ART.has(layer.kind) ? (
-                <AbsoluteFill style={{ filter: layer.kind === 'sticker' ? undefined : artFilter(styleId, style, true) }}>
+                <Drawn style={layer.kind === 'sticker' ? {} : style} t={t} part="piece">
                   <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
-                </AbsoluteFill>
+                </Drawn>
               ) : (
                 <LayerView layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
               )}
               {i === lastFigure ? (
-                <AbsoluteFill className={styleId} style={{ filter: artFilter(styleId, style, false), transform: bleed(style) }}>
+                <Drawn className={styleId} style={style} t={t} part="front">
                   <FrontView bg={scene.background} palette={props.direction.palette} />
-                </AbsoluteFill>
+                </Drawn>
               ) : null}
               {i === lastArt ? <Medium style={style} /> : null}
             </React.Fragment>
@@ -462,7 +465,7 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
 };
 
 export const DesignedReel: React.FC<DesignedReelProps> = (props) => {
-  useFonts(props);
+  useAssets(props);
   const frame = useCurrentFrame();
   const { subjectLabel, subjectSticker } = props.direction;
   const starts = sceneStarts(props.scenes, props.fps);

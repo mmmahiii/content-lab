@@ -6,6 +6,7 @@
  *
  * job.json: { "props": DesignedReelProps (assetBase is filled here), "dir": folder with the
  * reel's media, "out": output .mp4, "concurrency"?: n, "browser"?: path, "cache"?: folder,
+ * "stills"?: [{ "frame": n, "out": .jpg }] to draw only those frames, not the movie,
  * "composition"?: 'DesignedReel' (default) or 'TextReel', "sounds"?: folder served at /sounds,
  * "audio"?: keep the composition's own sounds }
  *
@@ -16,9 +17,9 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openBrowser, tabs } from './machine.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkg = path.resolve(here, '..');
@@ -91,16 +92,6 @@ function sourceHash() {
   return h.digest('hex').slice(0, 16);
 }
 
-// Browser tabs drawing frames at once. Every tab draws the same frames it would alone, so
-// more tabs only change the speed. Measured on 4 cores: 2 tabs 48 s, 3 tabs 42 s, 4 tabs 40 s
-// for the same 19-second reel. Keep a core spare for the other reel's footage and checks.
-function tabs() {
-  const wanted = Number(process.env.CONTENT_LAB_BROWSER_TABS);
-  if (Number.isInteger(wanted) && wanted > 0) return wanted;
-  const cores = availableParallelism();
-  return cores <= 2 ? 1 : Math.min(8, Math.max(2, Math.round(cores * 0.75)));
-}
-
 async function main() {
   const prepareOnly = process.argv[2] === '--prepare';
   const job = prepareOnly ? {} : JSON.parse(readFileSync(process.argv[2], 'utf8'));
@@ -141,31 +132,43 @@ async function main() {
   const renderer = await import('@remotion/renderer');
   const browser = job.browser || process.env.REMOTION_BROWSER_EXECUTABLE || null;
   if (!browser) await renderer.ensureBrowser();
-  const puppeteerInstance = await renderer.openBrowser('chrome', { browserExecutable: browser });
   const server = await serve(job.dir, job.sounds);
-  const base = `http://127.0.0.1:${server.address().port}`;
-  try {
-    const inputProps = { ...job.props, assetBase: base };
-    const composition = await renderer.selectComposition({ puppeteerInstance, serveUrl: bundleDir, id: job.composition || 'DesignedReel', inputProps, browserExecutable: browser, timeoutInMilliseconds: 120000 });
-    let last = 0;
-    await renderer.renderMedia({
-      composition,
+  const inputProps = { ...job.props, assetBase: `http://127.0.0.1:${server.address().port}` };
+
+  const draw = async ({ browser: puppeteerInstance, chromiumOptions, chip }) => {
+    const common = {
       puppeteerInstance,
+      chromiumOptions,
       serveUrl: bundleDir,
-      codec: 'h264',
-      outputLocation: job.out,
       inputProps,
       browserExecutable: browser,
-      concurrency: job.concurrency ?? tabs(),
+      timeoutInMilliseconds: 120000,
+    };
+    const drawing = { ...common, jpegQuality: 92, licenseKey: process.env.REMOTION_LICENSE_KEY?.trim() || null };
+    const composition = await renderer.selectComposition({ ...common, id: job.composition || 'DesignedReel' });
+    if (job.stills) {
+      const waiting = [...job.stills];
+      const artist = async () => {
+        for (let still = waiting.shift(); still; still = waiting.shift()) {
+          await renderer.renderStill({ ...drawing, composition, frame: still.frame, output: still.out, imageFormat: 'jpeg' });
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(tabs(chip), waiting.length) }, artist));
+      return;
+    }
+    let last = 0;
+    await renderer.renderMedia({
+      ...drawing,
+      composition,
+      codec: 'h264',
+      outputLocation: job.out,
+      concurrency: job.concurrency ?? tabs(chip),
       offthreadVideoCacheSizeInBytes: 512 * 1024 * 1024,
       crf: 18,
       x264Preset: 'fast',
-      jpegQuality: 92,
       pixelFormat: 'yuv420p',
       colorSpace: 'bt709',
       muted: !job.audio,
-      timeoutInMilliseconds: 120000,
-      licenseKey: process.env.REMOTION_LICENSE_KEY?.trim() || null,
       onProgress: ({ progress }) => {
         if (progress - last >= 0.1) {
           last = progress;
@@ -173,13 +176,29 @@ async function main() {
         }
       },
     });
+  };
+
+  let opened;
+  try {
+    opened = await openBrowser(renderer, browser);
+    try {
+      await draw(opened);
+    } catch (error) {
+      if (!opened.chip) throw error;
+      // The graphics driver may have given up part way. The processor draws the same picture.
+      process.stderr.write(`Drawing again without ${opened.chip}: ${String(error).slice(0, 250)}\n`);
+      await opened.browser.close({ silent: true }).catch(() => undefined);
+      opened = await openBrowser(renderer, browser, { chip: false });
+      await draw(opened);
+    }
   } finally {
     server.close();
-    await puppeteerInstance.close({ silent: true });
+    await opened?.browser.close({ silent: true }).catch(() => undefined);
   }
-  const result = { ok: true, out: job.out, ms: Date.now() - started };
+  const result = { ok: true, out: job.out, ms: Date.now() - started, chip: opened.chip };
   if (job.result) writeFileSync(job.result, JSON.stringify(result));
-  process.stdout.write(`${JSON.stringify(result)}\n`);
+  // Done: helpers the renderer leaves idling kept this open for another 7 s on the laptop.
+  process.stdout.write(`${JSON.stringify(result)}\n`, () => process.exit(0));
 }
 
 main().catch((err) => {
