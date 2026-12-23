@@ -47,6 +47,7 @@ def studio() -> tuple[NpcStore, NpcBrain]:
     f = server.factory()
     if _CACHE.get("factory") is not f:
         ensure_demo_templates(f.templates, f.db)
+        f.templates.ensure_looks()
         store = NpcStore(db=f.db, pages=f.pages, templates=f.templates, line=f.line, spend=f.spend)
         store.ensure_demo()
         _CACHE["pair"] = (store, NpcBrain(store, f.writer, eyes=f.eyes, bank=f.bank))

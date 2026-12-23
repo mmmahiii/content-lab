@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import type { TextDeck, TextScene } from '@content-lab/reel-templates/text';
+
 /** Browser-side client for the factory service (proxied at /api/factory/*). */
 export const FACTORY_BASE = '/api/factory';
 
@@ -251,30 +253,16 @@ export interface BeatSpec {
   shot: ShotSpec;
 }
 
-export interface CardScene {
-  layout: string;
-  kind: string;
-  label: string;
-  text: string;
-  fixed: boolean;
-  seconds: number;
-  /** Still pictures only: what this scene's picture shows. */
-  picture?: string;
-}
+export type CardScene = TextScene;
 
-/** "cards": words on coloured paper, silent. "pictures": a still picture per scene, words
- * on top and a narrator. */
+/** "cards": a text look (notes app, texts, posters...). "pictures": a still picture per
+ * scene, words on top and a narrator. */
 export type DeckStyle = 'cards' | 'pictures';
 
-export interface CardDeck {
-  name: string;
-  direction: string;
-  font: string;
-  paper: string;
-  ink: string;
-  accent: string;
-  scenes: CardScene[];
+export interface CardDeck extends TextDeck {
   style?: DeckStyle;
+  /** Give each reel in a batch its own colours. */
+  vary?: boolean;
   /** Still pictures only: how every picture looks. */
   look?: string;
   /** Still pictures only: how the words look and where they sit. */

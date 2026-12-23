@@ -1,0 +1,43 @@
+/** Edits the builder makes in one go: a new look for the same words, or new colours. */
+import { screenInfo, type Palette, type ScreenId, type TextDeck, type TextScene } from './types';
+
+const EXAMPLES: Partial<Record<ScreenId, string[]>> = {
+  quiz: ['The right answer', 'A wrong answer', 'Another wrong one'],
+  versus: ['This', 'That'],
+  receipt: ['£4.00'],
+  lockscreen: ['Mum'],
+};
+/** Fonts that make each look feel like itself, used when a look is picked. */
+const FONT: Partial<Record<ScreenId, string>> = {
+  notes: 'Inter', texts: 'Inter', lockscreen: 'Inter', search: 'Inter', post: 'Inter', receipt: 'Inter',
+  slam: 'Anton', lyrics: 'Poppins Black', magazine: 'DM Serif', marker: 'Caveat', sticky: 'Permanent Marker',
+  terminal: 'VT323', flap: 'Bebas', ranking: 'Archivo Black', quiz: 'Bricolage', versus: 'Poppins Black', comment: 'Bricolage',
+};
+/** Apps are white or dark in real life, so these looks start from a believable page. */
+const PAGE: Partial<Record<ScreenId, Pick<TextDeck, 'paper' | 'ink'>>> = {
+  notes: { paper: '#fffdf6', ink: '#1b1a17' },
+  texts: { paper: '#ffffff', ink: '#101114' },
+  post: { paper: '#ffffff', ink: '#0f1115' },
+  terminal: { paper: '#07130d', ink: '#d8ffe6' },
+  flap: { paper: '#141518', ink: '#fff4d6' },
+};
+
+/** The same words in another look, with that look's own extras filled in as examples. */
+export function withScreen<T extends TextDeck>(deck: T, screen: ScreenId): T {
+  if ((deck.screen ?? 'paper') === screen) return deck;
+  const info = screenInfo(screen);
+  const scenes = deck.scenes.map((scene, i): TextScene => {
+    const { extras: _extras, side: _side, ...rest } = scene;
+    const next: TextScene = { ...rest };
+    // A receipt's first line is its heading; a quiz's last line can be a sign-off.
+    const plainLine = (screen === 'receipt' && i === 0) || ((screen === 'quiz' || screen === 'versus') && scene.kind === 'cta');
+    if (EXAMPLES[screen] && !plainLine) next.extras = [...EXAMPLES[screen]!];
+    if (screen === 'texts' && i % 2 === 1) next.side = 'me';
+    return next;
+  });
+  return { ...deck, screen, scenes, font: FONT[screen] ?? deck.font, ...PAGE[screen], title: info.title ? deck.title : '' };
+}
+
+export function withPalette<T extends TextDeck>(deck: T, p: Palette): T {
+  return { ...deck, paper: p.paper, ink: p.ink, accent: p.accent };
+}

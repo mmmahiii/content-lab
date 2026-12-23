@@ -45,6 +45,7 @@ from content_lab_factory.reels.imports import ImportError_, import_video
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.reels.spec import CardDeck
 from content_lab_factory.reels.templates import TemplateError, draft_from_english
+from content_lab_factory.render.text_reel import FONTS, SOUNDS
 from content_lab_factory.spend import SpendBlocked
 from content_lab_factory.studio.formats import template_kind
 
@@ -568,6 +569,16 @@ def builder_chat(body: RevisionIn) -> builder.Revision:
         raise _blocked(exc) from exc
     except WriterUnavailable as exc:
         raise HTTPException(502, str(exc)) from exc
+
+
+@app.get("/builder/assets/{kind}/{name}")
+def builder_asset(kind: str, name: str) -> FileResponse:
+    """The fonts and clicks the live preview draws with: the same files as the finished reel."""
+
+    folder, ending = {"fonts": (FONTS, ".woff2"), "sounds": (SOUNDS, ".ogg")}.get(kind, (None, ""))
+    if folder is None or name not in {p.name for p in folder.glob(f"*{ending}")}:
+        raise _not_found("file")
+    return FileResponse(folder / name, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.post("/builder/preview")

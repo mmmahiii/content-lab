@@ -1,7 +1,7 @@
-import { Builder } from './builder';
+import { Start } from './start';
 
-export const metadata = { title: 'Template builder · Content Lab' };
+export const metadata = { title: 'New template · Content Lab' };
 
 export default function BuilderPage() {
-  return <Builder />;
+  return <Start />;
 }

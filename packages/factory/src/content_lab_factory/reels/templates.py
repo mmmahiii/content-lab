@@ -107,6 +107,13 @@ class TemplateStore:
                 library[STARTER_NAME] = SOFT_LUXURY_POV_V2
             self.ensure_builtins(library, "library_templates_added")
 
+    def ensure_looks(self) -> list[str]:
+        """One ready design for each text look, so a batch can use them all from day one."""
+
+        from content_lab_factory.reels.builder import ready_designs
+
+        return self.ensure_builtins(ready_designs(), "text_looks_added")
+
     def text_templates(self, **filters: Any) -> list[dict[str, Any]]:
         from content_lab_factory.studio.formats import template_kind
 
