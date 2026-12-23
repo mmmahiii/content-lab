@@ -116,6 +116,8 @@ def test_a_flat_line_changes_everywhere_it_is_used_and_is_reviewed_again():
         Writer(RuntimeError("busy"), GOOD),
         # The edit broke something the first draft got right.
         Writer([BELIEF], GOOD, GOOD.model_copy(update={"payoff": 0})),
+        # Still a pass, but clearly worse than the script it would replace.
+        Writer([BELIEF], GOOD, GOOD.model_copy(update={"payoff": 1, "voice": 1})),
         # Not a line in that scene.
         Writer([_edit(1, "they bought my belief", "sale two was my mum")], GOOD),
     ],
@@ -123,6 +125,26 @@ def test_a_flat_line_changes_everywhere_it_is_used_and_is_reviewed_again():
 def test_the_passed_script_is_kept_when_the_last_pass_is_no_help(writer):
     plan = writer.write()
     assert plan.beats == _plan().beats and plan.review == GOOD and not plan.line_edits
+
+
+def test_one_mark_less_is_not_worse():
+    plan = Writer([BELIEF], GOOD, GOOD.model_copy(update={"voice": 1})).write()
+    assert [e.instead for e in plan.line_edits] == ["sale two was my mum"]
+
+
+def test_a_scene_with_text_but_no_cuts_still_shows_its_line_to_the_editor():
+    class Bare(Writer):
+        def structured(self, **kw):
+            answer = super().structured(**kw)
+            if kw["output"] is ReelPlan:
+                for beat in answer.beats:
+                    beat.say, beat.cuts = "", []
+            return answer
+
+    writer = Bare([BELIEF], GOOD, GOOD)
+    plan = writer.write()
+    assert "they bought my belief" in writer.calls[3]["prompt"]
+    assert plan.beats[2].text == "sale two was my mum"
 
 
 def test_the_last_pass_never_spends_what_the_rest_of_the_reel_needs():
