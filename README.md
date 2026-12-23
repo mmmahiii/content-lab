@@ -97,7 +97,7 @@ every decision lists what else was considered and why it was passed over.
 
 ## Tests
 
-- Factory: `cd packages/factory && pytest`
+- Factory: `cd packages/factory && python -m pytest -n 2 --dist=worksteal` (with pytest-xdist installed, or omit `-n 2 --dist=worksteal` for a serial run)
 - Other Python parts: install the part and its sibling deps in editable mode, then
   `pytest tests` inside its folder.
 - Web: `pnpm lint`, `pnpm typecheck`, `pnpm test`.

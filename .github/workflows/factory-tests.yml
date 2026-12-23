@@ -38,7 +38,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-          python -m pip install -e packages/factory 'pytest>=8.2,<9' 'httpx>=0.27'
+          python -m pip install -e packages/factory 'pytest>=8.2,<9' 'pytest-xdist>=3.6,<4' 'httpx>=0.27'
       - name: Run factory tests without API keys
         working-directory: packages/factory
-        run: python -m pytest tests -q --durations=10
+        run: python -m pytest tests -q -n 2 --dist=worksteal --durations=10
