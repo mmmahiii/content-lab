@@ -80,7 +80,7 @@ class PlannedBeat(BaseModel):
 class ReelPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
     subject: str = Field(
-        min_length=1, pattern=r"\S", description="Concrete subject in a few plain words"
+        min_length=1, pattern=r"\S", description="Concrete subject in 1-4 plain words, a name not a shot (e.g. 'side-project ideas', 'crispy potatoes')"
     )
     subject_visuals: list[Annotated[str, Field(pattern=r"\S")]] = Field(
         min_length=1, description="Things viewers must see to recognise the subject"
@@ -88,6 +88,15 @@ class ReelPlan(BaseModel):
     form: str = Field(default="", description="Describe your chosen form in a few words, freely")
     opening_idea: str = Field(default="", description="Short name for what draws the eye in frame one")
     attention_tools: list[str] = Field(default_factory=list, description="Brief names for whatever holds attention in this idea")
+    intention: str = Field(
+        default="",
+        max_length=240,
+        description=(
+            "Write this before anything else: ONE plain sentence a first-time viewer could say"
+            " back after one watch: what they get out of it (a laugh at..., a surprise that...,"
+            " the feeling of..., a trick for...). Silly is fine; vague is not."
+        ),
+    )
     story: str = Field(
         default="",
         description=(
@@ -266,8 +275,10 @@ def _free_rules(template: TemplateSpec) -> str:
     return (
         f"{template.caption.variants} caption variants,"
         f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
-        " Fill `story`, then `reaction`, then `first_frame` before any captions: what this"
-        " reel is, what the viewer does with it, and the picture that opens it. `payoff` and"
+        " Fill `intention`, then `story`, `reaction` and `first_frame` before any captions:"
+        " what the viewer gets out of it, what this reel is, what they do with it, and the"
+        " picture that opens it. Every scene must serve the intention; a stranger who sees only"
+        " the finished reel will be asked what it was for. `payoff` and"
         " `logic` are optional notes (leave them empty if the form has no ending to land or"
         " no steps)."
         " Max 8 words on EACH cut. Put a scene's line on its first cut; later cuts may be"
@@ -460,6 +471,8 @@ def _review(
     # or shorter than the beats once failed a good reel outright (REEL_0030).
     if not plan.story.strip():
         problems.append("Say in the story what this reel is and what the viewer is left with")
+    if template.freeform and not plan.intention.strip():
+        problems.append("Say in `intention`, in one plain sentence, what a viewer gets out of this")
     if template.freeform and not plan.reaction.strip():
         problems.append("Say in `reaction` who sends this to whom, or why they watch it twice")
     if template.freeform and not plan.first_frame.strip():
@@ -491,7 +504,11 @@ def _review(
         return writing.rejection(
             f"subject not shown: show {clean.subject} in the first two seconds"
         ), False
-    submission = writing.review_prompt(clean, template, ctx)
+    # A stranger's read first (Mahi 2026-12-23 on reel 41: "I don't understand at all what
+    # it's attempting to communicate"). The stranger sees only the finished reel, never the
+    # intention or the story notes, so the critic can check the intention actually lands.
+    blind = _blind_read(clean, template, writer, model, subject) if template.freeform else None
+    submission = writing.review_prompt(clean, template, ctx, blind)
     review = writer.structured(
         purpose="review_script",
         system=writing.CRITIC,
@@ -505,7 +522,41 @@ def _review(
     )
     if review.clear_subject == 0 and not review.problem.strip():
         review.problem = f"Show {plan.subject} within two seconds and make the point clear on mute."
+    if blind is not None and review.lands == 0:
+        review.problem = (
+            f"{review.problem} A stranger who saw only the reel said it's about: “{blind.what_happens}”"
+            f" and that it's for: “{blind.point}”. It should be: “{plan.intention}”. Change the"
+            " scenes and lines (not the intention) until a stranger would say that."
+        ).strip()
     return review, review.voice == 0
+
+
+def _blind_read(
+    plan: ReelPlan,
+    template: TemplateSpec,
+    writer: ClaudeWriter,
+    model: str,
+    subject: str | None,
+) -> writing.BlindRead | None:
+    """What a first-time viewer takes from the finished sequence alone. Advisory: any
+    failure skips it and the critic judges as before."""
+
+    try:
+        prompt = writing.blind_prompt(plan, template)
+        read = writer.structured(
+            purpose="blind_read",
+            system=writing.BLIND,
+            prompt=prompt,
+            output=writing.BlindRead,
+            subject=subject,
+            model=model,
+            max_tokens=600,
+            effort="low",
+            estimate_input_tokens=len(prompt.encode()) // 3 + 500,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    return read if isinstance(read, writing.BlindRead) else None
 
 
 # ---- built-in drafter ------------------------------------------------------------------
@@ -652,7 +703,9 @@ def police(
         beat["role"] = spec.role
         if spec.text == "none":
             beat["text"] = ""
-        if spec.text == "hook":
+        if spec.text == "hook" and not (template.freeform and beat["text"].strip()):
+            # Free-form reels may open on part of the hook and save the turn for scene 2
+            # ("first sale!" ... "customer: mum"); pasting the whole hook spoils it.
             beat["text"] = data["hook"]
         shot = beat["shot"]
         if shot["camera"] not in spec.shot.cameras:

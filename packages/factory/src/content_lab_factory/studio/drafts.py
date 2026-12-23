@@ -257,6 +257,7 @@ def draft_from_brief(template: TemplateSpec, ctx: PlanContext) -> ReelPlan:
         subject=draft.prop,
         subject_visuals=[draft.prop],
         story=story,
+        intention=f"it shows {draft.prop}: {draft.ending}"[:240],
         reaction=f"saved or sent to a friend who wants this: {draft.ending}"[:200],
         first_frame=f"{draft.hook}, over {beats[0].shot.action}"[:200] if beats else draft.hook,
         concept=draft.caption,

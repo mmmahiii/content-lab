@@ -18,7 +18,7 @@ from content_lab_factory.reels.framing import Box, Framings
 from content_lab_factory.reels.planner import PlanContext, draft_plan
 from content_lab_factory.reels.sound import Heard, PictureSounds
 from content_lab_factory.reels.spec import TemplateSpec
-from content_lab_factory.reels.writing import ScriptReview
+from content_lab_factory.reels.writing import BlindRead, ScriptReview
 
 
 @pytest.fixture
@@ -84,6 +84,10 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
             unsure_facts=[],
         ),
         Heard: Heard(pictures=[PictureSounds(sounds=["sizzle"])]),
+        BlindRead: BlindRead(
+            what_happens="crispy potatoes get shaken and roasted", point="shows a crispier trick",
+            why_watch="to make them tonight",
+        ),
         Framings: Framings(boxes=[Box(x0=0.2, y0=0.3, x1=0.8, y1=0.9)]),
     }
 
@@ -119,7 +123,8 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     assert [part["type"] for part in create.call_args.kwargs["input"]] == ["text"]
     assert create.call_args.kwargs["response_format"]["type"] == "image"
     plan_call.assert_called_once()
-    assert parse.call_count == 4
+    # Free-form (animation) scripts also get a stranger's blind read before the critic.
+    assert parse.call_count == 4 + (kind == "animation")
     assert reel["qa"]["frames"]["frames"] == 6
     assert reel["qa"]["frames"]["vision"] is True
     for request in parse.call_args_list:
@@ -135,7 +140,10 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     beat = reel["recipe"]["beats"][0]
     assert beat["camera"] != "invalid"
     cut = beat["cuts"][0]
-    assert cut["text"] == reel["hook"] and cut["framed_by"] == "claude"
+    # Text templates print the hook on frame one; free-form (animation) reels keep the
+    # writer's own opening words when it wrote some.
+    opening = reel["hook"] if kind == "text" else reel["plan"]["beats"][0]["text"]
+    assert cut["text"] == opening and cut["framed_by"] == "claude"
     assert beat["visual_source"] == "moving_still" and "steam" in cut["life"]
     assert ("parallax" in cut["life"]) == (kind == "animation")
     sound = reel["recipe"]["sound"]
@@ -150,14 +158,14 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
 
     spend = client.get("/spend").json()
     rows = spend["ledger"]
-    assert len(rows) == 6 and all(row["subject"] == rid for row in rows)
+    assert len(rows) == 6 + (kind == "animation") and all(row["subject"] == rid for row in rows)
     units = {row["purpose"]: row["units"] for row in rows}
     assert units["make_asset"]["images"] == 1
     for purpose in ("plan_reel", "review_script", "check_frames", "hear_scenes", "frame_shots"):
         assert units[purpose]["input_tokens"] == 1000 and units[purpose]["output_tokens"] == 200
     image_usd = 0.0336 + (240 * 0.25 + 60 * 1.50) / 1e6
     expected = (
-        image_usd + (1000 * 2 + 200 * 10) / 1e6 + 4 * (1000 * 0.10 + 200 * 0.50) / 1e6
+        image_usd + (1000 * 2 + 200 * 10) / 1e6 + (4 + (kind == "animation")) * (1000 * 0.10 + 200 * 0.50) / 1e6
     ) * 0.79
     assert sum(row["cost_gbp"] for row in rows) == pytest.approx(expected, abs=2e-6)
     assert reel["cost_gbp"] == round(expected, 4)
