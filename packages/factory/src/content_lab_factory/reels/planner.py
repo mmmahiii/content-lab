@@ -409,17 +409,28 @@ def plan_reel(
                 if plan is None
                 else brief + writing.revision_notes(plan, canvas.fit(template, plan), ctx)
             )
-            plan = writer.structured(
-                purpose="rewrite_script" if attempt else "plan_reel",
-                system=writing.FREE_RULES if template.freeform else SYSTEM,
-                prompt=prompt,
-                output=ReelPlan,
-                subject=subject,
-                model=editor if attempt else script_model,
-                max_tokens=4000 if model.startswith("claude-opus") and not attempt else 5600,
-                effort="low",
-                estimate_input_tokens=max(8000, len(prompt.encode()) // 2 + 2500),
-            )
+            # The first rewrite stays on the script model: reel 41's Sonnet draft was
+            # replaced by a Haiku rewrite, so the reel Mahi saw was written by the cheapest
+            # model. Only the last-chance edit, or a rewrite the reel's 10p cap can't afford,
+            # drops to the cheap editor.
+            rewrite_model = script_model if attempt == 1 else editor
+            call = {
+                "purpose": "rewrite_script" if attempt else "plan_reel",
+                "system": writing.FREE_RULES if template.freeform else SYSTEM,
+                "prompt": prompt,
+                "output": ReelPlan,
+                "subject": subject,
+                "model": rewrite_model if attempt else script_model,
+                "max_tokens": 4000 if model.startswith("claude-opus") and not attempt else 5600,
+                "effort": "low",
+                "estimate_input_tokens": max(8000, len(prompt.encode()) // 2 + 2500),
+            }
+            try:
+                plan = writer.structured(**call)
+            except SpendBlocked as exc:
+                if not attempt or exc.reason != "reel_cap" or call["model"] == editor:
+                    raise
+                plan = writer.structured(**(call | {"model": editor}))
             plan.review = None
             plan.logic = _logic_for(plan)
             shaped = canvas.fit(template, plan)

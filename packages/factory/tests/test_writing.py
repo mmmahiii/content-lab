@@ -44,8 +44,13 @@ def test_rewrite_is_bounded_scored_and_uses_the_same_budget():
         "rewrite_script",
         "review_script",
     ]
-    assert calls[0]["model"] == "claude-sonnet-5-5"
-    assert all(c["model"] == writer.model == "claude-haiku-5-5" for c in calls[1:])
+    # Draft and first rewrite on the script model (Sonnet); the critic stays on Haiku.
+    assert [c["model"] for c in calls] == [
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+    ]
     assert all(c["subject"] == "REEL_test" for c in calls)
     assert WEAK.problem in calls[2]["prompt"]
     assert plan.review == GOOD and plan.story == second.story
@@ -328,3 +333,15 @@ def test_budget_block_names_provider_and_limit_without_saving_a_hook(factory):
     assert "Claude" in row["error"] and "1.0p per-reel limit" in row["error"]
     assert row["qa"]["findings"][0]["message"] == row["error"]
     factory.writer.claude.client.beta.messages.create.assert_not_called()
+
+
+def test_a_rewrite_the_cap_cant_afford_drops_to_the_editor():
+    from content_lab_factory.spend import SpendBlocked
+
+    ctx = PlanContext()
+    first, second = draft_plan(SPEC, ctx), draft_plan(SPEC, PlanContext(seed="b"))
+    writer = fake_writer(first, WEAK, SpendBlocked("cap", reason="reel_cap"), second, GOOD)
+    plan, _ = plan_reel(SPEC, ctx, writer=writer, subject="REEL_test")
+    models = [c.kwargs["model"] for c in writer.structured.call_args_list]
+    assert models[2:4] == ["claude-sonnet-5-5", "claude-haiku-5-5"]
+    assert plan.review == GOOD
