@@ -189,6 +189,7 @@ def test_free_form_plan_is_not_failed_for_missing_payoff_or_reasons() -> None:
     plan.logic = ["a", "b", "c", "d", "e"]
     plan.reaction = "sent to the friend whose laptop is held together with tape"
     plan.first_frame = "the laptop screen flickering, the man mid-slap"
+    plan.intention = "it makes you laugh at fixing a dying laptop with brute force"
     seen: list[dict] = []
 
     class Writer:

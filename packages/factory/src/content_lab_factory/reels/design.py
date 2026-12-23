@@ -996,6 +996,15 @@ def design_prompt(
             _catalogue(),
             script.get("ideas", ""),
             f"Story and action to show: {script.get('story', '')}",
+            (
+                f"The one thing a first-time viewer must get from what you DRAW (not from the"
+                f" notes): {script['intention']}. Every object, word and action the point"
+                " depends on must be visible: if it hinges on what a note, screen or sign says,"
+                " draw those words on it."
+                if script.get("intention")
+                else ""
+            ),
+            str(script.get("drawing_feedback") or ""),
             f"Opening intention: {script.get('first_frame', '')}. Reaction: {script.get('reaction', '')}",
             KIND_GUIDE.get(kind, KIND_GUIDE["text"]),
             (
@@ -1285,7 +1294,11 @@ def _show_subject(
     label = " ".join(subject.split())
     if len(label) > 40:
         label = re.split(r"[:;,(]", label)[0].strip() or label
-    direction["subjectLabel"] = label
+    # A label is a name ("crispy roast potatoes"), never a shot description: reel 41 printed
+    # "founder peeling a good idea off a sticky-note wall" over its opening, which read as
+    # the script's own notes. Longer subjects rely on the drawing (and the sticker below).
+    if len(label.split()) <= 4:
+        direction["subjectLabel"] = label
     for phrase in [subject, *(visuals or [])]:
         tokens = re.findall(r"\w+", phrase.casefold())
         for sticker in STICKERS:

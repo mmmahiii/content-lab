@@ -38,7 +38,16 @@ from content_lab_factory.providers import gemini
 from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import builder, canvas, delivery, frame_check, patterns, qa, styles
+from content_lab_factory.reels import (
+    builder,
+    canvas,
+    delivery,
+    frame_check,
+    intent,
+    patterns,
+    qa,
+    styles,
+)
 from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
@@ -2197,6 +2206,48 @@ class ReelLine:
             history.append((who, rec["text"]))
         return cuts, captions, records
 
+    def _check_intention(
+        self, plan, design, notes, designer, seed, record, scenes, kind, reel_id,
+        recent_looks, page, looks, ctx, timer, previous,
+    ):
+        """A stranger reads what is drawn; if the intention doesn't land, redesign once."""
+
+        said = [b.say for b in plan.beats]
+        result = intent.check(self.writer, plan.intention, design, said, subject=reel_id)
+        if not result:
+            return design, notes, designer, seed
+        record["intention_check"] = result
+        if result["lands"] > 0 or self.maker.spend.reel_left_gbp(reel_id) < 0.01:
+            return design, notes, designer, seed
+        try:
+            raw, designer2, seed2 = timer.run(
+                "Design", art.design_reel,
+                writer=self.writer,
+                script=plan.model_dump()
+                | {"ideas": ctx.ideas(), "drawing_feedback": intent.feedback(plan.intention, result)},
+                scenes=scenes,
+                kind=kind,
+                reel_id=reel_id,
+                recent_looks=[r for r in recent_looks if r],
+                page=page,
+                budget=self.maker.spend.reel_left_gbp(reel_id),
+                looks=looks,
+            )
+            seed2.pop("fallback", None)
+            design2, notes2 = art.police_design(
+                raw, scenes, media_count=len(scenes), kind=kind,
+                subject=plan.subject, subject_visuals=plan.subject_visuals,
+                force_subject=bool(previous), looks=looks,
+            )
+        except Exception as exc:  # noqa: BLE001 - keep the first design
+            record["intention_redesign"] = f"failed: {exc}"[:200]
+            return design, notes, designer, seed
+        again = intent.check(self.writer, plan.intention, design2, said, subject=reel_id)
+        record["intention_redesign"] = again or {"lands": None}
+        if again and again["lands"] < result["lands"]:
+            return design, notes, designer, seed
+        return design2, [*notes2, "Redrawn so the point is visible"], designer2, seed2
+
     def _designed(
         self,
         plan: ReelPlan,
@@ -2309,6 +2360,11 @@ class ReelLine:
                 subject=plan.subject, subject_visuals=plan.subject_visuals, force_subject=bool(previous),
                 looks=looks,
             )
+            if kind == "animation" and plan.intention.strip():
+                design, notes, designer, seed = self._check_intention(
+                    plan, design, notes, designer, seed, record, scenes, kind, reel_id,
+                    recent_looks, page, looks, ctx, timer, previous,
+                )
             record.update(
                 name=design["direction"]["name"],
                 why=design["direction"].get("why", ""),
