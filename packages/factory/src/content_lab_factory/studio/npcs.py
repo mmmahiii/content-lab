@@ -21,6 +21,7 @@ from typing import Any
 
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.pilot.pages import KITCHEN_DNA, MIX, PageError, PageStore
+from content_lab_factory.reels.history import typical_cost
 from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.studio.formats import KINDS, template_kind
 
@@ -55,10 +56,6 @@ SHAPES = ("bean", "orb", "block", "ghost")
 EYES = ("happy", "calm", "wide", "sleepy")
 ACCESSORIES = ("none", "chef_hat", "glasses", "headphones", "cap", "mask", "halo", "beanie")
 
-# Rough cost of one reel by kind, in pounds, once the page has a few pictures in the bank.
-# The per-reel hard limit (10p by default) always wins.
-KIND_COST_GBP = {"text": 0.01, "animation": 0.04, "real": 0.06}
-
 NICHE_ANGLES: dict[str, tuple[str, ...]] = {
     "comics": (
         "{t}, ranked worst to best",
@@ -89,9 +86,6 @@ NICHE_ANGLES: dict[str, tuple[str, ...]] = {
         "{t} for a date night at home",
     ),
     "visionary": (
-        "the quiet part of {t} nobody films",
-        "{t} at 5am",
-        "one line about {t} worth saving",
         "what {t} looks like a year later",
         "the habit behind {t}",
         "{t} when nobody believes in you",
@@ -597,14 +591,15 @@ class NpcStore:
             plan.append((None, animations))
         used = [{"id": t, "count": n} for t, n in plan if t]
         all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()]
-        if not all_angles and planned is None:  # a planned post already is one exact idea
-            all_angles = suggest_angles(topic, count, self.pages.niche_of(page_id))
-            shares = self.brain(npc_id).get("hook_shares") if npc_id else None
-            if shares and topic:
-                # learned hook shapes: each video opens with one (see hookdrop.next_shapes)
-                from content_lab_factory.studio.hookdrop import next_shapes, shaped_angles
+        # Without an angle of the user's own the writer finds one. A stock phrase sent here
+        # ("the quiet part of {topic} nobody films") became every single reel's story. A
+        # planned post already is one exact idea.
+        shares = self.brain(npc_id).get("hook_shares") if npc_id else None
+        if shares and topic and not all_angles and planned is None:
+            # learned hook shapes: each video opens with one (see hookdrop.next_shapes)
+            from content_lab_factory.studio.hookdrop import next_shapes, shaped_openings
 
-                all_angles = shaped_angles(topic, next_shapes(shares, count), all_angles, seed=now_iso())
+            all_angles = shaped_openings(next_shapes(shares, count), seed=now_iso())
         if dry_run:
             # What the batch will look like, video by video, without making anything.
             rows: list[dict[str, Any]] = []
@@ -886,11 +881,12 @@ def next_interview_question(answers: dict[str, str], asked_deeper: int = 0) -> d
 
 
 def suggest_angles(topic: str, count: int, niche: str | None = None) -> list[str]:
-    """Different ways into the same topic, so a big batch doesn't repeat itself (free)."""
+    """Ways into a topic for the user to pick from (free). Never sent unless they pick one."""
 
-    if not topic:
+    t = topic.strip().rstrip(".?!").lower()
+    # They wrap a thing ("tacos"). Around an idea ("why chips go soggy") they are nonsense.
+    if not t or len(t.split()) > 4 or re.match(r"(why|how|what|when|who|where|which|if|the \w+ (you|your|that))\b", t):
         return []
-    t = topic.strip().rstrip(".").lower()
     pool = NICHE_ANGLES.get(niche or "", ANGLES)
     return [a.format(t=t) for a in pool][: max(4, min(count, len(pool)))]
 
@@ -923,10 +919,11 @@ def estimate(
     db: Database, templates: TemplateStore, plan: list[tuple[str | None, int]], cap_gbp: float = 0.10
 ) -> dict[str, float]:
     typical = 0.0
+    each = {kind: typical_cost(db, kind) for kind in KINDS}
     for template_id, n in plan:
         row = templates.get(template_id) if template_id else None
         kind = template_kind(db, row) if row else "animation"
-        typical += KIND_COST_GBP.get(kind, 0.06) * n
+        typical += each[kind] * n
     count = sum(n for _, n in plan)
     return {"typical_gbp": round(min(typical, count * cap_gbp), 2), "most_gbp": round(count * cap_gbp, 2)}
 

@@ -20,13 +20,13 @@ KINDS: dict[str, dict[str, str]] = {
     "text": {
         "label": "Text formats",
         "short": "Words carry it: notes app, chats, rankings, quizzes, facts.",
-        "cost": "Cheapest: about 1p a reel once a few backdrops are in the bank.",
+        "cost": "No narrator.",
         "status": "built",
     },
     "animation": {
         "label": "Animation",
-        "short": "Illustrated, cartoon-style reels with a recurring look.",
-        "cost": "A few pence a reel; pictures are drawn once and re-used.",
+        "short": "Drawn from scratch for each reel, with moving characters and a narrator.",
+        "cost": "Keeps to the page's usual look.",
         "status": "experimental",
     },
     "real": {

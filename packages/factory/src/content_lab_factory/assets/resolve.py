@@ -6,6 +6,7 @@ rejected with a reason, so the reel's record can say why other assets were not u
 
 * blocked: rejected/retired, marked as looking fake, rights expired, wrong cast, needs a
   transparent background and has none;
+* the wrong picture: when the slot says what the picture must show, one of something else;
 * score: how well its tags match (weighted by group), plus hand-set compatibility with the
   parts already chosen for the reel, minus a small penalty for heavy use;
 * cooling: used on this page within the kind's cooldown window.
@@ -41,6 +42,10 @@ Decision = Literal["reuse", "reuse_with_transform", "create", "none"]
 
 STRONG_MATCH = 0.55
 FAIR_MATCH = 0.25
+# Share of what a scene must show that a picture's own description has to mention. In the
+# development reels every reuse of the right picture scored 1.0 and every wrong one 0.4 or less
+# (a bowl of pasta was given a chickpea tin, "strong match", because the kitchen matched).
+SHOWS_MATCH = 0.6
 # How much each tag group counts when matching.
 GROUP_WEIGHTS: dict[str, float] = {
     "dish": 2.0,
@@ -82,6 +87,9 @@ class Slot:
     description: str = ""
     page_id: str | None = None
     avoid_ids: Sequence[str] = ()
+    # What must be happening, when the picture tells the story. Empty for a backdrop, where
+    # the right room and mood are enough.
+    shows: str = ""
 
 
 @dataclass
@@ -156,6 +164,33 @@ def _word_overlap(a: str, b: str) -> bool:
     return bool(wa & wb)
 
 
+_SHOWS_STOP = {
+    "a", "an", "and", "are", "as", "at", "by", "for", "from", "her", "him", "his", "in", "into",
+    "is", "it", "its", "no", "not", "of", "off", "on", "onto", "or", "over", "she", "so", "the",
+    "their", "them", "then", "they", "to", "two", "one", "under", "until", "up", "while", "with",
+}  # fmt: skip
+
+
+def _shows_words(text: str) -> set[str]:
+    out = set()
+    for word in re.findall(r"[a-z0-9]+", text.lower().replace("’", "'").replace("'s", "")):
+        if len(word) < 3 or word in _SHOWS_STOP:
+            continue
+        for ending in ("ing", "ed", "es", "s"):
+            if word.endswith(ending) and len(word) - len(ending) >= 3:
+                word = word[: -len(ending)]
+                break
+        out.add(word.rstrip("e"))
+    return out
+
+
+def shows_match(wanted: str, description: str) -> float:
+    """Share of the things and actions in ``wanted`` that a picture's description mentions."""
+
+    want = _shows_words(wanted)
+    return len(want & _shows_words(description)) / len(want) if want else 1.0
+
+
 class AssetResolver:
     def __init__(self, bank: AssetBank) -> None:
         self.bank = bank
@@ -216,6 +251,10 @@ class AssetResolver:
                 original = (asset.get("provenance") or {}).get("description")
                 if not slot.description.strip() or original != slot.description:
                     reason = "no dish specified and the shot descriptions differ"
+            if reason is None and slot.shows:
+                about = (asset.get("provenance") or {}).get("description") or asset["title"]
+                if shows_match(slot.shows, str(about)) < SHOWS_MATCH:
+                    reason = "it shows something else"
             if (
                 reason is None
                 and niche

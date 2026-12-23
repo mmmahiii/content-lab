@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from content_lab_factory.assets.resolve import Slot, tag_match
+from content_lab_factory.assets.resolve import Slot, shows_match, tag_match
 
 
 def _bg(factory, image_file, title, tags, **kw):
@@ -112,3 +112,50 @@ def test_a_different_dish_is_never_reused(factory, image_file):
         factory.resolver.resolve(Slot(role="bg", kind="background", tags=same)).asset_id
         == stew["id"]
     )
+
+
+# Real pairs from the development reels: (what the scene needed, the picture it was given).
+WRONG_PICTURES = [
+    (
+        "A cartoon bowl of plain pasta with a sulky face slumps on the counter, dry and sticky.",
+        "a cartoon chickpea tin with dot eyes stands open on the counter beside a sink",
+    ),
+    (
+        "Quick flash cards: founder raising arms at a launch, shaking hands, high five, confetti.",
+        "same room. The folded flyer wad wedges under the chair leg and he sits level, typing.",
+    ),
+    (
+        "Founder writes a sentence on a sticky note and presses it to the laptop screen",
+        "cartoon founder smiling at the screen, the sticky note still on the monitor",
+    ),
+]
+
+
+def test_a_picture_of_something_else_is_never_reused(factory, image_file):
+    """The same room and mood used to be enough, so scenes showed the wrong thing."""
+
+    tags = {"setting": ["cramped room"], "mood": ["warm"]}
+    for i, (needed, shown) in enumerate(WRONG_PICTURES):
+        picture = factory.bank.create(
+            kind="scene",
+            title=shown[:80],
+            file=image_file(f"p{i}.png"),
+            tags=tags,
+            provenance={"description": shown},
+        )
+        slot = Slot(role="scene", kind="scene", tags=tags, shows=needed)
+        res = factory.resolver.resolve(slot, can_create=True)
+        assert res.decision == "create"
+        reasons = {c.asset_id: c.rejected for c in res.candidates}
+        assert reasons[picture["id"]] == "it shows something else"
+        # The picture that shows it is still reused, reworded or not.
+        again = Slot(role="scene", kind="scene", tags=tags, shows=shown)
+        assert factory.resolver.resolve(again).asset_id == picture["id"]
+        # A backdrop only needs the room and mood.
+        assert factory.resolver.resolve(Slot(role="s", kind="scene", tags=tags)).asset_id
+
+
+def test_shows_match_ignores_word_endings_and_filler():
+    assert shows_match("a hand tips frozen peas", "both hands tip frozen pea bags") == 1
+    assert shows_match("", "anything") == 1
+    assert shows_match("a dog sleeps", "a red bicycle") == 0
