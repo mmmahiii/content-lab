@@ -41,7 +41,7 @@ afterEach(async () => {
 const post = (body: unknown) =>
   POST(new Request('http://127.0.0.1:3000/api/quick-reel/renders', { method: 'POST', body: JSON.stringify(body) }));
 const params = (renderId: string) => ({ params: Promise.resolve({ renderId }) });
-const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
+const jobStatus = async () => (await getJob(new Request('http://x'), params(ID))).json();
 
 describe('render routes', () => {
   it('validates, queues, renders, then serves the MP4 and the trace', async () => {
@@ -51,10 +51,12 @@ describe('render routes', () => {
     const started = await post({ timeline });
     expect(started.status).toBe(202);
     expect(await started.json()).toMatchObject({ renderId: ID, status: expect.stringMatching(/queued|rendering/) });
-    await flush();
-
-    const status = await (await getJob(new Request('http://x'), params(ID))).json();
-    expect(status).toMatchObject({ status: 'done', progress: 1, videoUrl: `/api/quick-reel/renders/${ID}/video` });
+    // The render writes real files, so wait for it to end rather than for a fixed time.
+    await vi.waitFor(async () => expect(await jobStatus()).toMatchObject({ status: 'done' }));
+    expect(await jobStatus()).toMatchObject({
+      progress: 1,
+      videoUrl: `/api/quick-reel/renders/${ID}/video`,
+    });
 
     const video = await getVideo(new Request(`http://x/video?download=1`), params(ID));
     expect(video.status).toBe(200);

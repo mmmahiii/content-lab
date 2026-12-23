@@ -556,13 +556,14 @@ def _sharpen(
     subject: str | None,
 ) -> ReelPlan:
     """A passed script with its flat lines rewritten, about 0.7p. The edited script goes
-    through the same review, and the original is kept if anything goes wrong."""
+    through the same review, and the original is kept if it does worse or anything fails."""
 
     try:
         if subject and writer.spend.reel_left_gbp(subject) < FINISHING_GBP + 0.01:
             return plan
         shaped = canvas.fit(template, plan)
-        prompt = writing.sharpen_prompt(plan, shaped, ctx)
+        # The lines a viewer gets: a scene with only `text` has no cuts until it is cleaned.
+        prompt = writing.sharpen_prompt(police(plan, shaped, ctx)[0], shaped, ctx)
         answer = writer.structured(
             purpose="sharpen_script",
             system=writing.SHARPEN,
@@ -579,7 +580,10 @@ def _sharpen(
             return plan
         edited.review = None
         edited.review, _ = _review(edited, canvas.fit(template, edited), ctx, writer, editor, subject)
-        return edited if edited.review.passed else plan
+        # The critic can't see flat lines, so a better line gains no marks, and one mark less
+        # may only be a second read of the same script. More than one means an edit did harm.
+        worse = sum(edited.review.scores) < sum(plan.review.scores) - 1
+        return edited if edited.review.passed and not worse else plan
     except Exception:  # noqa: BLE001 - the passed script is good enough to make
         return plan
 
