@@ -3,6 +3,7 @@
 import {
   ArrowLeft,
   Brain,
+  CalendarDays,
   Check,
   Ear,
   Eye,
@@ -153,6 +154,11 @@ export function NpcRoom({ id }: { id: string }) {
               <Button asChild size="sm">
                 <Link href={`/create?npc=${n.id}`}>
                   <Sparkles className="h-4 w-4" /> Make videos
+                </Link>
+              </Button>
+              <Button asChild size="sm">
+                <Link href={n.pages[0] ? `/routine?page=${n.pages[0].id}` : '/routine'}>
+                  <CalendarDays className="h-4 w-4" /> My week
                 </Link>
               </Button>
             </div>

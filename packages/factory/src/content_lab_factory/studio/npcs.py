@@ -527,6 +527,7 @@ class NpcStore:
         style: str = "",
         npc_id: str | None = None,
         dry_run: bool = False,
+        planned: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         page = self.pages.get(page_id)
         if page is None:
@@ -568,9 +569,10 @@ class NpcStore:
         used = [{"id": t, "count": n} for t, n in plan if t]
         all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()]
         # Without an angle of the user's own the writer finds one. A stock phrase sent here
-        # ("the quiet part of {topic} nobody films") became every single reel's story.
+        # ("the quiet part of {topic} nobody films") became every single reel's story. A
+        # planned post already is one exact idea.
         shares = self.brain(npc_id).get("hook_shares") if npc_id else None
-        if shares and topic and not all_angles:
+        if shares and topic and not all_angles and planned is None:
             # learned hook shapes: each video opens with one (see hookdrop.next_shapes)
             from content_lab_factory.studio.hookdrop import next_shapes, shaped_openings
 
@@ -619,6 +621,7 @@ class NpcStore:
                     "themes": themes,
                     "kind": "text" if template_id else "animation",
                     "angles": mine,
+                    **(planned or {}),
                 }
                 if style and not template_id:
                     brief["style"] = style
