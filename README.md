@@ -18,6 +18,11 @@ from what performs, and gets cheaper with every post. It is being built in stage
 The pilot loop: **Pages → @lovedripworld → Pilot → Make today's reels → watch, approve or
 kill → post on Instagram → Mark posted → after 48h, Add numbers.**
 
+**Routine** (`/routine`) lets a page plan its own next week, with storylines it comes back to.
+Each page's switch is off until you turn it on: *Plan only* keeps a week planned, *Plan and make*
+also makes each day's posts for you to approve. Nothing is ever posted automatically, and
+anything you edit is never replanned.
+
 **Quick Reel** (the hook-first reel maker at `/make`) stays as its own tool. It is the seed
 of the plan's end-state product, interactive reel creation. On its last screen,
 **Save to @page's queue** puts the finished reel into today's pilot queue, with the same

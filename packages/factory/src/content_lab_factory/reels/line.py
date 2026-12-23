@@ -51,6 +51,7 @@ from content_lab_factory.reels import (
 from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
+from content_lab_factory.reels import storyline
 from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
 from content_lab_factory.reels.framing import frame_cuts
 from content_lab_factory.reels.planner import (
@@ -930,10 +931,15 @@ class ReelLine:
             bank_hooks=[h for h in bank_hooks if h],
             feed_hooks=self._feed_hooks(template, reel_id) if template else [],
             feed_openings=self._feed_openings(template, reel_id) if template else [],
-            brief=dict(self.db.get_setting(f"reel_brief:{reel_id}") or {}),
+            brief=storyline.with_history(
+                self.db, dict(self.db.get_setting(f"reel_brief:{reel_id}") or {}), reel_id
+            ),
             seed=reel_id,
             previous=history(self.db, own, reel_id),
         )
+
+    def _returning(self, ctx: PlanContext, reel_id: str) -> str:
+        return storyline.drawn_before(self.db, self.config.files_dir, ctx.brief, reel_id)
 
     def _feed_openings(self, template: TemplateSpec, reel_id: str) -> list[dict[str, str]]:
         if self.eyes is None or not hasattr(self.eyes, "openings_for"):
@@ -2224,7 +2230,11 @@ class ReelLine:
                 "Design", art.design_reel,
                 writer=self.writer,
                 script=plan.model_dump()
-                | {"ideas": ctx.ideas(), "drawing_feedback": intent.feedback(plan.intention, result)},
+                | {
+                    "ideas": ctx.ideas(),
+                    "returning": self._returning(ctx, reel_id),
+                    "drawing_feedback": intent.feedback(plan.intention, result),
+                },
                 scenes=scenes,
                 kind=kind,
                 reel_id=reel_id,
@@ -2348,7 +2358,11 @@ class ReelLine:
             raw, designer, seed = timer.run(
                 "Design", art.design_reel,
                 writer=self.writer,
-                script=plan.model_dump() | {"ideas": ctx.ideas()},
+                script=plan.model_dump()
+                | {
+                    "ideas": ctx.ideas(),
+                    "returning": self._returning(ctx, reel_id),
+                },
                 scenes=scenes,
                 kind=kind,
                 reel_id=reel_id,
