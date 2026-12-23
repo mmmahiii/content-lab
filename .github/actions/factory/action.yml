@@ -1,0 +1,44 @@
+name: Factory tests
+description: Run one third of the factory suite
+outputs:
+  plan:
+    description: Digest of the complete test assignment
+    value: ${{ steps.tests.outputs.plan }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      id: python
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: packages/factory/pyproject.toml
+    - uses: actions/cache@v4
+      id: env
+      with:
+        path: .ci-venv
+        key: factory-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('packages/factory/pyproject.toml', '.github/actions/factory/action.yml') }}
+    - name: Install dependencies
+      shell: bash
+      run: |
+        if ! (command -v ffmpeg && command -v ffprobe); then
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+        fi
+        if [[ "${{ steps.env.outputs.cache-hit }}" != true ]]; then
+          python -m venv .ci-venv
+          .ci-venv/bin/python -m pip install -e packages/factory 'pytest>=8.2,<9' 'pytest-xdist>=3.6,<4' 'httpx>=0.27'
+        fi
+    - name: Run factory tests without API keys
+      id: tests
+      shell: bash
+      working-directory: packages/factory
+      env:
+        PYTHONPATH: ${{ github.workspace }}/.github
+        PLAN_FILE: ${{ runner.temp }}/factory-plan
+        OPENBLAS_NUM_THREADS: "1"
+      run: |
+        source ../../.ci-venv/bin/activate
+        python -m pytest -p factory_shard tests -q -n 2 --dist=worksteal --durations=10
+        digest=$(cat "$PLAN_FILE")
+        echo "plan=$digest" >> "$GITHUB_OUTPUT"
