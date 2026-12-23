@@ -67,7 +67,7 @@ async def _routine_checks() -> None:
         await asyncio.sleep(300)
         try:
             await run_in_threadpool(lambda: routine().tick())
-        except Exception:  # noqa: BLE001 - keep checking after a failed round
+        except Exception:  # keep checking after a failed round
             logging.getLogger(__name__).exception("routine check interrupted")
 
 
