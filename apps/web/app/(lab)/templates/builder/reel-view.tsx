@@ -151,6 +151,9 @@ const FILLS_UP = [
   'ranking',
   'receipt',
   'terminal',
+  'diary',
+  'reviews',
+  'switches',
   'sticky',
   'post',
 ];

@@ -1251,5 +1251,241 @@
    "motion": "calm",
    "vary": true
   }
+ },
+ {
+  "id": "diary",
+  "deck": {
+   "name": "My day, honestly",
+   "direction": "A day in the calendar that starts organised and slowly gives up. The last entry undoes the first.",
+   "font": "Inter",
+   "paper": "#ffffff",
+   "ink": "#15161a",
+   "accent": "#5b5bd6",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "the day i get my life together",
+     "fixed": false,
+     "seconds": 2.6
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "wake up early",
+     "fixed": false,
+     "seconds": 1.8,
+     "extras": [
+      "7:00"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "wake up",
+     "fixed": false,
+     "seconds": 1.7,
+     "extras": [
+      "10:40"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "buy vegetables",
+     "fixed": false,
+     "seconds": 1.8,
+     "extras": [
+      "12:00"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "walk past the vegetables",
+     "fixed": false,
+     "seconds": 2.1,
+     "extras": [
+      "12:05"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "lie down to *plan*",
+     "fixed": false,
+     "seconds": 2.1,
+     "extras": [
+      "14:00"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "it's dark?",
+     "fixed": false,
+     "seconds": 2.8,
+     "extras": [
+      "19:30"
+     ]
+    }
+   ],
+   "screen": "diary",
+   "sounds": true,
+   "title": "Sunday",
+   "vary": true
+  }
+ },
+ {
+  "id": "reviews",
+  "deck": {
+   "name": "Reviewed by the household",
+   "direction": "Reviews of one ordinary thing by people and objects who live with it. Each has a different grudge. The last one is the twist.",
+   "font": "Inter",
+   "paper": "#ffffff",
+   "ink": "#15161a",
+   "accent": "#e0653a",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "My alarm clock",
+     "fixed": false,
+     "seconds": 2.2
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Very loud. Does what it says.",
+     "fixed": false,
+     "seconds": 3.0,
+     "extras": [
+      "4",
+      "Dave"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Woke up the wrong person. Every day.",
+     "fixed": false,
+     "seconds": 3.4,
+     "extras": [
+      "1",
+      "Dave's wife"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Nine minutes of peace, then betrayal.",
+     "fixed": false,
+     "seconds": 3.2,
+     "extras": [
+      "2",
+      "The snooze button"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "Five stars. Breakfast is *now*.",
+     "fixed": false,
+     "seconds": 3.4,
+     "extras": [
+      "5",
+      "The cat"
+     ]
+    }
+   ],
+   "screen": "reviews",
+   "sounds": true,
+   "title": "",
+   "vary": true
+  }
+ },
+ {
+  "id": "switches",
+  "deck": {
+   "name": "Settings for a human",
+   "direction": "A settings page for a person. Each switch goes the wrong way. The last one is the reason for all the others.",
+   "font": "Inter",
+   "paper": "#ffffff",
+   "ink": "#15161a",
+   "accent": "#2fb457",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "Before bed",
+     "fixed": false,
+     "seconds": 2.0
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Sleepiness",
+     "fixed": false,
+     "seconds": 2.4,
+     "extras": [
+      "Off",
+      "was on all day"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Every mistake since 2009",
+     "fixed": false,
+     "seconds": 2.8,
+     "extras": [
+      "On",
+      "plays automatically"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Sudden need for toast",
+     "fixed": false,
+     "seconds": 2.5,
+     "extras": [
+      "On"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "Phone down at ten",
+     "fixed": false,
+     "seconds": 3.2,
+     "extras": [
+      "Off",
+      "cannot be changed"
+     ]
+    }
+   ],
+   "screen": "switches",
+   "sounds": true,
+   "title": "Me",
+   "vary": true
+  }
  }
 ]

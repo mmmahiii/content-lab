@@ -3,15 +3,7 @@
 import React from 'react';
 import { backOut, clamp01, easeInOut, easeOut } from '../designed/motion';
 import { clock, clockText, fit, H, isDark, lettersAt, markAt, mix, plain, reactAt, readable, rethink, SAFE, sendAt, speakers, typing, ui, W, width100, wrapAt } from './kit';
-import { Avatar, BackdropView, Keyboard, Lines, pressing, StatusBar, Typed, type Moment } from './parts';
-
-/** How far a growing column must slide up to keep its newest line in view, eased per scene. */
-function follow(bottoms: number[], index: number, s: number, floor: number, from = 0): number {
-  const need = (b: number | undefined) => Math.max(0, (b ?? 0) - floor);
-  const now = need(bottoms[index]);
-  const before = index ? need(bottoms[index - 1]! + from) : now;
-  return before + (now - before) * easeOut(clamp01(s / 0.35));
-}
+import { Avatar, BackdropView, follow, Keyboard, Lines, pressing, StatusBar, Typed, type Moment } from './parts';
 
 export const Notes: React.FC<Moment> = ({ deck, index, s, paper, ink, accent, font }) => {
   const dark = isDark(paper);

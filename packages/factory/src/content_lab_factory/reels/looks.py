@@ -21,11 +21,14 @@ KIT = ROOT / "packages" / "reel-templates" / "src" / "text"
 WORDS_A_SECOND = 4.0
 LONGEST = 9.0
 # These look like a real app, so their page is only ever a believable white or dark one.
-APP_LOOKS = {"notes", "texts", "post", "terminal"}
+APP_LOOKS = {"notes", "texts", "post", "terminal", "diary", "reviews", "switches"}
 DAY = {
     "notes": {"paper": "#fffdf6", "ink": "#1b1a17"},
     "texts": {"paper": "#ffffff", "ink": "#101114"},
     "post": {"paper": "#ffffff", "ink": "#0f1115"},
+    "diary": {"paper": "#ffffff", "ink": "#15161a"},
+    "reviews": {"paper": "#ffffff", "ink": "#15161a"},
+    "switches": {"paper": "#ffffff", "ink": "#15161a"},
 }
 NIGHT = {"paper": "#0c0d10", "ink": "#f4f4f6"}
 MOVING = ["glow", "grid", "dots", "waves", "rays"]

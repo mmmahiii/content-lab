@@ -25,6 +25,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   ACTS,
+  APP_LOOKS,
   BACKDROPS,
   contrast,
   OWN_BACKDROP,
@@ -349,12 +350,12 @@ export function Builder({
   const shuffle = () => {
     const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)]!;
     const colours = pick(PALETTES.filter((p) => p.paper !== deck.paper));
-    const app = ['notes', 'texts', 'post', 'terminal'].includes(look.id);
+    const app = APP_LOOKS.includes(look.id);
     restyle({
       ...(app
         ? { accent: colours.accent }
         : { paper: colours.paper, ink: colours.ink, accent: colours.accent }),
-      ...(['notes', 'texts', 'post', 'terminal', 'receipt', 'search', 'flap'].includes(look.id)
+      ...(app || ['receipt', 'search', 'flap'].includes(look.id)
         ? {}
         : { font: pick(Object.keys(TEXT_FONTS)) }),
       ...(OWN_BACKDROP.includes(look.id) ? {} : { backdrop: pick(BACKDROPS) }),

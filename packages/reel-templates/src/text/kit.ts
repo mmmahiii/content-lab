@@ -312,6 +312,18 @@ export function soundsOf(deck: TextDeck): SoundCue[] {
       case 'comment':
         add(i ? 'pop-small-in' : 'pop-medium-bubble', at, 0.6);
         break;
+      case 'diary':
+        if (i) add('pop-small-in', at + (i === 1 ? FIRST_WAIT : 0), 0.55);
+        break;
+      case 'reviews':
+        if (i) {
+          add('swish-soft', at, 0.45);
+          add('pop-small-in', at + 0.3 + (i === 1 ? FIRST_WAIT : 0), 0.45);
+        }
+        break;
+      case 'switches':
+        if (i) add('foley-wood-touch', at + markAt(s, 0), 0.7);
+        break;
       case 'post':
         if (i) add('swish-soft', at, 0.55);
         break;
@@ -360,6 +372,13 @@ export function speakers(deck: TextDeck): string[] {
   const names = deck.scenes.map((s) => (s.side === 'me' ? '' : s.label.trim()));
   return new Set(names.filter(Boolean)).size > 1 ? names.map((n, i) => n || (deck.scenes[i]!.side === 'me' ? '' : deck.title || 'Mum')) : names.map(() => '');
 }
+
+/** Diary, reviews and settings: seconds the first entry waits while the heading moves up. */
+export const FIRST_WAIT = 0.26;
+/** Reviews: how many stars were given, out of five. */
+export const stars = (scene: TextScene) => Math.max(0, Math.min(5, parseFloat((scene.extras?.[0] ?? '').replace(/[^\d.]/g, '')) || 1));
+/** Settings: whether the switch ends up on. */
+export const switchedOn = (scene: TextScene) => !/^\s*(off|no|false|disabled)\b/i.test(scene.extras?.[0] ?? 'on');
 
 /** When a reaction lands on a message: once it has been read. */
 export const reactAt = (scene: TextScene, index: number) =>

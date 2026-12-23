@@ -167,6 +167,7 @@ class CardScene(BaseModel):
 TextScreen = Literal[
     "paper", "notes", "texts", "lockscreen", "search", "slam", "lyrics", "magazine", "marker",
     "sticky", "ranking", "receipt", "quiz", "versus", "comment", "post", "terminal", "flap",
+    "diary", "reviews", "switches",
 ]  # fmt: skip
 TextFont = Literal[
     "Inter", "Playfair", "Playfair Italic", "DM Serif", "Instrument Serif", "Fraunces", "Abril",

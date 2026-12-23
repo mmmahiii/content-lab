@@ -5,7 +5,8 @@ import screenList from './screens.json';
 
 export type ScreenId =
   | 'paper' | 'notes' | 'texts' | 'lockscreen' | 'search' | 'slam' | 'lyrics' | 'magazine' | 'marker'
-  | 'sticky' | 'ranking' | 'receipt' | 'quiz' | 'versus' | 'comment' | 'post' | 'terminal' | 'flap';
+  | 'sticky' | 'ranking' | 'receipt' | 'quiz' | 'versus' | 'comment' | 'post' | 'terminal' | 'flap'
+  | 'diary' | 'reviews' | 'switches';
 
 export type Backdrop = 'plain' | 'glow' | 'grid' | 'dots' | 'rays' | 'waves' | 'stripes' | 'confetti';
 export type Motion = 'calm' | 'snappy' | 'loud';
@@ -87,7 +88,9 @@ export const SCREENS = screenList as ScreenInfo[];
 export const PALETTES = paletteList as Palette[];
 export const BACKDROPS: Backdrop[] = ['plain', 'glow', 'grid', 'dots', 'rays', 'waves', 'stripes', 'confetti'];
 /** Screens that draw their own full-screen app, so the backdrop setting has no effect. */
-export const OWN_BACKDROP: ScreenId[] = ['notes', 'texts', 'marker', 'post', 'terminal', 'flap', 'versus', 'magazine'];
+export const OWN_BACKDROP: ScreenId[] = ['notes', 'texts', 'marker', 'post', 'terminal', 'flap', 'versus', 'magazine', 'diary', 'reviews', 'switches'];
+/** Screens that look like a real app, so their page is only ever a believable light or dark one. */
+export const APP_LOOKS: ScreenId[] = ['notes', 'texts', 'post', 'terminal', 'diary', 'reviews', 'switches'];
 
 /** Fonts offered in the builder: what a deck stores, and the file it is drawn with. */
 export const TEXT_FONTS: Record<string, { id: string; weight: number; caps?: boolean }> = {
