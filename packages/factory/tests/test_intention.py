@@ -101,3 +101,16 @@ def test_long_subjects_are_not_printed_as_a_label() -> None:
         subject_visuals=[long],
     )
     assert "subjectLabel" not in raw["direction"]
+
+
+def test_animals_and_counters_keep_what_makes_them_different() -> None:
+    scene = {
+        "beat": 0,
+        "layers": [
+            {"kind": "animal", "species": "cat"},
+            {"kind": "counter", "from": 100, "to": 0, "suffix": "%"},
+        ],
+    }
+    seen = intent.drawn({"scenes": [scene]}, [""])[0]["on_screen"]
+    assert seen[0]["species"] == "cat"
+    assert (seen[1]["from"], seen[1]["to"]) == (100, 0)

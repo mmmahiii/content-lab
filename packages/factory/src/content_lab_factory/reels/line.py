@@ -2233,7 +2233,11 @@ class ReelLine:
                 budget=self.maker.spend.reel_left_gbp(reel_id),
                 looks=looks,
             )
-            seed2.pop("fallback", None)
+            if seed2.pop("fallback", None):
+                # The designer fell back to the built-in look (budget or provider): the
+                # first, real design is better than that.
+                record["intention_redesign"] = "fell back; kept the first design"
+                return design, notes, designer, seed
             design2, notes2 = art.police_design(
                 raw, scenes, media_count=len(scenes), kind=kind,
                 subject=plan.subject, subject_visuals=plan.subject_visuals,

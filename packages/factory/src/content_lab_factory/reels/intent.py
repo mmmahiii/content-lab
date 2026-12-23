@@ -34,7 +34,14 @@ _LAYER_WORDS = (
     "skin",
     "prefix",
     "suffix",
+    "species",
+    "pet",
+    "breed",
+    "chart",
+    "card",
 )
+# Numbers a viewer reads (a counter going 0 -> 100 is not the same reel as 100 -> 0).
+_LAYER_NUMBERS = ("from", "to", "from_number", "to_number", "from_n", "to_n", "value", "count")
 
 
 def _layer(layer: dict[str, Any]) -> dict[str, Any] | None:
@@ -46,6 +53,10 @@ def _layer(layer: dict[str, Any]) -> dict[str, Any] | None:
         value = layer.get(key)
         if isinstance(value, str) and value.strip():
             seen[key] = value.strip()[:160]
+    for key in _LAYER_NUMBERS:
+        value = layer.get(key)
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            seen[key] = value
     for key in ("lines", "items"):
         if isinstance(layer.get(key), list):
             seen[key] = [str(v)[:80] for v in layer[key][:8]]
