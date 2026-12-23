@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
 from content_lab_factory.pilot.pages import PageError
+from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import patterns, styles
+from content_lab_factory.reels.line import ReelError
 from content_lab_factory.spend import SpendBlocked
 from content_lab_factory.studio.chat import NpcBrain
 from content_lab_factory.studio.formats import KINDS, ensure_demo_templates, template_kind
@@ -25,6 +30,7 @@ from content_lab_factory.studio.npcs import (
     next_interview_question,
     suggest_angles,
 )
+from content_lab_factory.studio.routine import Routine
 from content_lab_factory.studio.topics import choose_topics
 
 router = APIRouter()
@@ -44,6 +50,7 @@ def studio() -> tuple[NpcStore, NpcBrain]:
         store = NpcStore(db=f.db, pages=f.pages, templates=f.templates, line=f.line, spend=f.spend)
         store.ensure_demo()
         _CACHE["pair"] = (store, NpcBrain(store, f.writer, eyes=f.eyes, bank=f.bank))
+        _CACHE["routine"] = Routine(store, f.writer, eyes=f.eyes)
         _CACHE["factory"] = f
     return _CACHE["pair"]  # type: ignore[no-any-return]
 
@@ -60,6 +67,11 @@ def _store() -> NpcStore:
 
 def _brain() -> NpcBrain:
     return studio()[1]
+
+
+def routine() -> Routine:
+    studio()
+    return _CACHE["routine"]  # type: ignore[no-any-return]
 
 
 def _npc_or_404(npc_id: str) -> dict[str, Any]:
@@ -343,6 +355,24 @@ def kinds(page_id: str | None = None) -> dict[str, Any]:
     }
 
 
+@contextmanager
+def _plain_errors() -> Iterator[None]:
+    """What went wrong, as something the screen can show."""
+
+    try:
+        yield
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"not found: {exc}") from exc
+    except (NpcError, PageError, ReelError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except WriterUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except SpendBlocked as exc:
+        raise HTTPException(
+            status_code=402, detail={"message": str(exc), "reason": exc.reason}
+        ) from exc
+
+
 class AnglesIn(BaseModel):
     topic: str = Field(min_length=1, max_length=200)
     count: int = Field(default=12, ge=1, le=100)
@@ -383,6 +413,7 @@ class TopicIn(BaseModel):
     kinds: list[str] = Field(default_factory=list, max_length=3)
     themes: list[str] = Field(default_factory=list, max_length=12)
     skipped: list[str] = Field(default_factory=list, max_length=60)
+    storyline_id: str = Field(default="", max_length=40)
 
 
 @router.post("/studio/topic")
@@ -390,7 +421,9 @@ def choose_topic(body: TopicIn) -> dict[str, Any]:
     """Topic ideas for "Choose for me". Suggests only; never starts a video."""
 
     store, brain = studio()
-    try:
+    planner = routine()
+    with _plain_errors():
+        story = planner.story(body.storyline_id) if body.storyline_id else None
         return choose_topics(
             store,
             brain.writer,
@@ -400,13 +433,9 @@ def choose_topic(body: TopicIn) -> dict[str, Any]:
             kinds=[k for k in body.kinds if k in KINDS],
             themes=[t[:120] for t in body.themes],
             skipped=[t[:200] for t in body.skipped],
+            planned=planner.planned_topics(body.page_id),
+            storyline=planner.story_facts(story) if story else None,
         )
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"not found: {exc}") from exc
-    except NpcError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except SpendBlocked as exc:
-        raise HTTPException(status_code=402, detail={"message": str(exc), "reason": exc.reason}) from exc
 
 
 @router.get("/setup/next")
@@ -627,3 +656,135 @@ def reel_brief(reel_id: str) -> dict[str, Any]:
         "hook_shape": shape if rest else "",
         "npc": {"id": owner["id"], "name": owner["name"], "look": owner["look"]} if owner else None,
     }
+
+
+# ---- routine posts and storylines -----------------------------------------------------------
+class RoutineIn(BaseModel):
+    mode: str | None = None
+    per_day: int | None = Field(default=None, ge=1, le=6)
+    kinds: list[str] | None = Field(default=None, max_length=3)
+
+
+class PlanIn(BaseModel):
+    replace: bool = False
+
+
+class PostIn(BaseModel):
+    topic: str | None = Field(default=None, max_length=200)
+    first_picture: str | None = Field(default=None, max_length=200)
+    this_time: str | None = Field(default=None, max_length=300)
+    why: str | None = Field(default=None, max_length=240)
+    kind: str | None = Field(default=None, max_length=20)
+    storyline_id: str | None = Field(default=None, max_length=40)
+    template_id: str | None = Field(default=None, max_length=40)
+    only_on: date | None = None
+
+
+class MoveIn(BaseModel):
+    step: int = Field(ge=-1, le=1)
+
+
+class StorylineIn(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    premise: str | None = Field(default=None, max_length=500)
+    who: str | None = Field(default=None, max_length=500)
+    direction: str | None = Field(default=None, max_length=500)
+    status: str | None = Field(default=None, max_length=20)
+
+
+def _sent(body: BaseModel, *, clearable: tuple[str, ...] = ()) -> dict[str, Any]:
+    """Only the fields the screen sent; null clears a clearable one and is ignored elsewhere."""
+
+    sent = body.model_dump(exclude_unset=True)
+    return {k: v for k, v in sent.items() if v is not None or k in clearable}
+
+
+@router.get("/routine/{page_id}")
+def get_routine(page_id: str) -> dict[str, Any]:
+    with _plain_errors():
+        return routine().view(page_id)
+
+
+@router.put("/routine/{page_id}")
+def put_routine(page_id: str, body: RoutineIn, later: BackgroundTasks) -> dict[str, Any]:
+    r = routine()
+    with _plain_errors():
+        r.set(page_id, mode=body.mode, per_day=body.per_day, kinds=body.kinds)
+    if body.mode in ("plan", "make"):
+        later.add_task(r.tick)  # start now rather than at the next check
+    return r.view(page_id)
+
+
+@router.post("/routine/{page_id}/plan")
+def plan_routine(page_id: str, body: PlanIn) -> dict[str, Any]:
+    """The user pressed Plan: one paid call, whatever the switch says."""
+
+    r = routine()
+    with _plain_errors():
+        added = r.plan(page_id, replace=body.replace)
+    return {**r.view(page_id), "added": added}
+
+
+@router.post("/routine/{page_id}/posts", status_code=201)
+def add_post(page_id: str, body: PostIn) -> dict[str, Any]:
+    r = routine()
+    with _plain_errors():
+        r.add_post(page_id, _sent(body))
+        return r.view(page_id)
+
+
+@router.patch("/routine/posts/{post_id}")
+def edit_post(post_id: str, body: PostIn) -> dict[str, Any]:
+    r = routine()
+    with _plain_errors():
+        post = r.edit_post(post_id, _sent(body, clearable=("storyline_id", "only_on", "template_id")))
+        return r.view(post["page_id"])
+
+
+@router.delete("/routine/posts/{post_id}")
+def remove_post(post_id: str) -> dict[str, Any]:
+    r = routine()
+    with _plain_errors():
+        page_id = r.post(post_id)["page_id"]
+        r.remove_post(post_id)
+        return r.view(page_id)
+
+
+@router.post("/routine/posts/{post_id}/move")
+def move_post(post_id: str, body: MoveIn) -> dict[str, Any]:
+    r = routine()
+    with _plain_errors():
+        r.move_post(post_id, body.step)
+        return r.view(r.post(post_id)["page_id"])
+
+
+@router.post("/routine/posts/{post_id}/make", status_code=202)
+def make_post(post_id: str) -> dict[str, Any]:
+    r = routine()
+    with _plain_errors():
+        reel_id = r.make_post(post_id)
+        return {**r.view(r.post(post_id)["page_id"]), "reel_id": reel_id}
+
+
+@router.post("/routine/posts/{post_id}/again")
+def plan_post_again(post_id: str) -> dict[str, Any]:
+    r = routine()
+    with _plain_errors():
+        r.plan_again(post_id)
+        return r.view(r.post(post_id)["page_id"])
+
+
+@router.post("/routine/{page_id}/storylines", status_code=201)
+def add_storyline(page_id: str, body: StorylineIn) -> dict[str, Any]:
+    r = routine()
+    with _plain_errors():
+        r.add_story(page_id, _sent(body))
+        return r.view(page_id)
+
+
+@router.patch("/routine/storylines/{story_id}")
+def edit_storyline(story_id: str, body: StorylineIn) -> dict[str, Any]:
+    r = routine()
+    with _plain_errors():
+        story = r.edit_story(story_id, _sent(body))
+        return r.view(story["page_id"])
