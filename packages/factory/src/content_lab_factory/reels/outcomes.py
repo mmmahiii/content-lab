@@ -51,6 +51,7 @@ def ideas(db, page_id):
     comparisons = []
     for label in sorted(set().union(*(tags for tags, _ in samples))):
         for key, unit in [
+            ("skip_pct", "% skipped in the first 3 seconds"),
             ("retention_pct", "% watched"),
             ("avg_watch_seconds", " seconds watched"),
             ("shares", " shares per 1,000 views"),
@@ -72,10 +73,12 @@ def ideas(db, page_id):
             if min(map(len, groups)) < 3:
                 continue
             a, b = median(matching), median(other)
-            if round(a, 1) > round(b, 1):
+            # Fewer people skipping is the one number where lower is better.
+            better = b - a if key == "skip_pct" else a - b
+            if round(better, 1) > 0:
                 comparisons.append(
                     (
-                        (a - b) / (a + b),
+                        better / (a + b),
                         f"{label} ({len(matching)} reels) — typically {a:,.1f}{unit} compared with {b:,.1f} for the rest.",
                     )
                 )

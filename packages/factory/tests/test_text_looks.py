@@ -115,7 +115,7 @@ def test_one_sided_choice_and_answerless_quiz_cannot_be_saved():
         builder.template(quiz)
 
 
-def test_batch_colours_differ_and_app_pages_keep_their_paper():
+def test_batch_looks_differ_and_apps_stay_believable():
     for screen in ("paper", "texts"):
         deck = deck_for(screen).model_copy(update={"vary": True})
         batch = [looks.recoloured(deck, turn, "REEL_0001") for turn in range(5)]
@@ -124,7 +124,12 @@ def test_batch_colours_differ_and_app_pages_keep_their_paper():
         for d in batch:
             assert looks.contrast(d.ink, d.paper) >= 4.5
         if screen == "texts":
-            assert {d.paper for d in batch} == {deck.paper}
+            # A phone is only ever in day or night colours.
+            assert {d.paper for d in batch} == {deck.paper, looks.NIGHT["paper"]} or {
+                d.paper for d in batch
+            } == {deck.paper, looks.DAY["texts"]["paper"]}
+        else:
+            assert len({d.font for d in batch}) >= 4
     same = deck.model_copy(update={"vary": False})
     assert looks.recoloured(same, 3, "REEL_0001") == same
 
@@ -239,3 +244,35 @@ def test_words_get_the_script_model_unless_the_reel_cannot_afford_it(factory, mo
     factory.spend.set_reel_cap(0.01)
     builder.compose(factory.writer, deck, PlanContext(seed="REEL_0002"))
     assert [a["model"] for a in asked] == ["claude-sonnet-5-5", "claude-haiku-5-5"]
+
+
+def test_a_deleted_first_go_has_time_and_new_words(factory, monkeypatch):
+    deck = CardDeck.model_validate(STARTERS["almost-sent"])
+    slow = next(s for s in deck.scenes if s.act == "rethink" and s.side == "me")
+    plain = slow.model_copy(update={"act": "", "extras": []})
+    assert looks.reading_seconds(slow, "texts") > looks.reading_seconds(plain, "texts") + 1.5
+    respond, asked = answer(deck)
+    monkeypatch.setattr(factory.writer, "structured", respond)
+    _, drawn = builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    sent = json.loads(asked[0]["prompt"])["scenes"]
+    assert [s.get("act", "") for s in sent] == [s.act for s in deck.scenes]
+    assert [s.act for s in drawn.scenes] == [s.act for s in deck.scenes]
+    assert all(s.extras == ["extra 0"] for s in drawn.scenes if s.extras)
+
+
+def test_group_chat_tells_the_writer_who_is_speaking(factory):
+    deck = next(d for d in (CardDeck.model_validate(x) for x in looks.starters())
+                if d.name == "The group chat decides")
+    sent = {}
+
+    def structured(**kw):
+        sent.update(json.loads(kw["prompt"]))
+        return builder.LookCopy(
+            subject="Dinner", subject_visuals=["phone"], lines=[f"line number {i}" for i in range(6)],
+            caption="c", comment="q", extras=[[] for _ in range(6)],
+        )
+
+    factory.writer.structured = structured
+    _, drawn = builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    assert [s["label"] for s in sent["scenes"]] == ["Priya", "Tom", "Priya", "Marcus", "", "Priya"]
+    assert [s.label for s in drawn.scenes] == [s.label for s in deck.scenes]

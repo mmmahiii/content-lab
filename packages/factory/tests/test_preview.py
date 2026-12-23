@@ -115,6 +115,39 @@ def test_the_movie_is_read_again_only_when_its_frames_changed(tmp_path) -> None:
     assert not seen.matches(frames("short", 60, 200)[:5])
 
 
+def test_a_clean_reel_finishes_after_its_drawing_folder_is_cleared(
+    studio, monkeypatch, tmp_path
+) -> None:
+    """The preview's pictures sit among the plates, which go once the movie is drawn."""
+
+    drawn, movie, same = [], [], []
+
+    def draw(props, folder, marks, out):
+        out.mkdir(parents=True, exist_ok=True)
+        for i in range(6):
+            image = Image.new("RGB", (360, 640), (60, 40 * i, 90))
+            drawn.append(out / f"{i}.png")
+            movie.append(tmp_path / f"movie-{i}.png")
+            image.save(drawn[-1])
+            image.save(movie[-1])
+        return drawn
+
+    def inspect(*a, preview, **kw):
+        assert not any(path.exists() for path in drawn)
+        same.append(preview.matches(movie))
+        return [], {"vision_reused": True}
+
+    monkeypatch.setattr(line, "draw_frames", draw)
+    monkeypatch.setattr(
+        line.frame_check,
+        "preview",
+        lambda paths, *a, **kw: frame_check.Preview(paths, [], reading()),
+    )
+    monkeypatch.setattr(line.frame_check, "inspect", inspect)
+    assert studio["make"]()["status"] == "ready"
+    assert same == [True]
+
+
 def test_feedback_names_the_scene_and_moment() -> None:
     subject = Finding("subject", "blocker", "subject not shown")
     text = frame_check.feedback([CLIPPED, subject], [0.5, 2.0, 5.5, 7, 8, 9], [4.0, 3.0, 3.0])

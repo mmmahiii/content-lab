@@ -5,12 +5,14 @@ import { clamp01, easeInOut, easeOut } from '../designed/motion';
 import { durationFrames, H, soundsOf, startsOf, totalSeconds, W } from './kit';
 import { look, type Moment } from './parts';
 import { Comment, LockScreen, Notes, Post, Search, Texts } from './screens-app';
+import { Diary, Reviews, Switches } from './screens-life';
 import { Flap, Lyrics, Magazine, Marker, Paper, Quiz, Ranking, Receipt, Slam, Sticky, Terminal, Versus } from './screens-print';
 import { TEXT_FONTS, type ScreenId, type TextDeck, type TextReelProps } from './types';
 
 const VIEWS: Record<ScreenId, React.FC<Moment>> = {
   paper: Paper, notes: Notes, texts: Texts, lockscreen: LockScreen, search: Search, slam: Slam, lyrics: Lyrics, magazine: Magazine, marker: Marker,
   sticky: Sticky, ranking: Ranking, receipt: Receipt, quiz: Quiz, versus: Versus, comment: Comment, post: Post, terminal: Terminal, flap: Flap,
+  diary: Diary, reviews: Reviews, switches: Switches,
 };
 
 /** Screens where a new scene is a new page, and how the page changes. */

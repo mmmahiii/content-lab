@@ -17,6 +17,7 @@ from content_lab_factory.reels.line import ReelLine
 
 PILOT_DAYS = 7
 RESULTS_AFTER_HOURS = 48
+FRACTIONS = ("avg_watch_seconds", "retention_pct", "skip_pct")
 RESULT_FIELDS = (
     "views",
     "reach",
@@ -27,6 +28,7 @@ RESULT_FIELDS = (
     "follows",
     "avg_watch_seconds",
     "retention_pct",
+    "skip_pct",
 )
 LIVE = ("queued", "planning", "rendering", "ready", "needs_look", "approved", "posted")
 
@@ -120,9 +122,11 @@ class Pilot:
             number = float(value)
             if number < 0:
                 raise PageError(f"{key.replace('_', ' ')} can't be negative")
-            clean[key] = number if key in ("avg_watch_seconds", "retention_pct") else int(number)
+            clean[key] = number if key in FRACTIONS else int(number)
         if clean["retention_pct"] is not None and clean["retention_pct"] > 100:
             raise PageError("retention is a percentage (0-100)")
+        if clean["skip_pct"] is not None and clean["skip_pct"] > 100:
+            raise PageError("skipped is a percentage (0-100)")
         if clean["retention_pct"] is None and clean["avg_watch_seconds"] is not None:
             length = float(((reel.get("qa") or {}).get("media") or {}).get("duration") or 0)
             if length > 0:
@@ -136,8 +140,8 @@ class Pilot:
         with self.db.tx() as conn:
             conn.execute(
                 "INSERT INTO results(reel_id, views, reach, likes, comments, shares, saves, follows,"
-                " avg_watch_seconds, retention_pct, hours_after_post, note, entered_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " avg_watch_seconds, retention_pct, skip_pct, hours_after_post, note, entered_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     reel_id,
                     *(clean[k] for k in RESULT_FIELDS),

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import subprocess
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -225,6 +225,11 @@ class Preview:
     paths: list[Path]
     findings: list[Finding]
     reading: Inspection | None = None
+    # Kept here because the files are cleared away with the plates once the movie is drawn.
+    _small: list[Image.Image] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self._small = [_thumbnail(path) for path in self.paths]
 
     @property
     def problems(self) -> list[Finding]:
@@ -233,17 +238,22 @@ class Preview:
     def matches(self, paths: Sequence[Path]) -> bool:
         """Whether the movie's frames are the ones already read, compression aside."""
 
-        if len(paths) != len(self.paths):
+        if len(paths) != len(self._small):
             return False
-        for drawn, encoded in zip(self.paths, paths, strict=True):
-            # Small enough that compression and rounding average out, large enough that a
-            # moved word or a different scene doesn't. Fast action one frame out also differs,
-            # and is simply read again.
-            with Image.open(drawn) as a, Image.open(encoded) as b:
-                pair = [i.convert("RGB").resize((36, 64), Image.Resampling.BOX) for i in (a, b)]
-            if ImageChops.difference(*pair).convert("L").getextrema()[1] > 40:
+        for drawn, encoded in zip(self._small, paths, strict=True):
+            difference = ImageChops.difference(drawn, _thumbnail(encoded))
+            if difference.convert("L").getextrema()[1] > 40:
                 return False
         return True
+
+
+def _thumbnail(path: Path) -> Image.Image:
+    """Small enough that compression and rounding average out, large enough that a moved word
+    or a different scene doesn't. Fast action one frame out also differs, and is simply read
+    again."""
+
+    with Image.open(path) as image:
+        return image.convert("RGB").resize((36, 64), Image.Resampling.BOX)
 
 
 def preview_marks(props: dict[str, Any], track: CaptionTrack) -> list[int]:

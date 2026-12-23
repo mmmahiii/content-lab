@@ -10,9 +10,10 @@ import {
   SCREENS,
   STARTERS,
   TEXT_FONTS,
+  variation,
   withScreen,
 } from './index';
-import { readable, shuffled, soundsOf, startsOf, totalSeconds, words } from './kit';
+import { clock, markAt, reactAt, readable, rethink, sendAt, shuffled, soundsOf, speakers, startsOf, totalSeconds, words } from './kit';
 
 const SOUNDS = fileURLToPath(
   new URL('../../../factory/src/content_lab_factory/sounds/sfx_kit', import.meta.url),
@@ -77,4 +78,43 @@ it('shuffles quiz answers the same way every time and keeps the right one marked
   const scene = { ...STARTERS[0]!.deck.scenes[0]!, extras: ['Right', 'Wrong', 'Also wrong'] };
   expect(shuffled(scene)).toEqual(shuffled(scene));
   expect(shuffled(scene).filter((o) => o.right).map((o) => o.text)).toEqual(['Right']);
+});
+
+it('fits second thoughts, reactions and ticks inside their scene', () => {
+  for (const { id, deck } of STARTERS) {
+    deck.scenes.forEach((scene, i) => {
+      if (deck.screen === 'texts') expect(sendAt(scene, i), id).toBeLessThan(scene.seconds - 0.8);
+      if (scene.act === 'rethink') {
+        const r = rethink(scene);
+        expect(r.typed).toBeLessThanOrEqual(r.hold);
+        expect(r.hold).toBeLessThan(r.gone);
+        expect(r.gone).toBeLessThan(r.send);
+      }
+      if (scene.act === 'heart' || scene.act === 'haha') expect(reactAt(scene, i)).toBeLessThan(scene.seconds);
+      if (scene.act === 'tick' || scene.act === 'strike') expect(markAt(scene, i)).toBeLessThan(scene.seconds - 0.3);
+    });
+  }
+});
+
+it('names people only in a chat with several of them', () => {
+  const chat = (id: string) => STARTERS.find((s) => s.id === id)!.deck;
+  expect(speakers(chat('group-chat'))).toEqual(['Priya', 'Tom', 'Priya', 'Marcus', '', 'Priya']);
+  expect(new Set(speakers(chat('texts')))).toEqual(new Set(['']));
+  // Labels from other looks never turn into names.
+  expect(withScreen(chat('small-mysteries'), 'texts').scenes.every((s) => !s.label)).toBe(true);
+});
+
+it('gives each reel in a batch its own readable look', () => {
+  for (const { id, deck } of STARTERS) {
+    const batch = [0, 1, 2, 3].map((n) => variation(deck, n));
+    expect(batch[0]).toEqual(deck);
+    expect(new Set(batch.map((d) => `${d.paper}${d.accent}${d.font}`)).size, id).toBe(4);
+    for (const d of batch) {
+      expect(contrast(d.ink, d.paper), id).toBeGreaterThanOrEqual(4.5);
+      expect(TEXT_FONTS[d.font], d.font).toBeTruthy();
+    }
+    const { hour, minute } = clock(deck);
+    expect(hour >= 0 && hour < 24 && minute >= 0 && minute < 60).toBe(true);
+  }
+  for (const s of SCREENS) for (const f of s.fonts) expect(TEXT_FONTS[f], f).toBeTruthy();
 });

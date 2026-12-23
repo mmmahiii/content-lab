@@ -20,8 +20,18 @@ ROOT = Path(__file__).resolve().parents[5]
 KIT = ROOT / "packages" / "reel-templates" / "src" / "text"
 WORDS_A_SECOND = 4.0
 LONGEST = 9.0
-# These look like a real app, so their page stays white or dark and only the accent changes.
-APP_LOOKS = {"notes", "texts", "post", "terminal"}
+# These look like a real app, so their page is only ever a believable white or dark one.
+APP_LOOKS = {"notes", "texts", "post", "terminal", "diary", "reviews", "switches"}
+DAY = {
+    "notes": {"paper": "#fffdf6", "ink": "#1b1a17"},
+    "texts": {"paper": "#ffffff", "ink": "#101114"},
+    "post": {"paper": "#ffffff", "ink": "#0f1115"},
+    "diary": {"paper": "#ffffff", "ink": "#15161a"},
+    "reviews": {"paper": "#ffffff", "ink": "#15161a"},
+    "switches": {"paper": "#ffffff", "ink": "#15161a"},
+}
+NIGHT = {"paper": "#0c0d10", "ink": "#f4f4f6"}
+MOVING = ["glow", "grid", "dots", "waves", "rays"]
 
 
 @lru_cache(maxsize=1)
@@ -48,6 +58,16 @@ def bare(text: str) -> str:
     return text.replace("*", "")
 
 
+def rethink_seconds(scene: CardScene) -> float:
+    """Text messages: how long someone types a first go, deletes it and writes the real one
+    (the same sums as rethink() in kit.ts)."""
+
+    draft = bare(scene.extras[0]) if scene.side == "me" and scene.extras else ""
+    if not draft:
+        return 0.7 + 0.45 + 0.6
+    return 0.15 + len(draft) / 24 + 0.4 + 0.12 + len(draft) / 70 + 0.55
+
+
 def reading_seconds(scene: CardScene, screen: str) -> float:
     """How long this scene needs to be read once, comfortably."""
 
@@ -59,7 +79,10 @@ def reading_seconds(scene: CardScene, screen: str) -> float:
         need = (0.8 + words / WORDS_A_SECOND) / 0.68
     elif scene.extras:
         need += sum(len(e.split()) for e in scene.extras) / (WORDS_A_SECOND * 3)
-    if screen == "texts":
+    if screen == "texts" and scene.act == "rethink":
+        # The first go is read while it is typed.
+        need = 0.5 + len(scene.text.split()) / WORDS_A_SECOND + rethink_seconds(scene)
+    elif screen == "texts":
         need += 0.35  # the typing dots
     elif screen in ("notes", "terminal", "search"):
         need += min(0.5, len(bare(scene.text)) / 100)  # typed as you read
@@ -87,26 +110,41 @@ def contrast(a: str, b: str) -> float:
 
 
 def recoloured(deck: CardDeck, turn: int, batch: str) -> CardDeck:
-    """The same design in fresh colours. Turn 0 keeps the template's own; the rest walk
-    through the palettes from a starting point that differs from batch to batch."""
+    """The same design with fresh colours, lettering and backdrop, and apps switching between
+    day and night (the builder shows examples with variation() in edit.ts). Turn 0 keeps the
+    template's own; the rest walk through the choices from a starting point that differs from
+    batch to batch."""
 
     if not deck.vary or turn <= 0:
         return deck
+    start = zlib.crc32(batch.encode())
     if deck.screen in APP_LOOKS:
+        page = {"paper": deck.paper, "ink": deck.ink}
+        if deck.screen in DAY and turn % 2:
+            page = DAY[deck.screen] if _light(deck.paper) < 0.22 else NIGHT
         choices = [
-            {"paper": deck.paper, "ink": deck.ink, "accent": p["accent"]}
+            page | {"accent": p["accent"]}
             for p in palettes()
-            if contrast(p["accent"], deck.paper) >= 3
+            if contrast(p["accent"], page["paper"]) >= 3
         ]
     else:
         choices = [p for p in palettes()]
     choices = [c for c in choices if (c["paper"], c["accent"]) != (deck.paper, deck.accent)]
     if not choices:
         return deck
-    pick = choices[(zlib.crc32(batch.encode()) + turn * 5) % len(choices)]
-    return deck.model_copy(
-        update={k: pick[k] for k in ("paper", "ink", "accent")}, deep=True
-    )
+    pick = choices[(start + turn * 5) % len(choices)]
+    update = {k: pick[k] for k in ("paper", "ink", "accent")}
+    fonts = screens()[deck.screen]["fonts"]
+    if fonts:
+        update["font"] = _next([deck.font, *fonts], turn)
+    if deck.backdrop != "plain":
+        update["backdrop"] = _next([deck.backdrop, *MOVING], turn)
+    return deck.model_copy(update=update, deep=True)
+
+
+def _next(choices: list[str], turn: int) -> str:
+    distinct = list(dict.fromkeys(choices))
+    return distinct[turn % len(distinct)]
 
 
 def catalogue_for_chat() -> str:

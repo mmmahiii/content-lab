@@ -17,6 +17,7 @@ STAGES = {
     "Script and review": (
         "plan_reel",
         "rewrite_script",
+        "sharpen_script",
         "review_script",
         "blind_read",
         "template_copy",

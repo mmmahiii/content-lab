@@ -258,7 +258,26 @@ export const Magazine: React.FC<Moment> = ({ deck, scene, index, s, t, paper, in
 
 /* ---------------------------------------------------------------------------- notebook */
 
-export const Marker: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink, accent, font }) => {
+/** The page being written on, with the one before it turning away over the top, so there are always words to read. */
+export const Marker: React.FC<Moment> = (m) => {
+  const { deck, index, s, t, paper } = m;
+  const page = isDark(paper) ? paper : mix(paper, '#ffffff', 0.35);
+  const turn = index ? easeInOut(clamp01(s / 0.45)) : 1;
+  const before = deck.scenes[index - 1];
+  return (
+    <div style={{ position: 'absolute', inset: 0, background: mix(page, '#000000', 0.12) }}>
+      <NotebookPage {...m} />
+      {before && turn < 1 ? (
+        <div style={{ position: 'absolute', inset: 0, transform: `perspective(2600px) rotateY(${-turn * 100}deg)`, transformOrigin: 'left center', backfaceVisibility: 'hidden', boxShadow: '0 0 90px rgba(0,0,0,0.35)' }}>
+          <NotebookPage {...m} scene={before} index={index - 1} s={before.seconds} />
+        </div>
+      ) : null}
+      <Grain t={t} amount={0.2} />
+    </div>
+  );
+};
+
+const NotebookPage: React.FC<Moment> = ({ deck, scene, index, s, paper, ink, accent, font }) => {
   const page = isDark(paper) ? paper : mix(paper, '#ffffff', 0.35);
   const hand = ['Inter', 'Playfair', 'Playfair Italic'].includes(deck.font) ? face('caveat', 700) : font;
   const gap = 150;
@@ -268,10 +287,8 @@ export const Marker: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink,
   const first = Math.max(3, Math.round((9 - rows) / 2) + 2);
   const over = Math.min(1.5, scene.seconds * 0.5);
   const glow = mix(page, accent, 0.55);
-  const turn = index ? easeOut(clamp01(s / 0.4)) : 1;
   return (
-    <div style={{ position: 'absolute', inset: 0, background: mix(page, '#000000', 0.12) }}>
-      <div style={{ position: 'absolute', inset: 0, background: page, transform: `perspective(2600px) rotateY(${(1 - turn) * 70}deg)`, transformOrigin: 'left center', boxShadow: '0 0 90px rgba(0,0,0,0.35)' }}>
+    <div style={{ position: 'absolute', inset: 0, background: page }}>
         <div style={{ position: 'absolute', inset: 0, backgroundImage: `linear-gradient(transparent ${gap - 4}px, ${mix(page, '#5b8def', 0.42)} ${gap - 4}px)`, backgroundSize: `100% ${gap}px`, backgroundPosition: '0 40px' }} />
         <div style={{ position: 'absolute', left: 130, top: 0, bottom: 0, width: 4, background: mix(page, '#e8505b', 0.55) }} />
         {[320, 960, 1600].map((y) => (
@@ -303,8 +320,6 @@ export const Marker: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink,
             <Scribble w={Math.min(760, (width100(f.lines[rows - 1]!.map((w) => w.text).join(' '), hand) * f.size) / 100)} color={readable(accent, page, 1.8)} thick={12} seed={index} p={clamp01((s - (index ? over + 0.35 : 0.5)) / 0.45)} />
           </div>
         </div>
-      </div>
-      <Grain t={t} amount={0.2} />
     </div>
   );
 };
@@ -332,9 +347,9 @@ export const Sticky: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accent
         const dy = (r() - 0.5) * 50 + push * (i % 3 === 0 ? -190 : i % 3 === 1 ? 180 : -60);
         const flutter = older ? 0 : Math.sin(t * 2.2) * 0.7;
         return (
-          <div key={i} style={{ position: 'absolute', left: W / 2 - 400 + dx, top: MID - 400 + dy, width: 800, height: 800, transform: `scale(${lift}) rotate(${rest + flutter + (1 - p) * 16}deg)`, transformOrigin: '50% 0', opacity: clamp01(p * 4) }}>
+          <div key={i} data-scene={i} style={{ position: 'absolute', left: W / 2 - 400 + dx, top: MID - 400 + dy, width: 800, height: 800, transform: `scale(${lift}) rotate(${rest + flutter + (1 - p) * 16}deg)`, transformOrigin: '50% 0', opacity: clamp01(p * 4) }}>
             <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(175deg, ${mix(tone, '#000000', 0.07)} 0, ${tone} 16%, ${mix(tone, '#ffffff', 0.16)})`, boxShadow: `0 ${26 + 40 * (1 - p)}px ${46 + 60 * (1 - p)}px rgba(0,0,0,0.3)`, borderBottomRightRadius: '60px 14px' }} />
-            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', fontFamily: hand.family, fontWeight: hand.weight, fontSize: f.size, lineHeight: 1.14, color: readable('#1d1a16', tone), textTransform: hand.caps ? 'uppercase' : 'none' }}>
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', fontFamily: hand.family, fontWeight: hand.weight, fontSize: f.size, lineHeight: 1.14, color: readable('#1d1a16', tone), opacity: 1 - push, textTransform: hand.caps ? 'uppercase' : 'none' }}>
               <div>
                 {f.lines.map((l, k) => (
                   <div key={k} style={{ whiteSpace: 'nowrap' }}>
@@ -383,10 +398,10 @@ export const Ranking: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accen
         const fill = winner ? accent : mix(paper, ink, now ? 0.16 : 0.07);
         const on = readable(ink, fill);
         const aside = m.extras?.[0];
-        const f = fit(m.text, ui(800), { w: aside ? 480 : 730, h: h - 34, max: 82, min: 32, lead: 1.08 });
+        const f = fit(m.text, ui(800), { w: aside ? 480 : 730, h: h - 28, max: 82, min: 16, lead: 1.08 });
         const punch = now ? 1 + 0.05 * (1 - easeOut(clamp01(s / 0.4))) : 1;
         return (
-          <div key={i} style={{ position: 'absolute', left: SAFE.left - 10, top: y, width: INNER + 20, height: h - 18, transform: `scale(${punch})` }}>
+          <div key={i} data-scene={mine} style={{ position: 'absolute', left: SAFE.left - 10, top: y, width: INNER + 20, height: h - 18, transform: `scale(${punch})` }}>
             <div style={{ position: 'absolute', inset: 0, borderRadius: 34, background: open ? fill : mix(paper, ink, 0.05), clipPath: open ? `inset(0 ${(1 - easeOut(open)) * 100}% 0 0 round 34px)` : undefined }} />
             <div style={{ position: 'absolute', left: 34, top: 0, bottom: 0, display: 'flex', alignItems: 'center', fontFamily: num.family, fontSize: Math.min(92, h * 0.52), color: open ? on : mix(paper, ink, 0.4), width: 120 }}>{place}</div>
             {open ? (
@@ -416,19 +431,19 @@ export const Receipt: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink
   const thin = face('space-mono', 400);
   const white = '#fbfaf5';
   const dark = '#1b1a18';
-  const width = 930;
-  const inner = width - 120;
+  const width = 990;
+  const inner = width - 110;
   const last = deck.scenes.length - 1;
-  const head = fit(deck.title || 'Receipt', mono, { w: inner, h: 170, max: 118, min: 44, lead: 1.05 });
-  const sub = wrapAt(deck.scenes[0]!.text, thin, 52, inner, 1.25);
+  const head = fit(deck.title || 'Receipt', mono, { w: inner, h: 170, max: 140, min: 44, lead: 1.05 });
+  const sub = wrapAt(deck.scenes[0]!.text, thin, 62, inner, 1.25);
   let y = 70 + head.height + 26 + sub.height + 46;
   const headBottom = y;
   const rows = deck.scenes.slice(1).map((m, k) => {
     const total = k + 1 === last;
     const price = m.extras?.[0] ?? '';
-    const size = total ? 76 : 58;
-    const pf = fit(price || ' ', mono, { w: 270, h: 140, max: size, min: 30 });
-    const f = wrapAt(m.text, total ? mono : thin, size, inner - (price ? 300 : 0), 1.2);
+    const size = total ? 92 : 70;
+    const pf = fit(price || ' ', mono, { w: 300, h: 160, max: size, min: 30 });
+    const f = wrapAt(m.text, total ? mono : thin, size, inner - (price ? 330 : 0), 1.2);
     if (total) y += 34;
     const top = y;
     y += Math.max(f.height, pf.height) + (total ? 30 : 26);
@@ -442,7 +457,7 @@ export const Receipt: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink
   const raw = index ? clamp01(s / Math.min(0.8, scene.seconds * 0.4)) : 1;
   const steps = Math.min(1, Math.ceil(raw * 7) / 7);
   const out = before + (wanted - before) * steps;
-  const slot = Math.min(SAFE.bottom - 40, 250 + Math.max(out, 620));
+  const slot = Math.min(SAFE.bottom - 40, 250 + Math.max(out, 760));
   const bars = rng(deck.name);
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
@@ -462,7 +477,7 @@ export const Receipt: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink
             </div>
           </div>
           {rows.map(({ f, pf, top, total }, i) => (
-            <div key={i} style={{ position: 'absolute', left: 60, width: inner, top, display: 'flex', justifyContent: 'space-between', fontFamily: (total ? mono : thin).family, fontWeight: total ? 700 : 400, fontSize: f.size, lineHeight: 1.2 }}>
+            <div key={i} data-scene={i + 1} style={{ position: 'absolute', left: 60, width: inner, top, display: 'flex', justifyContent: 'space-between', fontFamily: (total ? mono : thin).family, fontWeight: total ? 700 : 400, fontSize: f.size, lineHeight: 1.2 }}>
               {total ? <div style={{ position: 'absolute', left: 0, right: 0, top: -24, borderTop: `5px dashed ${dark}` }} /> : null}
               <div>
                 {f.lines.map((l, k) => (
@@ -568,14 +583,20 @@ export const Versus: React.FC<Moment> = (m) => {
   const p = index === 0 ? 1 : backOut(clamp01(s / 0.36));
   const q = index === 0 ? 1 : backOut(clamp01((s - 0.08) / 0.36));
   const other = contrast(paper, accent) >= 1.25 ? paper : mix(paper, ink, 0.85);
-  const inkA = readable(contrast(ink, accent) > contrast(paper, accent) ? ink : paper, accent);
-  const inkB = readable(ink, other);
+  const onAccent = readable(contrast(ink, accent) > contrast(paper, accent) ? ink : paper, accent);
+  // The colours swap sides every round, so a new choice looks new at a glance.
+  const flip = index % 2 === 1;
+  const topColour = flip ? other : accent;
+  const lowColour = flip ? accent : other;
+  const inkA = flip ? readable(ink, other) : onAccent;
+  const inkB = flip ? onAccent : readable(ink, other);
+  const left = 1 - clamp01((s - 0.5) / Math.max(0.5, scene.seconds - 0.7));
   const cap = fit(scene.text, ui(750), { w: 860, h: 170, max: 74, min: 38, lead: 1.14 });
-  const side = (text: string, color: string, top: number, h: number, k: number) => {
+  const side = (text: string, color: string, on: string, top: number, h: number, k: number) => {
     const f = fit(text, font, { w: 900, h, max: 230, min: 60, lead: 1.02 });
     return (
       <div style={{ position: 'absolute', left: 90, width: 900, top, height: h, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: `scale(${1 + 0.02 * Math.sin(t * 3 + k * Math.PI)})` }}>
-        <Lines fitted={f} font={font} color={color} on={color === inkA ? accent : other} accent={color} s={s} motion="snappy" align="center" already lead={1.02} />
+        <Lines fitted={f} font={font} color={color} on={on} accent={color} s={s} motion="snappy" align="center" already lead={1.02} />
       </div>
     );
   };
@@ -584,15 +605,22 @@ export const Versus: React.FC<Moment> = (m) => {
   const y2 = 780 - sway;
   return (
     <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
-      <div style={{ position: 'absolute', inset: 0, background: accent, clipPath: `polygon(0 0, 100% 0, 100% ${y2 + 12}px, 0 ${y1 + 12}px)`, transform: `translateY(${(1 - p) * -1000}px)` }}>
-        {side(a, inkA, 330, 400, 0)}
+      <div style={{ position: 'absolute', inset: 0, background: topColour, clipPath: `polygon(0 0, 100% 0, 100% ${y2 + 12}px, 0 ${y1 + 12}px)`, transform: `translateY(${(1 - p) * -1000}px)` }}>
+        {side(a, inkA, topColour, 330, 400, 0)}
         <Grain t={t} />
       </div>
-      <div style={{ position: 'absolute', inset: 0, background: other, clipPath: `polygon(0 ${y1}px, 100% ${y2}px, 100% 100%, 0 100%)`, transform: `translateY(${(1 - q) * 1200}px)` }}>
-        {side(b, inkB, 1040, 400, 1)}
+      <div style={{ position: 'absolute', inset: 0, background: lowColour, clipPath: `polygon(0 ${y1}px, 100% ${y2}px, 100% 100%, 0 100%)`, transform: `translateY(${(1 - q) * 1200}px)` }}>
+        {side(b, inkB, lowColour, 1040, 400, 1)}
         <Grain t={t} />
       </div>
-      <div style={{ position: 'absolute', left: W / 2 - 92, top: 870 - 92, width: 184, height: 184, borderRadius: 184, background: '#111', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: face('archivo-black').family, fontSize: 78, border: '10px solid #fff', boxSizing: 'border-box', transform: `scale(${index === 0 ? 1 : bounceOut(clamp01((s - 0.28) / 0.45))}) rotate(-8deg)` }}>or</div>
+      <div style={{ position: 'absolute', left: W / 2 - 92, top: 870 - 92, width: 184, height: 184, borderRadius: 184, background: '#111', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: face('archivo-black').family, fontSize: 78, boxSizing: 'border-box', transform: `scale(${index === 0 ? 1 : bounceOut(clamp01((s - 0.28) / 0.45))}) rotate(-8deg)` }}>
+        or
+        {/* Time left to pick, running round the badge. */}
+        <svg width={220} height={220} viewBox="0 0 220 220" style={{ position: 'absolute', left: -18, top: -18, transform: 'rotate(-82deg)' }}>
+          <circle cx={110} cy={110} r={98} fill="none" stroke="#111" strokeWidth={18} />
+          <circle cx={110} cy={110} r={98} fill="none" stroke="#fff" strokeWidth={12} strokeLinecap="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - left} opacity={left > 0.01 ? 1 : 0} />
+        </svg>
+      </div>
       <div style={{ position: 'absolute', left: 0, width: W, top: 190, display: 'flex', justifyContent: 'center' }}>
         <div style={{ color: inkA, fontFamily: ui().family, fontWeight: 750, fontSize: cap.size, lineHeight: 1.14, textAlign: 'center' }}>
           {cap.lines.map((l, k) => (
@@ -610,8 +638,8 @@ export const Terminal: React.FC<Moment> = ({ deck, index, s, t, paper, ink, acce
   const screen = isDark(paper) ? paper : '#0b1210';
   const lit = contrast(accent, screen) >= 4 ? accent : readable(ink, screen);
   const mono = face('vt323');
-  const size = 104;
-  let y = 270;
+  const size = 132;
+  let y = 300;
   const rows = deck.scenes.map((m) => {
     const f = wrapAt(`> ${m.text}`, mono, size, 900, 0.98);
     const top = y;
@@ -632,7 +660,7 @@ export const Terminal: React.FC<Moment> = ({ deck, index, s, t, paper, ink, acce
           const p = i < index || index === 0 ? 1 : s / typing(m.text, m.seconds);
           const letters = i < index || index === 0 ? 9999 : Math.round(full * clamp01(p));
           return (
-            <div key={i} style={{ position: 'absolute', left: 90, top, fontSize: f.size, opacity: i < index ? 0.62 : 1 }}>
+            <div key={i} data-scene={i} style={{ position: 'absolute', left: 90, top, fontSize: f.size, opacity: i < index ? 0.62 : 1 }}>
               <Typed fitted={f} letters={letters} lead={0.98} caret={i === index && (p < 1 || Math.floor(s * 2.5) % 2 === 0) ? lit : undefined} em={{ background: lit, color: screen, textShadow: 'none' }} />
             </div>
           );
@@ -655,23 +683,37 @@ export const Flap: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink, a
   const letter = readable(isDark(ink) ? '#fff4d6' : ink, tile);
   const hot = contrast(accent, tile) >= 3.2 ? accent : letter;
   const font = face('barlow-condensed', 800);
-  const list = words(scene.text).map((w) => ({ ...w, text: w.text.toUpperCase() }));
-  const longest = Math.max(...list.map((w) => w.text.length), 1);
-  const cols = Math.max(9, Math.min(16, longest));
-  const lines: { text: string; em: boolean }[][] = [];
-  let used = 99;
-  list.forEach((w) => {
-    if (used + 1 + w.text.length > cols) {
-      lines.push([w]);
-      used = w.text.length;
-    } else {
-      lines[lines.length - 1]!.push(w);
-      used += 1 + w.text.length;
-    }
+  // A word longer than the board is split over two rows rather than cut off.
+  const list = words(scene.text).flatMap((w) => {
+    const text = w.text.toUpperCase();
+    if (text.length <= 16) return [{ em: w.em, text }];
+    return Array.from({ length: Math.ceil(text.length / 15) }, (_, k) => {
+      const part = text.slice(k * 15, k * 15 + 15);
+      return { em: w.em, text: (k + 1) * 15 < text.length ? `${part}-` : part };
+    });
   });
+  const longest = Math.max(...list.map((w) => w.text.length), 1);
+  const flow = (width: number) => {
+    const out: { text: string; em: boolean }[][] = [];
+    let used = 99;
+    list.forEach((w) => {
+      if (used + 1 + w.text.length > width) {
+        out.push([w]);
+        used = w.text.length;
+      } else {
+        out[out.length - 1]!.push(w);
+        used += 1 + w.text.length;
+      }
+    });
+    return out;
+  };
+  // Big letters for short lines; a wider board when there is more to say.
+  let cols = Math.max(9, Math.min(16, longest));
+  while (cols < 16 && flow(cols).length > 6) cols += 1;
+  const lines = flow(cols);
   const cw = (W - 100) / cols;
   const ch = Math.min(cw * 1.6, 1240 / Math.max(7, lines.length));
-  const rows = Math.min(9, Math.max(lines.length + 2, Math.floor(1300 / ch)));
+  const rows = Math.max(lines.length, Math.min(9, Math.max(lines.length + 2, Math.floor(1300 / ch))));
   const lead = Math.floor((rows - lines.length) / 2);
   const top = 215 + (1320 - rows * ch) / 2;
   const prior = index ? words(deck.scenes[index - 1]!.text).map((w) => w.text.toUpperCase()).join(' ') : '';

@@ -231,6 +231,14 @@ export const StatusBar: React.FC<{ color: string; time?: string }> = ({ color, t
   </div>
 );
 
+/** How far a growing column must slide up to keep its newest line in view, eased per scene. */
+export function follow(bottoms: number[], index: number, s: number, floor: number, from = 0): number {
+  const need = (b: number | undefined) => Math.max(0, (b ?? 0) - floor);
+  const now = need(bottoms[index]);
+  const before = index ? need(bottoms[index - 1]! + from) : now;
+  return before + (now - before) * easeOut(clamp01(s / 0.35));
+}
+
 const ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
 /** A phone keyboard whose keys light up as the words are typed. It fills the part of the
  * frame Instagram covers with its own caption, so nothing important ever sits there. */

@@ -17,6 +17,7 @@ const PASS_HEADERS = [
   'etag',
   'cache-control',
   'content-disposition',
+  'x-text-check',
   'last-modified',
 ];
 

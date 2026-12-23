@@ -10,6 +10,7 @@ from typing import Any
 from content_lab_factory.assets.bank import AssetBank
 from content_lab_factory.assets.maker import AssetMaker
 from content_lab_factory.assets.resolve import AssetResolver
+from content_lab_factory.backups import finish_interrupted_restore
 from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database
 from content_lab_factory.eyes import EyesStore
@@ -62,6 +63,8 @@ class Factory:
         if "anthropic" in keys.saved():
             # A key saved in Settings also reaches Quick Reel after a restart.
             _share_claude_key_with_quick_reel(config.env.get("ANTHROPIC_API_KEY"))
+        # Before anything creates or reads the media folder: a restore may have been cut short.
+        finish_interrupted_restore(config.data_dir)
         config.files_dir.mkdir(parents=True, exist_ok=True)
         db = Database(config.db_path)
         # Models chosen on the Settings page win over the defaults.
@@ -158,10 +161,22 @@ class Factory:
         for name, model in chosen.items():
             self.db.set_setting(MODEL_SETTING[name], model)
             self.db.log_event("network", "model_changed", {"which": name, "model": model})
+        self._use_saved_models(self.config)
+
+    def after_restore(self) -> None:
+        """Bring what start-up set up in line with the data that was just put back."""
+
+        self._use_saved_models(FactoryConfig.from_env(self.base_env))
+        ensure_pack(self.bank, self.db)
+        self.templates.ensure_starters()
+        self.templates.archive_non_text()
+        self.pages.ensure_test_page()
+
+    def _use_saved_models(self, defaults: FactoryConfig) -> None:
         self.config = replace(
             self.config,
-            llm_model=str(self.db.get_setting("llm_model", self.config.llm_model)),
-            image_model=str(self.db.get_setting("image_model", self.config.image_model)),
+            llm_model=str(self.db.get_setting("llm_model", defaults.llm_model)),
+            image_model=str(self.db.get_setting("image_model", defaults.image_model)),
         )
         self.line.config = self.config
         self.writer.model = self.config.llm_model

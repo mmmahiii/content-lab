@@ -1,7 +1,15 @@
 'use client';
 
 import { Player, Thumbnail, type PlayerRef } from '@remotion/player';
-import { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import {
+  forwardRef,
+  memo,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  type MouseEvent,
+} from 'react';
 
 import {
   durationFrames,
@@ -31,8 +39,11 @@ export const ReelView = forwardRef<
     muted: boolean;
     onScene: (scene: number) => void;
     onPlaying: (playing: boolean) => void;
+    /** Someone touched the words: which scene's (if the look shows several), and how far down
+     * the picture, from 0 to 1. */
+    onTap?: (scene: number | null, y: number) => void;
   }
->(function ReelView({ deck, muted, onScene, onPlaying }, ref) {
+>(function ReelView({ deck, muted, onScene, onPlaying, onTap }, ref) {
   const player = useRef<PlayerRef>(null);
   const latest = useRef({ deck, onScene, onPlaying });
   latest.current = { deck, onScene, onPlaying };
@@ -79,24 +90,34 @@ export const ReelView = forwardRef<
     else player.current?.unmute();
   }, [muted]);
 
+  const tap = (e: MouseEvent<HTMLDivElement>) => {
+    const line = (e.target as Element).closest('[data-scene]');
+    const box = e.currentTarget.getBoundingClientRect();
+    const at = line ? line.getBoundingClientRect().top : e.clientY - 30;
+    onTap?.(line ? Number(line.getAttribute('data-scene')) : null, (at - box.top) / box.height);
+  };
   return (
-    <Player
-      ref={player}
-      component={TextReel}
-      inputProps={inputProps}
-      durationInFrames={durationFrames(deck, FPS)}
-      {...SIZE}
-      loop
-      autoPlay
-      initiallyMuted
-      controls={false}
-      clickToPlay={false}
-      doubleClickToFullscreen={false}
-      spaceKeyToPlayOrPause={false}
-      numberOfSharedAudioTags={14}
-      acknowledgeRemotionLicense
-      style={{ width: '100%', height: '100%' }}
-    />
+    // The same words can be edited with a keyboard in the scene card, so this is only a shortcut.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+    <div className="h-full w-full cursor-text" onClick={onTap && tap}>
+      <Player
+        ref={player}
+        component={TextReel}
+        inputProps={inputProps}
+        durationInFrames={durationFrames(deck, FPS)}
+        {...SIZE}
+        loop
+        autoPlay
+        initiallyMuted
+        controls={false}
+        clickToPlay={false}
+        doubleClickToFullscreen={false}
+        spaceKeyToPlayOrPause={false}
+        numberOfSharedAudioTags={14}
+        acknowledgeRemotionLicense
+        style={{ width: '100%', height: '100%' }}
+      />
+    </div>
   );
 });
 
@@ -130,6 +151,9 @@ const FILLS_UP = [
   'ranking',
   'receipt',
   'terminal',
+  'diary',
+  'reviews',
+  'switches',
   'sticky',
   'post',
 ];

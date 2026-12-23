@@ -256,6 +256,9 @@ export function ReelDetailView({ id }: { id: string }) {
           ) : busy ? (
             <Skeleton className="aspect-[9/16] w-full" />
           ) : null}
+          {data.has_video && ['ready', 'approved', 'posted'].includes(data.status) ? (
+            <PlatformDownloads id={id} />
+          ) : null}
           <Card>
             <CardTitle hint={data.qa?.postable ? 'ready to post' : undefined}>Checks</CardTitle>
             <ReelChecks report={data.report} />
@@ -477,6 +480,10 @@ function PostedCard({ reel }: { reel: ReelDetail }) {
                 ['Shares / sends', formatNumber(latest.shares)],
                 ['Likes', formatNumber(latest.likes)],
                 ['Avg. watch (s)', formatNumber(latest.avg_watch_seconds)],
+                [
+                  'Skipped in 3 s',
+                  latest.skip_pct == null ? '–' : `${formatNumber(latest.skip_pct)}%`,
+                ],
                 ['Saves', formatNumber(latest.saves)],
                 ['Follows', formatNumber(latest.follows)],
               ] as const
@@ -590,6 +597,71 @@ function BatchCard({ id }: { id: string }) {
           </>
         ) : null}
       </dl>
+    </Card>
+  );
+}
+
+function PlatformDownloads({ id }: { id: string }) {
+  const [busy, setBusy] = useState(false);
+  const [report, setReport] = useState('');
+  async function download(platform: string, label: string) {
+    setBusy(true);
+    setReport('Preparing ' + label + ' and checking text…');
+    try {
+      const response = await fetch(FACTORY_BASE + '/reels/' + id + '/platform/' + platform);
+      if (!response.ok) {
+        const error = await response.json();
+        setReport(error.detail || 'Download failed.');
+        return;
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = id + '-' + platform + '.zip';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setReport(
+        label +
+          ' · ' +
+          (response.headers.get('x-text-check') || 'Check text placement in the app.'),
+      );
+    } catch {
+      setReport('Download failed. Check the factory service.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardTitle>Platform downloads</CardTitle>
+      <p className="mb-3 text-sm text-fg-muted">
+        Each ZIP includes the original video, a cover frame, copy and placement checks. Nothing is
+        posted. Buttons and captions can hide text near the edges.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {Object.entries({
+          instagram: 'Instagram Reels',
+          shorts: 'YouTube Shorts',
+          tiktok: 'TikTok',
+        }).map(([platform, label]) => (
+          <Button
+            key={platform}
+            variant="glass"
+            disabled={busy}
+            onClick={() => download(platform, label)}
+          >
+            <Download className="h-4 w-4" />
+            {label}
+          </Button>
+        ))}
+      </div>
+      {report && (
+        <p role="status" className="mt-3 text-sm">
+          {report}
+        </p>
+      )}
     </Card>
   );
 }
