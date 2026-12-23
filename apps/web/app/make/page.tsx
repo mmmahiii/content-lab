@@ -8,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function MakePage() {
-  return <MakeClient />;
+  return (
+    <div className="quick-phone">
+      <MakeClient />
+    </div>
+  );
 }

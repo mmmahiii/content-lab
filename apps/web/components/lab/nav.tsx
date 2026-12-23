@@ -17,6 +17,7 @@ import {
   Users,
   Wand2,
 } from 'lucide-react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
@@ -78,12 +79,16 @@ function isActive(pathname: string, href: string) {
 
 export function LabNav() {
   const pathname = usePathname() ?? '/';
+  const [menu, setMenu] = useState<string | null>(null);
+  const open = menu === pathname;
+  const phone = !['/learn', '/routine', '/templates/builder', '/templates/new'].includes(pathname);
   const link = (item: Item) => {
     const Icon = item.icon;
     const active = isActive(pathname, item.href);
     return (
       <Link
         key={item.href}
+        onClick={() => setMenu(null)}
         href={item.href}
         aria-current={active ? 'page' : undefined}
         className={cn(
@@ -104,6 +109,8 @@ export function LabNav() {
   return (
     <nav
       aria-label="Main"
+      data-phone={phone || undefined}
+      data-open={open}
       className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2 md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r md:px-3 md:py-5"
     >
       <Link href="/" className="mr-2 flex shrink-0 items-center gap-2 px-3 py-2 md:mb-3 md:mr-0">
@@ -117,6 +124,16 @@ export function LabNav() {
           ) : null}
         </span>
       </Link>
+      {phone && (
+        <button
+          type="button"
+          aria-expanded={open}
+          className="ml-auto min-h-11 rounded-xl border border-line px-4 text-sm md:hidden"
+          onClick={() => setMenu(open ? null : pathname)}
+        >
+          {open ? 'Close' : 'Menu'}
+        </button>
+      )}
       {GROUPS.map((g, i) => (
         <div key={g.title ?? i} className="contents md:block">
           {g.title ? (

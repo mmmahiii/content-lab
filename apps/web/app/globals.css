@@ -204,3 +204,84 @@
     filter: brightness(1.35);
   }
 }
+
+@media (width < 48rem) {
+  nav[data-phone] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+  }
+  nav[data-phone][data-open='false'] div.contents {
+    display: none;
+  }
+  nav[data-phone] a {
+    min-height: 44px;
+  }
+  :is(nav[data-phone] + main, .quick-phone) {
+    overflow-wrap: anywhere;
+
+    :is(.grid, .flex) > :where(:not(button, a)) {
+      min-width: 0;
+    }
+    .flex.overflow-x-auto {
+      flex-wrap: wrap;
+      overflow: visible;
+    }
+    :is(button, a, input:not([type='checkbox'], [type='radio'], [type='range']), select) {
+      min-height: 44px;
+      max-width: 100%;
+      white-space: normal;
+    }
+    :is(button, a):not(.hidden) {
+      min-width: 44px;
+      height: auto;
+    }
+    a:not(.flex, .inline-flex, .grid, .block, .hidden) {
+      display: inline-flex;
+      align-items: center;
+    }
+    :is(input, select, textarea) {
+      font-size: 16px;
+    }
+    .flex:has(> button[aria-label='Remove role']),
+    .flex:has(> button.w-8),
+    .flex.h-7:has(> .truncate[title]) {
+      flex-wrap: wrap;
+      height: auto;
+    }
+    .flex.h-7 > .truncate[title] {
+      flex: 1 0 6rem;
+      padding-block: 0.25rem;
+    }
+    .grid > a {
+      min-width: 0;
+    }
+    .truncate {
+      white-space: normal;
+      overflow: visible;
+    }
+    .line-clamp-2 {
+      display: block;
+    }
+    .results-table {
+      min-width: 0;
+      display: block;
+      thead {
+        display: none;
+      }
+      tbody,
+      tr,
+      td {
+        display: block;
+      }
+      td[data-label] {
+        display: flex;
+        justify-content: space-between;
+        padding-inline: 0;
+      }
+      td[data-label]::before {
+        content: attr(data-label);
+      }
+    }
+  }
+}
