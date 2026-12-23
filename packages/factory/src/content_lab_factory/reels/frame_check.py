@@ -1,10 +1,11 @@
-"""Check the encoded movie, with one local re-render allowed before delivery."""
+"""Check a reel's frames: six drawn ahead of the full render, then the encoded movie."""
 
 from __future__ import annotations
 
 import re
 import subprocess
-from dataclasses import replace
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -217,6 +218,95 @@ def check_label(path: Path, subject: str) -> list[Finding]:
 VisionCache = dict[tuple[str, str, str, tuple[bytes, ...]], Inspection]
 
 
+@dataclass
+class Preview:
+    """Six frames of a designed reel, drawn before the full render, and how they read."""
+
+    paths: list[Path]
+    findings: list[Finding]
+    reading: Inspection | None = None
+    # Kept here because the files are cleared away with the plates once the movie is drawn.
+    _small: list[Image.Image] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self._small = [_thumbnail(path) for path in self.paths]
+
+    @property
+    def problems(self) -> list[Finding]:
+        return [f for f in self.findings if f.severity == "blocker"]
+
+    def matches(self, paths: Sequence[Path]) -> bool:
+        """Whether the movie's frames are the ones already read, compression aside."""
+
+        if len(paths) != len(self._small):
+            return False
+        for drawn, encoded in zip(self._small, paths, strict=True):
+            difference = ImageChops.difference(drawn, _thumbnail(encoded))
+            if difference.convert("L").getextrema()[1] > 40:
+                return False
+        return True
+
+
+def _thumbnail(path: Path) -> Image.Image:
+    """Small enough that compression and rounding average out, large enough that a moved word
+    or a different scene doesn't. Fast action one frame out also differs, and is simply read
+    again."""
+
+    with Image.open(path) as image:
+        return image.convert("RGB").resize((36, 64), Image.Resampling.BOX)
+
+
+def preview_marks(props: dict[str, Any], track: CaptionTrack) -> list[int]:
+    """The frames :func:`inspect` will sample once this design is a movie."""
+
+    count = int(props["durationInFrames"])
+    return _sample_marks(count, count / props["fps"], track)
+
+
+def preview(
+    paths: list[Path],
+    times: list[float],
+    track: CaptionTrack,
+    plan: ReelPlan,
+    recent: list[list[int]],
+    writer: ClaudeWriter,
+    subject: str,
+    budget: float = PASS_LIMIT,
+) -> Preview:
+    """The movie's own checks, on frames drawn ahead of the full render."""
+
+    findings, _ = _pictures(paths, recent)
+    if findings:
+        return Preview(paths, findings)
+    reading, more, _ = _read(paths, times, track, plan, writer, subject, budget)
+    return Preview(paths, more, reading)
+
+
+def feedback(problems: Sequence[Finding], times: Sequence[float], seconds: Sequence[float]) -> str:
+    """What went wrong, in the designer's terms: which scene, when, and what it looked like."""
+
+    said = []
+    for problem in problems:
+        where = ""
+        found = re.match(r"Frame (\d+)\b", problem.message)
+        if found and int(found[1]) <= len(times):
+            t, start, scene = times[int(found[1]) - 1], 0.0, 0
+            for i, length in enumerate(seconds):
+                scene = i
+                if t < start + length:
+                    break
+                start += length
+            where = f"Scene {scene}, {t - start:.1f}s in: "
+        text = re.sub(r"^Frame \d+(: | is )", "", problem.message)
+        if problem.check == "subject":
+            text = "Nothing in the first two seconds shows what the reel is about"
+        said.append(f"- {where}{text}.")
+    return (
+        "Your last design was drawn and looked at, and these things were wrong. Fix each one "
+        "(words inside your own SVG count too) and keep what worked:\n" + "\n".join(said)
+    )
+
+
 def inspect(
     video: Path,
     work: Path,
@@ -232,6 +322,7 @@ def inspect(
     seek: bool = False,
     expect_label: bool = False,
     vision_cache: VisionCache | None = None,
+    preview: Preview | None = None,
 ) -> tuple[list[Finding], dict[str, Any]]:
     findings = _layout(track, plan)
     report: dict[str, Any] = {"vision": False}
@@ -255,11 +346,51 @@ def inspect(
         report["decoder_error"] = (stderr.decode(errors="replace") if stderr else str(exc))[-500:]
         findings.append(Finding("frames", "blocker", "Could not read six frames of the video"))
         return findings, report
-    report.update(signature=signature, frames=len(paths))
+    report.update(signature=signature, frames=len(paths), times=[round(t, 2) for t in times])
     findings.extend(local)
     if findings:
         return findings, report
 
+    if preview is not None and preview.reading is not None and preview.matches(paths):
+        # The same frames were read before the full render: don't pay to read them twice.
+        reading: Inspection | None = preview.reading
+        more, notes = _defects(preview.reading), {"vision_reused": True}
+    else:
+        reading, more, notes = _read(
+            paths, times, track, plan, writer, subject, budget, vision_cache
+        )
+    findings.extend(more)
+    report.update(notes)
+    if reading is not None:
+        report["vision"] = True
+        report["contrast"] = reading.contrast
+    return findings, report
+
+
+def _defects(reading: Inspection) -> list[Finding]:
+    findings = []
+    if not reading.subject_shown:
+        findings.append(Finding("subject", "blocker", "subject not shown"))
+    for defect in reading.defects:
+        findings.append(
+            Finding(defect.issue, "blocker", f"Frame {defect.frame}: {ISSUES[defect.issue]}")
+        )
+    return findings
+
+
+def _read(
+    paths: list[Path],
+    times: list[float],
+    track: CaptionTrack,
+    plan: ReelPlan,
+    writer: ClaudeWriter,
+    subject: str,
+    budget: float,
+    vision_cache: VisionCache | None = None,
+) -> tuple[Inspection | None, list[Finding], dict[str, Any]]:
+    """A vision model reads the six frames: (its reading, findings, notes for the report)."""
+
+    notes: dict[str, Any] = {}
     # Compare what is actually visible to the line due at each timestamp.
     expected = []
     for i in range(6):
@@ -295,15 +426,13 @@ identified below. Never count the target, expected lines, title, file name or pa
         )
     if key is not None and vision_cache is not None and key in vision_cache:
         result = vision_cache[key]
-        report["vision_reused"] = True
+        notes["vision_reused"] = True
     else:
         if not writer.enabled or writer.estimate_gbp(
             model=MODEL, input_tokens=estimate + 1600 * len(paths), output_tokens=1200
         ) > min(PASS_LIMIT, budget):
-            findings.append(
-                Finding("vision", "warning", "Only local checks ran. Check text readability.")
-            )
-            return findings, report
+            unread = Finding("vision", "warning", "Only local checks ran. Check text readability.")
+            return None, [unread], notes
         try:
             result = writer.structured(
                 purpose="check_frames",
@@ -318,21 +447,11 @@ identified below. Never count the target, expected lines, title, file name or pa
                 effort="low",
             )
         except (WriterUnavailable, SpendBlocked):
-            findings.append(
-                Finding("vision", "warning", "Vision unavailable. Check text readability.")
-            )
-            return findings, report
+            unread = Finding("vision", "warning", "Vision unavailable. Check text readability.")
+            return None, [unread], notes
         if key is not None and vision_cache is not None:
             vision_cache[key] = result
-    report["vision"] = True
-    report["contrast"] = result.contrast
-    if not result.subject_shown:
-        findings.append(Finding("subject", "blocker", "subject not shown"))
-    for defect in result.defects:
-        findings.append(
-            Finding(defect.issue, "blocker", f"Frame {defect.frame}: {ISSUES[defect.issue]}")
-        )
-    return findings, report
+    return result, _defects(result), notes
 
 
 def redo(
