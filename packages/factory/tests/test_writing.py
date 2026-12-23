@@ -131,7 +131,7 @@ def test_page_rules_apply_even_to_generic_templates_and_learned_shapes():
         brief={"kind": "animation", "topic": "tacos", "angle": "Secret hook: crispy shells"},
     )
     prompt = plan_prompt(template, ctx)
-    assert "measured quantities" in prompt and "oven °C" in prompt and "Animation." in prompt
+    assert "measured quantities" in prompt and "oven °C" in prompt and "Animation," in prompt
     assert "Secret hook:" not in prompt and "crispy shells" in prompt
     ctx.page = {"handle": "@marvelfan.lore"}
     assert "No invented trivia" in plan_prompt(template, ctx)

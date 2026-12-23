@@ -132,3 +132,10 @@ def test_spoken_words_show_even_without_a_voice() -> None:
     words = [w["text"] for c in cap["chunks"] for w in c["words"]]
     assert words == ["drain", "them", "then", "shake", "hard"]
     assert cap["chunks"][0]["at"] == 0.15 and cap["chunks"][-1]["end"] <= 2.6
+
+
+def test_free_form_rules_are_short_and_say_what_to_aim_for() -> None:
+    # Mahi 2026-12-23: scripts felt flat; ~7 KB of mostly "don't" rules nudged it to play safe.
+    assert len(writing.FREE_RULES) + len(writing.FREE_STORY) < 3500
+    assert "Bold and specific beats safe and general" in writing.FREE_RULES
+    assert "Narration is optional" in writing.FREE_STORY
