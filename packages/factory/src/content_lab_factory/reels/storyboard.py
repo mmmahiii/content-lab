@@ -105,7 +105,8 @@ class Animal(_Loose):
     id: str | None = None
     species: str | None = Field(default=None, description="cat, owl, robot... (not needed for one in `cast`)")  # fmt: skip
     where: str | None = Field(
-        default=None, description="floor | air | id of a thing it is on | in <thing> | arms of <person>"
+        default=None,
+        description="floor | air | id of a thing it is on | in <thing> | arms of <person>",
     )
     at: str | float | None = None
     size: float | None = None
@@ -118,7 +119,9 @@ class Animal(_Loose):
 class Shot(_Loose):
     at: float = 0
     size: str | None = None
-    on: str | None = Field(default=None, description="id of a person, animal or thing, 'both' or 'all'")
+    on: str | None = Field(
+        default=None, description="id of a person, animal or thing, 'both' or 'all'"
+    )
     move: str | None = None
     enter: str | None = None
 
@@ -281,7 +284,9 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
         name = t.get("thing")
         if staging.creature_name(name) and not staging.thing_name(name) and not t.get("svg"):
             things.remove(t)
-            animals.append({**{k: t.get(k) for k in ("id", "where", "at", "size")}, "species": name})
+            animals.append(
+                {**{k: t.get(k) for k in ("id", "where", "at", "size")}, "species": name}
+            )
     beasts = {staging.key(a.get("id") or a.get("species")) for a in animals}
     for a in acts:
         who = staging.key(a.get("who"))

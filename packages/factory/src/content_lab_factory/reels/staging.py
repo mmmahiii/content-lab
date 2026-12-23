@@ -34,7 +34,11 @@ def _load() -> dict[str, Any]:
 _CATALOG = _load()
 THINGS: dict[str, dict[str, Any]] = _CATALOG.get("things") or {}
 _ALSO: dict[str, str] = _CATALOG.get("also") or {}
-CREATURES: dict[str, dict[str, Any]] = _CATALOG.get("creatures") or {"cat": {}, "dog": {}, "bird": {}}
+CREATURES: dict[str, dict[str, Any]] = _CATALOG.get("creatures") or {
+    "cat": {},
+    "dog": {},
+    "bird": {},
+}
 _CREATURE_ALSO: dict[str, str] = _CATALOG.get("creature_also") or {}
 CREATURE_ACTIONS: list[str] = _CATALOG.get("creature_actions") or ["idle", "walk", "sit", "sleep"]
 PLACES: list[str] = _CATALOG.get("places") or ["kitchen", "bedroom", "office", "street", "room"]
@@ -85,6 +89,133 @@ def creature_name(name: Any) -> str | None:
                 return _CREATURE_ALSO[form]
         _, _, k = k.partition("-")
     return None
+
+
+# What a designer calls a move, and the move we have that shows it. An action nobody has drawn
+# must never quietly become standing still.
+_DOES = {
+    "idle": "stand wait pose breathe pause stay relax rest be still freeze",
+    "talk": "speak say tell explain present narrate chat reply answer argue sing ask announce greet",
+    "wave": "hello goodbye hi bye beckon flag hail",
+    "walk": "go enter leave exit approach arrive follow stroll pace return move wander step cross",
+    "walk-sad": "trudge shuffle limp plod mope",
+    "sneak": "tiptoe creep stalk crawl",
+    "run": "sprint chase flee rush escape dash charge jog race hurry bolt",
+    "jump": "leap hop bounce skip vault climb",
+    "nod": "agree yes listen",
+    "shake-head": "disagree no refuse reject deny",
+    "laugh": "giggle chuckle smile grin smirk beam",
+    "shock": "gasp surprise startle scream panic react jump-back recoil flinch",
+    "think": "ponder wonder consider decide remember imagine plan",
+    "cry": "sob weep wail",
+    "dance": "groove spin twirl wiggle moonwalk",
+    "type": "code program tap-keys work",
+    "write": "draw paint sketch sign scribble note",
+    "read": "study browse watch-screen",
+    "peer": "inspect examine squint lean-in sniff smell search investigate",
+    "scroll": "text swipe phone call selfie photograph film",
+    "sigh": "slump sulk deflate despair droop",
+    "facepalm": "cringe regret",
+    "clap": "applaud",
+    "hug": "embrace cuddle kiss hold-close",
+    "cheer": "victory win fist-pump raise-arms",
+    "sleep": "nap doze snore dream",
+    "drink": "sip gulp swig slurp",
+    "eat": "bite chew munch taste lick nibble snack",
+    "hold-out": "show offer display hold present-thing",
+    "give": "hand hand-over pass deliver share swap trade",
+    "pick-up": "grab collect get gather snatch steal unpack pluck",
+    "take": "receive accept",
+    "peel": "tear rip unstick remove take-off undress unwrap",
+    "press": "push-button switch flick tap touch turn-on turn-off click stick poke ring",
+    "open": "unlock close shut",
+    "put-down": "place put set lay drop-off pack post arrange stack serve hang",
+    "drop": "spill let-go",
+    "throw": "toss chuck hurl fling kick pitch serve-ball",
+    "carry": "haul bring",
+    "lift": "raise hoist weightlift",
+    "push": "shove nudge punch hit fight",
+    "pull": "drag tug yank row",
+    "stir": "mix whisk cook fry pour sprinkle season",
+    "chop": "cut slice dice hammer saw",
+    "shake": "rattle",
+    "knock": "bang",
+    "look-around": "scan survey explore",
+    "look-up": "gaze stare-up stargaze",
+    "look-down": "stare look watch see glance notice observe",
+    "look-back": "turn turn-around glance-back",
+    "shout": "yell roar call-out",
+    "hide": "duck cower cover",
+    "shiver": "tremble freeze-cold quiver",
+    "flex": "show-off boast",
+    "trip": "stumble slip",
+    "collapse": "faint flop die pass-out",
+    "sit": "sit-down perch drive ride",
+    "kneel": "crouch squat bend tie-shoes propose garden dig plant",
+    "float": "hover fly levitate swim dive",
+    "fall": "tumble plummet",
+    "meditate": "breathe-deep yoga",
+    "lie": "lie-down sunbathe",
+    "pet": "stroke pat tickle brush groom",
+    "point": "indicate accuse",
+}
+_ALSO_DOES = {w: act for act, words in _DOES.items() for w in words.split() if act in ACTIONS}
+_BEAST_DOES = {
+    "push": "knock shove nudge",
+    "paw": "swipe bat press point open type tap grab dig pick-up",
+    "speak": "bark meow quack moo oink neigh woof",
+    "roar": "shout scream growl snarl",
+    "howl": "sing cry whine",
+    "stare": "watch read glare",
+    "sniff": "peer smell inspect search",
+    "look": "look-up look-down point-up look-around look-back listen",
+    "walk": "march walk-sad follow trot waddle enter leave go approach arrive carry",
+    "run": "gallop sprint flee race fetch escape dash",
+    "jump": "climb leap bounce",
+    "pounce": "attack bite snatch steal catch",
+    "cheer": "celebrate laugh clap play smile",
+    "wave": "high-five handshake",
+    "tilt": "think shrug wonder",
+    "scratch": "scratch-head",
+    "stretch": "yawn",
+    "cower": "hide shiver tremble",
+    "lie": "collapse kneel sigh purr rest relax",
+    "fly": "float flap soar hover glide",
+    "beg": "pray",
+    "sit": "hug wait stand-guard guard perch",
+    "roll": "spin tumble",
+    "eat": "chew nibble munch",
+}
+_BEAST_ALSO_DOES = {w: act for act, words in _BEAST_DOES.items() for w in words.split()}
+
+
+def action_name(name: Any, *, animal: bool = False) -> str | None:
+    """The drawn move for what somebody is said to do: "grabbing" and "grab-mug" pick it up."""
+
+    known = CREATURE_ACTIONS if animal else ACTIONS
+    also = _BEAST_ALSO_DOES if animal else _ALSO_DOES
+    word = key(name)
+    parts = word.split("-")
+    for n in range(len(parts), 0, -1):
+        head = "-".join(parts[:n])
+        for form in _verb_forms(head):
+            if form in known:
+                return form
+            if form in also:
+                return also[form]
+    return None
+
+
+def _verb_forms(word: str) -> list[str]:
+    first, _, rest = word.partition("-")
+    stems = [first]
+    for end in ("ing", "es", "ed", "s"):
+        if first.endswith(end) and len(first) - len(end) >= 2:
+            stem = first[: -len(end)]
+            stems += [stem, stem + "e"]
+            if len(stem) > 2 and stem[-1] == stem[-2]:
+                stems.append(stem[:-1])
+    return [s + (f"-{rest}" if rest else "") for s in stems]
 
 
 def place_name(name: Any) -> str | None:
@@ -181,7 +312,10 @@ _DENIED = re.compile(
 _NOT_AN_ANIMAL = {"mouse", "bug", "bot", "fly", "python", "spirit", "beast", "creature", "worm", "troll", "seal", "moth", "bull", "ram"}  # fmt: skip
 _CREATURE_WORDS = "|".join(
     sorted(
-        (re.escape(n).replace(r"\-", "[- ]") for n in {*CREATURES, *_CREATURE_ALSO, "pet"} - _NOT_AN_ANIMAL),
+        (
+            re.escape(n).replace(r"\-", "[- ]")
+            for n in {*CREATURES, *_CREATURE_ALSO, "pet"} - _NOT_AN_ANIMAL
+        ),
         key=len,
         reverse=True,
     )
@@ -412,7 +546,10 @@ def creature_events(text: str) -> dict[str, list[tuple[str, str | None]]]:
         hits = []
         for name, words in _BEASTLY:
             for m in re.finditer(rf"\b(?:{words})\b", part):
-                if re.search(rf"\b(?:{_SOMEONE}|he|she|they|an?|the|his|her)\W+(?:\w+ly\W+)?$", part[: m.start()]):
+                if re.search(
+                    rf"\b(?:{_SOMEONE}|he|she|they|an?|the|his|her)\W+(?:\w+ly\W+)?$",
+                    part[: m.start()],
+                ):
                     continue  # someone else's doing, or "a sleeping child"
                 if not any(m.start() < e and s < m.end() for s, e, _ in hits):
                     hits.append((m.start(), m.end(), name))
@@ -689,6 +826,25 @@ def stage(
         _seat(sc, people, any(a["action"] in CONTACT for a in _acts_of(lead)))
 
 
+def show_subject(
+    sc: dict[str, Any], subject: str, spec: dict[str, Any], notes: list[str]
+) -> bool | None:
+    """What a reel is about is there in its first picture: roast potatoes, a goose, a plant.
+    None when the subject isn't something that can be drawn (rent increases)."""
+
+    things = [name for _, name in things_in(subject)][:1]
+    beasts = [name for *_, name in creatures_in(subject)][:1]
+    if not things and not beasts:
+        return None
+    if beasts:
+        _bring_animals(sc, {beasts[0]: []}, spec, notes, 0)
+    elif not _has_thing(sc, things[0]) and isinstance(sc.get("layers"), list):
+        shown = add_thing(sc["layers"], things[0])
+        shown["size"] = 1.5
+        notes.append(f"scene 0: drew the {things[0]} the reel is about")
+    return True
+
+
 def _things_for(sc: dict[str, Any], things: list[str], notes: list[str], beat: int) -> None:
     """The things the script names and the design left out, away from whoever is there."""
 
@@ -751,7 +907,17 @@ def _bring_animals(
 
 
 # What a designer writes when nothing in particular happens.
-_FILLER = {"idle", "talk", "nod", "think", "look-up", "look-down", "shrug", "point", "hands-on-hips"}
+_FILLER = {
+    "idle",
+    "talk",
+    "nod",
+    "think",
+    "look-up",
+    "look-down",
+    "shrug",
+    "point",
+    "hands-on-hips",
+}
 
 
 def _act_it_out(

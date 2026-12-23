@@ -40,9 +40,26 @@ _LAYER_WORDS = (
     "breed",
     "chart",
     "card",
+    "id",
+    "age",
+    "outfit",
+    "accessory",
+    "holding",
+    "thing",
+    "says",
 )
 # Numbers a viewer reads (a counter going 0 -> 100 is not the same reel as 100 -> 0).
 _LAYER_NUMBERS = ("from", "to", "from_number", "to_number", "from_n", "to_n", "value", "count")
+
+
+def _act(act: Any) -> str:
+    """One thing somebody does, as it looks: "press note-1 (sad)"."""
+
+    if not isinstance(act, dict):
+        return str(act)[:40]
+    words = [str(act.get("action") or ""), str(act.get("target") or "")]
+    face = act.get("expression")
+    return (" ".join(w for w in words if w) + (f" ({face})" if face else ""))[:80]
 
 
 def _layer(layer: dict[str, Any]) -> dict[str, Any] | None:
@@ -64,9 +81,13 @@ def _layer(layer: dict[str, Any]) -> dict[str, Any] | None:
     if isinstance(layer.get("messages"), list):
         seen["messages"] = [str((m or {}).get("text", ""))[:80] for m in layer["messages"][:8]]
     if isinstance(layer.get("actions"), list):
-        seen["actions"] = [
-            str(a.get("action") if isinstance(a, dict) else a)[:40] for a in layer["actions"][:6]
-        ]
+        seen["actions"] = [_act(a) for a in layer["actions"][:6]]
+    if isinstance(layer.get("moves"), list) and layer["moves"]:
+        seen["moves"] = [str((m or {}).get("do", ""))[:20] for m in layer["moves"][:4]]
+    if isinstance(layer.get("many"), int) and layer["many"] > 1:
+        seen["how_many"] = layer["many"]
+    if kind == "object" and layer.get("on") is False:
+        seen["switched"] = "off"
     if kind == "svg":
         words = re.findall(r"<text[^>]*>([^<]{1,80})</text>", str(layer.get("markup") or ""))
         seen["drawing"] = "a simple drawing" + (

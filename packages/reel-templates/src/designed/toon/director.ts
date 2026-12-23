@@ -678,7 +678,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   const cast: Array<{ layer: CharacterLayer; index: number }> = [];
   const props: Array<Prop & { index: number }> = [];
   scene.layers.forEach((l: Layer, index) => {
-    if (l.kind === 'character') cast.push({ layer: { ...l }, index });
+    if (l.kind === 'character') cast.push({ layer: { ...l, ...(l.actions ? { actions: l.actions.map((q) => ({ ...q })) } : {}) }, index });
   });
   const scale = cast[0] ? cast[0].layer.h / 820 : 1.02;
   const add = (l: ObjectLayer, index: number) => {
@@ -1075,7 +1075,7 @@ function clearOf(stage: Stage, shot: Shot, end: number, zone: Zone, f: Framing):
     }
     // Nothing but floor from halfway down is a picture of the floor.
     const floor = (1580 - g.c[1]) * g.z + g.s[1];
-    return sum + Math.max(0, 1500 - floor) / 700;
+    return sum + Math.max(0, 1500 - floor) / 450;
   };
   const was = wrong(f);
   if (was < 0.22) return f;
@@ -1085,7 +1085,7 @@ function clearOf(stage: Stage, shot: Shot, end: number, zone: Zone, f: Framing):
     for (let dy = -520; dy <= 420; dy += 47) {
       for (const dx of f.follow !== undefined || f.chase !== undefined ? [0] : [0, -120, 120, -240, 240, -360, 360]) {
         const g = within({ ...f, z, c: [f.c[0] + dx / z, f.c[1]], s: [f.s[0], f.s[1] + dy] }, stage);
-        const cost = wrong(g) + Math.abs(dy) / 900 + Math.abs(dx) / 1100 + (zoom > 1 ? Math.log(z / f.z) * 0.35 : Math.log(f.z / z) * 0.9);
+        const cost = wrong(g) + Math.abs(dy) / 1300 + Math.abs(dx) / 1100 + (zoom > 1 ? Math.log(z / f.z) * 0.35 : Math.log(f.z / z) * 0.9);
         if (cost < best.cost - 0.02) best = { f: g, cost };
       }
     }

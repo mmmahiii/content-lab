@@ -307,15 +307,6 @@ WORDWALL_STYLES = ["slam", "slide", "drop", "flash", "karaoke"]
 ANIMALS = list(staging.CREATURES)
 ANIMAL_ACTIONS = staging.CREATURE_ACTIONS
 # What a person would do, as an animal does it.
-_LIKE_A_PERSON = {
-    "knock": "push", "swipe": "paw", "bat": "paw", "press": "paw", "point": "paw", "open": "paw", "type": "paw",
-    "bark": "speak", "meow": "speak", "shout": "roar", "scream": "roar", "sing": "howl", "cry": "howl",
-    "watch": "stare", "read": "stare", "peer": "sniff", "look-up": "look", "look-down": "look", "point-up": "look",
-    "march": "walk", "walk-sad": "walk", "follow": "walk", "trot": "walk", "gallop": "run", "climb": "jump", "leap": "jump",
-    "celebrate": "cheer", "laugh": "cheer", "clap": "cheer", "high-five": "wave", "think": "tilt", "shrug": "tilt",
-    "scratch-head": "scratch", "yawn": "stretch", "hide": "cower", "shiver": "cower", "collapse": "lie", "kneel": "lie",
-    "float": "fly", "pray": "beg", "sigh": "lie", "hug": "sit", "spin": "roll", "purr": "lie",
-}  # fmt: skip
 STICKER_LOOPS = ["none", "bob", "spin", "pulse", "wiggle", "float"]
 STICKER_STYLES = ["diecut", "flat", "shadow"]
 CARD_SKINS = ["post", "search", "notify", "headline", "poll", "review", "comments"]
@@ -1040,6 +1031,7 @@ def board_prompt(
         f"Story and action to show: {script.get('story', '')}",
         _point(script),
         str(script.get("drawing_feedback") or ""),
+        str(script.get("returning") or ""),
         f"Opening: {script.get('first_frame', '')}. Reaction wanted: {script.get('reaction', '')}",
         (
             "Optional starting ideas, freely ignore or adapt:\n- look: "
@@ -1359,7 +1351,12 @@ def _show_subject(
     if not subject or not design["scenes"]:
         return
     first = design["scenes"][0]
-    if staged(first) and any(la["kind"] in ("character", "object", "animal") for la in first["layers"]):
+    if staged(first) and any(
+        la["kind"] in ("object", "animal")
+        or (la["kind"] == "text" and la.get("delay", 0) == 0)
+        or (la["kind"] == "character" and la.get("prop", "none") != "none")
+        for la in first["layers"]
+    ):
         # The scene itself shows it: a label or a sticker pasted on top only gets in the way.
         return
     words = set(re.findall(r"\w+", subject.casefold()))
@@ -1734,6 +1731,8 @@ def police_design(
         design = draw_the_stills(design, scenes, notes, subject=subject)
         colours = [c for c in (design.get("direction") or {}).get("palette") or [] if _colour(c)]
         staging.stage(design["scenes"], scenes, colours or colour.theme_palette("newsprint"), notes)
+        if subject and design["scenes"] and scenes:
+            staging.show_subject(design["scenes"][0], subject, scenes[0], notes)
     direction = dict(design.get("direction") or {})
     palette = [c for c in (_colour(c) for c in direction.get("palette") or []) if c][:6]
     if kind == "animation":
@@ -2612,8 +2611,8 @@ def _police_layer(
         for a in raw.get("actions") or []:
             if not isinstance(a, dict):
                 continue
-            does = _LIKE_A_PERSON.get(str(a.get("action")), a.get("action"))
-            if does not in ANIMAL_ACTIONS:
+            does = staging.action_name(a.get("action"), animal=True)
+            if does is None:
                 continue
             act = {"at": round(_num(a.get("at", 0), 0, seconds, 0), 2), "action": does}
             if a.get("expression") in CHAR_EXPRESSIONS:
@@ -2627,7 +2626,9 @@ def _police_layer(
             acts.append(act)
         size = _num(raw.get("w", 380), 130, 1150, 380)
         out.update(
-            species=staging.creature_name(raw.get("species")) or staging.creature_name(raw.get("id")) or "dog",
+            species=staging.creature_name(raw.get("species"))
+            or staging.creature_name(raw.get("id"))
+            or "dog",
             x=min(max(x, -size / 2), W - size / 2),
             y=min(max(y, SAFE["top"]), H - size * 0.8 - 60),
             w=size,
@@ -2727,9 +2728,11 @@ def _police_layer(
             out["id"] = staging.key(raw["id"])[:40]
         acts = []
         for a in (raw.get("actions") or [])[:12]:
-            if not isinstance(a, dict) or a.get("action") not in CHAR_ACTIONS:
+            does = staging.action_name(a.get("action")) if isinstance(a, dict) else None
+            # Something that would start as the scene ends is never seen.
+            if does is None or _num(a.get("at", 0), 0, 99, 0) >= seconds:
                 continue
-            item = {"at": round(_num(a.get("at", 0), 0, seconds, 0), 3), "action": a["action"]}
+            item = {"at": round(_num(a.get("at", 0), 0, seconds, 0), 3), "action": does}
             if a.get("expression") in CHAR_EXPRESSIONS:
                 item["expression"] = a["expression"]
             if a.get("facing") in ("left", "right"):

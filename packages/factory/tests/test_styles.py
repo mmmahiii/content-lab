@@ -87,16 +87,16 @@ def test_the_style_reaches_the_drawing() -> None:
     assert person["line_color"] == "#112233"
 
 
-def test_noir_darkens_the_walls_the_contrast_check_sees() -> None:
-    plain, _ = police_design(
-        _design({"name": "a"}), [BEAT], media_count=0, kind="animation", looks={}
-    )
+def test_the_look_reaches_the_drawing_and_leaves_the_place_alone() -> None:
     noir, _ = police_design(
         _design({"name": "a", "light": "noir"}), [BEAT], media_count=0, kind="animation", looks={}
     )
-    assert noir["scenes"][0]["background"]["colors"] != plain["scenes"][0]["background"].get(
-        "colors"
+    plain, _ = police_design(
+        _design({"name": "a"}), [BEAT], media_count=0, kind="animation", looks={}
     )
+    assert noir["direction"]["style"]["light"] == "noir"
+    # The script decides where and when; a page's look never repaints the walls.
+    assert noir["scenes"][0]["background"] == plain["scenes"][0]["background"]
 
 
 def test_text_reels_have_no_drawing_style() -> None:

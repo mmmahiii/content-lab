@@ -254,7 +254,7 @@ export function stepOf(c: Creature, f: { stride: number; gallop: number }): numb
 }
 
 const legColour = (c: Four, base: string, _pale: string, dark: string) =>
-  c.coat === 'panda' || c.coat === 'mask' || c.coat === 'socks' || (c.coat === 'wool' && c.foot === 'hoof' && c.face.muzzle === 'flat') ? (c.coat === 'socks' ? blend(base, '#fff6ea', 0.86) : c.coat === 'mask' && c.foot === 'paw' && c.leg > 100 ? _pale : dark) : base;
+  c.coat === 'panda' || c.coat === 'mask' || c.coat === 'socks' || (c.coat === 'wool' && c.foot === 'hoof' && c.face.muzzle === 'flat') ? (c.coat === 'socks' ? blend(base, '#fff6ea', 0.86) : c.coat === 'mask' && c.foot === 'paw' && (c.leg > 100 || c.face.muzzle === 'dog') ? _pale : dark) : base;
 
 function rungs(line: Array<{ p: Pt; k: number }>, w0: number, w1: number, color: string): React.ReactNode {
   return [0.42, 0.56, 0.7, 0.84].map((q) => {

@@ -1655,6 +1655,34 @@
    "w": 378,
    "h": 334
   },
+  "corgi": {
+   "w": 396,
+   "h": 269
+  },
+  "retriever": {
+   "w": 392,
+   "h": 346
+  },
+  "german-shepherd": {
+   "w": 392,
+   "h": 347
+  },
+  "dalmatian": {
+   "w": 378,
+   "h": 342
+  },
+  "pug": {
+   "w": 303,
+   "h": 248
+  },
+  "chihuahua": {
+   "w": 209,
+   "h": 208
+  },
+  "greyhound": {
+   "w": 366,
+   "h": 363
+  },
   "poodle": {
    "w": 370,
    "h": 334
@@ -1995,18 +2023,16 @@
   "cougar": "lioness",
   "lynx": "cat",
   "tabby": "cat",
-  "corgi": "shiba",
-  "labrador": "dog",
-  "retriever": "dog",
-  "golden-retriever": "dog",
+  "labrador": "retriever",
+  "lab": "retriever",
+  "golden-retriever": "retriever",
+  "alsatian": "german-shepherd",
+  "whippet": "greyhound",
+  "collie": "dog",
+  "spaniel": "dog",
   "beagle": "dog",
   "terrier": "puppy",
-  "chihuahua": "puppy",
-  "pug": "bulldog",
-  "german-shepherd": "wolf",
   "sausage-dog": "dachshund",
-  "greyhound": "dog",
-  "dalmatian": "dog",
   "ape": "monkey",
   "gorilla": "monkey",
   "chimp": "monkey",
