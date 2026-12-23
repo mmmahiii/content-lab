@@ -21,6 +21,7 @@ tzdata = {version = ">=2024.1", markers = "sys_platform == 'win32'"}  # Windows 
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.2.0"
+pytest-xdist = "^3.6"
 httpx = ">=0.27"
 ruff = ">=0.4.10"
 

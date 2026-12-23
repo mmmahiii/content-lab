@@ -221,7 +221,13 @@ class EyesStore:
 
     # ---- sightings ------------------------------------------------------------------------
     def add_screenshot(
-        self, file: Path, *, note: str = "", link: str = "", run: bool = True
+        self,
+        file: Path,
+        *,
+        note: str = "",
+        link: str = "",
+        run: bool = True,
+        source: str = "screenshot",
     ) -> dict[str, Any]:
         folder = self.files_dir / "eyes"
         folder.mkdir(parents=True, exist_ok=True)
@@ -241,9 +247,10 @@ class EyesStore:
             stamp = now_iso()
             self.db.execute(
                 "INSERT INTO sightings(id, source, file, link, note, status, created_at, updated_at)"
-                " VALUES (?, 'screenshot', ?, ?, ?, 'reading', ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, 'reading', ?, ?)",
                 (
                     sighting_id,
+                    source,
                     target.relative_to(self.files_dir).as_posix(),
                     link.strip() or None,
                     note.strip() or None,
@@ -251,7 +258,7 @@ class EyesStore:
                     stamp,
                 ),
             )
-            self.db.log_event(sighting_id, "spotted", {"source": "screenshot"})
+            self.db.log_event(sighting_id, "spotted", {"source": source})
         if run:
             self._pool.submit(self._read_safely, sighting_id)
         else:
@@ -406,18 +413,23 @@ class EyesStore:
             + "\n\nRead this picture."
         )
         try:
-            reading = self.writer.structured(
-                purpose="eyes_read",
-                system=SYSTEM,
-                prompt=prompt,
-                output=ReelReading,
-                images=[path],
-                subject=sighting_id,
-                max_tokens=3000,
-                effort="low",
-                estimate_input_tokens=900,
-                model=READER_MODEL,
-            )
+            if row["source"] == "recording":
+                from content_lab_factory.scroll import read_sheet
+
+                reading = read_sheet(self, path, sighting_id)
+            else:
+                reading = self.writer.structured(
+                    purpose="eyes_read",
+                    system=SYSTEM,
+                    prompt=prompt,
+                    output=ReelReading,
+                    images=[path],
+                    subject=sighting_id,
+                    max_tokens=3000,
+                    effort="low",
+                    estimate_input_tokens=900,
+                    model=READER_MODEL,
+                )
         except SpendBlocked as exc:
             self._set(sighting_id, status="waiting", error=str(exc)[:300])
             return
@@ -431,6 +443,8 @@ class EyesStore:
             data["platform"] = "instagram"
             if WATCHED_NOTES["cover"] in (row.get("note") or "") and data["first_frame"]:
                 data["first_frame"] = ("Cover picture: " + data["first_frame"])[:200]
+        if row["source"] == "recording":
+            data["lesson"] = data["why_it_works"]
         known = {t["id"] for t in self.templates.list(status="active")}
         if data.get("closest_template") not in known:
             data["closest_template"] = ""
