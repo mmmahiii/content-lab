@@ -275,6 +275,8 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
       return { hRx: 96, hRy: 160 + 70 * beat(u, 1.8), handR: 'fist', hLx: -100, hLy: 440, handL: 'fist', drop: 26 * beat(u, 1.8), smile: 1, open: 0.5, round: 0.1, teeth: 1, knit: -0.3, lid: 0.45, cheek: 0.6, pitch: -0.2 };
     case 'sleep':
       return { curl: 24 + 5 * s(u * 1.6), pitch: 0.75, tilt: 12 + 2 * s(u * 1.6), lid: 1, smile: 0.1, open: 0.12 + 0.1 * s(u * 1.6), round: 0.9, shL: -8, shR: -8, zzz: true, brow: 0.2 };
+    case 'pet': case 'stroke':
+      return { hRx: 140, hRy: 470, handR: 'flat', drop: 24, lean: 14, turned: 0.6, smile: 0.7, pitch: 0.4, cheek: 0.4 };
     case 'lie':
       return { lid: 0.05, gy: -0.3, gx: 0.2, pitch: -0.1, smile: -0.05 };
     case 'drink': {
@@ -403,7 +405,7 @@ export const ACTIONS = [
   'hands-on-hips', 'hold-out', 'give', 'reach', 'pick-up', 'take', 'peel', 'press', 'open', 'put-down', 'drop', 'throw', 'catch',
   'carry', 'lift', 'push', 'pull', 'stir', 'chop', 'shake', 'knock', 'look-around', 'look-up', 'look-down', 'look-back', 'whisper',
   'shout', 'hide', 'shiver', 'flex', 'thumbs-up', 'salute', 'pray', 'bow', 'trip', 'collapse', 'sit', 'kneel', 'float', 'fall',
-  'meditate', 'check-watch', 'lie',
+  'meditate', 'check-watch', 'lie', 'pet',
 ];
 
 const KEYS = Object.keys(REST).filter((k) => typeof REST[k as keyof Frame] === 'number') as Array<keyof Pose>;

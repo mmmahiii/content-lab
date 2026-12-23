@@ -118,12 +118,12 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
 }
 
 /** How far from the middle of the body the thing should be, in figure units. */
-const GAP: Record<string, number> = { 'pick-up': 122, take: 128, catch: 130, reach: 150, peel: 132, lift: 118, press: 138, open: 128, knock: 128, write: 124, peer: 168, 'put-down': 124, throw: 420, point: 0, give: 250, handshake: 262, 'high-five': 250, hug: 118, whisper: 180, push: 120, pull: 130, stir: 112, chop: 112, sit: 0, type: 112 };
+const GAP: Record<string, number> = { 'pick-up': 122, take: 128, catch: 130, reach: 150, peel: 132, lift: 118, press: 138, open: 128, knock: 128, write: 124, peer: 168, 'put-down': 124, throw: 420, point: 0, give: 250, handshake: 262, 'high-five': 250, hug: 118, whisper: 180, pet: 150, stroke: 150, push: 120, pull: 130, stir: 112, chop: 112, sit: 0, type: 112 };
 const BUSY = new Set(Object.keys(GAP));
 const WITH_PEOPLE = new Set(['give', 'handshake', 'high-five', 'hug', 'whisper']);
 
 /** Walk people to what they are about to touch, facing the right way. */
-export function block(actors: CharacterLayer[], ids: string[], props: Prop[], seconds: number): void {
+export function block(actors: CharacterLayer[], ids: string[], props: Prop[], seconds: number, animals: Array<{ id: string; x: number; half: number }> = []): void {
   actors.forEach((layer, who) => {
     const unit = layer.h / 820;
     const other = actors.length > 1 ? (who === 0 ? 1 : 0) : -1;
@@ -172,7 +172,8 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
       }
       const gap = GAP[a.action];
       if (gap === undefined) continue;
-      const prop = findProp(props, a.target);
+      const beast = animals.find((q) => q.id === key(a.target));
+      const prop = beast ? undefined : findProp(props, a.target);
       const mateId = ids.indexOf(key(a.target));
       const mate = mateId >= 0 && mateId !== who ? mateId : !prop && WITH_PEOPLE.has(a.action) ? other : -1;
       let tx: number;
@@ -208,6 +209,9 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         const at = momentOf(m, Math.min(seconds, a.at + 0.4), seconds);
         tx = m.x + m.w / 2 + at.moved;
         want = gap * unit;
+      } else if (beast) {
+        tx = beast.x;
+        want = Math.max(gap * unit, beast.half + 46 * unit);
       } else continue;
 
       const home = layer.x + layer.w / 2;

@@ -10,7 +10,7 @@ import { angleOf, clamp, joint, lerp, settle, smooth, turn, type Pt } from './ri
 export type Act = NonNullable<CharacterLayer['actions']>[number];
 
 /** Actions whose hand goes out to a thing in the scene. */
-export const REACHING = new Set(['reach', 'pick-up', 'take', 'peel', 'press', 'open', 'point', 'put-down', 'give', 'knock']);
+export const REACHING = new Set(['reach', 'pick-up', 'take', 'peel', 'press', 'open', 'point', 'put-down', 'give', 'knock', 'pet']);
 const CUT_IN = 0.3; // a scene opens with its first move already under way
 
 export interface Moment {

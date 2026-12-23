@@ -398,16 +398,19 @@ export interface StickerLayer extends Motion {
 export interface AnimalLayer extends Motion {
   kind: 'animal';
   id?: string;
-  /** cat | dog | bird */
+  /** Any name from toon/creatures.ts: cat, horse, owl, shark, dragon, robot... */
   species?: string;
+  /** floor | air | the id of a thing it is on | in <thing> | arms of <person> */
+  place?: string;
+  expression?: string;
   x: number;
   y: number;
   w?: number;
   color?: string;
   accent?: string;
   facing?: 'left' | 'right';
-  /** idle | walk | run | jump | sit | sleep | wag | speak | look | eat | fly | hop */
-  actions?: Array<{ at: number; action: string }>;
+  /** Any of BEAST_ACTIONS; `target` is a thing, a person or another animal, `to` a place to go. */
+  actions?: Array<{ at: number; action: string; expression?: string; facing?: 'left' | 'right'; to?: number; target?: string }>;
 }
 
 /** A drawn thing that lives in the scene: people can pick it up, press it, read it, throw it. */

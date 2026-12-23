@@ -5,16 +5,17 @@
  */
 import React, { useMemo } from 'react';
 import { AbsoluteFill } from 'remotion';
-import { AnimalView } from '../Animals';
 import { combine, enter, exit, lifecycle, toStyle } from '../motion';
 import type { Background, Layer, ObjectLayer, Scene, VisualStyle } from '../schema';
 import { artFilter, Medium, useVisualStyle } from '../Style';
 import { ActorView } from './Actor';
 import { momentOf } from './acting';
+import { Beast } from './Beast';
+import { extentOf } from './creatures';
 import { down, inkOf, Kit, up } from './kit';
 import { drawPlace, lightIn, placeFor, type Plane } from './Places';
 import { clamp, DAYLIGHT, lerp, LightContext, mix, type Light } from './rig';
-import { aimOf, bedOf, cameraAt, heldBy, lampsAt, markOf, mirrored, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
+import { aimOf, bedOf, cameraAt, heldBy, lampsAt, markOf, mirrored, petAt, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
 
 const box: React.CSSProperties = { position: 'absolute', inset: 0, overflow: 'visible' };
 
@@ -77,6 +78,43 @@ const Blanket: React.FC<{ bed: StageObject; flat: number; stage: Stage; t: numbe
     </div>
   );
 };
+
+/** An animal where it stands, with what it feels over its head. */
+const Creature: React.FC<{ a: Stage['animals'][number]; m: ReturnType<typeof petAt>; t: number; style: VisualStyle; light: Light; seed: number; seconds: number; shadow: boolean }> = ({ a, m, t, style, light, seed, seconds, shadow }) => {
+  const life = lifecycle(t, seconds, a.layer);
+  if (!life.visible) return null;
+  const look = combine(enter(a.layer.effect ?? 'none', life.p, 0, a.index), exit(a.layer.exit, life.exitP));
+  const ink = inkOf(style);
+  // Small animals are filmed closer: a full-weight outline would swallow them.
+  const k = new Kit({ t, light: { ...light, from: (light.from * m.flip) as -1 | 1 }, ink: { ...ink, w: ink.w * clamp(0.62 + 0.3 * Math.min(1.2, extentOf(a.c).h / 420), 0.6, 1) }, seed, id: `z${a.index}x${seed}` });
+  const e = extentOf(a.c);
+  const low = Math.min(1, m.up / 320);
+  return (
+    <div style={{ position: 'absolute', left: m.x - 1, top: m.y - 1, width: 2, height: 2, ...toStyle(look) }}>
+      <svg width={2} height={2} viewBox="-1 -1 2 2" style={{ overflow: 'visible', display: 'block' }}>
+        {shadow && low < 1 ? <ellipse cx={-light.from * 8 * a.k} cy={m.up + 2} rx={e.w * (a.c.family === 'bird' ? 0.3 : 0.42) * a.k * (1 - 0.5 * low)} ry={Math.min(24, 8 + e.w * 0.03) * a.k} fill="#0b0620" opacity={0.22 * (1 - low)} /> : null}
+        <g transform={`scale(${(m.flip * a.k).toFixed(4)} ${a.k.toFixed(4)})`}>
+          <Beast c={a.c} k={k} f={m.f} coat={a.layer.color} accent={a.layer.accent} since={t + seed * 0.37} gone={m.gone} seed={seed} />
+        </g>
+        <Mood m={m} t={t} top={-e.h * a.k * (m.f.lie > 0.5 ? 0.62 : 1)} x={m.flip * e.w * 0.3 * a.k} k={Math.max(0.6, a.k)} />
+      </svg>
+    </div>
+  );
+};
+const Mood: React.FC<{ m: ReturnType<typeof petAt>; t: number; top: number; x: number; k: number }> = ({ m, t, top, x, k }) => {
+  const feel = m.act.expression;
+  const float = (n: number, draw: (q: number, i: number) => React.ReactNode) => Array.from({ length: n }, (_, i) => {
+    const q = (t * 0.45 + i / n) % 1;
+    return <g key={i} transform={`translate(${(x + (30 + 26 * i) * k * Math.sin(q * 5 + i * 2)).toFixed(1)} ${(top - 110 * q * k).toFixed(1)}) scale(${(k * (0.6 + 0.6 * q)).toFixed(3)})`} opacity={Math.sin(q * Math.PI)}>{draw(q, i)}</g>;
+  });
+  if (m.act.action === 'sleep' && m.u > 0.4) return <g fill="#fff" fontFamily="cl-bungee, sans-serif" fontWeight={900} fontSize={34} textAnchor="middle">{float(3, () => <text stroke="#1c1440" strokeWidth={5} paintOrder="stroke">z</text>)}</g>;
+  if (feel === 'love') return <>{float(3, () => <path d="M0 14C-30 -8 -18 -32 0 -16C18 -32 30 -8 0 14Z" fill="#ff5d7d" />)}</>;
+  if (feel === 'confused' || m.act.action === 'tilt') return <text x={x + 62 * k} y={top + 24 * k} fontFamily="cl-bungee, sans-serif" fontWeight={900} fontSize={74 * k * smoothUp(m.u)} fill="#ffd84a" stroke="#1c1440" strokeWidth={9 * k} paintOrder="stroke" textAnchor="middle">?</text>;
+  if ((feel === 'surprised' || m.act.action === 'shock') && m.u < 1.1) return <text x={x + 40 * k} y={top - 8 * k} fontFamily="cl-bungee, sans-serif" fontWeight={900} fontSize={84 * k * smoothUp(m.u)} fill="#ff5d5d" stroke="#fff" strokeWidth={9 * k} paintOrder="stroke" textAnchor="middle">!</text>;
+  if (['speak', 'howl', 'roar'].includes(m.act.action) && m.f.open > 0.35) return <g stroke="#fff" strokeWidth={8 * k} strokeLinecap="round" fill="none" opacity={0.9}>{[-28, 0, 28].map((d) => { const r = (d * Math.PI) / 180; const s = m.flip; const cx = x * 1.35; const cy = top * 0.62; return <path key={d} d={`M${cx + s * Math.cos(r) * 74 * k} ${cy + Math.sin(r) * 74 * k}L${cx + s * Math.cos(r) * 112 * k} ${cy + Math.sin(r) * 112 * k}`} />; })}</g>;
+  return null;
+};
+const smoothUp = (u: number) => { const q = clamp(u / 0.16, 0, 1); return q * (1 + 0.25 * Math.sin(q * Math.PI)); };
 const withAlpha = (css: React.CSSProperties, alpha: number): React.CSSProperties => ({ ...css, opacity: Number(css.opacity ?? 1) * alpha });
 
 /** The table, desk or counter people sit behind, with what is usually on it. */
@@ -170,7 +208,15 @@ export const StageView: React.FC<{
     const at = bedOf(stage, who, t);
     if (at) items.push({ z: a.layer.y + (a.layer.h * 800) / 820 + 0.2, node: <Blanket key={`q${who}`} bed={at.bed} flat={at.flat} stage={stage} t={t} style={style} light={light} /> });
   });
-  stage.animals.forEach((a) => items.push({ z: a.layer.y + (a.layer.w ?? 400) * 0.8, node: <AnimalView key={`b${a.index}`} layer={a.layer} t={t} sceneSeconds={seconds} index={a.index + index * 31} /> }));
+  stage.animals.forEach((a, i) => {
+    const m = petAt(stage, i, t);
+    const box = a.inside ? stage.objects.find((o) => o.id === a.inside) : undefined;
+    const settled = box && Math.abs(markOf(stage, box, t).x - m.x) < 50 && m.up < 5;
+    const holder = m.by !== undefined ? stage.actors[m.by] : undefined;
+    const under = stage.objects.find((o) => o.id !== a.inside && Math.abs(o.layer.x - m.x) < (o.thing.w * o.k) / 2 + 20 && m.y < o.layer.y - 24 && m.y > o.layer.y - o.thing.h * o.k - 40);
+    const z = settled ? zOf(box) - 0.2 : holder ? holder.layer.y + (holder.layer.h * 800) / 820 + 0.1 : under ? zOf(under) + 0.3 : m.up > 60 && m.up < 900 ? 9000 : m.y + 0.4;
+    items.push({ z, node: <Creature key={`b${a.index}`} a={a} m={m} t={t} style={style} light={light} seed={a.index + index * 31} seconds={seconds} shadow={!settled && !holder} /> });
+  });
   scene.layers.forEach((l, i) => {
     if (l.kind === 'svg') items.push({ z: l.y + l.h, node: <React.Fragment key={`s${i}`}>{other(l, i)}</React.Fragment> });
   });

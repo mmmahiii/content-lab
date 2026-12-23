@@ -4,7 +4,7 @@
  * bin), what each person reaches for and looks at, and where the camera has to stand to show
  * it. Drawing (Stage.tsx) only asks it questions.
  */
-import type { AnimalLayer, CaptionsLayer, CharacterLayer, Layer, ObjectLayer, Scene, Shot } from '../schema';
+import type { CaptionsLayer, CharacterLayer, Layer, ObjectLayer, Scene, Shot } from '../schema';
 import { bonesOf, frameAt, inFigure, momentOf, onScreen, palmOf, sorted, type Act, type Aim, type Shape } from './acting';
 import { shapeOf } from './Actor';
 import { homemade } from './Homemade';
@@ -12,6 +12,8 @@ import { LIBRARY, nameOf, thingFor } from './library';
 import { block, dress, findProp, idOf, SEATS, staysPut, type Prop } from './rehearse';
 import { planShots } from './shots';
 import type { Thing } from './kit';
+import { beastAt, beastBounds, beastHead, carry, enrol, holdable, playBeast, settleIn, type Animal, type Arms, type World } from './zoo';
+import { extentOf } from './creatures';
 import { ON_FEET, PACE } from './poses';
 import { clamp, lerp, smooth, type Pt } from './rig';
 
@@ -66,7 +68,7 @@ export interface Reach {
   touch: number;
   done: number;
   to: Pt;
-  mode: 'grab' | 'touch' | 'point' | 'look' | 'place' | 'write' | 'type';
+  mode: 'grab' | 'touch' | 'point' | 'look' | 'place' | 'write' | 'type' | 'pet';
   /** Something large: a flat hand, not a finger. */
   big?: boolean;
 }
@@ -77,7 +79,7 @@ export interface Stage {
   scale: number;
   actors: Actor[];
   objects: Obj[];
-  animals: Array<{ layer: AnimalLayer; index: number; id: string }>;
+  animals: Animal[];
   reaches: Map<string, Reach>;
   shots: Shot[];
   frames: Framing[];
@@ -220,6 +222,10 @@ function aimOfAction(stage: Stage, who: number, a: Act, t: number): Aim | undefi
   if (r) {
     const to = inFigure(actor.layer, m, r.to, actor.shape.tall);
     const u = t - r.t;
+    if (r.mode === 'pet') {
+      const rub: Pt = [to[0] + 30 * Math.sin(u * 5.2), to[1] - 5 + 7 * Math.cos(u * 5.2)];
+      return { to: rub, k: smooth(u / 0.35), look: [to[0], to[1] + 20], lk: smooth(u / 0.25), hand: 'flat' };
+    }
     if (r.mode === 'look') return rest && !LOOSE.has(a.action) ? { to: rest.to, left: rest.left, k: 0.94, look: to, lk: smooth(u / 0.25) } : { to: [0, 0], k: 0, look: to, lk: smooth(u / 0.25) };
     if (r.mode === 'type') {
       const tap = (n: number) => 7 * Math.max(0, Math.sin(u * 17 + n));
@@ -256,6 +262,13 @@ function aimOfAction(stage: Stage, who: number, a: Act, t: number): Aim | undefi
     const off = smooth((t - r.done) / 0.4);
     const big = r.big;
     return { to: [to[0] + push, to[1]], k: 1 - off, look: to, lk: 1 - 0.7 * off, hand: r.mode === 'touch' ? (big ? 'open' : 'point') : undefined };
+  }
+  const arms = petIn(stage, who, t);
+  if (arms >= 0) {
+    // Holding an animal: one hand under it, the other round it.
+    const p = petAt(stage, arms, t);
+    const at = inFigure(actor.layer, m, [p.x, p.y], actor.shape.tall);
+    return { to: [at[0] + 34, at[1] - 18], left: [at[0] - 40, at[1] - 34], k: 0.97, look: [at[0] + 40, at[1] - 150], lk: ['idle', 'love', 'hug', 'pet'].includes(a.action) ? 0.55 : 0 };
   }
   if (has && rest && (a.action === 'read' || a.action === 'scroll')) {
     // Held up to be read, but under the chin: the face is what we came to see.
@@ -306,11 +319,13 @@ function find(stage: Stage, name: string | undefined, from?: number): { obj?: Ob
   const kind = nameOf(name);
   const exact = stage.actors.findIndex((a) => a.id === id);
   const obj = exact >= 0 ? undefined : stage.objects.find((o) => o.id === id) ?? stage.objects.find((o) => kind !== undefined && kindOf(o.layer) === kind) ?? stage.objects.find((o) => id.includes(o.id) || o.id.includes(id));
-  if (obj) return { obj };
   if (exact >= 0) return { who: exact };
+  const pet = stage.animals.findIndex((a) => a.id === id);
+  if (pet >= 0 && obj?.id !== id) return { animal: pet };
+  if (obj) return { obj };
   if (id === 'lead') return { who: 0 };
   if (id === 'other' || id === 'them') return { who: stage.actors.findIndex((_, i) => i !== (from ?? 0)) };
-  const animal = stage.animals.findIndex((a) => a.id === id || word(a.layer.species) === id);
+  const animal = stage.animals.findIndex((a) => a.id === id || word(a.layer.species) === id || id.includes(a.id));
   return animal >= 0 ? { animal } : {};
 }
 
@@ -344,6 +359,35 @@ function perform(stage: Stage, who: number, a: Act, next: number): void {
   const quick = (s: number) => Math.min(s, dur * 0.55);
   const flip = momentOf(actor.layer, a.at, stage.seconds).flip;
 
+  const pet = named.animal !== undefined ? stage.animals[named.animal]! : undefined;
+  if (pet) {
+    const head = beastHead(pet, t, stage.seconds, armsOf(stage));
+    if (['pick-up', 'take', 'lift', 'carry', 'hug', 'catch'].includes(a.action) && holdable(pet)) {
+      const touch = a.at <= 0.05 ? t - 1 : t + quick(0.45);
+      put({ touch, done: touch, to: [head.p[0], head.p[1] + head.r], mode: 'grab' });
+      carry(pet, touch, who, [head.p[0], floorLine(stage)], flip);
+      return;
+    }
+    if (['pet', 'stroke', 'press', 'reach', 'hug', 'pat', 'take', 'pick-up'].includes(a.action)) {
+      put({ touch: t + quick(0.35), done: t + dur, to: [head.p[0], head.p[1] - head.r * 0.8], mode: 'pet', big: true });
+      return;
+    }
+    if (a.action === 'give' && has) {
+      const at = t + quick(0.5);
+      const spot: Pt = [head.p[0] - flip * (head.r + 30), floorLine(stage) + 6];
+      put({ touch: at, done: at + 0.1, to: spot, mode: 'place' });
+      has.segs.push({ t: at, kind: 'glide', from: base(stage, has, at), to: spot, dur: 0.18 });
+      return;
+    }
+  }
+  const mine = petIn(stage, who, t + 1e-3);
+  if (mine >= 0 && ['put-down', 'drop', 'give'].includes(a.action)) {
+    const p = stage.animals[mine]!;
+    const at = t + quick(0.4);
+    const m = beastAt(p, at, stage.seconds, armsOf(stage));
+    p.steps.push({ t: at, dur: 0.3, kind: 'leap', from: [m.x, m.y], to: [m.x + flip * 90, floorLine(stage) + 10], flip });
+    return;
+  }
   if (['pick-up', 'take', 'catch', 'reach', 'peel', 'lift'].includes(a.action) && target && target !== has) {
     const touch = t + (a.action === 'catch' ? Math.max(0.05, landing(target, t) - t) : quick(0.42));
     const free = a.action === 'peel' ? touch + quick(0.55) : touch;
@@ -426,7 +470,7 @@ function perform(stage: Stage, who: number, a: Act, next: number): void {
     return;
   }
   // Pointing, looking, talking to: the eyes and the hand know where it is.
-  const spot = target ? middle(stage, target, t) : named.who !== undefined && named.who >= 0 && named.who !== who ? (a.action === 'point' ? chestOf(stage, named.who, t) : faceOf(stage, named.who, t)) : named.animal !== undefined ? beast(stage, named.animal) : undefined;
+  const spot = target ? middle(stage, target, t) : named.who !== undefined && named.who >= 0 && named.who !== who ? (a.action === 'point' ? chestOf(stage, named.who, t) : faceOf(stage, named.who, t)) : named.animal !== undefined ? beast(stage, named.animal, t) : undefined;
   if (spot) put({ touch: t, done: t + dur, to: spot, mode: a.action === 'point' ? 'point' : 'look' });
 }
 
@@ -456,10 +500,57 @@ function floorDrop(stage: Stage, o: Obj, who: number, t: number): Pt {
 function release(stage: Stage, o: Obj, _who: number, t: number, to: Pt): void {
   o.segs.push({ t, kind: 'fall', from: base(stage, o, t), to, dur: 1, rot: 0, turnTo: o.thing.h > o.thing.w * 1.3 ? 86 : 12 });
 }
-function beast(stage: Stage, i: number): Pt {
-  const a = stage.animals[i]!.layer;
-  const w = a.w ?? 400;
-  return [a.x + w / 2, a.y + w * 0.35];
+/** Where a held animal sits: against the chest of whoever has it. */
+const armsOf = (stage: Stage): Arms => (who, t) => {
+  const a = stage.actors[who]!;
+  const since = Math.max(0, t - Math.max(0, a.layer.delay ?? 0));
+  const f = frameAt(a.layer, since, stage.seconds, a.index);
+  const b = bonesOf(f, a.shape);
+  return { p: onScreen(a.layer, f, [b.chest[0] + 42, b.chest[1] + 176], a.shape.tall), flip: f.moment.flip };
+};
+export const petAt = (stage: Stage, i: number, t: number) => beastAt(stage.animals[i]!, t, stage.seconds, armsOf(stage));
+function beast(stage: Stage, i: number, t = 0): Pt {
+  return beastHead(stage.animals[i]!, t, stage.seconds, armsOf(stage)).p;
+}
+const petIn = (stage: Stage, who: number, t: number): number => stage.animals.findIndex((a) => a.steps.some((s) => s.kind === 'held') && beastAt(a, t, stage.seconds, armsOf(stage)).by === who);
+
+/** What the animals can see and do (zoo.ts). */
+function worldOf(stage: Stage): World {
+  return {
+    seconds: stage.seconds,
+    feet: floorLine(stage),
+    spot(name, t, self) {
+      const n = find(stage, name);
+      if (n.obj) {
+        const m = markOf(stage, n.obj, t);
+        const top = topOf(stage, n.obj, t);
+        return { x: m.x, top: m.by !== undefined ? floorLine(stage) : top[1], foot: m.by !== undefined ? floorLine(stage) : m.y, half: (n.obj.thing.w * m.k) / 2, kind: 'thing', id: n.obj.id };
+      }
+      if (n.who !== undefined && n.who >= 0) {
+        const face = faceOf(stage, n.who, t);
+        return { x: face[0], top: face[1], foot: floorLine(stage), half: 90 * stage.scale, kind: 'person', id: stage.actors[n.who]!.id, face };
+      }
+      if (n.animal !== undefined && stage.animals[n.animal] !== self) {
+        const o = stage.animals[n.animal]!;
+        const m = beastAt(o, t, stage.seconds, armsOf(stage));
+        return { x: m.x, top: m.y - extentOf(o.c).back * o.k, foot: m.y, half: extentOf(o.c).w * 0.5 * o.k, kind: 'animal', id: o.id, face: beast(stage, n.animal, t) };
+      }
+      return undefined;
+    },
+    shove(id, t, way) {
+      const o = stage.objects.find((q) => q.id === id);
+      // The scene may already say what becomes of it.
+      if (!o || (o.layer.moves ?? []).some((m) => ['fall', 'slide', 'fly'].includes(m.do) && m.at > t - 1.2)) return;
+      const from = base(stage, o, t);
+      if (from[1] < floorLine(stage) - 60) {
+        const under = stage.objects.find((q) => q !== o && Math.abs(q.layer.x - from[0]) < (q.thing.w * q.k) / 2 + 10 && Math.abs(q.layer.y - q.thing.h * q.k - from[1]) < q.thing.h * q.k * 0.6);
+        const edge = under ? under.layer.x + way * ((under.thing.w * under.k) / 2 + 60) : from[0] + way * 170;
+        o.segs.push({ t, kind: 'glide', from, to: [lerp(from[0], edge, 0.8), from[1]], dur: 0.26 });
+        o.segs.push({ t: t + 0.26, kind: 'fall', from: [lerp(from[0], edge, 0.8), from[1]], to: [edge + way * 30, floorLine(stage) + 10], dur: 1, turnTo: way * 96 });
+      } else if (o.thing.w * o.k < 420) o.segs.push({ t, kind: 'glide', from, to: [from[0] + way * 110, from[1]], dur: 0.35 });
+      else o.changes.push({ t, what: 'shake', to: 1, over: 0.3 });
+    },
+  };
 }
 
 /** Middle of someone's face, in frame px. */
@@ -567,7 +658,6 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   const props: Array<Prop & { index: number }> = [];
   scene.layers.forEach((l: Layer, index) => {
     if (l.kind === 'character') cast.push({ layer: { ...l }, index });
-    if (l.kind === 'animal') animals.push({ layer: l, index, id: word(l.id) || word(l.species) || 'animal' });
   });
   const scale = cast[0] ? cast[0].layer.h / 820 : 1.02;
   const add = (l: ObjectLayer, index: number) => {
@@ -601,7 +691,13 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   const feet = cast[0] ? cast[0].layer.y + cast[0].layer.h * (800 / 820) : 1580;
   furnish(scene, cast.map((c) => c.layer), props, add);
   dress(scene, props, feet);
-  block(cast.map((c) => c.layer), ids, props, scene.seconds);
+  scene.layers.forEach((l: Layer, index) => {
+    if (l.kind !== 'animal') return;
+    const a = enrol(l, index, scale, feet);
+    if (animals.some((q) => q.id === a.id)) a.id = `${a.id}-${animals.length + 1}`;
+    animals.push(a);
+  });
+  block(cast.map((c) => c.layer), ids, props, scene.seconds, animals.map((a) => ({ id: a.id, x: a.home[0], half: (extentOf(a.c).w * a.k) / 2 })));
   cast.forEach((c, i) => actors.push({ ...c, id: ids[i]!, shape: shapeOf(c.layer, body) }));
   for (const p of props) {
     const at: Pt = [p.layer.x, p.layer.y];
@@ -616,6 +712,15 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   actors.forEach((a, who) => {
     const list = sorted(a.layer);
     list.forEach((act, i) => cues.push({ t: act.at + Math.max(0, a.layer.delay ?? 0), go: () => perform(stage, who, act, list[i + 1]?.at ?? scene.seconds) }));
+  });
+  const world = worldOf(stage);
+  animals.forEach((a) => {
+    settleIn(a, world);
+    if (a.inside) objects.find((o) => o.id === a.inside)?.changes.push({ t: -5, what: 'on', to: 1, over: 0.01 });
+    const by = /^(hand|hands|arms|lap)/.test(word(a.layer.place)) ? Math.max(0, ids.findIndex((id) => word(a.layer.place).endsWith(id))) : -1;
+    if (by >= 0 && actors[by] && holdable(a)) carry(a, -1, by, a.home, a.flip);
+    // Moves are looked up when their turn comes: playing one can add a step before it.
+    [...a.acts].forEach((act) => cues.push({ t: act.at, go: () => playBeast(a, Math.max(0, a.acts.findIndex((q) => q.at === act.at && q.action === act.action)), world) }));
   });
   objects.forEach((o) => (o.layer.moves ?? []).forEach((mv) => cues.push({ t: mv.at, go: () => moveBy(stage, o, mv) })));
   cues.sort((a, b) => a.t - b.t).forEach((c) => c.go());
@@ -683,8 +788,9 @@ export interface Cam {
   roll: number;
 }
 interface Framing extends Cam {
-  /** Track this actor sideways. */
+  /** Track this actor sideways, or this animal. */
   follow?: number;
+  chase?: number;
 }
 interface Zone {
   top: number;
@@ -752,11 +858,7 @@ function objBox(stage: Stage, o: Obj, t: number): Box {
   const w = (o.thing.w * m.k) / 2;
   return [m.x - w, m.y - o.thing.h * m.k, m.x + w, m.y];
 }
-const beastBox = (stage: Stage, i: number): Box => {
-  const a = stage.animals[i]!.layer;
-  const w = a.w ?? 400;
-  return [a.x, a.y, a.x + w, a.y + w * 0.85];
-};
+const beastBox = (stage: Stage, i: number, t: number): Box => beastBounds(stage.animals[i]!, t, stage.seconds, armsOf(stage));
 
 function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   const size = shot.size ?? 'medium';
@@ -766,8 +868,10 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   const span = Math.max(0.1, end - shot.at);
   for (let i = 0; i <= 6; i++) times.push(shot.at + 0.06 + (span - 0.12) * (i / 6));
 
-  const named = on === 'both' || on === 'all' || on === 'place' ? {} : find(stage, on);
-  const people = on === 'both' || on === 'all' ? stage.actors.map((_, i) => i) : named.who !== undefined && named.who >= 0 ? [named.who] : [];
+  const all_ = on === 'all' || (on === 'both' && stage.actors.length < 2);
+  const named = on === 'both' || all_ || on === 'place' ? {} : on === 'lead' && !stage.actors.length && stage.animals.length ? { animal: 0 } : find(stage, on);
+  const beasts = all_ ? stage.animals.map((_, i) => i) : named.animal !== undefined ? [named.animal] : [];
+  const people = on === 'both' || all_ ? stage.actors.map((_, i) => i) : named.who !== undefined && named.who >= 0 ? [named.who] : [];
   const mainObj = named.obj;
 
   // Close on a thing: it fills the picture, whoever is holding it.
@@ -780,14 +884,48 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
     const z = clamp(Math.min((940 * fill) / (box[2] - box[0]), (room * fill) / (box[3] - box[1])), 1, 6);
     return within({ c: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], s: [540, (zone.top + zone.bottom) / 2], z, roll: 0 });
   }
-  if (size === 'wide' || (!people.length && named.animal === undefined && !mainObj && !stage.actors.length)) {
+  // An animal: its face, or all of it, and the camera runs along when it runs.
+  if (named.animal !== undefined && size !== 'wide') {
+    const i = named.animal;
+    const tight = size === 'close' || size === 'extreme';
+    let box: Box | undefined;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const t of times) {
+      const h = beastHead(stage.animals[i]!, t, stage.seconds, armsOf(stage));
+      const b: Box = tight ? [h.p[0] - h.r * 1.2, h.p[1] - h.r * 1.5, h.p[0] + h.r * 1.2, h.p[1] + h.r * 1.2] : beastBox(stage, i, t);
+      const x = petAt(stage, i, t).x;
+      lo = Math.min(lo, x);
+      hi = Math.max(hi, x);
+      box = join(box, b);
+      if (!tight) {
+        const act = petAt(stage, i, t).act;
+        const o = find(stage, act.target).obj;
+        if (o && o.thing.w * o.k < 560 && markOf(stage, o, t).alpha > 0.5) box = join(box, objBox(stage, o, t));
+      }
+    }
+    const runs = hi - lo > 260 * stage.scale;
+    if (box && runs) {
+      const b = beastBox(stage, i, times[3]!);
+      const x = petAt(stage, i, times[3]!).x;
+      box = tight ? [x - 200, box[1], x + 200, box[3]] : [b[0], box[1], b[2], box[3]];
+    }
+    if (box) {
+      const room = zone.bottom - zone.top;
+      const fill = size === 'extreme' ? 0.86 : size === 'close' ? 0.6 : size === 'medium' ? 0.72 : 0.5;
+      const z = clamp(Math.min((940 * Math.min(1, fill + 0.16)) / (box[2] - box[0]), (room * fill) / (box[3] - box[1])), 1, 5.2);
+      const cy = (box[1] + box[3]) / 2;
+      return within({ c: [(box[0] + box[2]) / 2, cy], s: [540, lerp(zone.top, zone.bottom, tight ? 0.5 : 0.56)], z, roll: 0, chase: runs ? i : undefined });
+    }
+  }
+  if (size === 'wide' || (!people.length && !beasts.length && !mainObj && !stage.actors.length)) {
     // The whole place; slide it down if the words would sit on someone's face.
     let head = Infinity;
     stage.actors.forEach((_, i) => times.forEach((t) => (head = Math.min(head, headBox(stage, i, t)[1]))));
     const shift = Number.isFinite(head) ? clamp(zone.top - head, 0, 250) : 0;
     return within({ c: [540, 1040], s: [540, 960 + shift], z: 1.1, roll: 0 });
   }
-  const who = people.length || named.animal !== undefined || mainObj ? people : [0];
+  const who = people.length || beasts.length || mainObj ? people : [0];
   const k = stage.scale;
   const room0 = zone.bottom - zone.top;
   let faces: Box | undefined;
@@ -820,7 +958,12 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
         }
       }
     }
-    if (named.animal !== undefined) all = join(all, beastBox(stage, named.animal));
+    for (const i of beasts) {
+      const b = beastBox(stage, i, t);
+      if (b[2] < -40 || b[0] > 1120 || b[3] < 200) continue; // off and away
+      all = join(all, b);
+      feet = Math.max(feet, b[3]);
+    }
     if (mainObj) {
       all = join(all, objBox(stage, mainObj, t));
       feet = Math.max(feet, objBox(stage, mainObj, t)[3]);
@@ -891,6 +1034,10 @@ function during(stage: Stage, i: number, t: number): Cam {
   const cam: Cam = { c: [...f.c], s: [...f.s], z: f.z, roll: 0 };
   if (f.follow !== undefined) {
     const at = faceOf(stage, f.follow, Math.max(shot.at, t - 0.12))[0];
+    cam.c[0] = within({ ...f, c: [at, f.c[1]] }).c[0];
+  }
+  if (f.chase !== undefined) {
+    const at = petAt(stage, f.chase, Math.max(shot.at, t - 0.1)).x;
     cam.c[0] = within({ ...f, c: [at, f.c[1]] }).c[0];
   }
   switch (shot.move ?? 'drift') {
