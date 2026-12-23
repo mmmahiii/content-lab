@@ -154,10 +154,14 @@ class ClaudeWriter:
     ) -> T:
         if not self.enabled:
             raise WriterUnavailable("no Claude key configured")
+        # Before any money is held: a picture that can't be read costs nothing.
+        content: list[dict[str, Any]] = [_image_block(p) for p in images[:20]]
+        content.append({"type": "text", "text": prompt})
         estimated_usd = llm_cost_usd(
             model,
-            input_tokens=estimate_input_tokens + 1600 * len(images),
-            output_tokens=max_tokens if self.spend.is_reel(subject) else max_tokens // 2,
+            input_tokens=input_allowance(estimate_input_tokens, system, prompt, output)
+            + 1600 * len(images),
+            output_tokens=max_tokens,
         )
         reservation = self.spend.authorize(
             provider="anthropic",
@@ -166,8 +170,6 @@ class ClaudeWriter:
             estimate_gbp=self.spend.to_gbp(estimated_usd),
             subject=subject,
         )
-        content: list[dict[str, Any]] = [_image_block(p) for p in images[:20]]
-        content.append({"type": "text", "text": prompt})
         import anthropic
 
         common: dict[str, Any] = {
@@ -256,6 +258,18 @@ class ClaudeWriter:
         if parsed is None:
             raise WriterUnavailable("Claude returned no usable answer")
         return parsed  # type: ignore[no-any-return]
+
+
+def input_allowance(estimate: int, system: str, prompt: str, output: type[BaseModel]) -> int:
+    """The caller's estimate, or the real length of the request when that is longer. English
+    runs at about four characters a token."""
+
+    return max(estimate, (len(system) + len(prompt) + _schema_length(output)) // 4)
+
+
+@functools.cache
+def _schema_length(output: type[BaseModel]) -> int:
+    return len(json.dumps(output.model_json_schema()))
 
 
 @functools.cache

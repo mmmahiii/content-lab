@@ -80,6 +80,7 @@ class Factory:
             default_reel_cap_gbp=config.default_reel_cap_gbp,
             tz=config.timezone,
         )
+        spend.settle_unfinished()
         bank = AssetBank(
             db, config.files_dir, ffmpeg_bin=config.ffmpeg_bin, ffprobe_bin=config.ffprobe_bin
         )

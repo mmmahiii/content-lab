@@ -9,7 +9,6 @@ are the source of truth.
 
 from __future__ import annotations
 
-import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -152,27 +151,43 @@ class SpendGuard:
         self.usd_to_gbp = usd_to_gbp
         self.default_cap_gbp = default_cap_gbp
         self.tz = ZoneInfo(tz)
-        # Estimates of paid calls that are running right now, so overlapping calls can't
-        # all pass against the same remaining budget. Released by record() or release().
-        self._lock = threading.Lock()
-        self._reserved: dict[
-            str, tuple[float, float, str | None]
-        ] = {}  # token -> (gbp, expires, subject)
 
+    # Paid calls that are running right now hold their estimate in spend_holds, so overlapping
+    # calls can't all pass against the same remaining budget. record() and release() end a hold.
     RESERVATION_TTL_S = 15 * 60
 
     def reserved_gbp(self, subject: str | None = None) -> float:
-        now = time.monotonic()
-        for token in [t for t, (_gbp, exp, _s) in self._reserved.items() if exp < now]:
-            self._reserved.pop(token, None)
-        return sum(
-            gbp for gbp, _exp, s in self._reserved.values() if subject is None or s == subject
+        return float(
+            self.db.scalar(
+                "SELECT COALESCE(SUM(gbp), 0) FROM spend_holds"
+                " WHERE expires >= ? AND (? IS NULL OR subject = ?)",
+                (time.time(), subject, subject),
+            )
         )
+
+    def settle_unfinished(self) -> int:
+        """On start-up: calls the app was closed in the middle of. The provider may well have
+        charged for them, so each counts at the most it could have cost."""
+
+        with self.db.tx() as conn:
+            holds = conn.execute("SELECT * FROM spend_holds WHERE gbp > 0").fetchall()
+            for hold in holds:
+                self._insert(
+                    provider=hold["provider"],
+                    model=hold["model"],
+                    purpose=hold["purpose"],
+                    cost_gbp=hold["gbp"],
+                    units={"reason": "the app closed during this call"},
+                    subject=hold["subject"],
+                    status="failed",
+                )
+            conn.execute("DELETE FROM spend_holds")
+        return len(holds)
 
     def would_allow(self, estimate_gbp: float, subject: str | None = None) -> bool:
         """Whether a call of this estimate would pass right now (checks only, spends nothing)."""
 
-        with self._lock:
+        with self.db.tx():
             status = self.status()
             return (
                 not status.paused
@@ -208,13 +223,12 @@ class SpendGuard:
         return self.reel_cap_gbp - self.spent_on(subject) - self.reserved_gbp(subject)
 
     def reel_left_gbp(self, subject: str) -> float:
-        with self._lock:
+        with self.db.tx():
             return max(self._reel_left(subject), 0.0)
 
     def release(self, reservation: str | None) -> None:
         if reservation:
-            with self._lock:
-                self._reserved.pop(reservation, None)
+            self.db.execute("DELETE FROM spend_holds WHERE token = ?", (reservation,))
 
     def month(self, at: datetime | None = None) -> str:
         return (at or datetime.now(UTC)).astimezone(self.tz).strftime("%Y-%m")
@@ -230,6 +244,19 @@ class SpendGuard:
                 "SELECT COALESCE(SUM(cost_gbp), 0) FROM spend WHERE status != 'blocked'"
                 " AND (subject LIKE 'FEED%' OR subject LIKE 'IG%') AND at >= ?",
                 (day.astimezone(UTC).isoformat(timespec="seconds"),),
+            )
+        )
+
+    @staticmethod
+    def is_learning(subject: str | None) -> bool:
+        return str(subject or "").startswith(("FEED", "IG"))
+
+    def _learning_held(self) -> float:
+        return float(
+            self.db.scalar(
+                "SELECT COALESCE(SUM(gbp), 0) FROM spend_holds WHERE expires >= ?"
+                " AND (subject LIKE 'FEED%' OR subject LIKE 'IG%')",
+                (time.time(),),
             )
         )
 
@@ -304,7 +331,8 @@ class SpendGuard:
         :class:`SpendBlocked` (and log it) if this call must not run. Pass the token to
         :meth:`record` (or :meth:`release`) when the call ends."""
 
-        with self._lock:
+        with self.db.tx() as conn:
+            conn.execute("DELETE FROM spend_holds WHERE expires < ?", (time.time(),))
             status = self.status()
             reserved = self.reserved_gbp()
             reason: str | None = None
@@ -326,12 +354,26 @@ class SpendGuard:
                     f"{subject} would go over the {_pence(self.reel_cap_gbp)} per-reel limit"
                     f" ({_pence(left)} left, this call could cost up to {_pence(estimate_gbp)})."
                 )
+            elif (
+                self.is_learning(subject)
+                and self.learning_left() - self._learning_held() < estimate_gbp
+            ):
+                reason = "learning"
+                message = f"Today's {_pence(self.LEARNING_DAILY_GBP)} for learning is used up."
             if reason is None:
                 token = uuid.uuid4().hex
-                self._reserved[token] = (
-                    estimate_gbp,
-                    time.monotonic() + self.RESERVATION_TTL_S,
-                    subject,
+                conn.execute(
+                    "INSERT INTO spend_holds(token, gbp, expires, provider, model, purpose, subject)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        token,
+                        estimate_gbp,
+                        time.time() + self.RESERVATION_TTL_S,
+                        provider,
+                        model,
+                        purpose,
+                        subject,
+                    ),
                 )
                 return token
         self._insert(
@@ -358,8 +400,8 @@ class SpendGuard:
         reservation: str | None = None,
     ) -> float:
         cost_gbp = self.to_gbp(cost_usd)
-        with self._lock:
-            self._reserved.pop(reservation or "", None)
+        with self.db.tx() as conn:
+            conn.execute("DELETE FROM spend_holds WHERE token = ?", (reservation or "",))
             self._insert(
                 provider=provider,
                 model=model,

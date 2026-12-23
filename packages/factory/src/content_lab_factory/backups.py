@@ -205,6 +205,7 @@ class Backups:
         spend = live.execute("SELECT * FROM spend").fetchall()
         with staged.tx() as conn:
             conn.execute("DELETE FROM spend")
+            conn.execute("DELETE FROM spend_holds")  # calls from when the backup was taken
             if spend:
                 columns = spend[0].keys()
                 conn.executemany(

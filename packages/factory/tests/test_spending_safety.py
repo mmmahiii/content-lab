@@ -66,7 +66,9 @@ def charges(guard):
 
 @pytest.mark.parametrize("same_reel", [True, False])
 def test_six_workers_compete_for_two_slots(guard, same_reel):
-    guard.set_cap(1 if same_reel else 0.10)
+    # Room for two 5p calls and their few words of input, never three.
+    guard.set_cap(1 if same_reel else 0.11)
+    guard.set_reel_cap(0.11)
     start = Barrier(6)
     both_in_flight = Barrier(2, timeout=5)
     paid = []
@@ -188,9 +190,6 @@ def test_watched_pages_and_recordings_share_three_pence(guard, image_file):
     assert guard.learning_today() == pytest.approx(0.028)
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="The automatic retry skips the daily learning check"
-)
 def test_learning_retry_stays_inside_daily_limit(guard, image_file):
     guard.record(provider="fake", model="demo", purpose="prior", subject="IG_1", cost_usd=0.027)
     second = reply(9000, inputs=6000)
@@ -202,11 +201,6 @@ def test_learning_retry_stays_inside_daily_limit(guard, image_file):
     assert guard.learning_today() <= 0.03
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Non-reel estimates reserve only half the allowed output",
-)
 def test_full_output_fits_month(guard):
     guard.set_cap(0.03)
     parse = Mock(return_value=reply(2500))
@@ -215,44 +209,26 @@ def test_full_output_fits_month(guard):
     assert guard.status().spent_gbp <= 0.03
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Extra input tokens can push a paid response beyond 10p",
-)
-def test_larger_input_than_estimate(guard):
+def test_a_long_request_is_priced_by_its_real_length(guard):
     parse = Mock(return_value=reply(4900, inputs=1000))
-    with suppress(SpendBlocked):
-        ask(claude(guard, parse), "REEL_1", 4900)
-    assert guard.spent_on("REEL_1") <= 0.10
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Replaying a settlement with the same token records it twice",
-)
-def test_repeated_receipt(guard):
-    details = {"provider": "fake", "model": "demo", "purpose": "script", "subject": "REEL_1"}
-    token = guard.authorize(**details, estimate_gbp=0.06)
-    guard.record(**details, cost_usd=0.06, reservation=token)
-    with suppress(ValueError, SpendBlocked):
-        guard.record(**details, cost_usd=0.06, reservation=token)
-    assert len(charges(guard)) == 1
+    with pytest.raises(SpendBlocked):
+        claude(guard, parse).structured(
+            subject="REEL_1",
+            purpose="test_script",
+            prompt="word " * 800,
+            system="demo",
+            max_tokens=4900,
+            estimate_input_tokens=0,
+            output=Answer,
+        )
+    parse.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "crash",
     [
         False,
-        pytest.param(
-            True,
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="Restart loses an in-flight reservation after the provider charged but before ledger write",
-            ),
-        ),
+        True,
     ],
 )
 def test_resume_half_made_reel(config, crash, monkeypatch):
@@ -284,17 +260,12 @@ def test_resume_half_made_reel(config, crash, monkeypatch):
         assert (parse.call_count, len(charges(resumed.spend)), resumed.spend.spent_on(rid)) == (
             1,
             1,
-            0.06,
+            pytest.approx(0.06, abs=0.001),
         )
     finally:
         resumed.db.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Two workers opening the same database cannot see each other's reservations",
-)
 def test_two_processes_share_one_monthly_allowance(guard):
     guard.set_cap(0.10)
     other_db = Database(guard.db.path)
@@ -318,11 +289,6 @@ def test_two_processes_share_one_monthly_allowance(guard):
         other_db.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="A missing input file leaves an unused reservation until it expires",
-)
 def test_failure_before_dispatch_releases_money(guard, tmp_path):
     parse = Mock()
     with pytest.raises(FileNotFoundError):

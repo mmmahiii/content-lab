@@ -64,6 +64,10 @@ def lab(tmp_path_factory):
         "CONTENT_LAB_FACTORY_URL": "http://127.0.0.1:1",
         "NEXT_TELEMETRY_DISABLED": "1",
     }
+    # HOME is a fresh folder, so say where Playwright really keeps its browser.
+    env["PLAYWRIGHT_BROWSERS_PATH"] = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(
+        Path.home() / ".cache/ms-playwright"
+    )
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -273,24 +277,6 @@ def test_screen(lab, screen, state, width, height, tmp_path):
             check()
         if issues:
             page.screenshot(path=tmp_path / "problem.png", full_page=True)
-        if (
-            screen == "/templates"
-            and width == 390
-            and state == "demo"
-            and set(issues) == {"overflow"}
-        ):
-            pytest.xfail("Populated Templates list exceeds the phone viewport")
-        if screen == "/create" and state == "offline" and issues == ["loading"]:
-            pytest.xfail("Create keeps the loading placeholder after the service error")
-        if (
-            screen in ("/templates/builder", "/templates/new")
-            and state == "offline"
-            and issues == ["silent"]
-            and all("/builder/assets/" in request for request in requests)
-        ):
-            pytest.xfail(
-                "New template silently loses preview assets when the factory is offline"
-            )
         assert not issues, issues
     except Exception:
         page.screenshot(path=tmp_path / "problem.png", full_page=True)
