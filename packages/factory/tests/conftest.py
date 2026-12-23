@@ -6,9 +6,46 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from content_lab_factory import media
 from content_lab_factory.config import FactoryConfig
 from content_lab_factory.factory import Factory
 from content_lab_factory.providers.images import PlaceholderImageProvider
+from content_lab_factory.sounds import PACK_DIR
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _probe_bundled_effects_once() -> Iterator[None]:
+    """Each worker probes the shipped files once. Every bank still imports its own copies."""
+    shipped = {media.sha256_file(path) for path in PACK_DIR.glob("*.ogg")}
+    original = media.probe_av
+    results = {}
+
+    def probe(path: Path, ffprobe_bin: str = "ffprobe"):
+        if path.suffix != ".ogg" or (digest := media.sha256_file(path)) not in shipped:
+            return original(path, ffprobe_bin)
+        key = (ffprobe_bin, digest)
+        if key not in results:
+            info = original(path, ffprobe_bin)
+            if not info:
+                return info
+            results[key] = info
+        return results[key].copy()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(media, "probe_av", probe)
+        yield
+
+
+@pytest.fixture()
+def short_pov_preview(monkeypatch: pytest.MonkeyPatch) -> None:
+    """For workflow tests using three 1.2s stills, draw six frames per beat.
+
+    Keep real full-size encoding, audio, all six QA samples and packaging. Opt in
+    explicitly so animation, narration and media tests run at production cadence.
+    """
+    from content_lab_factory.render import edit
+
+    monkeypatch.setattr(edit, "FPS", 5)
 
 
 @pytest.fixture(autouse=True)

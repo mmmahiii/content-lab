@@ -533,6 +533,7 @@ class NpcStore:
         style: str = "",
         npc_id: str | None = None,
         dry_run: bool = False,
+        planned: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         page = self.pages.get(page_id)
         if page is None:
@@ -573,7 +574,7 @@ class NpcStore:
             plan.append((None, animations))
         used = [{"id": t, "count": n} for t, n in plan if t]
         all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()]
-        if not all_angles:
+        if not all_angles and planned is None:  # a planned post already is one exact idea
             all_angles = suggest_angles(topic, count, self.pages.niche_of(page_id))
             shares = self.brain(npc_id).get("hook_shares") if npc_id else None
             if shares and topic:
@@ -625,6 +626,7 @@ class NpcStore:
                     "themes": themes,
                     "kind": "text" if template_id else "animation",
                     "angles": mine,
+                    **(planned or {}),
                 }
                 if style and not template_id:
                     brief["style"] = style

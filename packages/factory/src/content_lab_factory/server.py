@@ -58,6 +58,19 @@ async def _daily_checks() -> None:
         await asyncio.sleep(900)
 
 
+async def _routine_checks() -> None:
+    """Pages whose routine switch is on keep their plan full and make today's posts."""
+
+    from content_lab_factory.studio.routes import routine
+
+    while True:
+        await asyncio.sleep(300)
+        try:
+            await run_in_threadpool(lambda: routine().tick())
+        except Exception:  # keep checking after a failed round
+            logging.getLogger(__name__).exception("routine check interrupted")
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     from content_lab_factory.studio.routes import setup_studio
@@ -66,13 +79,17 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         setup_studio()
     except Exception:
         logging.getLogger(__name__).exception("studio setup failed")
-    worker = asyncio.create_task(_daily_checks())
+    from content_lab_factory import scroll
+
+    scroll.clear_leftovers(factory().config.data_dir)
+    workers = [asyncio.create_task(_daily_checks()), asyncio.create_task(_routine_checks())]
     try:
         yield
     finally:
-        worker.cancel()
-        with suppress(asyncio.CancelledError):
-            await worker
+        for worker in workers:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
 
 
 app = FastAPI(title="Content Lab factory", lifespan=_lifespan)
@@ -1502,9 +1519,11 @@ def sighting_file(sighting_id: str) -> FileResponse:
 def _include_studio() -> None:
     """NPCs, the batch builder and the Ears (packages/factory studio/)."""
 
+    from content_lab_factory import scroll
     from content_lab_factory.studio.routes import router
 
     app.include_router(router)
+    app.include_router(scroll.router)
 
 
 _include_studio()
