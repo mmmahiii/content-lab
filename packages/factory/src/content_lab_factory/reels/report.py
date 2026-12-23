@@ -19,6 +19,7 @@ STAGES = {
     "Editing": ("frame_shots",),
     "Sound": ("hear_scenes",),
     "Design": ("design_reel",),
+    "Preview": (),
     "Rendering": (),
     "Video checks": ("check_frames",),
     "Packaging": (),

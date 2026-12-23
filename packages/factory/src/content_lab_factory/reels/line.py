@@ -16,7 +16,9 @@ import shutil
 import tempfile
 import threading
 import traceback
+import wave
 import zipfile
+from collections.abc import Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import dataclass, field
@@ -69,6 +71,7 @@ from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.compose import Layer, compose, open_rgb
 from content_lab_factory.render.designed import (
     DesignedRenderError,
+    draw_frames,
     first_frame_jpeg,
     render_designed,
     scenes_using_media,
@@ -529,6 +532,9 @@ class ReelLine:
             )
             design_record: dict[str, Any] = {}
             vision_cache: frame_check.VisionCache = {}
+            previews: list[frame_check.Preview] = []
+            problems: list[Finding] = []
+            frame_report: dict[str, Any] = {}
             for attempt in range(2):
                 candidate = work / "redo.mp4" if attempt else video
                 try:
@@ -553,6 +559,10 @@ class ReelLine:
                             candidate,
                             mix,
                             previous=design_record.get("render_key"),
+                            track=track,
+                            problems=problems,
+                            problem_times=frame_report.get("times") or [],
+                            previews=previews,
                         )
                         if result.get("unchanged"):
                             # Keep the original movie, cuts and blocking findings. A second
@@ -598,16 +608,7 @@ class ReelLine:
                 # Compare with the latest completed sibling, even when both
                 # workers started before either reel had a frame signature.
                 with self._checking:
-                    recent = [
-                        (row["qa"] or {}).get("frames", {}).get("signature", [])
-                        for row in self.db.all(
-                            "SELECT qa FROM reels WHERE page_id IS ? AND id != ? "
-                            "AND (status IN ('ready','posted','approved') OR "
-                            "(status='rendering' AND json_extract(qa, '$.frames.signature') IS NOT NULL)) "
-                            "ORDER BY created_at DESC LIMIT 4",
-                            (reel["page_id"], reel_id),
-                        )
-                    ]
+                    recent = self._recent_frames(reel["page_id"], reel_id)
                     checks, frame_report = timer.run(
                         "Video checks", frame_check.inspect,
                         video,
@@ -624,6 +625,7 @@ class ReelLine:
                         seek=retry == "checks",
                         expect_label=not design_record.get("rendered"),
                         budget=self.maker.spend.reel_left_gbp(reel_id),
+                        preview=previews[0] if previews else None,
                     )
                     media_findings.extend(checks)
                     problems = [f for f in media_findings if f.severity == "blocker"]
@@ -637,6 +639,13 @@ class ReelLine:
                     retry = "checks"
                 elif issues == {"sound"} and sound:
                     retry = "sound"
+                elif design_record.get("preview_redesign") and issues <= set(frame_check.ISSUES) | {
+                    "subject",
+                    "repeat",
+                }:
+                    # The preview already bought a second design for this. A third drawn in
+                    # full is a fresh gamble for minutes of work: hand this one over to look at.
+                    break
                 else:
                     cuts, captions = frame_check.redo(cuts, captions, plan, problems)
                 self.db.log_event(reel_id, "auto_redo", {"problems": attempts[0], "retry": retry})
@@ -1824,8 +1833,14 @@ class ReelLine:
         for i, scene in enumerate(scenes):
             v = voices[i] if i < len(voices) else None
             said = plan.beats[i].say.strip() if i < len(plan.beats) else ""
+            pauses: list[tuple[float, float]] = []
             if v and v.get("text"):
                 text, seconds = str(v["text"]), float(v.get("seconds") or 0)
+                try:
+                    pauses = voice_provider.pauses(v["path"])
+                except (KeyError, OSError, EOFError, ValueError, wave.Error) as exc:
+                    # The words then share the take by length alone, as they used to.
+                    self.db.log_event(reel_id, "pauses_failed", {"error": str(exc)[:300]})
             elif said:
                 text = said
                 room = float(scene.get("seconds") or 0) - spoken_captions.VOICE_START - 0.3
@@ -1834,7 +1849,13 @@ class ReelLine:
                 continue
             layers = scene.setdefault("layers", [])
             layer = spoken_captions.layer_for(
-                text, seconds, layers, palette, camera=str(scene.get("camera") or ""), near=near
+                text,
+                seconds,
+                layers,
+                palette,
+                camera=str(scene.get("camera") or ""),
+                near=near,
+                pauses=pauses,
             )
             if layer is not None:
                 near = float(layer["y"])
@@ -2267,11 +2288,18 @@ class ReelLine:
         mix: Future[tuple[Path | None, dict[str, Any]]],
         *,
         previous: str | None = None,
+        track: CaptionTrack | None = None,
+        problems: Sequence[Finding] = (),
+        problem_times: Sequence[float] = (),
+        previews: list[frame_check.Preview] | None = None,
     ) -> dict[str, Any]:
         """Design this reel from scratch and render it; {} when the classic render should run.
 
         The art director designs every scene (layout, fonts, motion, animated worlds), code
         polices it, footage plates come from the editor and the browser renders the rest.
+        Six frames are drawn and checked before the full render, so a mistake costs seconds and
+        a second design, not a second full drawing. The preview the movie was made from is
+        added to ``previews``. ``problems`` are what the checks found in an earlier movie.
         Any failure falls back to the classic render and is recorded, never losing the reel.
         """
 
@@ -2344,11 +2372,18 @@ class ReelLine:
             }
         timer = StepTimer(self.db, reel_id)
         record: dict[str, Any] = {"rendered": False, "kind": kind}
-        try:
+        seconds = [s["seconds"] for s in scenes]
+
+        def draft(feedback: str = "", *, force_subject: bool = False) -> dict[str, Any]:
+            """One design, repaired by code and read by a stranger: everything but drawing it."""
+
+            made: dict[str, Any] = {"record": {}}
             raw, designer, seed = timer.run(
                 "Design", art.design_reel,
                 writer=self.writer,
-                script=plan.model_dump() | {"ideas": ctx.ideas()},
+                script=plan.model_dump()
+                | {"ideas": ctx.ideas()}
+                | ({"drawing_feedback": feedback} if feedback else {}),
                 scenes=scenes,
                 kind=kind,
                 reel_id=reel_id,
@@ -2361,15 +2396,15 @@ class ReelLine:
             design, notes = timer.run(
                 "Design", art.police_design,
                 raw, scenes, media_count=len(scenes), kind=kind,
-                subject=plan.subject, subject_visuals=plan.subject_visuals, force_subject=bool(previous),
-                looks=looks,
+                subject=plan.subject, subject_visuals=plan.subject_visuals,
+                force_subject=force_subject, looks=looks,
             )
             if kind == "animation" and plan.intention.strip():
                 design, notes, designer, seed = self._check_intention(
-                    plan, design, notes, designer, seed, record, scenes, kind, reel_id,
-                    recent_looks, page, looks, ctx, timer, previous,
+                    plan, design, notes, designer, seed, made["record"], scenes, kind, reel_id,
+                    recent_looks, page, looks, ctx, timer, force_subject,
                 )
-            record.update(
+            made["record"].update(
                 name=design["direction"]["name"],
                 why=design["direction"].get("why", ""),
                 designer=designer,
@@ -2377,16 +2412,15 @@ class ReelLine:
                 notes=notes,
             )
             if weaker:
-                record["weaker"] = weaker
-            if looks is not None:
-                asked = (raw.get("direction") or {}).get("style")
-                record["style"] = self._keep_style(
-                    design["direction"]["style"], asked, looks, page, designer
-                )
-            (folder / "design.json").write_text(
-                json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
-            )
-            plates = folder / "plates"
+                made["record"]["weaker"] = weaker
+            made.update(design=design, asked=(raw.get("direction") or {}).get("style"))
+            return made
+
+        def prepare(made: dict[str, Any], name: str) -> None:
+            """The design's footage and everything the browser needs to draw it."""
+
+            design = made["design"]
+            plates = made["plates"] = folder / name
             plates.mkdir(exist_ok=True)
             # Not while the browser draws another reel: together they ran out of processor and
             # each took three to four times as long, with the laptop unusable (2026-12-22).
@@ -2398,15 +2432,14 @@ class ReelLine:
                     plates,
                     ffmpeg=self.config.ffmpeg_bin,
                 )
-            record["plates_reused"] = reused
-            props = art.to_props(
+            made["record"]["plates_reused"] = reused
+            props = made["props"] = art.to_props(
                 design,
                 media=media,
                 handle=str((page or {}).get("handle") or ""),
             )
             self._lip_sync(props, reel_id)
             self._spoken_captions(props, reel_id, plan)
-            base_sound, _ = mix.result()
             # The same mix future serves both attempts. Compare everything the browser
             # actually sees, including the bytes behind each referenced filename.
             digest = hashlib.sha256(dumps(props).encode())
@@ -2414,20 +2447,91 @@ class ReelLine:
                 digest.update(path.name.encode())
                 with path.open("rb") as plate:
                     digest.update(hashlib.file_digest(plate, "sha256").digest())
-            key = digest.hexdigest()
-            if key == previous:
-                shutil.rmtree(plates, ignore_errors=True)
+            made["key"] = digest.hexdigest()
+
+        def preview(made: dict[str, Any]) -> frame_check.Preview | None:
+            """Draw and check six frames. None when they can't be drawn: the full render says why."""
+
+            if track is None:
+                return None
+            try:
+                props = made["props"]
+                marks = frame_check.preview_marks(props, track)
+                self._bundle.wait()
+                with self._browser:
+                    paths = timer.run(
+                        "Preview", draw_frames, props, made["plates"], marks, made["plates"] / "look"
+                    )
+                made["times"] = [m / props["fps"] for m in marks]
+                return timer.run(
+                    "Preview", frame_check.preview,
+                    paths, made["times"], track, plan, self._recent_frames(page_id, reel_id),
+                    self.writer, reel_id, budget=self.maker.spend.reel_left_gbp(reel_id),
+                )
+            except (DesignedRenderError, OSError, KeyError, ValueError) as exc:
+                self.db.log_event(reel_id, "preview_failed", {"error": str(exc)[:600]})
+                return None
+
+        page_id = (self.get(reel_id) or {}).get("page_id")
+        made: dict[str, Any] = {}
+        try:
+            made = draft(
+                frame_check.feedback(problems, problem_times, seconds) if problems else "",
+                force_subject=bool(previous),
+            )
+            prepare(made, "plates")
+            if made["key"] == previous:
+                shutil.rmtree(made["plates"], ignore_errors=True)
                 return {"unchanged": True}
+            seen = preview(made)
+            if seen is not None and seen.problems:
+                wrong = [f.as_dict() for f in seen.problems]
+                self.db.log_event(reel_id, "preview_redesign", {"problems": wrong})
+                again = None
+                try:
+                    if self.maker.spend.reel_left_gbp(reel_id) >= 0.01:
+                        again = draft(
+                            frame_check.feedback(seen.problems, made["times"], seconds),
+                            force_subject=bool(previous)
+                            or any(f.check == "subject" for f in seen.problems),
+                        )
+                        prepare(again, "plates-2")
+                except Exception as exc:  # noqa: BLE001 - the first design is still there
+                    self.db.log_event(reel_id, "redesign_failed", {"error": str(exc)[:600]})
+                    again = None
+                kept = "first design"
+                # A fallback design is weaker than a real one with a flaw.
+                if again is not None and (
+                    not again["record"].get("weaker") or made["record"].get("weaker")
+                ):
+                    second = preview(again)
+                    if second is None or len(second.problems) <= len(seen.problems):
+                        made, seen, kept = again, second, "second design"
+                # Either way the one redesign is spent.
+                made["record"]["preview_redesign"] = {"problems": wrong, "kept": kept}
+            if previews is not None:
+                previews[:] = [seen] if seen else []
+            design, props, plates, key = made["design"], made["props"], made["plates"], made["key"]
+            record.update(made["record"])
+            if looks is not None:
+                record["style"] = self._keep_style(
+                    design["direction"]["style"], made["asked"], looks, page, record["designer"]
+                )
+            (folder / "design.json").write_text(
+                json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
+            )
+            base_sound, _ = mix.result()
             sound = self._score_sound(reel_id, design, base_sound)
             # One heavy drawing job at a time. Other reels can plan, fetch, mix
             # and check their finished movies meanwhile.
+            self._bundle.wait()
             with self._browser:
-                self._bundle.wait()
                 timing = timer.run(
                     "Rendering", render_designed,
                     props, plates, video, audio=sound, ffmpeg=self.config.ffmpeg_bin
                 )
-            shutil.rmtree(plates, ignore_errors=True)
+            for used in ("plates", "plates-2"):
+                shutil.rmtree(folder / used, ignore_errors=True)
             self._keep_scored_sound(reel_id, base_sound)
             record.update(
                 rendered=True,
@@ -2437,11 +2541,26 @@ class ReelLine:
                 still_scenes=art.still_scenes(design) if kind == "animation" else [],
             )
         except (DesignedRenderError, OSError, ValueError, KeyError, TypeError) as exc:
+            record.update(made.get("record") or {})
             record.update(
                 rendered=False, fallback=True, why=f"fell back to the classic render: {exc}"[:600]
             )
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
         return record
+
+    def _recent_frames(self, page_id: str | None, reel_id: str) -> list[list[int]]:
+        """What the page's last four finished reels looked like, for spotting a repeat."""
+
+        return [
+            (row["qa"] or {}).get("frames", {}).get("signature", [])
+            for row in self.db.all(
+                "SELECT qa FROM reels WHERE page_id IS ? AND id != ? "
+                "AND (status IN ('ready','posted','approved') OR "
+                "(status='rendering' AND json_extract(qa, '$.frames.signature') IS NOT NULL)) "
+                "ORDER BY created_at DESC LIMIT 4",
+                (page_id, reel_id),
+            )
+        ]
 
     def _keep_style(
         self,

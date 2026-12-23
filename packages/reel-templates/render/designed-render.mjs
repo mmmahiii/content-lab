@@ -5,7 +5,8 @@
  *   node packages/reel-templates/render/designed-render.mjs <job.json>
  *
  * job.json: { "props": DesignedReelProps (assetBase is filled here), "dir": folder with the
- * reel's media, "out": output .mp4, "concurrency"?: n, "browser"?: path, "cache"?: folder }
+ * reel's media, "out": output .mp4, "concurrency"?: n, "browser"?: path, "cache"?: folder,
+ * "stills"?: [{ "frame": n, "out": .jpg }] to draw only those frames, not the movie }
  *
  * The page loads media and fonts from a tiny local web server (Chrome won't read file://),
  * and the browser bundle is cached by a hash of the composition's source, so only the first
@@ -143,6 +144,16 @@ async function main() {
   try {
     const inputProps = { ...job.props, assetBase: base };
     const composition = await renderer.selectComposition({ puppeteerInstance, serveUrl: bundleDir, id: 'DesignedReel', inputProps, browserExecutable: browser, timeoutInMilliseconds: 120000 });
+    if (job.stills) {
+      const waiting = [...job.stills];
+      await Promise.all(Array.from({ length: Math.min(tabs(), waiting.length) }, async () => {
+        for (let still = waiting.shift(); still; still = waiting.shift()) {
+          await renderer.renderStill({ composition, puppeteerInstance, serveUrl: bundleDir, inputProps, browserExecutable: browser, frame: still.frame, output: still.out, imageFormat: 'jpeg', jpegQuality: 92, timeoutInMilliseconds: 120000, licenseKey: process.env.REMOTION_LICENSE_KEY?.trim() || null });
+        }
+      }));
+      process.stdout.write(`${JSON.stringify({ ok: true, ms: Date.now() - started })}\n`);
+      return;
+    }
     let last = 0;
     await renderer.renderMedia({
       composition,

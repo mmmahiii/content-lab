@@ -314,6 +314,41 @@ def _plain_wav(data: bytes) -> bytes:
     return _wav(pcm.tobytes(), rate) if channels == 1 else data
 
 
+def _samples(wav_path: Any) -> tuple[Any, int]:
+    import numpy as np
+
+    with wave.open(str(wav_path)) as w:
+        rate = w.getframerate()
+        pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(float)
+        if w.getnchannels() > 1:
+            pcm = pcm.reshape(-1, w.getnchannels()).mean(axis=1)
+    return pcm, rate
+
+
+def pauses(wav_path: Any) -> list[tuple[float, float]]:
+    """The silences in a take of 0.12 s or more, as (begin, end) in seconds."""
+
+    import numpy as np
+
+    pcm, rate = _samples(wav_path)
+    hop = rate // 100
+    count = len(pcm) // hop
+    if count < 12:
+        return []
+    loud = np.sqrt((pcm[: count * hop].reshape(count, hop) ** 2).mean(axis=1))
+    loud = np.convolve(loud, np.ones(3) / 3, "same")
+    quiet = loud < max(np.percentile(loud, 90) * 0.08, np.percentile(loud, 5) * 1.6)
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], quiet.astype(int), [0]))))
+    out: list[tuple[float, float]] = []
+    for a, b in edges.reshape(-1, 2) / 100:
+        # A click or a breath inside a pause doesn't end it.
+        if out and a - out[-1][1] < 0.04:
+            out[-1] = (out[-1][0], float(b))
+        else:
+            out.append((float(a), float(b)))
+    return [(a, b) for a, b in out if b - a >= 0.12]
+
+
 def mouth_envelope(
     wav_path: Any, *, seconds: float, offset: float = 0.15, fps: int = 30
 ) -> list[float]:
@@ -322,11 +357,7 @@ def mouth_envelope(
 
     import numpy as np
 
-    with wave.open(str(wav_path)) as w:
-        rate = w.getframerate()
-        pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(float)
-        if w.getnchannels() > 1:
-            pcm = pcm.reshape(-1, w.getnchannels()).mean(axis=1)
+    pcm, rate = _samples(wav_path)
     frames = max(1, round(seconds * fps))
     hop = rate / fps
     out = []
