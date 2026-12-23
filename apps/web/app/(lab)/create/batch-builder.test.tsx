@@ -130,3 +130,48 @@ it('chooses the animation style automatically unless one is picked', async () =>
     style: 'comic',
   });
 });
+
+it('chooses a topic you can see, swap or edit before anything is made', async () => {
+  const ideas = [
+    { topic: 'a rocket made of bins', first_picture: 'bins on a launch pad', why: 'New for you.' },
+    { topic: 'the last biscuit in orbit', first_picture: 'a floating biscuit', why: '' },
+  ];
+  setup();
+  const fallback = send.getMockImplementation()!;
+  send.mockImplementation(async (path: string) =>
+    path === '/studio/topic' ? { ideas, by: 'ai' } : fallback(path),
+  );
+  const box = screen.getByLabelText("What's it about?") as HTMLInputElement;
+  expect(box.value).toBe('Space');
+  fireEvent.click(screen.getByRole('button', { name: 'Choose for me' }));
+  await waitFor(() => expect(box.value).toBe('a rocket made of bins'));
+  expect(screen.getByText('bins on a launch pad')).toBeTruthy();
+  // The second idea came with the first, so it costs nothing more.
+  fireEvent.click(screen.getByRole('button', { name: 'Another idea' }));
+  expect(box.value).toBe('the last biscuit in orbit');
+  expect(send.mock.calls.filter(([p]) => p === '/studio/topic')).toHaveLength(1);
+  expect(send.mock.calls.some(([p]) => p === '/studio/batch')).toBe(false);
+  fireEvent.change(box, { target: { value: 'my own idea' } });
+  expect(screen.getByRole('button', { name: 'Choose for me' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  expect(send).toHaveBeenCalledWith(
+    '/studio/batch',
+    'POST',
+    expect.objectContaining({ topic: 'my own idea' }),
+  );
+});
+
+it('keeps what you type when a suggestion arrives late', async () => {
+  setup();
+  const fallback = send.getMockImplementation()!;
+  let arrive: (v: unknown) => void = () => {};
+  send.mockImplementation((path: string) =>
+    path === '/studio/topic' ? new Promise((r) => (arrive = r)) : fallback(path),
+  );
+  const box = screen.getByLabelText("What's it about?") as HTMLInputElement;
+  fireEvent.click(screen.getByRole('button', { name: 'Choose for me' }));
+  fireEvent.change(box, { target: { value: 'mine' } });
+  arrive({ ideas: [{ topic: 'late', first_picture: '', why: '' }], by: 'ai' });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(box.value).toBe('mine');
+});

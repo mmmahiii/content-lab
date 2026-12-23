@@ -33,6 +33,7 @@ const PLAN: Section[] = [
       { name: 'Reel templates (define once, make in bulk)', status: 'works', what: 'Templates hold the story shape, beats, text look, sound and captions. Plain-English drafting too.', where: '/templates' },
       { name: 'Three creation kinds: text formats, animation, real-life video', status: 'experimental', what: 'Shown apart in the builder. Text works; animation is cartoon pictures with camera moves; real-life moving footage is new.', where: '/create' },
       { name: 'Mass batches on one topic with recurring themes', status: 'experimental', what: 'Pick a topic, things to repeat in every video and how many (up to 100). Spread over formats and angles.', where: '/create' },
+      { name: 'Choose for me: the system picks what a reel is about', status: 'experimental', what: 'Suggests a specific topic from the page, what it has learned and its recent reels. You see it first and can change it.', where: '/create' },
       { name: 'Real moving video (clips, AI video within the limit, moving stills)', status: 'experimental', what: 'Being added by the reel engine. Each reel says what it was made from.', where: '/reels' },
       { name: 'Ready-to-post package (video, cover, captions, hashtags, pinned comment, alt text, recipe)', status: 'works', what: 'Download from any approved reel.', where: '/reels' },
       { name: 'Rule-based quality checks (no paid AI on every reel)', status: 'works', what: 'Format, length, sound, cover, repeats, filler phrases.', where: '/reels' },
@@ -66,6 +67,7 @@ const PLAN: Section[] = [
       { name: 'Pilot queue: N reels a day, approve or kill, manual posting', status: 'works', what: 'Today tab on each page.', where: '/pages' },
       { name: 'Results typed in 48h after posting', status: 'works', what: 'Views, retention, shares, follows per reel.', where: '/pages' },
       { name: 'Faceless cooking test page', status: 'works', what: '@faceless.kitchen, never posted, for getting quality right.', where: '/pages' },
+      { name: 'Routine posts that plan themselves', status: 'not built', what: 'The page picks its own topics day after day and carries storylines on. Grows into the Narrative State Engine below.' },
       { name: 'Automatic results collection', status: 'not built', what: 'Needs Instagram API setup.' },
     ],
   },
@@ -130,7 +132,7 @@ const PLAN: Section[] = [
   {
     title: 'Parked ideas (from ChatGPT, not commitments)',
     parts: [
-      { name: 'Narrative State Engine (pages as evolving worlds)', status: 'parked', what: 'Pairs with the NPC network later.' },
+      { name: 'Narrative State Engine (pages as evolving worlds)', status: 'parked', what: 'Recurring characters and rivals, ongoing storylines, callbacks to older reels and series with cliffhangers, so people come back. Pairs with the NPC network later.' },
       { name: 'Synthetic audience testing', status: 'parked', what: 'Only once real data can calibrate it.' },
       { name: 'Reality Distillation (tiny realism patterns)', status: 'parked', what: 'Timings would have to be learned from real reels.' },
     ],

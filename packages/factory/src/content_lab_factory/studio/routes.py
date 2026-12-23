@@ -25,6 +25,7 @@ from content_lab_factory.studio.npcs import (
     next_interview_question,
     suggest_angles,
 )
+from content_lab_factory.studio.topics import choose_topics
 
 router = APIRouter()
 
@@ -374,6 +375,38 @@ def angles(body: AnglesIn) -> dict[str, Any]:
             "npc": owner["name"],
         }
     return {"angles": base, "by": "built-in"}
+
+
+class TopicIn(BaseModel):
+    page_id: str
+    count: int = Field(default=1, ge=1, le=100)
+    kinds: list[str] = Field(default_factory=list, max_length=3)
+    themes: list[str] = Field(default_factory=list, max_length=12)
+    skipped: list[str] = Field(default_factory=list, max_length=60)
+
+
+@router.post("/studio/topic")
+def choose_topic(body: TopicIn) -> dict[str, Any]:
+    """Topic ideas for "Choose for me". Suggests only; never starts a video."""
+
+    store, brain = studio()
+    try:
+        return choose_topics(
+            store,
+            brain.writer,
+            brain.eyes,
+            page_id=body.page_id,
+            count=body.count,
+            kinds=[k for k in body.kinds if k in KINDS],
+            themes=[t[:120] for t in body.themes],
+            skipped=[t[:200] for t in body.skipped],
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"not found: {exc}") from exc
+    except NpcError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except SpendBlocked as exc:
+        raise HTTPException(status_code=402, detail={"message": str(exc), "reason": exc.reason}) from exc
 
 
 @router.get("/setup/next")

@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Shuffle,
   Sparkles,
+  Wand2,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -31,6 +32,8 @@ import {
   type NpcSummary,
   type HookPlanItem,
   type BatchPreview,
+  type TopicIdea,
+  type TopicIdeasResponse,
   type VisualStylesResponse,
 } from '@/lib/studio';
 
@@ -124,6 +127,57 @@ export function BatchBuilder() {
     setTemplateId('');
     setLookId('');
   }, [pageId]);
+
+  // "Choose for me": the system suggests a topic; it lands in the same box you type in.
+  const [idea, setIdea] = useState<TopicIdea | null>(null);
+  const [nextIdeas, setNextIdeas] = useState<TopicIdea[]>([]);
+  const [seenTopics, setSeenTopics] = useState<string[]>([]);
+  const [choosing, setChoosing] = useState(false);
+  const topicRequest = useRef(0);
+  const chosenForMe = idea !== null && topic === idea.topic;
+
+  function typeTopic(value: string) {
+    topicRequest.current++; // your words win over a suggestion still on its way
+    setChoosing(false);
+    setTopic(value);
+  }
+  function showIdea(ideas: TopicIdea[]) {
+    const [first, ...rest] = ideas;
+    if (!first) return;
+    setIdea(first);
+    setNextIdeas(rest);
+    setSeenTopics((t) => [...t, first.topic].slice(-60));
+    setTopic(first.topic);
+  }
+  async function chooseForMe() {
+    if (nextIdeas.length) return showIdea(nextIdeas); // already paid for
+    if (!pageId) return;
+    const request = ++topicRequest.current;
+    setChoosing(true);
+    try {
+      const out = await sendJson<TopicIdeasResponse>('/studio/topic', 'POST', {
+        page_id: pageId,
+        count,
+        kinds: Array.from(kinds),
+        themes,
+        skipped: seenTopics,
+      });
+      if (request === topicRequest.current) showIdea(out.ideas);
+    } catch (err) {
+      if (request === topicRequest.current) notify((err as Error).message, 'danger');
+    } finally {
+      if (request === topicRequest.current) setChoosing(false);
+    }
+  }
+  // A suggestion belongs to the page it was made for; a topic you typed stays.
+  useEffect(() => {
+    topicRequest.current++;
+    setChoosing(false);
+    if (chosenForMe) setTopic('');
+    setIdea(null);
+    setNextIdeas([]);
+    setSeenTopics([]);
+  }, [pageId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const angleRequest = useRef(0);
   async function suggestAngles() {
@@ -398,13 +452,40 @@ export function BatchBuilder() {
             </Step>
 
             <Step n={3} title="What's it about?">
-              <input
-                maxLength={200}
-                value={topic}
-                onChange={(e) => setTopic(e.target.value)}
-                placeholder="e.g. crispy chipotle beef tacos"
-                className={cn(inputClass, 'text-base')}
-              />
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  maxLength={200}
+                  value={topic}
+                  onChange={(e) => typeTopic(e.target.value)}
+                  aria-label="What's it about?"
+                  placeholder="Type your own, e.g. crispy chipotle beef tacos"
+                  className={cn(inputClass, 'min-w-0 flex-1 text-base')}
+                />
+                <Button onClick={chooseForMe} disabled={choosing || !pageId} className="shrink-0">
+                  {choosing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Wand2 className="h-4 w-4" />
+                  )}
+                  {choosing ? 'Choosing…' : chosenForMe ? 'Another idea' : 'Choose for me'}
+                </Button>
+              </div>
+              {chosenForMe ? (
+                <div className="mt-2 rounded-xl border border-accent/30 bg-accent/5 p-3 text-sm">
+                  <p>
+                    <b>Could open on:</b> {idea.first_picture}
+                  </p>
+                  {idea.why ? <p className="mt-1 text-fg-muted">{idea.why}</p> : null}
+                  <p className="mt-1 text-xs text-fg-subtle">
+                    Nothing is made until you press Make. Edit the words above if you like.
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-fg-subtle">
+                  Choose for me picks a topic that suits this page and that it hasn&apos;t done
+                  lately. It costs well under 1p, and you see it before anything is made.
+                </p>
+              )}
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {(
                   TOPIC_IDEAS[page?.niche ?? ''] ?? [
@@ -413,10 +494,23 @@ export function BatchBuilder() {
                     'underrated picks',
                   ]
                 ).map((t) => (
-                  <Chip key={t} on={topic === t} onClick={() => setTopic(t)}>
+                  <Chip key={t} on={topic === t} onClick={() => typeTopic(t)}>
                     {t}
                   </Chip>
                 ))}
+              </div>
+              <div className="mt-4 flex items-start justify-between gap-3 rounded-xl border border-dashed border-line p-3 opacity-60">
+                <div>
+                  <div className="text-sm font-semibold">Routine posts that plan themselves</div>
+                  <p className="mt-0.5 text-xs text-fg-muted">
+                    Later, the page will pick its own topics day after day, with ongoing storylines,
+                    recurring characters and callbacks to older reels.{' '}
+                    <Link href="/plan" className="underline">
+                      See the plan
+                    </Link>
+                  </p>
+                </div>
+                <Pill tone={STATUS_BADGE['not built'].tone}>{STATUS_BADGE['not built'].label}</Pill>
               </div>
             </Step>
 
@@ -657,7 +751,7 @@ export function BatchBuilder() {
                 size="lg"
                 className="w-full"
                 onClick={make}
-                disabled={busy || !pageId || !topic.trim() || !kindsData.data || spend?.paused}
+                disabled={busy || choosing || !pageId || !topic.trim() || !kindsData.data || spend?.paused}
               >
                 {busy ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
