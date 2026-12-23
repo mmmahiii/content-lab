@@ -29,30 +29,30 @@ MAX_SHAPE_PERCENT = 40
 MIN_EXPLORE_PERCENT = 30
 MAX_LINES = 500
 
-# Opening ideas for each attention tool.
+# The attention tools an opening can use.
 SHAPES: dict[str, dict[str, Any]] = {
-    "pov": {"label": "POV", "angle": "POV: {t}"},
-    "secret": {"label": "Secret", "angle": "what nobody tells you about {t}"},
-    "warning": {"label": "Warning / stop doing", "angle": "stop doing this with {t}"},
-    "how_to": {"label": "How to", "angle": "how to do {t} properly"},
-    "list": {"label": "List / ranking", "angle": "3 {t} things, ranked"},
-    "question": {"label": "Question", "angle": "why does nobody get {t} right?"},
-    "before_after": {"label": "Before and after", "angle": "{t}: before vs after"},
-    "hot_take": {"label": "Hot take", "angle": "unpopular opinion about {t}"},
-    "confession": {"label": "Confession", "angle": "i was doing {t} wrong for years"},
-    "story": {"label": "Story", "angle": "the time {t} went completely wrong"},
-    "relatable": {"label": "Relatable moment", "angle": "when {t} hits different"},
-    "challenge": {"label": "Challenge or trend", "angle": "trying the viral {t} trend"},
-    "dialogue": {"label": "Dialogue", "angle": "me vs my mate arguing about {t}"},
-    "result_first": {"label": "Result first", "angle": "this is what {t} looks like when it works"},
-    "quiz": {"label": "Quiz", "angle": "can you spot the mistake in {t}?"},
-    "this_or_that": {"label": "This or that", "angle": "{t}: the classic or the new version?"},
-    "myth_truth": {"label": "Myth and truth", "angle": "myth: {t} has to be complicated"},
-    "sounds_fake": {"label": "Sounds fake", "angle": "this sounds fake but it's true about {t}"},
-    "me_when": {"label": "Me when", "angle": "me when someone mentions {t}"},
-    "escalation": {"label": "It gets worse", "angle": "{t} goes wrong and it gets worse"},
-    "countdown": {"label": "Countdown", "angle": "top 5 moments in {t}"},
-    "other": {"label": "Other", "angle": "{t}, but different"},
+    "pov": {"label": "POV"},
+    "secret": {"label": "Secret"},
+    "warning": {"label": "Warning / stop doing"},
+    "how_to": {"label": "How to"},
+    "list": {"label": "List / ranking"},
+    "question": {"label": "Question"},
+    "before_after": {"label": "Before and after"},
+    "hot_take": {"label": "Hot take"},
+    "confession": {"label": "Confession"},
+    "story": {"label": "Story"},
+    "relatable": {"label": "Relatable moment"},
+    "challenge": {"label": "Challenge or trend"},
+    "dialogue": {"label": "Dialogue"},
+    "result_first": {"label": "Result first"},
+    "quiz": {"label": "Quiz"},
+    "this_or_that": {"label": "This or that"},
+    "myth_truth": {"label": "Myth and truth"},
+    "sounds_fake": {"label": "Sounds fake"},
+    "me_when": {"label": "Me when"},
+    "escalation": {"label": "It gets worse"},
+    "countdown": {"label": "Countdown"},
+    "other": {"label": "Other"},
 }
 
 _EFFECTS = {
@@ -341,26 +341,16 @@ def next_shapes(shares: dict[str, int], count: int) -> list[dict[str, Any]]:
     return sorted(out, key=lambda x: (x["why"] != "proven", -x["count"]))
 
 
-def shaped_angles(topic: str, plan: list[dict[str, Any]], base: list[str], seed: str = "") -> list[str]:
-    """One angle per video: a learned hook shape opening a varied angle on the topic
-    ("Secret hook: the cheap version of tacos"), so a batch varies in both."""
+def shaped_openings(plan: list[dict[str, Any]], seed: str) -> list[str]:
+    """A learned way to open each video, in shuffled order ("Question hook: gets viewers
+    thinking of an answer before they hear ours"). It says how the opening should work, never
+    what the reel is about: the writer finds the angle itself."""
 
-    t = topic.strip().rstrip(".").lower()
-    if not t or not plan:
-        return base
-    shapes: list[str] = []
-    for item in plan:
-        shapes += [item["id"]] * int(item["count"])
-    random.Random(seed or t).shuffle(shapes)
-    out: list[str] = []
-    for i, sid in enumerate(shapes):
-        shape = SHAPES.get(sid, SHAPES["other"])
-        angle = base[i % len(base)] if base else shape["angle"].format(t=t)
-        line = f"{shape['label']} hook: {angle}"
-        if line in out:
-            line = f"{shape['label']} hook: " + shape["angle"].format(t=t)
-        out.append(line)
-    return out
+    shapes = [str(item["id"]) for item in plan for _ in range(int(item["count"]))]
+    random.Random(seed).shuffle(shapes)
+    return [
+        f"{SHAPES[sid]['label']} hook: {_EFFECTS[sid]}" if sid in _EFFECTS else "" for sid in shapes
+    ]
 
 
 def _shares(rows: list[dict[str, Any]]) -> dict[str, int]:

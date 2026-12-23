@@ -34,7 +34,7 @@ def history(db, page_id, reel_id):
         recent.extend(
             db.all(
                 f"SELECT id,plan FROM reels WHERE id IN ({markers}) AND id != ? AND plan != '{{}}'"
-                " AND status NOT IN ('failed', 'killed')",
+                " AND status NOT IN ('failed', 'killed') ORDER BY created_at DESC, id DESC",
                 (*batch, reel_id),
             )
         )
