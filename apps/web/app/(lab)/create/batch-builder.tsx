@@ -219,10 +219,18 @@ export function BatchBuilder() {
 
   const kindInfo = kindsData.data?.kinds ?? [];
   const animationCount = textOnly ? 0 : kinds.has('text') ? Math.floor(count / 2) : count;
+  const textCount = count - animationCount;
   const typicalCost = (id: CreationKind) => kindInfo.find((k) => k.id === id)?.typical_gbp ?? 0.06;
-  const typical =
-    animationCount * typicalCost('animation') + (count - animationCount) * typicalCost('text');
-  const minutesEach = kindsData.data?.minutes_each ?? null;
+  const typical = animationCount * typicalCost('animation') + textCount * typicalCost('text');
+  // Null until every kind in this batch has a finished reel to go by.
+  const minutesFor = (id: CreationKind, n: number) => {
+    const each = kindInfo.find((k) => k.id === id)?.minutes_each;
+    return n === 0 ? 0 : each ? each * n : null;
+  };
+  const animationMinutes = minutesFor('animation', animationCount);
+  const textMinutes = minutesFor('text', textCount);
+  const minutes =
+    animationMinutes === null || textMinutes === null ? null : animationMinutes + textMinutes;
   const cap = kindsData.data?.reel_cap_gbp ?? 0.1;
   const spend = kindsData.data?.spend;
   const left = spend ? Math.max(0, spend.cap_gbp - spend.spent_gbp) : null;
@@ -654,10 +662,10 @@ export function BatchBuilder() {
                 ))}
               </div>
               <p className="mt-2 text-xs text-fg-subtle">
-                {minutesEach
-                  ? `Your last few reels took about ${Math.max(1, Math.round(minutesEach))} minutes each, so ${
+                {minutes
+                  ? `Going by your last few reels, ${
                       count === 1 ? 'this one' : `a batch of ${count}`
-                    } takes roughly ${duration(count * minutesEach)}.`
+                    } takes roughly ${duration(minutes)}.`
                   : 'Each reel takes several minutes on your computer.'}{' '}
                 Each reel is hard-limited to {pence(cap)}.
               </p>
@@ -796,7 +804,8 @@ function openingShape(angle: string) {
 
 /** "35 minutes" or "4 hours", rounded the way people say it. */
 function duration(minutes: number) {
-  if (minutes < 90) return `${Math.max(1, Math.round(minutes))} minutes`;
+  if (minutes < 1.5) return '1 minute';
+  if (minutes < 90) return `${Math.round(minutes)} minutes`;
   const hours = Math.round(minutes / 30) / 2;
   return `${hours} hours`;
 }

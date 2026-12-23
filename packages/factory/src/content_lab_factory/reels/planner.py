@@ -135,6 +135,8 @@ class ReelPlan(BaseModel):
     )
     # Only the independent reviewer can fill this in. Keep it out of the writer schema.
     review: SkipJsonSchema[writing.ScriptReview | None] = None
+    # Flat lines rewritten after the review passed, for the reel's page.
+    line_edits: SkipJsonSchema[list[writing.LineEdit]] = Field(default_factory=list)
     concept: str = Field(description="The reel's idea in one sentence")
     hook: str = Field(description="Opening line, empty for a purely visual opening")
     beats: list[PlannedBeat]
@@ -213,8 +215,13 @@ SYSTEM = writing.RULES
 _NOT_FOR_OPEN_CANVAS = frozenset(
     ("_source", "notes", "open_questions", "posting_rhythm", "suggested_reel_type", "visual_style")
 )
-# A place this many of the page's last ten reels share has worn out.
+# A word this many of the page's last ten reels use to say where they are has worn out. Single
+# words, because "a cozy desk, lamp light" is the same place as "cramped room, desk, warm light".
 WORN_OUT = 4
+_NOT_A_PLACE = {
+    "same", "the", "her", "his", "their", "with", "and", "from", "through", "behind", "over",
+    "into", "under", "one", "now", "then", "still", "small", "big",
+}
 # Earlier reels the writer is told about: the newest, batch included. All forty that are kept
 # would add about 1p to every script.
 ALREADY_TOLD = 12
@@ -238,16 +245,17 @@ def _places(template: TemplateSpec, ctx: PlanContext) -> list[str]:
         ]
     seen: Counter[str] = Counter()
     for plan in list(ctx.previous.values())[:10]:
-        settings = " , ".join(
+        settings = " ".join(
             str((beat.get("shot") or {}).get("setting") or "") for beat in plan.get("beats") or []
         )
-        seen.update({part.strip().lower() for part in settings.split(",") if part.strip()})
-    worn = [p for p, n in seen.most_common(12) if n >= WORN_OUT and not p.startswith("same ")]
+        seen.update(set(re.findall(r"\w{3,}", settings.lower())) - _NOT_A_PLACE)
+    worn = [word for word, n in seen.most_common(12) if n >= WORN_OUT]
     if not worn:
         return []
     return [
-        "Worn out on this page: " + ", ".join(worn) + ". Its last reels all used these places"
-        " and times of day. Go somewhere else unless this topic can't happen anywhere else."
+        "Worn out on this page: " + ", ".join(worn) + ". Most of its last reels were set among"
+        " these. Set this one where none of them appear, in another kind of place at another time"
+        " of day, unless the topic can't happen anywhere else."
     ]
 
 
@@ -314,12 +322,13 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         f"Template:\n{dumps(format_notes)}",
         f"Page DNA:\n{dumps(_page_dna(template, ctx))}" if ctx.page else "Page: none yet",
         f"Recurring cast by role:\n{dumps(cast)}" if cast else "Cast: describe roles generically",
-        *_places(template, ctx),
+        *([] if template.freeform else _places(template, ctx)),
         *_already_made(template, ctx),
         "Recent hooks on this page (do not repeat or paraphrase): "
         + (" | ".join(ctx.recent_hooks[:30]) or "none"),
         ctx.ideas(),
         *(_brief_lines(ctx.brief) if ctx.brief else []),
+        *(_places(template, ctx) if template.freeform else []),
         *([canvas.GUIDE, _free_rules(template)] if template.freeform else []),
         *(
             []
@@ -516,6 +525,8 @@ def plan_reel(
             if plan.review.passed or retried_voice:
                 break
             retried_voice = voice_failed
+        if template.freeform and plan.review and plan.review.passed:
+            plan = _sharpen(plan, template, ctx, writer, script_model, editor, subject)
         return plan, "claude"
     except (WriterUnavailable, SpendBlocked) as exc:
         name = "Claude" if model.startswith("claude") else "ChatGPT"
@@ -529,6 +540,48 @@ def plan_reel(
         # A review or repair failure cannot turn the last draft into an approval.
         plan.review = writing.rejection(f"Script review unavailable. {reason}")
         return plan, "claude"
+
+
+# What narration, design, editing and checks can still cost once the script is done.
+FINISHING_GBP = 0.025
+
+
+def _sharpen(
+    plan: ReelPlan,
+    template: TemplateSpec,
+    ctx: PlanContext,
+    writer: ClaudeWriter,
+    model: str,
+    editor: str,
+    subject: str | None,
+) -> ReelPlan:
+    """A passed script with its flat lines rewritten, about 0.7p. The edited script goes
+    through the same review, and the original is kept if anything goes wrong."""
+
+    try:
+        if subject and writer.spend.reel_left_gbp(subject) < FINISHING_GBP + 0.01:
+            return plan
+        shaped = canvas.fit(template, plan)
+        prompt = writing.sharpen_prompt(plan, shaped, ctx)
+        answer = writer.structured(
+            purpose="sharpen_script",
+            system=writing.SHARPEN,
+            prompt=prompt,
+            output=writing.LineEdits,
+            subject=subject,
+            model=model,
+            max_tokens=2500,
+            effort="low",
+            estimate_input_tokens=len(prompt.encode()) // 3 + 700,
+        )
+        edited = writing.apply_edits(plan, answer.edits)
+        if edited is None:
+            return plan
+        edited.review = None
+        edited.review, _ = _review(edited, canvas.fit(template, edited), ctx, writer, editor, subject)
+        return edited if edited.review.passed else plan
+    except Exception:  # noqa: BLE001 - the passed script is good enough to make
+        return plan
 
 
 def _review(

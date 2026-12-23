@@ -14,6 +14,7 @@ from statistics import median
 from typing import Any
 
 from content_lab_factory.db import Database
+from content_lab_factory.reels import looks
 
 # The last few reels: enough to even out one slow one, few enough to notice a faster app.
 RECENT = 5
@@ -50,16 +51,30 @@ def _app_updated() -> str:
 APP_UPDATED = _app_updated()
 
 
-def _finished(db: Database, kind: str | None = None) -> list[dict[str, Any]]:
-    """The latest paid-for reels that reached a video, newest first."""
+def _still_pictures(design: dict[str, Any]) -> bool:
+    return design.get("why") == "still-pictures template"
+
+
+def _kind(design: dict[str, Any]) -> str | None:
+    """The kind of reel this app really finished, or None when an older or broken path made it."""
+
+    if design.get("fallback"):
+        return None
+    # Templates only make text reels, and are finished without the art director.
+    if design.get("cards") or _still_pictures(design):
+        return "text"
+    return design.get("kind") if design.get("rendered") else None
+
+
+def _finished(db: Database, kind: str) -> list[dict[str, Any]]:
+    """The latest paid-for reels of this kind that reached a video, newest first."""
 
     found = []
     for row in db.all(
         "SELECT id, cost_gbp, recipe FROM reels WHERE recipe IS NOT NULL AND cost_gbp > 0 "
         "ORDER BY id DESC LIMIT 100"
     ):
-        design = (row["recipe"] or {}).get("design") or {}
-        if design.get("rendered") and (kind is None or design.get("kind") == kind):
+        if _kind((row["recipe"] or {}).get("design") or {}) == kind:
             found.append(row)
         if len(found) == RECENT:
             break
@@ -71,11 +86,11 @@ def typical_cost(db: Database, kind: str) -> float:
     return round(median(costs), 3) if costs else START_COST_GBP.get(kind, 0.07)
 
 
-def minutes_each(db: Database) -> float | None:
+def minutes_each(db: Database, kind: str) -> float | None:
     """Minutes of waiting per finished reel. Two reels made side by side share their time."""
 
     spans = []
-    for row in _finished(db):
+    for row in _finished(db, kind):
         events = db.all(
             "SELECT at, kind, detail FROM events WHERE subject = ? "
             "AND kind IN ('reel_step', 'made') ORDER BY id",
@@ -132,18 +147,25 @@ def made_with(db: Database, row: dict[str, Any]) -> dict[str, Any] | None:
     def add(label: str, value: str) -> None:
         lines.append({"label": label, "value": value})
 
-    drafted = _models(db, row["id"], ("plan_reel",))
+    drafted = _models(db, row["id"], ("plan_reel", "template_copy"))
     rewritten = _models(db, row["id"], ("rewrite_script",))
     if recipe.get("plan_source") == "built-in":
         add("Script", "Built-in draft, no AI writer")
     elif drafted:
         again = f", then reworked by {' and '.join(rewritten)}" if rewritten else ""
         add("Script", f"Written by {' and '.join(drafted)}{again}")
+    if edits := (row.get("plan") or {}).get("line_edits"):
+        add("Lines improved", "; ".join(f"“{e['line']}” became “{e['instead']}”" for e in edits))
 
     designers = " and ".join(_models(db, row["id"], ("design_reel",)))
     look = (design.get("style") or {}).get("name") or design.get("name")
     if design.get("fallback"):
         add("Look", "Old classic layout, because the browser renderer failed")
+    elif cards := design.get("cards"):
+        screen = looks.screens().get(cards.get("screen") or "paper") or {}
+        add("Look", f"{screen.get('name') or 'Cards'}, from a template")
+    elif _still_pictures(design):
+        add("Look", "Still pictures with words, from a template")
     elif design.get("weaker") or design.get("designer") == "built-in":
         add("Look", "Simpler built-in design, not the art director")
     elif design.get("rendered"):

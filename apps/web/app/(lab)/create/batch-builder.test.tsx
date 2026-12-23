@@ -8,8 +8,14 @@ const { send, data } = vi.hoisted(() => ({
   send: vi.fn(),
   data: {
     kinds: [
-      { id: 'text', label: 'Text', status: 'built', typical_gbp: 0.01 },
-      { id: 'animation', label: 'Animation', status: 'experimental', typical_gbp: 0.07 },
+      { id: 'text', label: 'Text', status: 'built', typical_gbp: 0.01, minutes_each: 1 },
+      {
+        id: 'animation',
+        label: 'Animation',
+        status: 'experimental',
+        typical_gbp: 0.07,
+        minutes_each: 13 as number | null,
+      },
       { id: 'real', label: 'Real-life video', status: 'not built' },
     ],
     templates: [
@@ -131,6 +137,21 @@ it('keeps one text choice when making both kinds together', async () => {
   });
   fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
   expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
+});
+
+it('works out the time from the kinds in the batch', () => {
+  setup(); // five videos: two animations and three text reels
+  expect(screen.getByText(/a batch of 5 takes roughly 29 minutes/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Animation Experimental/ }));
+  expect(screen.getByText(/a batch of 5 takes roughly 5 minutes/)).toBeTruthy();
+});
+
+it('gives no time for a kind that has never been timed', () => {
+  const animation = data.kinds[1];
+  animation.minutes_each = null;
+  setup();
+  expect(screen.getByText(/Each reel takes several minutes/)).toBeTruthy();
+  animation.minutes_each = 13;
 });
 
 it('chooses the animation style automatically unless one is picked', async () => {
