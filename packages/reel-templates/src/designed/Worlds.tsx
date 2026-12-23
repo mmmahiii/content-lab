@@ -2,10 +2,12 @@
  * Code-drawn animated worlds: real animation (things move every frame), in any palette,
  * at no cost per reel. Each world is a pure function of time, palette and seed.
  */
-import React from 'react';
+import React, { useId } from 'react';
+import { FOG, fogBank, grainImage } from './grain';
 import { rng } from './motion';
 import { ROOMS } from './Rooms';
 import { FRAME_H as H, FRAME_W as W } from './schema';
+import { softDisc, softDiscStyle, useSoftCanvas } from './soft';
 
 type WorldProps = { t: number; c: string[]; seed: string; speed: number; keep?: number[][]; time?: string; front?: string };
 
@@ -161,14 +163,13 @@ function Blobs({ t, c, seed, speed }: WorldProps) {
         <div
           key={i}
           style={{
-            position: 'absolute',
-            left: b.x + 180 * Math.sin(t * 0.5 * speed + b.p) - b.rad,
-            top: b.y + 220 * Math.cos(t * 0.4 * speed + b.p) - b.rad,
-            width: b.rad * 2,
-            height: b.rad * 2,
-            borderRadius: '50%',
-            background: col(c, b.ci, '#ff4ecd'),
-            filter: 'blur(120px)',
+            ...softDiscStyle(
+              b.x + 180 * Math.sin(t * 0.5 * speed + b.p) - b.rad,
+              b.y + 220 * Math.cos(t * 0.4 * speed + b.p) - b.rad,
+              b.rad * 2,
+              120,
+              col(c, b.ci, '#ff4ecd'),
+            ),
             opacity: 0.85,
           }}
         />
@@ -240,7 +241,8 @@ function Tunnel({ t, c, speed }: WorldProps) {
   );
 }
 
-function Bokeh({ t, c, seed, speed }: WorldProps) {
+/** `behindGlass` is the blur of a wet window in front of the lights. */
+function Bokeh({ t, c, seed, speed, behindGlass = 0 }: WorldProps & { behindGlass?: number }) {
   const r = rng(`${seed}bk`);
   const dots = Array.from({ length: 40 }, () => ({ x: r() * W, y: r() * H, s: 30 + r() * 140, p: r() * 6, ci: Math.floor(r() * 3) + 1 }));
   return (
@@ -249,15 +251,14 @@ function Bokeh({ t, c, seed, speed }: WorldProps) {
         <div
           key={i}
           style={{
-            position: 'absolute',
-            left: d.x + 30 * Math.sin(t * 0.6 * speed + d.p),
-            top: (d.y - t * 20 * speed + H * 2) % (H + 200) - 100,
-            width: d.s,
-            height: d.s,
-            borderRadius: '50%',
-            background: col(c, d.ci, '#ffcf7a'),
+            ...softDiscStyle(
+              d.x + 30 * Math.sin(t * 0.6 * speed + d.p),
+              (d.y - t * 20 * speed + H * 2) % (H + 200) - 100,
+              d.s,
+              Math.hypot(d.s / 14, behindGlass),
+              col(c, d.ci, '#ffcf7a'),
+            ),
             opacity: 0.25 + 0.25 * Math.sin(t * 2 + d.p),
-            filter: `blur(${d.s / 14}px)`,
           }}
         />
       ))}
@@ -299,8 +300,8 @@ function RainWindow({ t, c, seed, speed }: WorldProps) {
   const drops = Array.from({ length: 70 }, () => ({ x: r() * W, y: r() * H, s: 6 + r() * 18, v: 40 + r() * 260, p: r() }));
   return (
     <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
-      <Bokeh t={t} c={c} seed={seed} speed={speed * 0.4} />
-      <div style={{ position: 'absolute', inset: 0, backdropFilter: 'blur(6px)', background: 'rgba(20,30,50,0.25)' }} />
+      <Bokeh t={t} c={c} seed={seed} speed={speed * 0.4} behindGlass={6} />
+      <div style={{ position: 'absolute', inset: 0, background: 'rgba(20,30,50,0.25)' }} />
       {drops.map((d, i) => {
         const y = (d.y + t * d.v * speed * (d.p > 0.6 ? 1 : 0.15)) % (H + 50);
         return (
@@ -429,16 +430,27 @@ function Space({ t, c, seed, speed }: WorldProps) {
   );
 }
 
+const LIQUID = { scale: 8, width: W + 400, height: H + 400 };
+
 function Liquid({ t, c, speed }: WorldProps) {
-  const a = t * 20 * speed;
+  const ref = useSoftCanvas((ctx) => {
+    const width = LIQUID.width / LIQUID.scale;
+    const height = LIQUID.height / LIQUID.scale;
+    // CSS angles start at the top, canvas angles at the right.
+    const from = ((t * 20 * speed - 90) * Math.PI) / 180;
+    const swirl = ctx.createConicGradient(from, width * (0.5 + 0.2 * Math.sin(t * 0.4)), height * (0.5 + 0.15 * Math.cos(t * 0.3)));
+    const colors = [...c, c[0] ?? '#000'];
+    colors.forEach((color, i) => swirl.addColorStop(i / Math.max(1, colors.length - 1), color));
+    ctx.filter = `blur(${80 / LIQUID.scale}px) saturate(1.3)`;
+    ctx.fillStyle = swirl;
+    ctx.fillRect(0, 0, width, height);
+  });
   return (
-    <div
-      style={{
-        position: 'absolute',
-        inset: -200,
-        background: `conic-gradient(from ${a}deg at ${50 + 20 * Math.sin(t * 0.4)}% ${50 + 15 * Math.cos(t * 0.3)}%, ${[...c, c[0] ?? '#000'].join(', ')})`,
-        filter: 'blur(80px) saturate(1.3)',
-      }}
+    <canvas
+      ref={ref}
+      width={LIQUID.width / LIQUID.scale}
+      height={LIQUID.height / LIQUID.scale}
+      style={{ position: 'absolute', left: -200, top: -200, width: LIQUID.width, height: LIQUID.height }}
     />
   );
 }
@@ -471,18 +483,12 @@ function Fire({ t, c, seed, speed }: WorldProps) {
     <div style={{ position: 'absolute', inset: 0, background: col(c, 0, '#1a0500'), overflow: 'hidden' }}>
       {fl.map((f, i) => {
         const life = (f.p + t * f.v * speed * 0.5) % 1;
+        const color = life < 0.4 ? col(c, 3, '#ffd23f') : life < 0.7 ? col(c, 2, '#ff7b00') : col(c, 1, '#b31b00');
         return (
           <div
             key={i}
             style={{
-              position: 'absolute',
-              left: f.x - f.s / 2 + 30 * Math.sin(t * 3 + i),
-              top: H - life * 1300 - f.s / 2,
-              width: f.s * (1 - life * 0.7),
-              height: f.s * (1 - life * 0.7),
-              borderRadius: '50%',
-              background: life < 0.4 ? col(c, 3, '#ffd23f') : life < 0.7 ? col(c, 2, '#ff7b00') : col(c, 1, '#b31b00'),
-              filter: 'blur(28px)',
+              ...softDiscStyle(f.x - f.s / 2 + 30 * Math.sin(t * 3 + i), H - life * 1300 - f.s / 2, f.s * (1 - life * 0.7), 28, color),
               opacity: 1 - life,
             }}
           />
@@ -537,6 +543,21 @@ export const WORLDS: Record<string, React.FC<WorldProps>> = {
 
 /* ---------------------------------------------------------------- particles & atmosphere */
 
+/** A circle under a 22px blur. */
+function SoftCircle({ id, r, fill, ...rest }: { id: string; cx: number; cy: number; r: number; fill: string; opacity: number }) {
+  const disc = softDisc(r, 22);
+  return (
+    <>
+      <radialGradient id={id}>
+        {disc.stops.map((s, i) => (
+          <stop key={i} offset={s.offset} stopColor={fill} stopOpacity={s.alpha} />
+        ))}
+      </radialGradient>
+      <circle r={disc.radius} fill={`url(#${id})`} {...rest} />
+    </>
+  );
+}
+
 export function Particles({
   kind,
   t,
@@ -552,6 +573,7 @@ export function Particles({
   color?: string;
   speed?: number;
 }) {
+  const id = useId();
   const r = rng(`${seed}${kind}`);
   const n = Math.round(
     ({ rain: 160, snow: 120, dust: 70, sparks: 60, bubbles: 40, confetti: 90, stars: 80, fireflies: 40, embers: 60, petals: 35, hearts: 26, bokeh: 30, steam: 14, smoke: 12 } as Record<string, number>)[kind] ??
@@ -623,13 +645,13 @@ export function Particles({
         break;
       }
       case 'bokeh': {
-        out.push(<circle key={i} cx={p.x + 30 * Math.sin(t * 0.5 + i)} cy={p.y} r={30 + p.c * 70} fill={color ?? '#ffd38a'} opacity={0.12 + 0.1 * Math.sin(t * 2 + i)} filter="url(#pblur)" />);
+        out.push(<SoftCircle key={i} id={`${id}-${i}`} cx={p.x + 30 * Math.sin(t * 0.5 + i)} cy={p.y} r={30 + p.c * 70} fill={color ?? '#ffd38a'} opacity={0.12 + 0.1 * Math.sin(t * 2 + i)} />);
         break;
       }
       case 'steam':
       case 'smoke': {
         const life = (p.a + t * 0.18 * sp) % 1;
-        out.push(<circle key={i} cx={p.x * 0.5 + 270 + 60 * Math.sin(life * 5 + i)} cy={1250 - life * 900} r={60 + life * 160} fill={color ?? '#fff'} opacity={(kind === 'steam' ? 0.14 : 0.2) * Math.sin(life * Math.PI)} filter="url(#pblur)" />);
+        out.push(<SoftCircle key={i} id={`${id}-${i}`} cx={p.x * 0.5 + 270 + 60 * Math.sin(life * 5 + i)} cy={1250 - life * 900} r={60 + life * 160} fill={color ?? '#fff'} opacity={(kind === 'steam' ? 0.14 : 0.2) * Math.sin(life * Math.PI)} />);
         break;
       }
       default:
@@ -646,9 +668,6 @@ export function Particles({
             <feMergeNode in="SourceGraphic" />
           </feMerge>
         </filter>
-        <filter id="pblur">
-          <feGaussianBlur stdDeviation="22" />
-        </filter>
       </defs>
       {out}
     </svg>
@@ -656,6 +675,33 @@ export function Particles({
 }
 
 const PARTICLE_KINDS = new Set(['rain', 'snow', 'dust', 'sparks', 'bubbles', 'confetti', 'stars', 'fireflies', 'embers', 'petals', 'hearts', 'bokeh', 'steam', 'smoke']);
+
+const RAYS = { scale: 4, inset: 300, width: W + 600, height: H + 600 };
+
+function LightRays({ t, strength, color }: { t: number; strength: number; color?: string }) {
+  const ref = useSoftCanvas((ctx) => {
+    const width = RAYS.width / RAYS.scale;
+    const height = RAYS.height / RAYS.scale;
+    // CSS angles start at the top, canvas angles at the right.
+    const rays = ctx.createConicGradient(((t * 6 - 90) * Math.PI) / 180, width * 0.2, height * -0.1);
+    for (let k = 0; k < 40; k++) {
+      rays.addColorStop(k / 40, color ?? 'rgba(255,240,200,0)');
+      rays.addColorStop((k + 4 / 9) / 40, `rgba(255,240,200,${0.18 * strength})`);
+      rays.addColorStop((k + 1) / 40, 'rgba(255,240,200,0)');
+    }
+    ctx.filter = `blur(${8 / RAYS.scale}px)`;
+    ctx.fillStyle = rays;
+    ctx.fillRect(0, 0, width, height);
+  });
+  return (
+    <canvas
+      ref={ref}
+      width={RAYS.width / RAYS.scale}
+      height={RAYS.height / RAYS.scale}
+      style={{ position: 'absolute', left: -RAYS.inset, top: -RAYS.inset, width: RAYS.width, height: RAYS.height, mixBlendMode: 'screen' }}
+    />
+  );
+}
 
 export const AtmosphereView: React.FC<{ kind: string; t: number; seed: string; intensity: number; color?: string; sceneSeconds: number }> = ({
   kind,
@@ -668,17 +714,7 @@ export const AtmosphereView: React.FC<{ kind: string; t: number; seed: string; i
   const i = Math.max(0.1, Math.min(1, intensity));
   switch (kind) {
     case 'light-rays':
-      return (
-        <div
-          style={{
-            position: 'absolute',
-            inset: -300,
-            background: `repeating-conic-gradient(from ${t * 6}deg at 20% -10%, ${color ?? 'rgba(255,240,200,0.0)'} 0deg, rgba(255,240,200,${0.18 * i}) 4deg, rgba(255,240,200,0) 9deg)`,
-            mixBlendMode: 'screen',
-            filter: 'blur(8px)',
-          }}
-        />
-      );
+      return <LightRays t={t} strength={i} color={color} />;
     case 'fog':
       return (
         <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
@@ -687,13 +723,13 @@ export const AtmosphereView: React.FC<{ kind: string; t: number; seed: string; i
               key={k}
               style={{
                 position: 'absolute',
-                left: -600 + ((t * (20 + k * 12)) % 600),
-                top: 900 + k * 260,
-                width: W + 1200,
-                height: 500,
-                background: `radial-gradient(ellipse at center, ${color ?? 'rgba(255,255,255,0.35)'}, transparent 70%)`,
+                left: -600 + ((t * (20 + k * 12)) % 600) - FOG.reach,
+                top: 900 + k * 260 - FOG.reach,
+                width: FOG.width + 2 * FOG.reach,
+                height: FOG.height + 2 * FOG.reach,
+                backgroundImage: grainImage(fogBank(color)),
+                backgroundSize: '100% 100%',
                 opacity: 0.6 * i,
-                filter: 'blur(30px)',
               }}
             />
           ))}
