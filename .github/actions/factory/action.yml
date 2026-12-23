@@ -7,28 +7,44 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v6
       id: python
       with:
         python-version: "3.12"
         cache: pip
         cache-dependency-path: packages/factory/pyproject.toml
-    - uses: actions/cache@v4
+    - uses: actions/cache@v5
       id: env
       with:
         path: .ci-venv
         key: factory-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('packages/factory/pyproject.toml', '.github/actions/factory/action.yml') }}
+    - id: image
+      shell: bash
+      run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v5
+      with:
+        path: ${{ runner.temp }}/ffmpeg-debs/*.deb
+        key: ffmpeg-${{ runner.arch }}-${{ steps.image.outputs.version }}
+        restore-keys: |
+          ffmpeg-${{ runner.arch }}-
     - name: Install dependencies
       shell: bash
       run: |
-        if ! (command -v ffmpeg && command -v ffprobe); then
+        install_media_tools() {
+          if command -v ffmpeg && command -v ffprobe; then return; fi
+          # Let apt check versions and hashes against the current index.
+          archives="$RUNNER_TEMP/ffmpeg-debs"
+          mkdir -p "$archives"
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
-        fi
+          sudo apt-get -o Dir::Cache::archives="$archives" install -y ffmpeg
+        }
+        install_media_tools &
+        media_pid=$!
         if [[ "${{ steps.env.outputs.cache-hit }}" != true ]]; then
           python -m venv .ci-venv
           .ci-venv/bin/python -m pip install -e packages/factory 'pytest>=8.2,<9' 'pytest-xdist>=3.6,<4' 'httpx>=0.27'
         fi
+        wait "$media_pid"
     - name: Run factory tests without API keys
       id: tests
       shell: bash
@@ -39,6 +55,6 @@ runs:
         OPENBLAS_NUM_THREADS: "1"
       run: |
         source ../../.ci-venv/bin/activate
-        python -m pytest -p factory_shard tests -q -n 2 --dist=worksteal --durations=10
+        python -m pytest -p factory_shard tests -vv -n 2 --dist=worksteal --durations=10
         digest=$(cat "$PLAN_FILE")
         echo "plan=$digest" >> "$GITHUB_OUTPUT"

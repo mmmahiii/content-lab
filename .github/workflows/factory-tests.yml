@@ -13,9 +13,6 @@ concurrency:
   group: factory-tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-env:
-  PYTEST_ADDOPTS: "-vvv -o faulthandler_timeout=120"
-
 jobs:
   # Explicit dependencies let the final check verify each result and plan.
   shard0:
