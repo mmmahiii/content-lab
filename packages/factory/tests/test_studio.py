@@ -118,6 +118,7 @@ def test_helpers():
     assert dict(split_count(50, ["a", "b", "c"], {"a": 1.0}))["a"] > 17
     assert len(suggest_angles("tacos", 30)) == 16
     assert "tacos, ranked worst to best" in suggest_angles("tacos", 30, "comics")
+    assert suggest_angles("why your chips go soggy", 30) == []
     assert kind_of({"text": {"look": "note"}, "reel_type": "x"}) == "text"
 
 

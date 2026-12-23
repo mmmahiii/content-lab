@@ -857,9 +857,10 @@ def next_interview_question(answers: dict[str, str], asked_deeper: int = 0) -> d
 def suggest_angles(topic: str, count: int, niche: str | None = None) -> list[str]:
     """Ways into a topic for the user to pick from (free). Never sent unless they pick one."""
 
-    if not topic:
+    t = topic.strip().rstrip(".?!").lower()
+    # They wrap a thing ("tacos"). Around an idea ("why chips go soggy") they are nonsense.
+    if not t or len(t.split()) > 4 or re.match(r"(why|how|what|when|who|where|which|if|the \w+ (you|your|that))\b", t):
         return []
-    t = topic.strip().rstrip(".").lower()
     pool = NICHE_ANGLES.get(niche or "", ANGLES)
     return [a.format(t=t) for a in pool][: max(4, min(count, len(pool)))]
 
