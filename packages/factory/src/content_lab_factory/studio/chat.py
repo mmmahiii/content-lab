@@ -473,7 +473,7 @@ class NpcBrain:
             "formats": formats,
             "formats_changed": any(f["before"] != f["after"] for f in formats),
             "how_applied": [
-                "each new video gets one hook shape from the plan above as its angle",
+                "each new video opens with one hook shape from the plan above",
                 "the script writer is shown real hooks of that shape as examples (never copied)",
                 "formats you approve or that get views get a bigger share of each batch",
             ],
