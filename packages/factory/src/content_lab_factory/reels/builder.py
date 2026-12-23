@@ -261,10 +261,15 @@ def compose(
         ensure_ascii=False,
     )
     # Bound the only paid operation even if the owner has raised the global reel limit.
-    model = writer.model
+    # The words are the whole reel here, so they get the same writer as other scripts.
+    model = "claude-sonnet-5-5" if writer.model == "claude-haiku-5-5" else writer.model
     inputs = len(prompt.encode()) + 2000
     limit = min(0.10 - writer.spend.spent_on(ctx.seed), writer.spend.reel_left_gbp(ctx.seed))
-    if writer.estimate_gbp(input_tokens=inputs, output_tokens=1400, model=model) > limit:
+    cost = writer.estimate_gbp(input_tokens=inputs, output_tokens=1400, model=model)
+    if cost > limit and model != writer.model:
+        model = writer.model
+        cost = writer.estimate_gbp(input_tokens=inputs, output_tokens=1400, model=model)
+    if cost > limit:
         raise SpendBlocked("Writing this reel would exceed its budget.", reason="reel_cap")
     quiz = not look["extras_max"] and any(s.kind == "question" for s in deck.scenes) and any(
         s.kind == "reveal" and not s.fixed for s in deck.scenes

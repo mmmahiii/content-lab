@@ -228,3 +228,14 @@ def test_the_writer_knows_the_page(factory, monkeypatch):
     builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001", page=page))
     sent = json.loads(asked[0]["prompt"])
     assert sent["page"] == {"voice": "dry and warm", "off_limits": "diet talk"}
+
+
+def test_words_get_the_script_model_unless_the_reel_cannot_afford_it(factory, monkeypatch):
+    deck = deck_for("notes")
+    respond, asked = answer(deck)
+    monkeypatch.setattr(factory.writer, "structured", respond)
+    monkeypatch.setattr(type(factory.writer), "model", "claude-haiku-5-5")
+    builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    factory.spend.set_reel_cap(0.01)
+    builder.compose(factory.writer, deck, PlanContext(seed="REEL_0002"))
+    assert [a["model"] for a in asked] == ["claude-sonnet-5-5", "claude-haiku-5-5"]
