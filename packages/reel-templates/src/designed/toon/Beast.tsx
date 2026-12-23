@@ -538,7 +538,7 @@ export const BeastHead: React.FC<{ k: Kit; face: Face; at: Pt; f: BeastPose; col
       default: // flop
         shape = <g transform={`rotate(${s * (138 + swing * 0.8 - 40 * Math.max(0, -f.ears))})`}>{K.p(pathOf('M', -h * 0.5, 14, 'C', -h * 1.2, -L * 0.5, -h * 0.9, -L, 0, -L, 'C', h * 0.9, -L, h * 1.2, -L * 0.5, h * 0.5, 14, 'Z'), coat === 'saddle' ? dark : down(base, 0.1))}</g>;
     }
-    return <g key={s} transform={`translate(${pathOf(x, e.y + nod * -6)}) rotate(${a.toFixed(1)})`}>{shape}</g>;
+    return <g key={`ear${s}`} transform={`translate(${pathOf(x, e.y + nod * -6)}) rotate(${a.toFixed(1)})`}>{shape}</g>;
   };
 
   const front = face.ear.kind === 'flop'; // hangs over the side of the head
@@ -552,13 +552,13 @@ export const BeastHead: React.FC<{ k: Kit; face: Face; at: Pt; f: BeastPose; col
     const open = clamp(1 - shut, 0, 1) * (1 + 0.22 * f.wide);
     const h = e.r * 1.16 * open;
     const cheek = clamp(f.smile - 0.55, 0, 1) * 0.9;
-    if (open < 0.3) return <path key={s} d={f.smile > 0.6 && f.lid < 0.9 ? pathOf('M', x - w, y + 6, 'Q', x, y - 14, x + w, y + 6) : pathOf('M', x - w, y, 'Q', x, y + 12, x + w, y)} {...lines} strokeWidth={lw * 1.6} />;
+    if (open < 0.3) return <path key={`eye${s}`} d={f.smile > 0.6 && f.lid < 0.9 ? pathOf('M', x - w, y + 6, 'Q', x, y - 14, x + w, y + 6) : pathOf('M', x - w, y, 'Q', x, y + 12, x + w, y)} {...lines} strokeWidth={lw * 1.6} />;
     const gx = f.gx * w * 0.24;
     const gy = f.gy * 5;
     const shape = pathOf('M', x - w, y + 1, 'C', x - w * 0.8, y - h * 1.32, x + w * 0.8, y - h * 1.32, x + w, y + 1, 'C', x + w * 0.76, y + h * (1.24 - cheek), x - w * 0.76, y + h * (1.24 - cheek), x - w, y + 1, 'Z');
     const dot = e.r < 21 && lumOf(e.iris) < 0.3;
     return (
-      <g key={s}>
+      <g key={`eye${s}`}>
         {panda ? <ellipse cx={x + s * 5} cy={y + 6} rx={w * 2} ry={w * 2.3} fill={k.lit(dark)} transform={`rotate(${s * 24} ${x} ${y})`} /> : null}
         {k.within(shape, (
           <>
@@ -580,7 +580,7 @@ export const BeastHead: React.FC<{ k: Kit; face: Face; at: Pt; f: BeastPose; col
     const e = face.eyes;
     const x = fx(s * e.x, 3);
     const y = fy(e.y, 2) - e.r * 1.5 - f.brow * 9 - 3;
-    return <path key={s} d={pathOf('M', x - s * e.r * 0.85, y - f.knit * 9 + (f.knit < 0 ? 5 : 0), 'Q', x, y - 5, x + s * e.r * 0.85, y + f.knit * 7)} {...lines} stroke={mix(k.lit(dark), ink, 0.5)} strokeWidth={lw * 1.7} />;
+    return <path key={`brow${s}`} d={pathOf('M', x - s * e.r * 0.85, y - f.knit * 9 + (f.knit < 0 ? 5 : 0), 'Q', x, y - 5, x + s * e.r * 0.85, y + f.knit * 7)} {...lines} stroke={mix(k.lit(dark), ink, 0.5)} strokeWidth={lw * 1.7} />;
   };
 
   const maw = (x: number, y: number, w: number, tongue = f.tongue) => {

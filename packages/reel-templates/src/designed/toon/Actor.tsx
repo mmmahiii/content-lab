@@ -550,7 +550,7 @@ const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     if (hidden > 0.45) return null;
     const x = s * (79 - hidden * 14) + (yaw * s < 0 ? yaw * 22 * 1 : 0);
     return (
-      <g key={s} transform={`translate(${x.toFixed(1)} ${(4 - pitch * 8).toFixed(1)}) scale(${s} 1)`}>
+      <g key={`ear${s}`} transform={`translate(${x.toFixed(1)} ${(4 - pitch * 8).toFixed(1)}) scale(${s} 1)`}>
         <path d="M-6 -20 C12 -28 22 -12 17 4 C14 18 2 24 -8 18Z" fill={c.skin} stroke={line} strokeWidth={inks.w * 1.2} />
         <path d="M2 -10 C10 -10 10 0 3 8" stroke={dark} strokeWidth={4} fill="none" strokeLinecap="round" />
         {layer.accessory === 'earrings' ? <circle cx={6} cy={26} r={7} fill="#ffc93c" stroke="#b67a10" strokeWidth={2.5} /> : null}
@@ -571,7 +571,7 @@ const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
       // Shut: a smile closes eyes upwards, sleep and sadness close them downwards.
       const up = f.cheek > 0.3 && f.knit < 0.6;
       return (
-        <g key={s}>
+        <g key={`eye${s}`}>
           <path d={up ? pathOf('M', x - w, eyeY + 5, 'Q', x, eyeY - 15, x + w, eyeY + 5) : pathOf('M', x - w, eyeY, 'Q', x, eyeY + 12, x + w, eyeY)} stroke={lines} strokeWidth={6.4 * fw} fill="none" strokeLinecap="round" />
           {lashes && !up ? <path d={pathOf('M', x + s * w * 0.9, eyeY + 1, 'l', s * 9, 5)} stroke={lines} strokeWidth={4.4 * fw} strokeLinecap="round" /> : null}
         </g>
@@ -581,7 +581,7 @@ const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     const gy = f.gy * 7;
     if (simple) {
       return (
-        <g key={s}>
+        <g key={`eye${s}`}>
           <ellipse cx={x + gx * 0.8} cy={eyeY + gy} rx={8.4 * near} ry={Math.max(2.5, 10.5 * open)} fill={lines} />
           {open > 0.5 ? <circle cx={x + gx * 0.8 + 2.4} cy={eyeY + gy - 4} r={2.7} fill="#fff" /> : null}
         </g>
@@ -591,7 +591,7 @@ const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     const r = (big ? 13.5 : 12) * (1 - 0.14 * f.wide);
     const eid = `${id}e${s}`;
     return (
-      <g key={s}>
+      <g key={`eye${s}`}>
         <clipPath id={eid}>
           <path d={shape} />
         </clipPath>
@@ -619,7 +619,7 @@ const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     const inner: Pt = [x - s * 17 * near, base - f.knit * 9 + (f.knit < 0 ? 3 : 0)];
     const outer: Pt = [x + s * 19 * near, base + 5 + f.knit * 5];
     const thick = (6.5 + 4.5 * q(3)) * fw;
-    return <path key={s} d={pathOf('M', ...inner, 'Q', x + s * 2, Math.min(inner[1], outer[1]) - 5 - (f.knit < -0.4 ? -5 : 0), ...outer)} stroke={hairDark} strokeWidth={thick} fill="none" strokeLinecap="round" />;
+    return <path key={`brow${s}`} d={pathOf('M', ...inner, 'Q', x + s * 2, Math.min(inner[1], outer[1]) - 5 - (f.knit < -0.4 ? -5 : 0), ...outer)} stroke={hairDark} strokeWidth={thick} fill="none" strokeLinecap="round" />;
   };
 
   const nose = () => {

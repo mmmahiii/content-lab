@@ -119,7 +119,7 @@ def test_colours_snap_to_the_theme_but_skin_stays() -> None:
     assert out["top_color"] in PAL
 
 
-def test_rooms_keep_wall_decor_out_from_behind_words() -> None:
+def test_words_in_a_room_read_over_whatever_the_camera_puts_behind_them() -> None:
     palette = colour.theme_palette(next(iter(colour.THEMES)))
     design = {
         "scenes": [
@@ -133,10 +133,9 @@ def test_rooms_keep_wall_decor_out_from_behind_words() -> None:
         ]
     }
     colour.harmonise(design, palette, [], set())
-    clear = design["scenes"][0]["background"]["keep_clear"]
-    assert len(clear) == 1
-    x, y, w, h = clear[0]
-    assert (x, y, w) == (80, 240, 900) and h > 90
+    words = design["scenes"][0]["layers"][0]
+    assert words["stroke_width"] >= 8
+    assert colour.ratio(words["color"], words["stroke"]) >= 4.5
 
 
 def test_plate_without_colour_and_border_plates() -> None:
