@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from content_lab_factory.reels import ambience, intent, staging, storyboard
 from content_lab_factory.reels import design as art
-from content_lab_factory.reels import intent, staging, storyboard
 
 DIRECTION = {
     "name": "x",
@@ -212,3 +212,11 @@ def test_animals_people_and_furniture_are_not_mistaken_for_each_other() -> None:
     assert "dog" in [c for *_, c in staging.creatures_in("her dog barks")]
     assert staging.creature_name("goose") == "goose"
     assert staging.thing_name("post-it") == staging.thing_name("sticky-note")
+
+
+def test_every_place_that_makes_a_sound_has_one() -> None:
+    silent = {
+        p for p in staging.PLACES if p not in ambience.WORLD_AIR and p not in ambience._ROOM_AIR
+    }
+    # Nothing to hear in space, and rooms that could be anywhere stay quiet.
+    assert silent <= {"space", "studio", "boardroom", "bathroom", "hospital", "workshop", "garage"}

@@ -409,6 +409,8 @@ export interface AnimalLayer extends Motion {
   color?: string;
   accent?: string;
   facing?: 'left' | 'right';
+  /** How open its mouth is on each frame while it talks (filled by code from the voice track). */
+  voice?: number[];
   /** Any of BEAST_ACTIONS; `target` is a thing, a person or another animal, `to` a place to go. */
   actions?: Array<{ at: number; action: string; expression?: string; facing?: 'left' | 'right'; to?: number; target?: string }>;
 }

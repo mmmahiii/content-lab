@@ -91,6 +91,11 @@ export function beastAt(a: Animal, t: number, seconds: number, arms?: Arms): Bea
     const p = a.acts[i - 1]!;
     f = mixBeast(pose(i - 1, act.at - p.at + u, act.at - p.at), f, smooth(u / 0.26));
   }
+  if (a.layer.voice?.length && act.action === 'talk') {
+    // A talking animal says the narrator's words.
+    const v = a.layer.voice[clamp(Math.floor(t * 30), 0, a.layer.voice.length - 1)] ?? 0;
+    f = { ...f, open: 0.08 + 0.8 * v, pitch: f.pitch - 8 * v };
+  }
   let [x, y] = a.home;
   let flip = a.flip;
   let gone = 0;

@@ -95,6 +95,9 @@ from content_lab_factory.render.text_reel import render_text_reel
 from content_lab_factory.sounds import SoundShelf
 from content_lab_factory.spend import SpendBlocked
 
+# Doing one of these, the voice we hear is theirs (toon/acting.ts).
+SAYING = {"talk", "shout", "whisper"}
+
 REEL_STATUSES = (
     "queued",
     "planning",
@@ -1898,23 +1901,28 @@ class ReelLine:
         ]
 
     def _lip_sync(self, props: dict[str, Any], reel_id: str) -> None:
-        """The first drawn person in each narrated scene speaks the narration: their mouth
-        follows the voice frame by frame."""
+        """Whoever talks in a narrated scene, person or animal, says the narrator's words:
+        their mouth follows the voice frame by frame. Anybody else goes on acting while the
+        voice speaks over the picture (a sleeper who mouthed the narration looked wrong)."""
 
         voices = self._voices.get(reel_id) or []
         for scene, v in zip(props.get("scenes") or [], voices, strict=False):
             if not v:
                 continue
-            speaker = next(
-                (la for la in scene.get("layers") or [] if la.get("kind") == "character"),
-                None,
-            )
-            if speaker is None:
+            speakers = [
+                la
+                for la in scene.get("layers") or []
+                if la.get("kind") in ("character", "animal")
+                and any(a.get("action") in SAYING for a in la.get("actions") or [])
+            ]
+            if not speakers:
                 continue
             try:
-                speaker["voice"] = voice_provider.mouth_envelope(
+                mouth = voice_provider.mouth_envelope(
                     v["path"], seconds=float(scene.get("seconds") or v["seconds"])
                 )
+                for speaker in speakers:
+                    speaker["voice"] = mouth
             except (OSError, EOFError, ValueError) as exc:
                 self.db.log_event(reel_id, "lip_sync_failed", {"error": str(exc)[:300]})
 

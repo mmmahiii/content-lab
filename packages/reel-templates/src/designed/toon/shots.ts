@@ -159,6 +159,12 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
     }
     if (b.at < D) add(b.at, b.shot);
   }
+  // A fall is over in half a second: whatever shot it happens in has to show it.
+  stage.objects.forEach((o) => o.segs.forEach((s) => {
+    if (s.kind !== 'fall' || s.to[1] - s.from[1] < 170) return;
+    const during = out.filter((q, i) => q.at < s.t + 0.45 && (out[i + 1]?.at ?? D) > s.t + 0.1);
+    for (const q of during) if (q.on !== o.id && q.size !== 'wide') Object.assign(q, { size: 'full', on: 'all' });
+  }));
   // Nobody acts out of sight for a whole scene.
   const seen = (id: string) => out.some((s) => s.on === id || s.on === 'all' || (s.on === 'both' && !stage.animals.some((a) => a.id === id)) || s.size === 'wide');
   if (crowd && [...stage.actors, ...stage.animals].some((a) => !seen(a.id))) {

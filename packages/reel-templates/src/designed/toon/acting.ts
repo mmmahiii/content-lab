@@ -10,6 +10,8 @@ import { angleOf, clamp, joint, lerp, settle, smooth, turn, type Pt } from './ri
 export type Act = NonNullable<CharacterLayer['actions']>[number];
 
 /** Actions whose hand goes out to a thing in the scene. */
+/** Doing these, the voice we hear is theirs. */
+export const SAYING = new Set(['talk', 'shout', 'whisper', 'speak']);
 export const REACHING = new Set(['reach', 'pick-up', 'take', 'peel', 'press', 'open', 'point', 'put-down', 'give', 'knock', 'pet']);
 const CUT_IN = 0.3; // a scene opens with its first move already under way
 
@@ -160,8 +162,8 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
   const dart = [0, 0.18, -0.12, 0, 0.1, -0.2][((n * 7) % 6 + 6) % 6]!;
   f.gx = clamp(f.gx + dart, -1, 1);
 
-  // Lips follow the narrator's voice, with the shapes changing from sound to sound.
-  if (layer.voice?.length) {
+  // Whoever is talking says the narrator's words; for everybody else it is a voice over the picture.
+  if (layer.voice?.length && SAYING.has(f.moment.cur.action)) {
     const i = clamp(Math.floor(since * 30), 0, layer.voice.length - 1);
     const v = layer.voice[i] ?? 0;
     const near = Math.max(layer.voice[i - 2] ?? 0, layer.voice[i + 2] ?? 0, v);

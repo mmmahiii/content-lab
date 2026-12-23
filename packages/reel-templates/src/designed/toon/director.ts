@@ -896,7 +896,7 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   const beasts = all_ ? stage.animals.map((_, i) => i) : named.animal !== undefined ? [named.animal] : [];
   const people = on === 'both' || all_ ? stage.actors.map((_, i) => i) : named.who !== undefined && named.who >= 0 ? [named.who] : [];
   const mainObj = named.obj;
-  const stirring = all_ ? stage.objects.filter((o) => (o.layer.moves ?? []).some((m) => ['fall', 'fly', 'drive', 'slide', 'appear', 'grow'].includes(m.do) && m.at < end && m.at + (m.seconds ?? 1.5) > shot.at)) : [];
+  const stirring = all_ ? stage.objects.filter((o) => (o.layer.moves ?? []).some((m) => ['fall', 'fly', 'drive', 'slide', 'appear', 'grow'].includes(m.do) && m.at < end && m.at + (m.seconds ?? 1.5) > shot.at) || o.segs.some((s) => s.kind === 'fall' && s.t < end && s.t + 0.6 > shot.at && s.to[1] - s.from[1] > 170)) : [];
 
   // Close on a thing: it fills the picture, whoever is holding it.
   if (mainObj && size !== 'wide' && size !== 'full') {
@@ -1055,7 +1055,7 @@ function clearOf(stage: Stage, shot: Shot, end: number, zone: Zone, f: Framing):
   stage.actors.forEach((a, i) => heads.push({ box: headBox(stage, i, t), mine: every || a.id === on }));
   stage.animals.forEach((a, i) => {
     const h = beastHead(a, t, stage.seconds, armsOf(stage));
-    heads.push({ box: [h.p[0] - h.r, h.p[1] - h.r * 1.25, h.p[0] + h.r, h.p[1] + h.r], mine: on === a.id || on === 'all' });
+    heads.push({ box: [h.p[0] - h.r, h.p[1] - h.r * 1.5, h.p[0] + h.r, h.p[1] + h.r], mine: on === a.id || on === 'all' });
   });
   const bands: Array<[number, number]> = [];
   if (zone.top > 200) bands.push([Math.min(250, zone.top - 60), zone.top - 22]);
