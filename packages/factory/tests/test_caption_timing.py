@@ -59,5 +59,13 @@ def test_every_word_keeps_its_order_whatever_is_heard() -> None:
 
 def test_nothing_heard_keeps_the_old_estimate() -> None:
     words = captions.word_times("no crowd. just a rip.", 0, 2.0)
-    per = 2.0 / (5 + 2 * 1.2)
-    assert words[2] == ("just", pytest.approx(per * 3.2, abs=0.002))
+    # Each full stop rests 1.2 syllables, and the word before it is held a little.
+    per = 2.0 / (1 + 1.3 + 1.2 + 2 + 1.3 + 1.2)
+    assert words[2] == ("just", pytest.approx(per * 3.5, abs=0.002))
+
+
+def test_word_lengths_follow_how_they_are_said() -> None:
+    assert [captions._length(w) for w in ("makes", "looked", "wanted", "boxes", "little")] == [
+        1, 1, 2, 2, 2,
+    ]  # fmt: skip
+    assert captions._length("47") > captions._length("four")

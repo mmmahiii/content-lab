@@ -28,14 +28,21 @@ SPOTS = (1220, 1000, 1440, 780)
 _WORDY = {"text", "wordwall", "chat", "note", "list", "card", "chart", "counter"}
 
 
-def _syllables(word: str) -> int:
-    w = re.sub(r"[^a-z]", "", word.lower())
+def _length(word: str) -> float:
+    """How long a word takes to say, in ordinary syllables."""
+
+    said = word.lower()
+    digits = len(re.findall(r"\d", said))
+    w = re.sub(r"[^a-z]", "", said)
+    if digits:
+        # "47" is four syllables, "2am" three, "2.92" five.
+        return digits * 1.4 + (2 if w in ("am", "pm") else 1 if w else 0)
     if not w:
-        # Numbers and symbols: about one beat per two characters ("2.92" ~ "two point nine two").
-        return max(1, len(re.sub(r"\W", "", word)) // 2 + 1)
-    groups = re.findall(r"[aeiouy]+", w)
-    n = len(groups) - (1 if w.endswith("e") and len(groups) > 1 and not w.endswith("le") else 0)
-    return max(1, n)
+        return 1
+    groups = len(re.findall(r"[aeiouy]+", w))
+    # Silent endings: "made", "makes", "looked" (but not "wanted", "boxes" or "little").
+    silent = re.search(r"([^aeiouyl]|[aeiouy]l)e$|[^aeiouydt]ed$|[^aeiouysxzhcg]es$", w)
+    return max(1, groups - (1 if silent else 0))
 
 
 def _pause(word: str) -> float:
@@ -46,18 +53,20 @@ def _pause(word: str) -> float:
     return 0.6 if re.search(r"[,;:—–-]$", word) else 0.0
 
 
-def _heard(
-    ends: list[tuple[int, float]], pauses: Sequence[tuple[float, float]]
-) -> dict[int, tuple[float, float]]:
-    """Which pause in the take belongs to which punctuated word: long pauses, near where the
-    word is expected to end, in order. A word whose pause can't be heard is left out."""
+def _heard(ends: list[tuple[int, float]], pauses: list[tuple[float, float]]) -> dict[int, int]:
+    """Which pause belongs to which punctuated word: long ones, near where the word is
+    expected to end, in order. A word whose pause can't be heard is left out.
 
-    best: list[tuple[float, dict[int, tuple[float, float]]]] = [(0.0, {})] * (len(pauses) + 1)
+    ``ends`` are (word, expected end) and ``pauses`` (where it falls, length), both in
+    seconds of talking.
+    """
+
+    best: list[tuple[float, dict[int, int]]] = [(0.0, {})] * (len(pauses) + 1)
     for word, expected in ends:
         row = [best[0]]
-        for i, (begin, end) in enumerate(pauses):
-            score = best[i][0] + (end - begin) - 0.7 * abs(begin - expected) + 0.1
-            taken = (score, {**best[i][1], word: (begin, end)})
+        for i, (at, length) in enumerate(pauses):
+            score = best[i][0] + length - 0.7 * abs(at - expected) + 0.1
+            taken = (score, {**best[i][1], word: i})
             row.append(max(taken, best[i + 1], row[i], key=lambda option: option[0]))
         best = row
     return best[-1][1]
@@ -68,45 +77,51 @@ def word_times(
 ) -> list[tuple[str, float]]:
     """Each spoken word with the moment it starts, spread over the take by how long it takes.
 
-    ``pauses`` are the silences heard in the take, in seconds from its start.
+    ``pauses`` are the silences heard in the take, in seconds from its start. With them the
+    words share only the talking, and the sentences start where the voice picks up again.
     """
 
     words = text.split()
     if not words or seconds <= 0:
         return []
-    weights = [(_syllables(w), _pause(w)) for w in words]
-    per = seconds / sum(syl + pause for syl, pause in weights)
-    ends, t = [], 0.0
-    for i, (syl, pause) in enumerate(weights):
-        t += syl * per
-        if pause and i < len(words) - 1:
-            ends.append((i, t))
-        t += pause * per
-    begin, finish = 0.0, seconds
-    inner = []
-    for a, b in pauses:
-        if a <= 0.02:
-            begin = min(b, seconds / 2)
-        elif b >= seconds - 0.02:
-            finish = max(a, seconds / 2)
-        else:
-            inner.append((a, b))
-    heard = _heard(ends, inner)
+    rests = [_pause(w) for w in words]
+    # A voice stretches the last word before it rests.
+    syllables = [_length(w) * (1.3 if rest else 1) for w, rest in zip(words, rests, strict=True)]
+    talking = seconds - sum(end - begin for begin, end in pauses)
+    if not pauses or talking < 0.3:
+        per = seconds / (sum(syllables) + sum(rests))
+        out, t = [], start
+        for word, syl, rest in zip(words, syllables, rests, strict=True):
+            out.append((word, round(t, 3)))
+            t += (syl + rest) * per
+        return out
 
-    # Between two pauses that were heard, the words share the time as before.
-    out: list[tuple[str, float]] = []
-    first = 0
+    # Where each pause falls, counted in seconds of talking.
+    gaps, silent = [], 0.0
+    for begin, end in pauses:
+        gaps.append((begin - silent, end - begin))
+        silent += end - begin
+    per = talking / sum(syllables)
+    ends = [(i, sum(syllables[: i + 1]) * per) for i, rest in enumerate(rests[:-1]) if rest]
+    # Silence before the first word or after the last isn't a full stop.
+    inner = {i: gap for i, gap in enumerate(gaps) if 0.05 < gap[0] < talking - 0.05}
+    keys = list(inner)
+    heard = {word: keys[i] for word, i in _heard(ends, list(inner.values())).items()}
+
+    times: list[float] = []
+    first, begin = 0, 0.0
     for last in [*sorted(heard), len(words) - 1]:
-        stop, resume = heard.get(last, (finish, finish))
-        run = weights[first : last + 1]
-        # The last word's own rest is the pause that was heard, not part of the talking.
-        rest = 0.0 if last in heard or pauses else run[-1][1]
-        per = max(0.0, stop - begin) / (sum(s + p for s, p in run) - run[-1][1] + rest)
-        for word, (syl, pause) in zip(words[first : last + 1], run, strict=True):
-            out.append((word, round(start + begin, 3)))
-            begin += (syl + pause) * per
-        begin, first = resume, last + 1
-    return out
+        stop = gaps[heard[last]][0] if last in heard else talking
+        per = max(0.0, stop - begin) / sum(syllables[first : last + 1])
+        for syl in syllables[first : last + 1]:
+            times.append(begin)
+            begin += syl * per
+        first, begin = last + 1, stop
+    # Back to seconds of the take: a word starts after every pause before it.
+    return [
+        (word, round(start + t + sum(length for at, length in gaps if at <= t + 1e-6), 3))
+        for word, t in zip(words, times, strict=True)
+    ]
 
 
 def chunks(
