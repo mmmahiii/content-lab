@@ -15,12 +15,14 @@ export interface Ink {
   /** Outline colour for a part of this colour, and its weight in figure units. */
   edge: (fill: string) => string;
   w: number;
+  /** How round corners are, against the usual (0 = square). */
+  corner?: number;
 }
 
 export function inkOf(style: VisualStyle, line?: string): Ink {
   const lw = lineWeight(style);
   const ink = line ?? style.ink ?? '#1b1b1b';
-  return { edge: (fill) => (lw >= 1.4 ? ink : mix(shade(fill, 0.34), ink, 0.55)), w: lw === 0 ? 0 : 1.2 + 3.1 * lw };
+  return { edge: (fill) => (lw >= 1.4 ? ink : mix(shade(fill, 0.34), ink, 0.55)), w: lw === 0 ? 0 : 1.2 + 3.1 * lw, corner: style.corners === 'sharp' ? 0.15 : style.corners === 'round' ? 1.8 : 1 };
 }
 
 export interface LetterStyle {
@@ -134,7 +136,7 @@ export class Kit {
     const side = Math.min(w * 0.26, 60);
     const lx = this.L.from < 0 ? x + w - side : x;
     const flat = this.lit(fill);
-    const q = Math.min(r, h / 2, w / 2);
+    const q = Math.min(r * (this.ink.corner ?? 1), h / 2, w / 2);
     const right = this.L.from < 0;
     return (
       <>
