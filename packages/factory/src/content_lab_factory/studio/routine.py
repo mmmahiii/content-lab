@@ -281,8 +281,10 @@ class Routine:
         layout, slots = self._layout(page_id, current)
         gone = {p["id"] for p in going}
         today = self._today()
-        slots = sorted([*slots, *(d for p, d in layout if p["id"] in gone and d >= today)])
-        slots = slots[:MOST_AT_ONCE]
+        free: list[tuple[date, dict[str, Any] | None]] = [(d, None) for d in slots]
+        free += [(d, p) for p, d in layout if p["id"] in gone and d >= today]
+        free = sorted(free, key=lambda f: f[0])[:MOST_AT_ONCE]  # each with the post it replaces
+        slots = [d for d, _ in free]
         if not slots:
             raise NpcError("The next 7 days are already planned.")
         settings = self.settings(page_id)
@@ -305,32 +307,30 @@ class Routine:
         known = {s["id"]: s for s in stories}
         ideas = {i.key: i for i in answer.storylines if i.key.strip() and i.name.strip()}
         posts = self._fresh(page_id, answer.posts, facts, never, staying, going, ideas, known)
-        if not posts:
+        placed = self._place(posts, len(slots))
+        if not placed:
             raise NpcError(
                 "I couldn't come up with anything new enough. Try again, or add your own post."
             )
         wanted = settings["kinds"]
         stamp = now_iso()
+        added = replaced = 0
         with self.db.tx():
-            # The user may have edited or made a post while Claude was thinking: only posts
-            # still untouched are replaced.
-            freed = []
-            for post in going:
-                if self.db.execute(
-                    "DELETE FROM planned_posts WHERE id = ? AND status = 'planned' AND locked = 0"
-                    " AND updated_at = ?",
-                    (post["id"], post["updated_at"]),
-                ).rowcount:
-                    freed.append(post["position"])
-            last = self._last_position(page_id)
-            places = sorted(freed) + [last + 1 + i for i in range(len(slots))]
-            ids = self._save_stories(page_id, ideas, known, {p.storyline for p in posts}, stamp)
-            for n, (post, slot) in enumerate(zip(posts, slots, strict=False)):
+            days = {p["id"]: d for p, d in self._layout(page_id, self._planned(page_id))[0]}
+            ids = self._save_stories(
+                page_id, ideas, known, {p.storyline for p, _ in placed}, stamp
+            )
+            for post, at in placed:
+                slot, old = free[at]
+                # The user may have edited or made the old post while Claude was thinking: then
+                # it stays theirs and this idea is dropped.
+                if old and not self._replaced(old):
+                    continue
                 story_id = ids.get(post.storyline)
-                kind = post.kind if post.kind in wanted else wanted[n % len(wanted)]
-                self._insert(
+                kind = post.kind if post.kind in wanted else wanted[at % len(wanted)]
+                new_id = self._insert(
                     page_id,
-                    position=places[n],
+                    position=self._last_position(page_id) + 1,
                     topic=_clean(post.topic, 200).strip(" .\"“”"),
                     first_picture=_clean(post.first_picture, 200),
                     why=_clean(post.why, 240),
@@ -343,11 +343,54 @@ class Routine:
                     only_on=slot.isoformat() if post.only_on_this_date else None,
                     made_by="page",
                 )
+                days[new_id] = slot
+                added += 1
+                replaced += old is not None
+            for post, day in layout:
+                if post["id"] in gone and day < today:  # missed its date
+                    self._replaced(post)
+            # Queue order decides the days, so put the queue in the order of the days meant.
+            queue = self._planned(page_id)
+            queue.sort(key=lambda p: (days.get(p["id"], today), p["position"], p["id"]))
+            for n, post in enumerate(queue, 1):
+                self.db.execute(
+                    "UPDATE planned_posts SET position = ? WHERE id = ?", (n, post["id"])
+                )
             self._drop_orphans(page_id)
-        added = min(len(posts), len(slots))
-        self.db.log_event(page_id, "routine_planned", {"posts": added, "replaced": len(freed)})
-        self._note(page_id, "")
+        self.db.log_event(page_id, "routine_planned", {"posts": added, "replaced": replaced})
+        kept = sum(old is not None for _, old in free) - replaced
+        self._note(
+            page_id,
+            f"I only had {added} new ideas good enough, so some of the old plan stayed."
+            if kept
+            else "",
+        )
         return added
+
+    @staticmethod
+    def _place(posts: list[tuple[int, PostIdea]], slots: int) -> list[tuple[PostIdea, int]]:
+        """Which open slot each idea takes. One tied to a date keeps the slot it was written
+        for; the others close up from the front, so what's left over is at the end."""
+
+        dated = {n: p for n, p in posts if p.only_on_this_date and n < slots}
+        rest = iter(p for n, p in posts if not p.only_on_this_date)
+        out = []
+        for at in range(slots):
+            post = dated.get(at) or next(rest, None)
+            if post:
+                out.append((post, at))
+        return out
+
+    def _replaced(self, post: dict[str, Any]) -> bool:
+        """Take an old post out of the plan, unless it was touched since it was read."""
+
+        return bool(
+            self.db.execute(
+                "DELETE FROM planned_posts WHERE id = ? AND status = 'planned' AND locked = 0"
+                " AND updated_at = ?",
+                (post["id"], post["updated_at"]),
+            ).rowcount
+        )
 
     def _ask(
         self,
@@ -415,8 +458,9 @@ class Routine:
         going: list[dict[str, Any]],
         ideas: dict[str, StorylineIdea],
         known: dict[str, dict[str, Any]],
-    ) -> list[PostIdea]:
-        """Code has the last word on repeats and the never list."""
+    ) -> list[tuple[int, PostIdea]]:
+        """The ideas worth keeping, each with its place in the answer (and so the slot it was
+        written for). Code has the last word on repeats and the never list."""
 
         used = [t for r in facts["recent_reels"] for t in (r["topic"], r["hook"]) if t]
         used += [p["topic"] for p in [*staying, *going]]
@@ -427,8 +471,8 @@ class Routine:
                 (page_id,),
             )
         ]
-        kept: list[PostIdea] = []
-        for post in found:
+        kept: list[tuple[int, PostIdea]] = []
+        for n, post in enumerate(found):
             topic = _clean(post.topic, 200)
             text = f"{topic} {post.first_picture} {post.this_time}"
             if not topic or _forbidden(text, never):
@@ -440,9 +484,9 @@ class Routine:
             if story and _forbidden(f"{story['name']} {story['premise']}", never):
                 continue
             shared = _words(f"{story.get('name', '')} {story.get('who', '')}")
-            if any(same_topic(topic, t, shared) for t in [*used, *(k.topic for k in kept)]):
+            if any(same_topic(topic, t, shared) for t in [*used, *(k.topic for _, k in kept)]):
                 continue
-            kept.append(post)
+            kept.append((n, post))
         return kept
 
     def _save_stories(
@@ -763,17 +807,21 @@ class Routine:
 
     def _make_due(self, page_id: str) -> None:
         settings = self.settings(page_id)
-        if reason := self._hold(page_id, settings):
-            self._note(page_id, reason)
-            return
         today = self._today()
         room = settings["per_day"] - self._made_on(page_id, today)
         layout, _ = self._layout(page_id, self._planned(page_id))
-        for post in [p for p, d in layout if d == today][: max(0, room)]:
+        due = [p for p, d in layout if d == today][: max(0, room)]
+        if not due and (reason := self._hold(page_id, settings)):
+            self._note(page_id, reason)
+        for post in due:
             if self.settings(page_id)["mode"] != "make":  # switched off meanwhile
+                return
+            if reason := self._hold(page_id, settings):  # each reel started counts as waiting
+                self._note(page_id, reason)
                 return
             try:
                 self.make_post(post["id"])
+                self._note(page_id, "")  # working again: an old "I've stopped" is out of date
             except (NpcError, ReelError, KeyError) as exc:
                 self._note(page_id, f"I couldn't start today's post: {exc}")
                 return

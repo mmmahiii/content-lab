@@ -143,6 +143,34 @@ def test_replanning_keeps_what_the_user_touched_in_its_place(client, page_id, wr
     assert view["storylines"] == []  # an invented storyline nothing uses any more
 
 
+def test_a_date_stays_with_its_idea_when_an_earlier_one_is_dropped(client, page_id, writer):
+    ideas = [idea("a burnt pan rescued by one lemon")] * 2  # the second is a repeat
+    ideas.append(idea("a paper crown caught in the gravy", only_on_this_date=True))
+    ideas.append(idea("frozen peas that beat fresh ones"))
+    writer.structured.side_effect = lambda **_: RoutinePlan(storylines=[], posts=ideas)
+    view = planned(client, page_id)
+    today = date.fromisoformat(view["today"])
+    assert [(p["topic"][:12], p["day"]) for p in view["posts"]] == [
+        ("a burnt pan ", today.isoformat()),
+        ("frozen peas ", (today + timedelta(days=1)).isoformat()),
+        ("a paper crow", (today + timedelta(days=2)).isoformat()),
+    ]
+
+
+def test_a_thin_replan_leaves_the_users_posts_on_their_days(client, page_id, writer):
+    view = planned(client, page_id)
+    mine, day = view["posts"][3]["id"], view["posts"][3]["day"]
+    client.patch(f"/routine/posts/{mine}", json={"topic": "my own idea about soup"})
+    writer.structured.side_effect = lambda **_: RoutinePlan(
+        storylines=[], posts=[idea("a kettle that whistles off key")]
+    )
+    after = client.post(f"/routine/{page_id}/plan", json={"replace": True}).json()
+    assert next(p for p in after["posts"] if p["id"] == mine)["day"] == day
+    assert after["posts"][0]["topic"] == "a kettle that whistles off key"
+    assert [p["id"] for p in after["posts"][1:]] == [p["id"] for p in view["posts"][1:]]
+    assert "some of the old plan stayed" in after["note"]
+
+
 @pytest.mark.parametrize(
     ("error", "status"),
     [(WriterUnavailable("down"), 502), (SpendBlocked("Paused", reason="paused"), 402)],
@@ -282,6 +310,18 @@ def test_make_mode_makes_only_todays_share(client, factory, page_id, writer):
     set_reels(factory, "killed")  # killing one doesn't quietly buy another
     routes.routine().tick()
     assert factory.db.scalar("SELECT COUNT(*) FROM reels") == 2
+
+
+def test_make_mode_never_starts_more_than_the_waiting_limit(client, factory, page_id, writer):
+    client.put(f"/routine/{page_id}", json={"mode": "plan", "per_day": 2})
+    for post in client.get(f"/routine/{page_id}").json()["posts"][:3]:
+        client.post(f"/routine/posts/{post['id']}/make")
+    factory.db.execute("UPDATE reels SET for_date = '2020-01-01', status = 'ready'")
+    r = routes.routine()
+    r.set(page_id, mode="make")
+    r.tick()
+    assert factory.db.scalar("SELECT COUNT(*) FROM reels") == 4
+    assert "waiting for you" in r.view(page_id)["note"]
 
 
 def test_make_mode_stops_when_reels_pile_up_or_fail(client, factory, page_id, writer):
