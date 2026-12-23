@@ -50,12 +50,12 @@ from content_lab_factory.reels import (
     looks,
     patterns,
     qa,
+    storyline,
     styles,
 )
 from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
-from content_lab_factory.reels import storyline
 from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
 from content_lab_factory.reels.framing import frame_cuts
 from content_lab_factory.reels.planner import (

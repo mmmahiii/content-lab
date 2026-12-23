@@ -162,6 +162,15 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
   const dart = [0, 0.18, -0.12, 0, 0.1, -0.2][((n * 7) % 6 + 6) % 6]!;
   f.gx = clamp(f.gx + dart, -1, 1);
 
+  if (f.moment.cur.target === 'camera') {
+    // To us: the face square on and the eyes on the lens, whatever the hands are doing.
+    const k = smooth(f.moment.u / 0.3);
+    f.yaw = lerp(f.yaw, 0.12 * Math.sin(since * 1.3), k);
+    f.pitch = lerp(f.pitch, 0, k);
+    f.gx = lerp(f.gx, 0.14 * dart - 0.1 * Math.sin(since * 1.3), k);
+    f.gy = lerp(f.gy, 0, k);
+  }
+
   // Whoever is talking says the narrator's words; for everybody else it is a voice over the picture.
   if (layer.voice?.length && SAYING.has(f.moment.cur.action)) {
     const i = clamp(Math.floor(since * 30), 0, layer.voice.length - 1);

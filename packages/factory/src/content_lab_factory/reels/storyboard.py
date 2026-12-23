@@ -148,6 +148,10 @@ If the point hinges on what a phone, note, sign or list says, those words are in
 - ACTING. 2 to 5 acts a scene, one every 1 to 2 seconds: do something, then react to it. \
 Use `target` so hands touch the real thing; people walk there by themselves. A person \
 standing in a room is not a scene.
+- WHO SPEAKS. The voice is a narrator over the picture, so nobody's lips move unless they \
+`talk`, `shout` or `whisper`; then the mouth says the words being heard. Use it when the \
+words are theirs. If the script is one person telling us something ("I", "you"), they can say \
+it to us: `talk` with target "camera", mixed with things they do and pick up while talking.
 - CAMERA. A new shot every 1.2 to 2.2 seconds, cut on what happens: wide or full to see \
 where we are and the whole body, medium for hands at work, close or extreme for a face or a \
 small thing. Never the same size twice running. Leave `shots` out and it is cut for you.

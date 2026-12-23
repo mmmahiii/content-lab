@@ -220,3 +220,23 @@ def test_every_place_that_makes_a_sound_has_one() -> None:
     }
     # Nothing to hear in space, and rooms that could be anywhere stay quiet.
     assert silent <= {"space", "studio", "boardroom", "bathroom", "hospital", "workshop", "garage"}
+
+
+def test_somebody_can_talk_straight_to_whoever_is_watching() -> None:
+    scenes, _ = film(
+        [{"id": "ada", "hair": "bob"}],
+        [
+            {
+                "beat": 0,
+                "place": "kitchen",
+                "people": [{"id": "ada", "at": "centre"}],
+                "acts": [{"at": 0, "who": "ada", "do": "talk", "target": "the viewer"}],
+            }
+        ],
+        [beat("tells us what went wrong", "her kitchen", "I burned it. Twice.")],
+    )
+    said = layers(scenes[0], "character")[0]["actions"][0]
+    assert (said["action"], said["target"]) == ("talk", "camera")
+    assert not layers(scenes[0], "object") or all(
+        o["thing"] != "camera" for o in layers(scenes[0], "object")
+    )

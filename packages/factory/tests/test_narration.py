@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from content_lab_factory.providers import voice as voice_provider
+from content_lab_factory.reels.line import ReelLine
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
 
 FAST = SOFT_LUXURY_POV.model_copy(deep=True)
@@ -106,6 +107,19 @@ def test_mouth_follows_the_voice(tmp_path):
     assert env[0] == 0.0  # before the line starts
     assert max(env[10:30]) > 0.5  # talking
     assert max(env[45:]) < 0.1  # finished
+
+
+def test_only_whoever_is_talking_moves_their_lips(tmp_path):
+    path = tmp_path / "v.wav"
+    path.write_bytes(_tone(1.0))
+    asleep = {"kind": "character", "actions": [{"at": 0, "action": "sleep"}]}
+    teller = {"kind": "character", "actions": [{"at": 0, "action": "talk", "target": "camera"}]}
+    parrot = {"kind": "animal", "species": "parrot", "actions": [{"at": 0, "action": "talk"}]}
+    scene = {"seconds": 1.4, "layers": [asleep, teller, parrot]}
+    line = SimpleNamespace(_voices={"r": [{"path": str(path), "seconds": 1.0}]}, db=None)
+    ReelLine._lip_sync(line, {"scenes": [scene]}, "r")
+    assert "voice" not in asleep
+    assert max(teller["voice"]) > 0.3 and parrot["voice"] == teller["voice"]
 
 
 def _speaker(seconds: float):

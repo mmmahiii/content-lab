@@ -2305,6 +2305,10 @@ def _police_scene(
     return out
 
 
+# Whoever is watching the reel: a person can talk, point or wave straight at them.
+VIEWER = {"camera", "viewer", "the-viewer", "audience", "us", "you", "lens"}
+
+
 def _known_targets(layers: list[dict[str, Any]], bg: dict[str, Any]) -> None:
     """Every hand reaches for something that is there: a thing an act names and the scene
     lacks is put in; one that can't be drawn is forgotten."""
@@ -2316,6 +2320,9 @@ def _known_targets(layers: list[dict[str, Any]], bg: dict[str, Any]) -> None:
         for act in who["actions"]:
             target = act.get("target")
             if not target or target in ids or target in ("other", "lead"):
+                continue
+            if target in VIEWER:
+                act["target"] = "camera"
                 continue
             name = staging.thing_name(target)
             pet = next((la for la in layers if la["kind"] == "animal" and staging.creature_name(target) == la["species"]), None)  # fmt: skip
