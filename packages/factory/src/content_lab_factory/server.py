@@ -79,6 +79,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         setup_studio()
     except Exception:
         logging.getLogger(__name__).exception("studio setup failed")
+    from content_lab_factory import scroll
+
+    scroll.clear_leftovers(factory().config.data_dir)
     workers = [asyncio.create_task(_daily_checks()), asyncio.create_task(_routine_checks())]
     try:
         yield
@@ -1516,9 +1519,11 @@ def sighting_file(sighting_id: str) -> FileResponse:
 def _include_studio() -> None:
     """NPCs, the batch builder and the Ears (packages/factory studio/)."""
 
+    from content_lab_factory import scroll
     from content_lab_factory.studio.routes import router
 
     app.include_router(router)
+    app.include_router(scroll.router)
 
 
 _include_studio()

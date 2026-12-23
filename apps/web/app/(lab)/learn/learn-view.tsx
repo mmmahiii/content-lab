@@ -16,6 +16,7 @@ import {
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { Recording } from './recording';
 import { PatternLibrary } from '@/components/lab/patterns';
 import { LearnReportCard } from '@/components/npc/learn-report';
 import { NpcAvatar } from '@/components/npc/avatar';
@@ -76,6 +77,7 @@ export function LearnView() {
               data.reload();
             }}
           />
+          <Recording onLearned={data.reload} />
 
           {result ? (
             <Card>
