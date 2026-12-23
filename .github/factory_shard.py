@@ -18,6 +18,14 @@ SECONDS = {
     "test_a_reel_the_art_director_missed_is_never_ready": 23,
     "test_picture_reel_is_made_with_pictures_and_keeps_fixed_words": 22,
     "test_pilot_day_post_and_results": 20,
+    # Additional slow calls from the first parallel run and job 158785918511.
+    "test_library_template_makes_a_multi_cut_reel": 28,
+    "test_kitchen_provider_paths[animation]": 21,
+    "test_real_kind_searches_even_shared_beats_and_cuts_to_length": 20,
+    "test_reel_endpoints": 16,
+    "test_real_video_and_switched_off_reels_stay_silent": 15,
+    "test_make_reel_end_to_end": 14,
+    "test_a_down_image_service_falls_back_to_the_bank": 13,
 }
 
 
