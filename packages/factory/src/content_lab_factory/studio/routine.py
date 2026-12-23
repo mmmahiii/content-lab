@@ -22,10 +22,11 @@ from pydantic import BaseModel, Field
 
 from content_lab_factory.db import dumps, now_iso
 from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.reels.history import typical_cost
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.reels.storyline import SEEN, happened, reels_of
 from content_lab_factory.spend import SpendBlocked
-from content_lab_factory.studio.npcs import KIND_COST_GBP, NpcError, NpcStore
+from content_lab_factory.studio.npcs import NpcError, NpcStore
 from content_lab_factory.studio.topics import (
     BUILT_IN,
     TOPIC_MODEL,
@@ -891,7 +892,7 @@ class Routine:
             (page_id,),
         )
         cap = self.store.spend.reel_cap_gbp
-        typical = sum(KIND_COST_GBP[k] for k in settings["kinds"]) / len(settings["kinds"])
+        typical = sum(typical_cost(self.db, k) for k in settings["kinds"]) / len(settings["kinds"])
         return {
             "page": {"id": page_id, "handle": page["handle"], "status": page["status"]},
             "settings": {k: settings[k] for k in ("mode", "per_day", "kinds")},

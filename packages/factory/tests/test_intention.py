@@ -140,3 +140,32 @@ def test_free_form_opening_words_are_kept() -> None:
     plan.beats[0].cuts[0].text = "first sale!"
     clean, _ = police(plan, template, PlanContext())
     assert clean.beats[0].text == "first sale!"
+
+
+def test_a_failed_check_is_reported_not_hidden() -> None:
+    """Reel 42's second check was cut off and nothing said so."""
+
+    from content_lab_factory.providers.llm import WriterUnavailable
+
+    class Broken(Writer):
+        def structured(self, **kw):
+            if kw["output"] is intent.Match:
+                raise WriterUnavailable("Claude returned an incomplete answer")
+            return super().structured(**kw)
+
+    out = intent.check(Broken(0), "peel off the good idea", REEL_41, [""], subject="r")
+    assert out == {"lands": None, "why": "Claude returned an incomplete answer"}
+    said = intent.warning({"intention_check": out}, "peel off the good idea")
+    assert "Could not check" in said
+
+
+def test_the_warning_is_about_the_design_that_shipped() -> None:
+    missed = {"lands": 0, "stranger": {"point": "Unclear."}, "missing": "the words"}
+    assert intent.warning({}, "x") == ""
+    assert "peel it" in intent.warning({"intention_check": missed}, "peel it")
+    # The redraw fixed it.
+    fixed = {"intention_check": missed, "intention_redesign": {"lands": 2}}
+    assert intent.warning(fixed, "peel it") == ""
+    # The redraw fell back, so the first design shipped after all.
+    kept = {"intention_check": missed, "intention_redesign": "fell back; kept the first design"}
+    assert "Unclear" in intent.warning(kept, "peel it")
