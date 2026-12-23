@@ -71,6 +71,15 @@ async def _routine_checks() -> None:
             logging.getLogger(__name__).exception("routine check interrupted")
 
 
+async def _backup_checks() -> None:
+    while True:
+        try:
+            await run_in_threadpool(lambda: snapshots().save(daily=True))
+        except Exception:
+            logging.getLogger(__name__).exception("Daily backup failed")
+        await asyncio.sleep(900)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     from content_lab_factory.studio.routes import setup_studio
@@ -82,7 +91,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     from content_lab_factory import scroll
 
     scroll.clear_leftovers(factory().config.data_dir)
-    workers = [asyncio.create_task(_daily_checks()), asyncio.create_task(_routine_checks())]
+    workers = [
+        asyncio.create_task(_backup_checks()),
+        asyncio.create_task(_daily_checks()),
+        asyncio.create_task(_routine_checks()),
+    ]
     try:
         yield
     finally:
@@ -1556,3 +1569,30 @@ def read_insights(reel_id: str, file: Annotated[UploadFile, File()]):
             )
         except WriterUnavailable as exc:
             raise HTTPException(422, "Could not read this picture. Enter numbers by hand.") from exc
+
+
+def snapshots():
+    from content_lab_factory.backups import Backups
+    f = factory()
+    return Backups(f.db, f.config.data_dir)
+
+
+@app.get("/backups")
+def list_backups():
+    return snapshots().names()
+
+
+@app.post("/backups")
+def save_backup():
+    return snapshots().save()
+
+
+@app.post("/backups/{name}/restore")
+def restore_backup(name: str, confirmation: dict[str, str]):
+    if confirmation.get("restore") != name:
+        raise HTTPException(400, "Confirm the selected backup")
+    try:
+        snapshots().restore(name)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return snapshots().names()

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Notice, PageHeader, Skeleton, inputClass } from '@/components/lab/ui';
 import { useToast } from '@/components/ui/toast';
-import { sendJson, useFactory, type Capability } from '@/lib/factory';
+import { factoryFetch, sendJson, useFactory, type Capability } from '@/lib/factory';
 
 import { InstagramWatchlist } from './instagram-watchlist';
 import { KeyRow, Section, type KeyCheck } from './key-row';
@@ -299,6 +299,7 @@ export function SettingsView() {
       {!current && !error ? <Skeleton className="h-64" /> : null}
       {current ? (
         <div className="space-y-4">
+          <BackupPanel />
           <WriterChoice view={current} onSaved={onSaved} />
           <Section title="Needed" hint={missing ? `${missing} still to add` : 'all set'}>
             {needed.map(row)}
@@ -338,5 +339,64 @@ export function SettingsView() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+function BackupPanel() {
+  const { data, error, reload } = useFactory<string[]>('/backups');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function run(name?: string) {
+    if (
+      name &&
+      !window.confirm(
+        'Restore ' +
+          name +
+          '? Finish active jobs first. We will back up current data, then replace it and reload.',
+      )
+    )
+      return;
+    setBusy(true);
+    setMessage('');
+    try {
+      await factoryFetch(name ? '/backups/' + name + '/restore' : '/backups', {
+        method: 'POST',
+        body: name ? JSON.stringify({ restore: name }) : undefined,
+      });
+      if (name) window.location.reload();
+      else {
+        reload();
+        setMessage('Backup saved.');
+      }
+    } catch {
+      setMessage('Could not finish. Check free space and the factory log.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Section title="Local backups" hint="Latest seven">
+      <p className="text-sm">
+        Saved daily while running in the data folder under backups. Excludes API keys, reel ZIPs and
+        intermediate plates. Keep a separate copy off this laptop.
+      </p>
+      <Button disabled={busy} onClick={() => run()}>
+        Back up now
+      </Button>
+      <p role="status">{busy ? 'Working…' : message || error}</p>
+      {data?.map((n) => (
+        <div key={n} className="flex flex-wrap items-center justify-between gap-2 py-1">
+          <time>
+            {n
+              .slice(0, 19)
+              .replace('_', ' ')
+              .replace(/-(?=\d\d(-\d\d)?$)/g, ':')}
+          </time>
+          <Button variant="glass" disabled={busy} onClick={() => run(n)}>
+            Restore
+          </Button>
+        </div>
+      ))}
+    </Section>
   );
 }
