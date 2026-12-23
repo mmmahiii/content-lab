@@ -7,18 +7,25 @@ from time import perf_counter
 from typing import Any, TypeVar
 
 from content_lab_factory.db import Database
+from content_lab_factory.reels import intent
 
 T = TypeVar("T")
 
 # Attribute charges by their recorded purpose. Clock intervals overlap during
 # narration and picture work, so subtraction of running totals double counts.
 STAGES = {
-    "Script and review": ("plan_reel", "rewrite_script", "review_script", "template_copy"),
+    "Script and review": (
+        "plan_reel",
+        "rewrite_script",
+        "review_script",
+        "blind_read",
+        "template_copy",
+    ),
     "Pictures and clips": ("make_asset", "pick_clip", "ai_video"),
     "Narration": ("narration",),
     "Editing": ("frame_shots",),
     "Sound": ("hear_scenes",),
-    "Design": ("design_reel",),
+    "Design": ("design_reel", "intention_check"),
     "Preview": (),
     "Rendering": (),
     "Video checks": ("check_frames",),
@@ -56,6 +63,8 @@ def _checks(row: dict[str, Any]) -> dict[str, str]:
     review = plan.get("review") or {}
     qa = row.get("qa") or {}
     frames = qa.get("frames") or {}
+    # What the finished drawing gives a first-time viewer beats the script's own score.
+    drawn = intent.last((row.get("recipe") or {}).get("design") or {})
     issues = {f["check"] for f in qa.get("findings", [])}
     # Offline drafts fill in default scores. A local rejection also fills every
     # field with zero, even when no independent reviewer saw the script.
@@ -82,8 +91,11 @@ def _checks(row: dict[str, Any]) -> dict[str, str]:
             ("Stops the scroll", "scroll_stop"),
             ("New detail every 2s", "density"),
             ("Worth sharing", "sendable"),
+            ("Point comes across", "lands"),
         )
     }
+    if drawn is not None:
+        checks["Point comes across"] = ratings.get(drawn.get("lands"), "Not checked")
     if (
         "subject" in issues
         or "subject not shown" in str((plan.get("review") or {}).get("problem", "")).lower()

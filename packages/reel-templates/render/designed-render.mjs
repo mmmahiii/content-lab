@@ -6,7 +6,9 @@
  *
  * job.json: { "props": DesignedReelProps (assetBase is filled here), "dir": folder with the
  * reel's media, "out": output .mp4, "concurrency"?: n, "browser"?: path, "cache"?: folder,
- * "stills"?: [{ "frame": n, "out": .jpg }] to draw only those frames, not the movie }
+ * "stills"?: [{ "frame": n, "out": .jpg }] to draw only those frames, not the movie,
+ * "composition"?: 'DesignedReel' (default) or 'TextReel', "sounds"?: folder served at /sounds,
+ * "audio"?: keep the composition's own sounds }
  *
  * The page loads media and fonts from a tiny local web server (Chrome won't read file://),
  * and the browser bundle is cached by a hash of the composition's source, so only the first
@@ -32,16 +34,18 @@ const TYPES = {
   '.webp': 'image/webp',
   '.mp4': 'video/mp4',
   '.json': 'application/json',
+  '.ogg': 'audio/ogg',
 };
 
 // Job ports change between reels. Keep immutable font bytes in the Node
 // module cache and let all tabs in this job reuse their HTTP responses.
 const fonts = new Map();
-function serve(dir) {
+function serve(dir, sounds) {
   const server = http.createServer((req, res) => {
     const url = decodeURIComponent((req.url || '/').split('?')[0]);
-    const root = url.startsWith('/fonts/') ? fontsDir : dir;
-    const rel = url.startsWith('/fonts/') ? url.slice('/fonts/'.length) : url.slice(1);
+    const heard = sounds && url.startsWith('/sounds/');
+    const root = url.startsWith('/fonts/') ? fontsDir : heard ? sounds : dir;
+    const rel = url.startsWith('/fonts/') ? url.slice('/fonts/'.length) : heard ? url.slice('/sounds/'.length) : url.slice(1);
     const file = path.resolve(root, rel);
     if (!file.startsWith(path.resolve(root)) || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404);
@@ -139,11 +143,11 @@ async function main() {
   const browser = job.browser || process.env.REMOTION_BROWSER_EXECUTABLE || null;
   if (!browser) await renderer.ensureBrowser();
   const puppeteerInstance = await renderer.openBrowser('chrome', { browserExecutable: browser });
-  const server = await serve(job.dir);
+  const server = await serve(job.dir, job.sounds);
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const inputProps = { ...job.props, assetBase: base };
-    const composition = await renderer.selectComposition({ puppeteerInstance, serveUrl: bundleDir, id: 'DesignedReel', inputProps, browserExecutable: browser, timeoutInMilliseconds: 120000 });
+    const composition = await renderer.selectComposition({ puppeteerInstance, serveUrl: bundleDir, id: job.composition || 'DesignedReel', inputProps, browserExecutable: browser, timeoutInMilliseconds: 120000 });
     if (job.stills) {
       const waiting = [...job.stills];
       await Promise.all(Array.from({ length: Math.min(tabs(), waiting.length) }, async () => {
@@ -170,7 +174,7 @@ async function main() {
       jpegQuality: 92,
       pixelFormat: 'yuv420p',
       colorSpace: 'bt709',
-      muted: true,
+      muted: !job.audio,
       timeoutInMilliseconds: 120000,
       licenseKey: process.env.REMOTION_LICENSE_KEY?.trim() || null,
       onProgress: ({ progress }) => {

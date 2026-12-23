@@ -161,3 +161,93 @@ def test_still_pictures_never_use_video_or_music(factory, deck, monkeypatch):
     reel = factory.line.make(rid)
     assert reel["status"] == "ready", reel["error"]
     assert calls == []
+
+
+SHOWS = ["a cracked egg", "a boiling pot", "a burnt pan", "a sleeping cat", "a lemon tree"]
+
+
+def _make(factory, deck, monkeypatch, pictures):
+    """A five-scene still-pictures reel, each scene about something else, with room for
+    ``pictures`` new ones."""
+
+    from content_lab_factory.reels import line
+    from content_lab_factory.reels.planner import draft_plan
+    from content_lab_factory.reels.writing import ScriptReview
+
+    scenes = [deck.scenes[0].model_dump() | {"picture": shows} for shows in SHOWS]
+    five = CardDeck.model_validate(deck.model_dump() | {"scenes": scenes})
+
+    def script(template, ctx, **_kw):
+        plan = draft_plan(template, ctx)
+        for i, (beat, shows) in enumerate(zip(plan.beats, SHOWS, strict=True)):
+            beat.shot.setting, beat.shot.action = "a home kitchen", shows
+            beat.text = beat.cuts[0].text = f"{shows}, number {i + 1}"
+        plan.review = ScriptReview(
+            makes_sense=2,
+            hook_clear=2,
+            beats_follow=2,
+            payoff=2,
+            voice=2,
+            problem="",
+            unsure_facts=[],
+        )
+        return plan, "claude"
+
+    # Which picture each scene gets is settled before anything is drawn.
+    monkeypatch.setattr(line, "render_reel", lambda _c, _t, video, **_k: video.write_bytes(b"x"))
+    monkeypatch.setattr(factory.line, "_soundtrack", lambda *_a, **_k: (None, {}))
+    monkeypatch.setattr(line.qa, "check_media", lambda *_a, **_k: ([], {}))
+    monkeypatch.setattr(line.frame_check, "inspect", lambda *_a, **_k: ([], {"vision": True}))
+    monkeypatch.setattr(line, "plan_reel", script)
+    monkeypatch.setattr(
+        factory.line, "_picture_budget", lambda _r, n, **_k: line.PictureBudget(pictures, n)
+    )
+    row = factory.templates.create(name=deck.name, spec=builder.template(five), source="builder")
+    [rid] = factory.line.queue(template_id=row["id"], brief={"kind": "text"}, run=False)
+    reel = factory.line.make(rid)
+    assert reel["status"] in ("ready", "needs_look"), reel["error"]
+    return reel
+
+
+def test_too_few_pictures_are_spread_out_and_never_swapped_for_wrong_ones(
+    factory, deck, monkeypatch
+):
+    reel = _make(factory, deck, monkeypatch, 2)
+    beats = reel["recipe"]["beats"]
+    assert [bool(b["parts"]) for b in beats] == [True, False, True, False, False]
+    shown = [b["decisions"][-1]["asset_id"] for b in beats]
+    assert shown[0] == shown[1] != shown[2] == shown[3] == shown[4]
+    told = [f["message"] for f in reel["qa"]["findings"] if f["check"] == "pictures"]
+    assert len(told) == 1 and told[0].startswith("3 of its 5 scenes use the picture")
+
+
+def test_the_next_reel_reuses_the_right_pictures_and_buys_the_missing_ones(
+    factory, deck, monkeypatch
+):
+    first = _make(factory, deck, monkeypatch, 2)
+    second = _make(factory, deck, monkeypatch, 2)
+    decisions = [
+        b["parts"][0]["decision"] if b["parts"] else "shared" for b in second["recipe"]["beats"]
+    ]
+    assert decisions.count("create") == 2 and "shared" in decisions
+    kept = {b["parts"][0]["asset_id"] for b in first["recipe"]["beats"] if b["parts"]}
+    reused = {
+        b["parts"][0]["asset_id"]
+        for b in second["recipe"]["beats"]
+        if b["parts"] and b["parts"][0]["decision"].startswith("reuse")
+    }
+    assert reused == kept
+
+
+def test_every_scene_gets_its_picture_when_they_fit(factory, deck, monkeypatch):
+    reel = _make(factory, deck, monkeypatch, 6)
+    assert all(b["parts"] for b in reel["recipe"]["beats"])
+    assert "pictures" not in {f["check"] for f in reel["qa"]["findings"]}
+
+
+def test_new_pictures_are_spread_evenly():
+    from content_lab_factory.reels.line import _spread
+
+    assert _spread([0, 1, 2, 3, 4], 2) == {0, 2}
+    assert _spread([1, 3], 5) == {1, 3}
+    assert _spread([0, 1, 2], 0) == set()

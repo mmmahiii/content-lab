@@ -17,7 +17,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from content_lab_factory.providers.errors import provider_message
-from content_lab_factory.spend import SpendGuard, llm_cost_usd
+from content_lab_factory.spend import SpendBlocked, SpendGuard, llm_cost_usd
 
 T = TypeVar("T", bound=BaseModel)
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -39,6 +39,18 @@ ANSWER_RULE = (
 
 class WriterUnavailable(RuntimeError):
     """No Claude credentials, or the provider failed; callers fall back to drafts."""
+
+
+class AnswerCutOff(WriterUnavailable):
+    """The answer hit its token limit part way through, so none of it could be read."""
+
+
+# Claude thinks before it answers and the thinking counts towards max_tokens, so a short
+# answer can still be cut off. Reel 38's video check and reel 42's "does it get the point
+# across" check were both lost this way without anyone knowing. Ask small calls once more
+# with this much more room; bigger calls (a whole script or design) are not bought twice.
+CUT_OFF_ROOM = 3
+CUT_OFF_RETRY_LIMIT = 3000
 
 
 class ClaudeWriter:
@@ -104,11 +116,44 @@ class ClaudeWriter:
         estimate_input_tokens: int = 6000,
         model: str | None = None,
     ) -> T:
+        # One model for both tries: a switch in Settings between them can't change the price.
+        request: dict[str, Any] = {
+            "purpose": purpose,
+            "system": system,
+            "prompt": prompt,
+            "output": output,
+            "images": images,
+            "subject": subject,
+            "effort": effort,
+            "estimate_input_tokens": estimate_input_tokens,
+            "model": model or self.model,
+        }
+        try:
+            return self._ask(**request, max_tokens=max_tokens)
+        except AnswerCutOff:
+            if max_tokens > CUT_OFF_RETRY_LIMIT:
+                raise
+            try:
+                return self._ask(**request, max_tokens=max_tokens * CUT_OFF_ROOM)
+            except SpendBlocked as exc:
+                raise WriterUnavailable("Claude returned an incomplete answer") from exc
+
+    def _ask(
+        self,
+        *,
+        purpose: str,
+        system: str,
+        prompt: str,
+        output: type[T],
+        images: Sequence[Path],
+        subject: str | None,
+        max_tokens: int,
+        effort: str,
+        estimate_input_tokens: int,
+        model: str,
+    ) -> T:
         if not self.enabled:
             raise WriterUnavailable("no Claude key configured")
-        # One model for the whole call: a switch in Settings mid-call can't send a
-        # dearer request against a cheaper reservation. The script and its editor can use different models.
-        model = model or self.model
         estimated_usd = llm_cost_usd(
             model,
             input_tokens=estimate_input_tokens + 1600 * len(images),
@@ -169,7 +214,7 @@ class ClaudeWriter:
                 status="failed",
                 reservation=reservation,
             )
-            raise WriterUnavailable("Claude returned an incomplete answer") from None
+            raise AnswerCutOff("Claude returned an incomplete answer") from None
         except BaseException as exc:
             if not isinstance(exc, anthropic.AnthropicError):
                 self.spend.release(reservation)
@@ -206,6 +251,8 @@ class ClaudeWriter:
         parsed = (
             _tool_answer(response, output) if by_tool else getattr(response, "parsed_output", None)
         )
+        if parsed is None and getattr(response, "stop_reason", None) == "max_tokens":
+            raise AnswerCutOff("Claude returned an incomplete answer")
         if parsed is None:
             raise WriterUnavailable("Claude returned no usable answer")
         return parsed  # type: ignore[no-any-return]

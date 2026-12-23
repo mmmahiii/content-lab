@@ -105,6 +105,23 @@ it.each(['', 'quote'])(
   },
 );
 
+it.each([false, true])('sends a suggested angle only when you pick it (%s)', async (picked) => {
+  setup();
+  const fallback = send.getMockImplementation()!;
+  send.mockImplementation(async (path: string) =>
+    path === '/studio/angles' ? { angles: ['Space at 5am'], by: 'built-in' } : fallback(path),
+  );
+  fireEvent.click(screen.getByRole('button', { name: /Animation Experimental/ }));
+  const idea = await screen.findByRole('button', { name: 'Space at 5am' }, { timeout: 3000 });
+  if (picked) fireEvent.click(idea);
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  expect(send).toHaveBeenLastCalledWith('/studio/batch', 'POST', {
+    ...base,
+    kinds: ['text'],
+    ...(picked ? { angles: ['Space at 5am'] } : {}),
+  });
+});
+
 it('keeps one text choice when making both kinds together', async () => {
   setup();
   fireEvent.change(screen.getByLabelText('Text template'), { target: { value: 'quiz' } });

@@ -213,7 +213,9 @@ def render_designed(
     return {"ms": result.get("ms")}
 
 
-def first_frame_jpeg(video: Path, out: Path, *, ffmpeg: str = "ffmpeg") -> bool:
+def first_frame_jpeg(
+    video: Path, out: Path, *, ffmpeg: str = "ffmpeg", at: float = 0.05
+) -> bool:
     done = subprocess.run(
         [
             ffmpeg,
@@ -221,7 +223,7 @@ def first_frame_jpeg(video: Path, out: Path, *, ffmpeg: str = "ffmpeg") -> bool:
             "-v",
             "error",
             "-ss",
-            "0.05",
+            f"{at:.2f}",
             "-i",
             str(video),
             "-frames:v",
