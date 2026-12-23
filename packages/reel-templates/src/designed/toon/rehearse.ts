@@ -212,7 +212,7 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         want = gap * unit;
       } else if (beast) {
         tx = beast.x;
-        want = Math.max(gap * unit, beast.half + 46 * unit);
+        want = Math.max(gap * unit, beast.half + 84 * unit);
       } else continue;
 
       const home = layer.x + layer.w / 2;

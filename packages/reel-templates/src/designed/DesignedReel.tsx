@@ -44,13 +44,20 @@ function fontsOf(props: DesignedReelProps): string[] {
   return [...ids, 'kalam', 'caveat', 'vt323', 'special-elite', 'space-mono', 'space-mono-bold', 'permanent-marker', 'dm-sans', 'manrope', 'space-grotesk', 'archivo-black', 'playfair-italic', 'playfair', 'inter'];
 }
 
-function useAssets(props: DesignedReelProps) {
+/** Words are measured to fit, so nothing is laid out before their fonts are here: the first frame
+ * of every tab, the reel's opening one among them, used to wrap its title for another font. */
+function useAssets(props: DesignedReelProps): boolean {
+  const [ready, setReady] = useState(false);
   const [handle] = useState(() => delayRender('Loading reel fonts and paper grain'));
   useEffect(() => {
     const fog = props.scenes.flatMap((s) => (s.atmosphere ?? []).filter((a) => a.kind === 'fog').map((a) => fogBank(a.color)));
     const grain = [...(['grain', 'dust'].includes(props.direction.texture ?? '') ? FILM_GRAIN : []), ...(props.direction.texture === 'crt' ? [CRT_EDGES] : []), ...grainOf(props.direction.style ?? {}), ...fog];
-    Promise.all([loadFonts(props.assetBase, fontsOf(props)), drawGrain(grain)]).then(() => continueRender(handle));
+    Promise.all([loadFonts(props.assetBase, fontsOf(props)), drawGrain(grain)]).then(() => setReady(true));
   }, [handle, props]);
+  useEffect(() => {
+    if (ready) continueRender(handle);
+  }, [handle, ready]);
+  return ready;
 }
 
 export function sceneStarts(scenes: Scene[], fps: number): number[] {
@@ -465,7 +472,7 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
 };
 
 export const DesignedReel: React.FC<DesignedReelProps> = (props) => {
-  useAssets(props);
+  const ready = useAssets(props);
   const frame = useCurrentFrame();
   const { subjectLabel, subjectSticker } = props.direction;
   const starts = sceneStarts(props.scenes, props.fps);
@@ -474,6 +481,7 @@ export const DesignedReel: React.FC<DesignedReelProps> = (props) => {
   starts.forEach((s, i) => {
     if (frame >= s) current = i;
   });
+  if (!ready) return null;
   return (
     <AbsoluteFill style={{ background: props.direction.palette[0] ?? '#000' }}>
       {props.scenes.map((scene, i) => {

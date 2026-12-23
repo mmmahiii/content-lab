@@ -418,7 +418,7 @@ const PLACES: Record<string, Place> = {
     return { planes: [
       plane(0.3, s.openSky(s.col(0, '#a9dcff'))),
       plane(0.55, s.skyline(1200, blend(s.col(1, '#8f9fc4'), day ? '#c9d6ea' : '#2a2f5c', 0.5), 3)),
-      plane(0.86, s.put('shop', 190, GROUND - 4, 1.12, { on: day ? 0 : 1, colors: [s.calm(3, '#f3d9b8', 0.6), s.col(2, '#e8453f')], says: pick(s, 7, ['BAKERY', 'CORNER SHOP', 'FLOWERS', 'BOOKS', 'CAFE']), shadow: false }), s.put('shop', 960, GROUND - 4, 1.02, { on: day ? 0 : 1, colors: [s.calm(1, '#cfe0d3', 0.6), s.col(3, '#3f8f7a')], says: pick(s, 8, ['RECORDS', 'DELI', 'BARBER', 'TOYS', 'PIZZA']), shadow: false }), s.ground('#b9b2a8')),
+      plane(0.86, s.put('shop', 190, GROUND - 4, 1.12, { on: day ? 0 : 1, colors: [s.calm(3, '#f3d9b8', 0.6), s.col(2, '#e8453f')], says: s.taken.has('lettering') ? ' ' : pick(s, 7, ['BAKERY', 'CORNER SHOP', 'FLOWERS', 'BOOKS', 'CAFE']), shadow: false }), s.put('shop', 960, GROUND - 4, 1.02, { on: day ? 0 : 1, colors: [s.calm(1, '#cfe0d3', 0.6), s.col(3, '#3f8f7a')], says: s.taken.has('lettering') ? ' ' : pick(s, 8, ['RECORDS', 'DELI', 'BARBER', 'TOYS', 'PIZZA']), shadow: false }), s.ground('#b9b2a8')),
       plane(0.94, s.put('street-light', 610, 1480, 1.06, { on: day ? 0 : 1 }), s.put('bin', 700, 1484, 0.72), <g key="road"><rect x={-400} y={1640} width={1880} height={700} fill={s.k.lit('#5b5f70')} /><rect x={-400} y={1628} width={1880} height={22} fill={s.k.lit('#d9d3c8')} />{[0, 1, 2, 3, 4, 5].map((i) => <rect key={i} x={-360 + i * 330} y={1800} width={180} height={18} fill="#fff" opacity={0.65} />)}</g>),
     ], near: [] };
   } },

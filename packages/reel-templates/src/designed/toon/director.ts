@@ -728,7 +728,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
     if (p.hand && actors[by]) o.segs.push({ t: -5, kind: 'held', from: [0, 0], to: [0, 0], dur: 0, by });
     objects.push(o);
   }
-  const stage: Stage = { roams, seconds: scene.seconds, scale, actors, objects, animals, reaches: new Map(), shots: [], frames: [], zones: [], captioned: scene.layers.some((l) => l.kind === 'captions'), taken: takenBy(objects), mine: objects.filter((o) => o.segs.length < 2 || o.segs[1]!.t > 0).filter((o) => o.thing.w * o.k < 420).map((o) => [o.layer.x - (o.thing.w * o.k) / 2 - 12, o.layer.y - o.thing.h * o.k - 10, o.thing.w * o.k + 24, o.thing.h * o.k + 10]) };
+  const stage: Stage = { roams, seconds: scene.seconds, scale, actors, objects, animals, reaches: new Map(), shots: [], frames: [], zones: [], captioned: scene.layers.some((l) => l.kind === 'captions'), taken: titled(scene) ? new Set([...takenBy(objects), 'lettering']) : takenBy(objects), mine: objects.filter((o) => o.segs.length < 2 || o.segs[1]!.t > 0).filter((o) => o.thing.w * o.k < 420).map((o) => [o.layer.x - (o.thing.w * o.k) / 2 - 12, o.layer.y - o.thing.h * o.k - 10, o.thing.w * o.k + 24, o.thing.h * o.k + 10]) };
   // Play the choreography through in order: every move knows what the ones before it did.
   const cues: Array<{ t: number; go: () => void }> = [];
   actors.forEach((a, who) => {
@@ -755,6 +755,9 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   });
   return stage;
 }
+
+/** Words of its own up where shops have their names: two sets of letters in one spot read as neither. */
+const titled = (scene: Scene): boolean => scene.layers.some((l) => l.kind === 'text' && l.y < 900);
 
 /** Things a place has one of. What stands on them in the place goes with them. */
 const GOES_WITH: Record<string, string[]> = { nightstand: ['lamp', 'alarm-clock', 'books'], desk: ['monitor', 'laptop', 'lamp', 'desk-lamp', 'mug', 'keyboard', 'books', 'photo-frame'], table: ['vase', 'bowl', 'plate', 'mug', 'candle'], drawers: ['tv', 'lamp', 'photo-frame', 'vase'], lamp: ['floor-lamp', 'desk-lamp'] };
@@ -1066,6 +1069,12 @@ function clearOf(stage: Stage, shot: Shot, end: number, zone: Zone, f: Framing):
       const [l, tp, r, bt] = [(b[0] - g.c[0]) * g.z + g.s[0], (b[1] - g.c[1]) * g.z + g.s[1], (b[2] - g.c[0]) * g.z + g.s[0], (b[3] - g.c[1]) * g.z + g.s[1]];
       const h = bt - tp;
       const seen = (Math.max(0, Math.min(1080, r) - Math.max(0, l)) / (r - l)) * (Math.max(0, Math.min(1920, bt) - Math.max(0, tp)) / h);
+      if (!mine) {
+        // Somebody else is in the shot or out of it: an arm at the edge is a mistake.
+        const [x0, x1] = [(l + r) / 2 - (r - l) * 0.85, (l + r) / 2 + (r - l) * 0.85];
+        const slice = Math.max(0, Math.min(1080, x1) - Math.max(0, x0)) / (x1 - x0);
+        if (slice > 0.02 && slice < 0.4) sum += 0.5;
+      }
       if (seen < 0.06) {
         sum += mine ? 3 : 0;
         continue;
