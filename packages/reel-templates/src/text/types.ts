@@ -5,7 +5,8 @@ import screenList from './screens.json';
 
 export type ScreenId =
   | 'paper' | 'notes' | 'texts' | 'lockscreen' | 'search' | 'slam' | 'lyrics' | 'magazine' | 'marker'
-  | 'sticky' | 'ranking' | 'receipt' | 'quiz' | 'versus' | 'comment' | 'post' | 'terminal' | 'flap';
+  | 'sticky' | 'ranking' | 'receipt' | 'quiz' | 'versus' | 'comment' | 'post' | 'terminal' | 'flap'
+  | 'diary' | 'reviews' | 'switches';
 
 export type Backdrop = 'plain' | 'glow' | 'grid' | 'dots' | 'rays' | 'waves' | 'stripes' | 'confetti';
 export type Motion = 'calm' | 'snappy' | 'loud';
@@ -22,7 +23,23 @@ export interface TextScene {
   extras?: string[];
   /** Text messages: who sends it. */
   side?: 'them' | 'me';
+  /** One small thing that happens to this line, the way it would in the real app. */
+  act?: Act;
 }
+
+export type Act = 'rethink' | 'heart' | 'haha' | 'strike' | 'tick';
+/** What can happen in each look, in the builder's words. */
+export const ACTS: Partial<Record<ScreenId, { id: Act; label: string }[]>> = {
+  texts: [
+    { id: 'rethink', label: 'Typed, deleted, typed again' },
+    { id: 'heart', label: 'Gets a heart' },
+    { id: 'haha', label: 'Gets a "haha"' },
+  ],
+  notes: [
+    { id: 'strike', label: 'Crossed out' },
+    { id: 'tick', label: 'Ticked off a list' },
+  ],
+};
 
 export interface TextDeck {
   name: string;
@@ -57,6 +74,8 @@ export interface ScreenInfo {
   title: string;
   words: number;
   voice: string;
+  /** Lettering that suits the look, for giving each reel in a batch its own. */
+  fonts: string[];
 }
 export interface Palette {
   id: string;
@@ -69,7 +88,9 @@ export const SCREENS = screenList as ScreenInfo[];
 export const PALETTES = paletteList as Palette[];
 export const BACKDROPS: Backdrop[] = ['plain', 'glow', 'grid', 'dots', 'rays', 'waves', 'stripes', 'confetti'];
 /** Screens that draw their own full-screen app, so the backdrop setting has no effect. */
-export const OWN_BACKDROP: ScreenId[] = ['notes', 'texts', 'marker', 'post', 'terminal', 'flap', 'versus', 'magazine'];
+export const OWN_BACKDROP: ScreenId[] = ['notes', 'texts', 'marker', 'post', 'terminal', 'flap', 'versus', 'magazine', 'diary', 'reviews', 'switches'];
+/** Screens that look like a real app, so their page is only ever a believable light or dark one. */
+export const APP_LOOKS: ScreenId[] = ['notes', 'texts', 'post', 'terminal', 'diary', 'reviews', 'switches'];
 
 /** Fonts offered in the builder: what a deck stores, and the file it is drawn with. */
 export const TEXT_FONTS: Record<string, { id: string; weight: number; caps?: boolean }> = {

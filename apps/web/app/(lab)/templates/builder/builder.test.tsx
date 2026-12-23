@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { forwardRef, useImperativeHandle } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import type { TextDeck } from '@content-lab/reel-templates/text';
+import { STARTERS, type TextDeck } from '@content-lab/reel-templates/text';
+
+import type { CardDeck } from '@/lib/factory';
 
 import { Builder } from './builder';
 import { Start } from './start';
@@ -12,9 +14,16 @@ const push = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 // The real player needs a browser that can play video. This one shows what it was given.
 vi.mock('./reel-view', () => ({
-  ReelView: forwardRef(function ReelView({ deck }: { deck: TextDeck }, ref) {
+  ReelView: forwardRef(function ReelView(
+    { deck, onTap }: { deck: TextDeck; onTap: (scene: number, y: number) => void },
+    ref,
+  ) {
     useImperativeHandle(ref, () => ({ play: vi.fn(), pause: vi.fn(), show: vi.fn() }));
-    return <output data-testid="reel">{JSON.stringify(deck)}</output>;
+    return (
+      <button data-testid="reel" onClick={() => onTap(3, 0.5)}>
+        {JSON.stringify(deck)}
+      </button>
+    );
   }),
   ReelThumb: () => null,
 }));
@@ -27,6 +36,7 @@ afterEach(() => {
 const change = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const starterDeck = (id: string) => STARTERS.find((s) => s.id === id)!.deck as CardDeck;
 const playing = () => JSON.parse(screen.getByTestId('reel').textContent!) as TextDeck;
 
 it('carries manual edits through chat and only queues the last saved version', async () => {
@@ -109,6 +119,20 @@ it('puts the same words in another look and asks for what that look needs', () =
   expect(screen.queryByLabelText('Layout')).toBeNull();
 });
 
+it('lets a message be typed, deleted and typed again', () => {
+  render(<Builder />);
+  click(/Change look/);
+  click(/Text messages/);
+  click('2');
+  click('Sent by me');
+  expect(screen.queryByLabelText(/nearly said/)).toBeNull();
+  change('What happens to it', 'rethink');
+  fireEvent.change(screen.getByLabelText(/nearly said/), { target: { value: 'no chance' } });
+  expect(playing().scenes[1]).toMatchObject({ act: 'rethink', extras: ['no chance'], side: 'me' });
+  click(/Sent by them/);
+  expect(playing().scenes[1]!.extras).toBeUndefined();
+});
+
 it('offers to slow down a scene that is too quick to read', () => {
   render(<Builder />);
   change(/^Example text/, 'one two three four five six seven eight nine ten eleven twelve');
@@ -156,4 +180,16 @@ it('starts from a ready design, or sends a description to the chat once', async 
   await screen.findByText('Here it is.');
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(String(fetch.mock.calls[0]![1].body)).toContain('A quiz about cheese');
+});
+
+it('changes the words from the preview itself', () => {
+  render(<Builder initial={starterDeck('group-chat')} />);
+  fireEvent.click(screen.getByTestId('reel'));
+  const box = screen.getByLabelText('Change these words');
+  fireEvent.change(box, { target: { value: 'i only eat toast' } });
+  expect(playing().scenes[3]!.text).toBe('i only eat toast');
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(screen.queryByLabelText('Change these words')).toBeNull();
+  change(/^Who says it/, 'Dee');
+  expect(playing().scenes[3]!.label).toBe('Dee');
 });

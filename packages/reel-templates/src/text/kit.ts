@@ -213,7 +213,8 @@ export function readingSeconds(scene: TextScene, screen: string | undefined): nu
   let need = 0.5 + count(scene.text) / 4;
   if (screen === 'quiz' && extra) need = (0.8 + (count(scene.text) + extra) / 4) / 0.68;
   else need += extra / 12;
-  if (screen === 'texts') need += 0.35;
+  if (screen === 'texts' && scene.act === 'rethink') need += rethink(scene).send - extra / 12;
+  else if (screen === 'texts') need += 0.35;
   else if (screen === 'notes' || screen === 'terminal' || screen === 'search') need += Math.min(0.5, plain(scene.text).length / 100);
   return Math.min(9, Math.round(need * 10) / 10);
 }
@@ -253,6 +254,8 @@ export function soundsOf(deck: TextDeck): SoundCue[] {
     switch (deck.screen ?? 'paper') {
       case 'notes':
         if (i) add('keyboard-typing-quick-long', at, 0.55, type);
+        if (s.act === 'strike') add('writing-pencil-write', at + markAt(s, i), 0.7, 0.4);
+        if (s.act === 'tick') add('pop-small-in', at + markAt(s, i), 0.6);
         break;
       case 'terminal':
         add(i % 2 ? 'keyboard-typing-steady-medium' : 'keyboard-typing-quick-long', at, 0.6, type);
@@ -264,9 +267,15 @@ export function soundsOf(deck: TextDeck): SoundCue[] {
         break;
       case 'texts':
         if (s.side === 'me') {
-          if (i) add('keyboard-typing-quick-medium', at, 0.4, sendAt(s, i));
+          if (i && s.act === 'rethink' && s.extras?.length) {
+            const r = rethink(s);
+            add('keyboard-typing-quick-medium', at, 0.4, r.typed);
+            add('keyboard-typing-steady-medium', at + r.hold, 0.4, r.gone - r.hold);
+            add('keyboard-typing-quick-medium', at + r.gone + 0.1, 0.4, r.send - r.gone - 0.1);
+          } else if (i) add('keyboard-typing-quick-medium', at, 0.4, sendAt(s, i));
           add('notification-message-out-soft', at + sendAt(s, i), 0.75);
         } else add('notification-message-in-soft', at + sendAt(s, i), 0.75);
+        if (s.act === 'heart' || s.act === 'haha') add('pop-small-in', at + reactAt(s, i), 0.55);
         break;
       case 'lockscreen':
         add('notification-message-in-clear', at, 0.7);
@@ -303,6 +312,18 @@ export function soundsOf(deck: TextDeck): SoundCue[] {
       case 'comment':
         add(i ? 'pop-small-in' : 'pop-medium-bubble', at, 0.6);
         break;
+      case 'diary':
+        if (i) add('pop-small-in', at + (i === 1 ? FIRST_WAIT : 0), 0.55);
+        break;
+      case 'reviews':
+        if (i) {
+          add('swish-soft', at, 0.45);
+          add('pop-small-in', at + 0.3 + (i === 1 ? FIRST_WAIT : 0), 0.45);
+        }
+        break;
+      case 'switches':
+        if (i) add('foley-wood-touch', at + markAt(s, 0), 0.7);
+        break;
       case 'post':
         if (i) add('swish-soft', at, 0.55);
         break;
@@ -321,9 +342,47 @@ export function soundsOf(deck: TextDeck): SoundCue[] {
   return cues;
 }
 
+/** A message someone started, thought better of and wrote again: when each part happens. */
+export function rethink(scene: TextScene): { typed: number; hold: number; gone: number; send: number } {
+  const draft = scene.side === 'me' ? plain(scene.extras?.[0] ?? '') : '';
+  const typed = draft ? 0.15 + draft.length / 24 : 0.7;
+  const hold = typed + (draft ? 0.4 : 0);
+  const gone = hold + (draft ? 0.12 + draft.length / 70 : 0.45);
+  return { typed, hold, gone, send: gone + (draft ? 0.55 : 0.6) };
+}
+
 /** Text messages: seconds into the scene when the bubble lands (after the dots or typing).
  * The very first message is already there, so the reel opens on something to read. */
 export function sendAt(scene: TextScene, index: number): number {
   if (index === 0) return 0;
+  if (scene.act === 'rethink') return rethink(scene).send;
   return scene.side === 'me' ? Math.min(0.9, scene.seconds * 0.35) : Math.min(0.75, scene.seconds * 0.3);
 }
+
+/** The time on a phone's screen. It differs from reel to reel, but not while a line is typed. */
+export function clock(deck: TextDeck, late = false): { hour: number; minute: number } {
+  let h = 11;
+  for (const c of `${deck.accent}${deck.scenes.length}${plain(deck.scenes[0]?.text ?? '').slice(0, 3)}`) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return { hour: late ? [22, 23, 0, 1, 2, 3][h % 6]! : 8 + (h % 14), minute: Math.floor(h / 97) % 55 };
+}
+export const clockText = ({ hour, minute }: { hour: number; minute: number }) => `${hour}:${String(minute).padStart(2, '0')}`;
+
+/** Text messages: who is speaking when the chat has several people, or '' in a chat of two. */
+export function speakers(deck: TextDeck): string[] {
+  const names = deck.scenes.map((s) => (s.side === 'me' ? '' : s.label.trim()));
+  return new Set(names.filter(Boolean)).size > 1 ? names.map((n, i) => n || (deck.scenes[i]!.side === 'me' ? '' : deck.title || 'Mum')) : names.map(() => '');
+}
+
+/** Diary, reviews and settings: seconds the first entry waits while the heading moves up. */
+export const FIRST_WAIT = 0.26;
+/** Reviews: how many stars were given, out of five. */
+export const stars = (scene: TextScene) => Math.max(0, Math.min(5, parseFloat((scene.extras?.[0] ?? '').replace(/[^\d.]/g, '')) || 1));
+/** Settings: whether the switch ends up on. */
+export const switchedOn = (scene: TextScene) => !/^\s*(off|no|false|disabled)\b/i.test(scene.extras?.[0] ?? 'on');
+
+/** When a reaction lands on a message: once it has been read. */
+export const reactAt = (scene: TextScene, index: number) =>
+  Math.min(scene.seconds - 0.45, sendAt(scene, index) + Math.max(0.7, (scene.seconds - sendAt(scene, index)) * 0.6));
+/** When a note line is crossed out or ticked: just after it is typed. */
+export const markAt = (scene: TextScene, index: number) =>
+  Math.min(scene.seconds - 0.4, (index ? typing(scene.text, scene.seconds) : 0) + 0.45);

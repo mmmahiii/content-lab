@@ -24,6 +24,8 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  ACTS,
+  APP_LOOKS,
   BACKDROPS,
   contrast,
   OWN_BACKDROP,
@@ -32,8 +34,9 @@ import {
   screenInfo,
   STARTERS,
   TEXT_FONTS,
-  withPalette,
+  variation,
   withScreen,
+  type Act,
   type Backdrop,
   type Motion,
   type TextDeck,
@@ -104,8 +107,8 @@ function tidy(deck: CardDeck): CardDeck {
     ...deck,
     scenes: deck.scenes.map((s) => {
       const extras = (s.extras ?? []).map((e) => e.trim()).filter(Boolean);
-      const { extras: _drop, ...rest } = s;
-      return extras.length ? { ...rest, extras } : rest;
+      const { extras: _drop, act, ...rest } = s;
+      return { ...rest, ...(act ? { act } : {}), ...(extras.length ? { extras } : {}) };
     }),
   };
 }
@@ -191,6 +194,8 @@ export function Builder({
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
   const [looks, setLooks] = useState(false);
+  /** Editing on the picture itself: the end away from the words, so they stay in view. */
+  const [tap, setTap] = useState<'top' | 'bottom' | null>(null);
   const view = useRef<ReelViewHandle>(null);
   const wordsBox = useRef<HTMLTextAreaElement>(null);
   const [ready, setReady] = useState('');
@@ -345,36 +350,22 @@ export function Builder({
   const shuffle = () => {
     const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)]!;
     const colours = pick(PALETTES.filter((p) => p.paper !== deck.paper));
-    const app = ['notes', 'texts', 'post', 'terminal'].includes(look.id);
+    const app = APP_LOOKS.includes(look.id);
     restyle({
       ...(app
         ? { accent: colours.accent }
         : { paper: colours.paper, ink: colours.ink, accent: colours.accent }),
-      ...(['notes', 'texts', 'post', 'terminal', 'receipt', 'search', 'flap'].includes(look.id)
+      ...(app || ['receipt', 'search', 'flap'].includes(look.id)
         ? {}
         : { font: pick(Object.keys(TEXT_FONTS)) }),
       ...(OWN_BACKDROP.includes(look.id) ? {} : { backdrop: pick(BACKDROPS) }),
     });
   };
+  const drafted = current.act === 'rethink' && current.side === 'me';
   const hardToRead = !pictures && contrast(deck.ink, deck.paper) < 4.5;
   const rushed = deck.scenes.filter((s) => readingSeconds(s, deck.screen) > s.seconds + 0.25);
   const several: TextDeck[] =
-    deck.vary && !pictures
-      ? [
-          deck,
-          ...[4, 9, 14].map((n) => {
-            const p = PALETTES.filter(
-              (c) =>
-                contrast(c.accent, deck.paper) >= 3 ||
-                !['notes', 'texts', 'post', 'terminal'].includes(look.id),
-            );
-            const c = p[n % p.length]!;
-            return ['notes', 'texts', 'post', 'terminal'].includes(look.id)
-              ? { ...deck, accent: c.accent }
-              : withPalette(deck, c);
-          }),
-        ]
-      : [];
+    deck.vary && !pictures ? [deck, ...[1, 2, 3].map((n) => variation<TextDeck>(deck, n))] : [];
   return (
     <>
       <Link href="/templates" className="mb-3 inline-flex items-center gap-1 text-sm text-fg-muted">
@@ -670,7 +661,7 @@ export function Builder({
                       checked={!!deck.vary}
                       onChange={(e) => update({ vary: e.target.checked })}
                     />
-                    Give each reel in a batch its own colours
+                    Give each reel in a batch its own colours and lettering
                   </label>
                 </div>
               </>
@@ -705,6 +696,8 @@ export function Builder({
                   const fresh = {
                     ...current,
                     fixed: false,
+                    act: undefined,
+                    ...(look.id === 'texts' ? { extras: undefined } : {}),
                     ...(look.id === 'texts'
                       ? { side: current.side === 'me' ? ('them' as const) : ('me' as const) }
                       : {}),
@@ -773,14 +766,71 @@ export function Builder({
                     size="sm"
                     aria-pressed={(current.side ?? 'them') === side}
                     variant={(current.side ?? 'them') === side ? 'primary' : 'glass'}
-                    onClick={() => edit({ side })}
+                    onClick={() =>
+                      edit({ side, ...(side === 'them' ? { extras: undefined } : {}) })
+                    }
                   >
-                    {side === 'me' ? 'Sent by me' : `Sent by ${deck.title || 'them'}`}
+                    {side === 'me'
+                      ? 'Sent by me'
+                      : `Sent by ${current.label || deck.title || 'them'}`}
                   </Button>
                 ))}
               </div>
             )}
-            {!pictures && look.extras_max > 0 && (
+            {!pictures && look.id === 'texts' && current.side !== 'me' && (
+              <Field
+                label="Who says it"
+                hint="Use two or more names to make it a group chat. Leave it empty for a chat between two people."
+              >
+                <input
+                  className={inputClass}
+                  maxLength={26}
+                  placeholder={deck.title || 'Mum'}
+                  value={current.label}
+                  onChange={(e) => edit({ label: e.target.value })}
+                />
+              </Field>
+            )}
+            {!pictures && ACTS[look.id] && (
+              <Field label="What happens to it">
+                <select
+                  className={inputClass}
+                  value={current.act ?? ''}
+                  onChange={(e) => {
+                    const act = (e.target.value || undefined) as Act | undefined;
+                    restyle({
+                      scenes: deck.scenes.map((s, i) =>
+                        i === scene
+                          ? {
+                              ...s,
+                              act,
+                              ...(look.id === 'texts'
+                                ? {
+                                    extras:
+                                      act === 'rethink' && s.side === 'me'
+                                        ? s.extras?.length
+                                          ? s.extras
+                                          : ['what i really think']
+                                        : undefined,
+                                  }
+                                : {}),
+                              seconds: Math.max(s.seconds, act === 'rethink' ? 4.5 : 2.4),
+                            }
+                          : s,
+                      ),
+                    });
+                  }}
+                >
+                  <option value="">Nothing</option>
+                  {ACTS[look.id]!.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {!pictures && look.extras_max > 0 && (look.id !== 'texts' || drafted) && (
               <div>
                 <span className="mb-1.5 block text-xs font-semibold text-fg-muted">
                   {look.extras}
@@ -877,12 +927,16 @@ export function Builder({
               <span className="text-signal">Live preview</span>
             </CardTitle>
             <div
-              className="mx-auto aspect-[9/16] w-full max-w-[min(38vh,400px)] cursor-text overflow-hidden rounded-3xl bg-ink shadow-2xl lg:max-w-[min(37vh,400px)]"
-              title="Click to edit these words"
-              onClick={() => {
-                hold();
-                wordsBox.current?.focus({ preventScroll: false });
-              }}
+              className="relative mx-auto aspect-[9/16] w-full max-w-[min(38vh,400px)] cursor-text overflow-hidden rounded-3xl bg-ink shadow-2xl lg:max-w-[min(37vh,400px)]"
+              title="Tap any words to change them"
+              onClick={
+                pictures
+                  ? () => {
+                      hold();
+                      wordsBox.current?.focus({ preventScroll: false });
+                    }
+                  : undefined
+              }
             >
               {pictures ? (
                 <PictureFrame deck={deck} scene={scene} onReady={setReady} />
@@ -893,10 +947,41 @@ export function Builder({
                   muted={muted}
                   onScene={onScene}
                   onPlaying={setPlaying}
+                  onTap={(tapped, y) => {
+                    const at = tapped ?? scene;
+                    if (at !== scene) selectScene(at);
+                    else hold();
+                    setTap(y > 0.62 ? 'top' : 'bottom');
+                  }}
+                />
+              )}
+              {!pictures && tap !== null && (
+                <textarea
+                  key={scene}
+                  autoFocus
+                  aria-label="Change these words"
+                  className={`absolute inset-x-2 ${tap === 'top' ? 'top-2' : 'bottom-2'} z-10 rounded-2xl border-2 border-accent bg-ink p-3 text-base font-semibold text-fg shadow-2xl outline-none`}
+                  rows={3}
+                  maxLength={105}
+                  value={current.text}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => edit({ text: e.target.value })}
+                  onBlur={() => setTap(null)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
+                      e.preventDefault();
+                      setTap(null);
+                    }
+                  }}
                 />
               )}
             </div>
-            <div className="mt-4 flex items-center gap-3">
+            {!pictures && (
+              <p className="mt-2 text-center text-xs text-fg-muted">
+                Tap any words to change them.
+              </p>
+            )}
+            <div className="mt-3 flex items-center gap-3">
               <Button size="sm" aria-label={playing ? 'Pause' : 'Play scenes'} onClick={toggle}>
                 {playing ? <Pause size={14} /> : <Play size={14} />}
               </Button>
@@ -1003,7 +1088,7 @@ export function Builder({
                   ))}
                 </div>
                 <p className="mt-2 text-xs text-fg-muted">
-                  Each reel gets its own words and colours, like these.
+                  Each reel gets its own words and look, like these.
                 </p>
               </div>
             )}

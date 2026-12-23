@@ -110,7 +110,8 @@
      "text": "mum who is in charge of this cat",
      "fixed": false,
      "seconds": 2.9,
-     "side": "me"
+     "side": "me",
+     "act": "haha"
     },
     {
      "layout": "poster",
@@ -127,6 +128,203 @@
    "title": "Mum",
    "motion": "snappy",
    "vary": true
+  }
+ },
+ {
+  "id": "group-chat",
+  "deck": {
+   "name": "The group chat decides",
+   "direction": "A group chat where a simple question goes wrong. Everyone has a different agenda and nobody answers it. The last message shows it was hopeless.",
+   "font": "Inter",
+   "paper": "#ffffff",
+   "ink": "#101114",
+   "accent": "#2f6bff",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "Priya",
+     "text": "where are we eating friday",
+     "fixed": false,
+     "seconds": 2.8
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "Tom",
+     "text": "anywhere but the tapas place",
+     "fixed": false,
+     "seconds": 3.0
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "Priya",
+     "text": "i already booked the tapas place",
+     "fixed": false,
+     "seconds": 3.2,
+     "act": "haha"
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "Marcus",
+     "text": "i can only eat beige food",
+     "fixed": false,
+     "seconds": 3.2
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "so we're all free friday then",
+     "fixed": false,
+     "seconds": 3.2,
+     "side": "me"
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "Priya",
+     "text": "oh i'm away friday",
+     "fixed": false,
+     "seconds": 3.6
+    }
+   ],
+   "screen": "texts",
+   "sounds": true,
+   "title": "Dinner friday??",
+   "motion": "snappy",
+   "vary": true
+  }
+ },
+ {
+  "id": "almost-sent",
+  "deck": {
+   "name": "What I nearly said",
+   "direction": "A tense little chat where the honest reply gets typed, deleted and swapped for something polite. The gap between the two is the joke.",
+   "font": "Inter",
+   "paper": "#0b0b0f",
+   "ink": "#f5f5f7",
+   "accent": "#7a5cff",
+   "screen": "texts",
+   "title": "Priya (landlord)",
+   "sounds": true,
+   "vary": true,
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "hi! how's the new shower",
+     "fixed": false,
+     "seconds": 2.4
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "honestly lovely, thank you",
+     "fixed": false,
+     "seconds": 5.2,
+     "side": "me",
+     "act": "rethink",
+     "extras": [
+      "it's a hose. it's a garden hose"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "so glad!! rent goes up in march",
+     "fixed": false,
+     "seconds": 3.0
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "no problem at all",
+     "fixed": false,
+     "seconds": 4.6,
+     "side": "me",
+     "act": "rethink",
+     "extras": [
+      "i will live in the shower"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "also is that your cat in the window",
+     "fixed": false,
+     "seconds": 4.3,
+     "act": "rethink"
+    }
+   ]
+  }
+ },
+ {
+  "id": "tiny-wins",
+  "deck": {
+   "name": "Today's tiny list",
+   "direction": "A to-do list for one ordinary day. Small things get ticked, the big one gets crossed out, and the last line gives the person away.",
+   "font": "Inter",
+   "paper": "#15161a",
+   "ink": "#f4f2ea",
+   "accent": "#ffc93c",
+   "screen": "notes",
+   "title": "Lists",
+   "sounds": true,
+   "vary": true,
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "today i will *finally*",
+     "fixed": false,
+     "seconds": 2.0
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "drink water before coffee",
+     "fixed": false,
+     "seconds": 2.6,
+     "act": "tick"
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "reply to dave",
+     "fixed": false,
+     "seconds": 2.4,
+     "act": "strike"
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "think about replying to dave",
+     "fixed": false,
+     "seconds": 2.7,
+     "act": "tick"
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "move this list to tomorrow",
+     "fixed": false,
+     "seconds": 3.0,
+     "act": "tick"
+    }
+   ]
   }
  },
  {
@@ -781,7 +979,7 @@
      "layout": "poster",
      "kind": "story",
      "label": "",
-     "text": "and finish it in the pan *with* the sauce",
+     "text": "and finish it in the pan with the *sauce*",
      "fixed": false,
      "seconds": 2.8
     },
@@ -1008,7 +1206,7 @@
      "layout": "spotlight",
      "kind": "quote",
      "label": "",
-     "text": "Good friends *also* want to leave",
+     "text": "Good friends also want to *leave*",
      "fixed": false,
      "seconds": 4.0
     }
@@ -1051,6 +1249,242 @@
    "sounds": true,
    "backdrop": "waves",
    "motion": "calm",
+   "vary": true
+  }
+ },
+ {
+  "id": "diary",
+  "deck": {
+   "name": "My day, honestly",
+   "direction": "A day in the calendar that starts organised and slowly gives up. The last entry undoes the first.",
+   "font": "Inter",
+   "paper": "#ffffff",
+   "ink": "#15161a",
+   "accent": "#5b5bd6",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "the day i get my life together",
+     "fixed": false,
+     "seconds": 2.6
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "wake up early",
+     "fixed": false,
+     "seconds": 1.8,
+     "extras": [
+      "7:00"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "wake up",
+     "fixed": false,
+     "seconds": 1.7,
+     "extras": [
+      "10:40"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "buy vegetables",
+     "fixed": false,
+     "seconds": 1.8,
+     "extras": [
+      "12:00"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "walk past the vegetables",
+     "fixed": false,
+     "seconds": 2.1,
+     "extras": [
+      "12:05"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "lie down to *plan*",
+     "fixed": false,
+     "seconds": 2.1,
+     "extras": [
+      "14:00"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "it's dark?",
+     "fixed": false,
+     "seconds": 2.8,
+     "extras": [
+      "19:30"
+     ]
+    }
+   ],
+   "screen": "diary",
+   "sounds": true,
+   "title": "Sunday",
+   "vary": true
+  }
+ },
+ {
+  "id": "reviews",
+  "deck": {
+   "name": "Reviewed by the household",
+   "direction": "Reviews of one ordinary thing by people and objects who live with it. Each has a different grudge. The last one is the twist.",
+   "font": "Inter",
+   "paper": "#ffffff",
+   "ink": "#15161a",
+   "accent": "#e0653a",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "My alarm clock",
+     "fixed": false,
+     "seconds": 2.2
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Very loud. Does what it says.",
+     "fixed": false,
+     "seconds": 3.0,
+     "extras": [
+      "4",
+      "Dave"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Woke up the wrong person. Every day.",
+     "fixed": false,
+     "seconds": 3.4,
+     "extras": [
+      "1",
+      "Dave's wife"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Nine minutes of peace, then betrayal.",
+     "fixed": false,
+     "seconds": 3.2,
+     "extras": [
+      "2",
+      "The snooze button"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "Five stars. Breakfast is *now*.",
+     "fixed": false,
+     "seconds": 3.4,
+     "extras": [
+      "5",
+      "The cat"
+     ]
+    }
+   ],
+   "screen": "reviews",
+   "sounds": true,
+   "title": "",
+   "vary": true
+  }
+ },
+ {
+  "id": "switches",
+  "deck": {
+   "name": "Settings for a human",
+   "direction": "A settings page for a person. Each switch goes the wrong way. The last one is the reason for all the others.",
+   "font": "Inter",
+   "paper": "#ffffff",
+   "ink": "#15161a",
+   "accent": "#2fb457",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "Before bed",
+     "fixed": false,
+     "seconds": 2.0
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Sleepiness",
+     "fixed": false,
+     "seconds": 2.4,
+     "extras": [
+      "Off",
+      "was on all day"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Every mistake since 2009",
+     "fixed": false,
+     "seconds": 2.8,
+     "extras": [
+      "On",
+      "plays automatically"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Sudden need for toast",
+     "fixed": false,
+     "seconds": 2.5,
+     "extras": [
+      "On"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "Phone down at ten",
+     "fixed": false,
+     "seconds": 3.2,
+     "extras": [
+      "Off",
+      "cannot be changed"
+     ]
+    }
+   ],
+   "screen": "switches",
+   "sounds": true,
+   "title": "Me",
    "vary": true
   }
  }
