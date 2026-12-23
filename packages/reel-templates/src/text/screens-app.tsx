@@ -167,7 +167,7 @@ export const Texts: React.FC<Moment> = ({ deck, scene, index, s, paper, ink, acc
                 <Reaction kind={b.m.act} p={i < index ? 1 : clamp01((s - reactAt(b.m, i)) / 0.3)} mine={b.mine} paper={paper} them={them} accent={accent} soft={soft} />
               ) : null}
               {last && b.mine && since > 0.5 ? (
-                <div style={{ position: 'absolute', right: 12, top: b.h + 8, fontSize: 32, fontWeight: 600, color: soft, opacity: clamp01((since - 0.5) / 0.2) }}>{since > 1.1 ? (group ? 'Seen by everyone' : 'Read') : 'Delivered'}</div>
+                <div style={{ position: 'absolute', right: 12, top: b.h + 8, whiteSpace: 'nowrap', fontSize: 32, fontWeight: 600, color: soft, opacity: clamp01((since - 0.5) / 0.2) }}>{since > 1.1 ? (group ? 'Seen by everyone' : 'Read') : 'Delivered'}</div>
               ) : null}
             </div>
             </React.Fragment>
@@ -287,8 +287,8 @@ export const LockScreen: React.FC<Moment> = ({ deck, index, s, t, paper, ink, ac
             <div style={{ width: 104, height: 104, borderRadius: 28, background: tones[sender.length % tones.length], flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 54, color: readable('#ffffff', tones[sender.length % tones.length]!, 3) }}>{sender.trim()[0]?.toUpperCase()}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 42, marginBottom: 6 }}>
-                <b>{sender}</b>
-                <span style={{ opacity: 0.6, fontSize: 36 }}>{i === index ? 'now' : `${index - i}m ago`}</span>
+                <b style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sender}</b>
+                <span style={{ opacity: 0.6, fontSize: 36, flexShrink: 0, marginLeft: 20 }}>{i === index ? 'now' : `${index - i}m ago`}</span>
               </div>
               {f.lines.map((l, k) => (
                 <div key={k} style={{ fontSize: f.size, lineHeight: 1.2, whiteSpace: 'nowrap', fontWeight: 500 }}>
@@ -315,9 +315,14 @@ export const Search: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink,
   const letters = index ? lettersAt(scene.text, s / type) : lettersAt(scene.text, 0.6 + (0.4 * s) / type);
   const done = letters >= full;
   const after = s - type;
-  const picks = (scene.extras ?? []).filter(Boolean);
   const tap = scene.seconds - 0.55;
   const barH = f.height + 74;
+  // Only as many suggestions as fit above the keyboard.
+  let space = 1470 - 420 - barH - 40;
+  const picks = (scene.extras ?? []).filter(Boolean).filter((line) => {
+    space -= fit(line, ui(500), { w: 760, h: 130, max: 54, min: 36, lead: 1.16 }).height + 40;
+    return space >= 0;
+  });
   return (
     <div style={{ position: 'absolute', inset: 0, fontFamily: ui().family }}>
       <BackdropView kind={deck.backdrop ?? 'plain'} paper={paper} ink={ink} accent={accent} t={t} />
@@ -376,8 +381,8 @@ export const Comment: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink
       <div style={{ position: 'absolute', left: 80, top, width: 920, transform: `scale(${scale * (1 + 0.02 * Math.sin(t * 2) * (1 - shrink))}) rotate(${-2 * (1 - shrink)}deg)`, transformOrigin: 'top left' }}>
         <div style={{ background: card, borderRadius: 56, borderBottomLeftRadius: 10, padding: '38px 44px 44px', display: 'flex', gap: 30, boxShadow: '0 30px 80px rgba(0,0,0,0.25)' }}>
           <Avatar name={who} size={96} color={mix(accent, '#777777', 0.25)} />
-          <div>
-            <div style={{ fontSize: 38, fontWeight: 600, color: '#6b6f76', marginBottom: 6 }}>Reply to {who}&apos;s comment</div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 38, fontWeight: 600, color: '#6b6f76', marginBottom: 6, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Reply to {who}&apos;s comment</div>
             {f.lines.map((l, k) => (
               <div key={k} style={{ fontSize: f.size, lineHeight: 1.22, fontWeight: 650, color: '#111214', whiteSpace: 'nowrap' }}>
                 {l.map((x) => x.text).join(' ')}
@@ -422,7 +427,7 @@ export const Post: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accent }
                 <Avatar name={who} size={big ? 124 : 104} color={accent} />
               </div>
               {i < index ? <div style={{ position: 'absolute', left: big ? 120 : 110, top: big ? 140 : 150, bottom: i ? -28 : big ? undefined : 0, height: big ? 0 : undefined, width: 5, background: mix(paper, ink, 0.18) }} /> : null}
-              <div style={{ position: 'absolute', left: big ? 214 : 196, top: big ? 14 : 28, fontSize: big ? 54 : 48, lineHeight: 1.25 }}>
+              <div style={{ position: 'absolute', left: big ? 214 : 196, right: 50, top: big ? 14 : 28, fontSize: big ? 54 : 48, lineHeight: 1.25, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 <b>{who}</b>
                 <span style={{ color: soft, fontSize: big ? 46 : 42, ...(big ? { display: 'block' } : { marginLeft: 16 }) }}>{handle}</span>
               </div>

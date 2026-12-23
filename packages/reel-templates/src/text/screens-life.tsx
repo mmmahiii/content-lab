@@ -92,7 +92,7 @@ export const Diary: React.FC<Moment> = ({ deck, index, s, paper, ink, accent }) 
       <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 380, background: `linear-gradient(${paper} 90%, transparent)` }} />
       <StatusBar color={ink} time={hour ? hour[0].replace('.', ':') : clockText(clock(deck))} />
       <div style={{ position: 'absolute', left: 75, top: 178, right: 75, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 104, fontWeight: 800, letterSpacing: '-0.03em', color: readable(accent, paper, 3) }}>{day}</span>
+        <span style={{ fontSize: Math.min(104, 78000 / width100(day, ui(800))), whiteSpace: 'nowrap', fontWeight: 800, letterSpacing: '-0.03em', color: readable(accent, paper, 3) }}>{day}</span>
         <span style={{ width: 84, height: 84, borderRadius: 84, background: mix(paper, ink, 0.08), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 66, fontWeight: 400, color: soft }}>+</span>
       </div>
     </div>
@@ -162,8 +162,8 @@ export const Reviews: React.FC<Moment> = ({ deck, index, s, paper, ink, accent }
             <div key={k} data-scene={k + 1} style={{ position: 'absolute', left: 48, width: W - 96, top, height: h, borderRadius: 44, background: card, color: on, boxShadow: `0 12px 40px rgba(0,0,0,${dark ? 0.3 : 0.08})`, padding: '34px 46px', boxSizing: 'border-box', opacity: clamp01(p * 2), transform: `translateY(${(1 - p) * 130}px)` }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 26, height: 100 }}>
                 <Avatar name={who} size={92} color={tones[k % tones.length]!} />
-                <div>
-                  <div style={{ fontSize: 40, fontWeight: 650, color: soft, marginBottom: 8 }}>{who}</div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 40, fontWeight: 650, color: soft, marginBottom: 8, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{who}</div>
                   <Stars value={given[k]!} size={50} color={gold} off={mix(card, on, 0.15)} s={now ? s - wait(index) : 9} />
                 </div>
               </div>

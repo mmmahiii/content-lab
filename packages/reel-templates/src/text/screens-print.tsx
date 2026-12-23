@@ -398,7 +398,7 @@ export const Ranking: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accen
         const fill = winner ? accent : mix(paper, ink, now ? 0.16 : 0.07);
         const on = readable(ink, fill);
         const aside = m.extras?.[0];
-        const f = fit(m.text, ui(800), { w: aside ? 480 : 730, h: h - 34, max: 82, min: 32, lead: 1.08 });
+        const f = fit(m.text, ui(800), { w: aside ? 480 : 730, h: h - 28, max: 82, min: 16, lead: 1.08 });
         const punch = now ? 1 + 0.05 * (1 - easeOut(clamp01(s / 0.4))) : 1;
         return (
           <div key={i} data-scene={mine} style={{ position: 'absolute', left: SAFE.left - 10, top: y, width: INNER + 20, height: h - 18, transform: `scale(${punch})` }}>
@@ -693,21 +693,27 @@ export const Flap: React.FC<Moment> = ({ deck, scene, index, s, t, paper, ink, a
     });
   });
   const longest = Math.max(...list.map((w) => w.text.length), 1);
-  const cols = Math.max(9, Math.min(16, longest));
-  const lines: { text: string; em: boolean }[][] = [];
-  let used = 99;
-  list.forEach((w) => {
-    if (used + 1 + w.text.length > cols) {
-      lines.push([w]);
-      used = w.text.length;
-    } else {
-      lines[lines.length - 1]!.push(w);
-      used += 1 + w.text.length;
-    }
-  });
+  const flow = (width: number) => {
+    const out: { text: string; em: boolean }[][] = [];
+    let used = 99;
+    list.forEach((w) => {
+      if (used + 1 + w.text.length > width) {
+        out.push([w]);
+        used = w.text.length;
+      } else {
+        out[out.length - 1]!.push(w);
+        used += 1 + w.text.length;
+      }
+    });
+    return out;
+  };
+  // Big letters for short lines; a wider board when there is more to say.
+  let cols = Math.max(9, Math.min(16, longest));
+  while (cols < 16 && flow(cols).length > 6) cols += 1;
+  const lines = flow(cols);
   const cw = (W - 100) / cols;
   const ch = Math.min(cw * 1.6, 1240 / Math.max(7, lines.length));
-  const rows = Math.min(9, Math.max(lines.length + 2, Math.floor(1300 / ch)));
+  const rows = Math.max(lines.length, Math.min(9, Math.max(lines.length + 2, Math.floor(1300 / ch))));
   const lead = Math.floor((rows - lines.length) / 2);
   const top = 215 + (1320 - rows * ch) / 2;
   const prior = index ? words(deck.scenes[index - 1]!.text).map((w) => w.text.toUpperCase()).join(' ') : '';
