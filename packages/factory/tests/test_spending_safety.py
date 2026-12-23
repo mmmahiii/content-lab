@@ -304,3 +304,13 @@ def test_failure_before_dispatch_releases_money(guard, tmp_path):
     parse.assert_not_called()
     assert not charges(guard)
     assert guard.reserved_gbp() == 0
+
+
+def test_a_second_copy_starting_mid_call_does_not_count_it_twice(guard):
+    call = {"provider": "fake", "model": "demo", "purpose": "script", "subject": "REEL_1"}
+    token = guard.authorize(**call, estimate_gbp=0.06)
+    assert guard.settle_unfinished() == 1
+    assert guard.spent_on("REEL_1") == pytest.approx(0.06)
+    guard.record(**call, cost_usd=0.04, reservation=token)
+    assert guard.spent_on("REEL_1") == pytest.approx(0.04)
+    assert len(charges(guard)) == 1

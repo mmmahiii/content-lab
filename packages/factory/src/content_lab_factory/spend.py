@@ -177,7 +177,7 @@ class SpendGuard:
                     model=hold["model"],
                     purpose=hold["purpose"],
                     cost_gbp=hold["gbp"],
-                    units={"reason": "the app closed during this call"},
+                    units={"reason": "the app closed during this call", "hold": hold["token"]},
                     subject=hold["subject"],
                     status="failed",
                 )
@@ -401,7 +401,14 @@ class SpendGuard:
     ) -> float:
         cost_gbp = self.to_gbp(cost_usd)
         with self.db.tx() as conn:
-            conn.execute("DELETE FROM spend_holds WHERE token = ?", (reservation or "",))
+            ended = conn.execute("DELETE FROM spend_holds WHERE token = ?", (reservation or "",))
+            if reservation and not ended.rowcount:
+                # Another copy of the app started meanwhile and counted this call at its most.
+                # It was still running: the real cost takes that charge's place.
+                conn.execute(
+                    "DELETE FROM spend WHERE status = 'failed' AND units LIKE ?",
+                    (f'%"hold": "{reservation}"%',),
+                )
             self._insert(
                 provider=provider,
                 model=model,

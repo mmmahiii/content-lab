@@ -233,7 +233,11 @@ def test_restore_through_the_app(factory, monkeypatch):
     factory.db.execute(
         "INSERT INTO spend(at, month, provider, purpose, cost_gbp) VALUES ('t', 'm', 'x', 'y', 5)"
     )
+    call = {"provider": "x", "model": "m", "purpose": "learn", "subject": "FEED_1"}
+    held = factory.spend.authorize(**call, estimate_gbp=0.01)
     assert client.post(url, json={"restore": name}).status_code == 200
+    assert factory.spend.reserved_gbp() == 0.01  # a call running through the restore
+    factory.spend.release(held)
     assert factory.line.get(later) is None
     assert factory.line.get(half_made)["status"] == "failed"
     assert factory.db.scalar("SELECT SUM(cost_gbp) FROM spend") == 5

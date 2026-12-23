@@ -202,17 +202,17 @@ class Backups:
     def _carry_over(live: sqlite3.Connection, staged: Database) -> None:
         """What a restore must not wind back: money really spent, and numbers already used."""
 
-        spend = live.execute("SELECT * FROM spend").fetchall()
         with staged.tx() as conn:
-            conn.execute("DELETE FROM spend")
-            conn.execute("DELETE FROM spend_holds")  # calls from when the backup was taken
-            if spend:
-                columns = spend[0].keys()
-                conn.executemany(
-                    f"INSERT INTO spend({', '.join(columns)})"
-                    f" VALUES ({', '.join('?' * len(columns))})",
-                    [tuple(row) for row in spend],
-                )
+            for table in ("spend", "spend_holds"):  # what was paid, and calls running now
+                rows = live.execute(f"SELECT * FROM {table}").fetchall()
+                conn.execute(f"DELETE FROM {table}")
+                if rows:
+                    columns = rows[0].keys()
+                    conn.executemany(
+                        f"INSERT INTO {table}({', '.join(columns)})"
+                        f" VALUES ({', '.join('?' * len(columns))})",
+                        [tuple(row) for row in rows],
+                    )
             conn.executemany(
                 "INSERT INTO counters(prefix, next) VALUES (?, ?)"
                 " ON CONFLICT(prefix) DO UPDATE SET next = MAX(next, excluded.next)",
