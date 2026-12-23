@@ -9,6 +9,7 @@ import { Card, Notice, PageHeader, Pill, Skeleton } from '@/components/lab/ui';
 import { useFactory, type Template } from '@/lib/factory';
 
 import { BeatBar } from './beat-bar';
+import { ReelThumb } from './builder/reel-view';
 import { sceneLabel } from './scenes';
 
 function scenes(t: Template) {
@@ -23,7 +24,7 @@ export function TemplateList() {
     <>
       <PageHeader
         title="Templates"
-        subtitle="Design a reel once (text cards, or still pictures with a narrator), then reuse it with fresh writing for each topic."
+        subtitle="Design a reel once, then reuse it with fresh writing for each topic."
         actions={
           <Button asChild size="sm" variant="accent">
             <Link href="/templates/builder">
@@ -51,23 +52,30 @@ export function TemplateList() {
       <div className="grid gap-4 md:grid-cols-2">
         {visible?.map((t) => (
           <Link key={t.id} href={`/templates/${t.id}`}>
-            <Card className="h-full transition-colors hover:border-line-strong">
-              <div className="mb-1 flex items-center justify-between gap-2 text-xs text-fg-subtle">
-                <span className="font-mono">
-                  {t.id} · v{t.version}
-                </span>
-                <span className="flex gap-1.5">
-                  {t.status !== 'active' ? <Pill>{t.status}</Pill> : null}
-                  {t.spec.cards?.style === 'pictures' ? <Pill>Still pictures</Pill> : null}
-                  <Pill>{scenes(t)}</Pill>
-                  <Pill>{t.reels ?? 0} reels</Pill>
-                </span>
+            <Card className="flex h-full gap-5 transition-colors hover:border-line-strong">
+              {t.spec.cards && t.spec.cards.style !== 'pictures' ? (
+                <div className="w-28 shrink-0 self-start overflow-hidden rounded-xl">
+                  <ReelThumb deck={t.spec.cards} />
+                </div>
+              ) : null}
+              <div className="min-w-0 flex-1">
+                <div className="mb-1 flex items-center justify-between gap-2 text-xs text-fg-subtle">
+                  <span className="font-mono">
+                    {t.id} · v{t.version}
+                  </span>
+                  <span className="flex gap-1.5">
+                    {t.status !== 'active' ? <Pill>{t.status}</Pill> : null}
+                    {t.spec.cards?.style === 'pictures' ? <Pill>Still pictures</Pill> : null}
+                    <Pill>{scenes(t)}</Pill>
+                    <Pill>{t.reels ?? 0} reels</Pill>
+                  </span>
+                </div>
+                <h2 className="text-lg font-bold">{t.name}</h2>
+                <p className="mb-4 line-clamp-2 text-sm text-fg-muted">
+                  {t.spec.summary || t.spec.reel_type}
+                </p>
+                <BeatBar beats={t.spec.beats} />
               </div>
-              <h2 className="text-lg font-bold">{t.name}</h2>
-              <p className="mb-4 line-clamp-2 text-sm text-fg-muted">
-                {t.spec.summary || t.spec.reel_type}
-              </p>
-              <BeatBar beats={t.spec.beats} />
             </Card>
           </Link>
         ))}

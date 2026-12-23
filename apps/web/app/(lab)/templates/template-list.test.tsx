@@ -23,6 +23,8 @@ vi.mock('@/lib/factory', () => ({
   },
 }));
 
+vi.mock('./builder/reel-view', () => ({ ReelThumb: () => null }));
+
 afterEach(cleanup);
 
 it('offers one builder and filters both saved layouts and older text templates', () => {

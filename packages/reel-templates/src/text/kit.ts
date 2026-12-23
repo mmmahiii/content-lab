@@ -205,6 +205,19 @@ export function typing(text: string, seconds: number): number {
 }
 export const lettersAt = (text: string, p: number) => Math.round(plain(text).length * clamp01(p));
 
+/** Seconds a scene needs to be read once. The factory uses the same sums (reels/looks.py) to
+ * lengthen a scene when a new reel's words need it. */
+export function readingSeconds(scene: TextScene, screen: string | undefined): number {
+  const count = (text: string) => text.split(/\s+/).filter(Boolean).length;
+  const extra = (scene.extras ?? []).reduce((n, e) => n + count(e), 0);
+  let need = 0.5 + count(scene.text) / 4;
+  if (screen === 'quiz' && extra) need = (0.8 + (count(scene.text) + extra) / 4) / 0.68;
+  else need += extra / 12;
+  if (screen === 'texts') need += 0.35;
+  else if (screen === 'notes' || screen === 'terminal' || screen === 'search') need += Math.min(0.5, plain(scene.text).length / 100);
+  return Math.min(9, Math.round(need * 10) / 10);
+}
+
 /** Quiz answers are written right-one-first and shuffled the same way every time. */
 export function shuffled(scene: TextScene): { text: string; right: boolean }[] {
   const list = (scene.extras ?? []).filter(Boolean).map((text, i) => ({ text, right: i === 0 }));

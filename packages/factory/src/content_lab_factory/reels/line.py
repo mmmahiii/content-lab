@@ -705,7 +705,10 @@ class ReelLine:
         if browser:
             try:
                 self._bundle.wait()
-                timer.run("Rendering", render_text_reel, record["drawn"], folder, video)
+                timer.run(
+                    "Rendering", render_text_reel, record["drawn"], folder, video,
+                    ffmpeg=self.config.ffmpeg_bin,
+                )
                 # Late enough in the first scene for everything on it to have arrived.
                 record["rendered"] = first_frame_jpeg(
                     video, cover, ffmpeg=self.config.ffmpeg_bin, at=drawn.scenes[0].seconds * 0.8

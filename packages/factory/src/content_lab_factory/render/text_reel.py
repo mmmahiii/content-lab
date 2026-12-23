@@ -22,7 +22,7 @@ SOUNDS = Path(__file__).resolve().parents[1] / "sounds" / "sfx_kit"
 
 
 def render_text_reel(
-    deck: dict[str, Any], folder: Path, out: Path, *, timeout: int = 900
+    deck: dict[str, Any], folder: Path, out: Path, *, ffmpeg: str = "ffmpeg", timeout: int = 900
 ) -> dict[str, Any]:
     node = node_binary()
     if node is None or not RENDERER.exists():
@@ -70,4 +70,21 @@ def render_text_reel(
         raise DesignedRenderError(
             str(result.get("error") or proc.stderr[-1500:] or "text render failed")[:1500]
         )
+    if deck.get("sounds"):
+        _lift(out, ffmpeg)
     return {"ms": result.get("ms")}
+
+
+def _lift(video: Path, ffmpeg: str) -> None:
+    """The recorded clicks are quiet on their own: bring them up to a phone's level."""
+
+    louder = video.with_name("louder.mp4")
+    done = subprocess.run(
+        [ffmpeg, "-y", "-v", "error", "-i", str(video), "-c:v", "copy", "-af",
+         "volume=13dB,alimiter=limit=0.7:level=false", "-c:a", "aac", "-b:a", "192k",
+         "-movflags", "+faststart", str(louder)],
+        check=False, capture_output=True,
+    )  # fmt: skip
+    if done.returncode == 0:
+        louder.replace(video)
+    louder.unlink(missing_ok=True)

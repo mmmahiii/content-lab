@@ -79,7 +79,7 @@ export const TextReel: React.FC<TextReelProps> = ({ deck, assetBase, fps }) => {
         </>
       ) : null}
       {cues.map((c, i) => (
-        <Sequence key={`${c.id}${i}`} from={Math.round(c.at * fps)} durationInFrames={c.seconds ? Math.max(2, Math.round(c.seconds * fps)) : undefined} layout="none">
+        <Sequence key={`${c.id}${i}`} from={Math.round(c.at * fps)} durationInFrames={Math.max(2, Math.round((c.seconds ?? 1.5) * fps))} layout="none">
           <Audio src={`${assetBase}/sounds/${c.id}.ogg`} volume={c.volume} />
         </Sequence>
       ))}
