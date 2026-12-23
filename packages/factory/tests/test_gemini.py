@@ -110,27 +110,32 @@ def test_a_picture_fits_well_inside_the_reel_limit():
     assert worst < 0.04  # under 4p even with four reference pictures
 
 
-def test_a_stuck_call_gives_up(monkeypatch):
-    import time
+@pytest.fixture()
+def stuck_provider():
+    """Exercise the real timeout, then free the shared worker immediately."""
+    import threading
+
+    release = threading.Event()
 
     class Slow:
         def create(self, **kw):
-            time.sleep(5)
+            release.wait(timeout=5)
 
-    p = _provider(Slow())
+    try:
+        yield _provider(Slow())
+    finally:
+        release.set()
+
+
+def test_a_stuck_call_gives_up(monkeypatch, stuck_provider):
+    p = stuck_provider
     monkeypatch.setattr(p, "DEADLINE_S", 0.2)
     with pytest.raises(ImageProviderError, match="billing"):
         p.generate("x")
 
 
-def test_timed_out_picture_is_still_counted(factory, monkeypatch):
-    import time
-
-    class Slow:
-        def create(self, **kw):
-            time.sleep(3)
-
-    p = _provider(Slow())
+def test_timed_out_picture_is_still_counted(factory, monkeypatch, stuck_provider):
+    p = stuck_provider
     monkeypatch.setattr(p, "DEADLINE_S", 0.2)
     factory.maker.provider = p
     with pytest.raises(ImageProviderError):
