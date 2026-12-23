@@ -45,6 +45,8 @@ def test_earlier_stories_are_listed_as_used_up_not_retold():
     prompt = _open_canvas(page=PAGE, previous=old)
     assert "idea 0" in prompt and "idea 11" in prompt and "idea 12" not in prompt
     assert "sits up late" not in prompt and "Keep recurring themes" not in prompt
+    text = plan_prompt(SOFT_LUXURY_POV, PlanContext(page=PAGE, previous=old))
+    assert "part 11" in text and "part 12" not in text
 
 
 def test_an_open_canvas_gets_the_page_but_no_ready_made_reel():

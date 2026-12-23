@@ -212,7 +212,8 @@ _NOT_FOR_OPEN_CANVAS = frozenset(
 )
 # A place this many of the page's last ten reels share has worn out.
 WORN_OUT = 4
-# Earlier stories an open canvas is told about (the newest, batch included).
+# Earlier reels the writer is told about: the newest, batch included. All forty that are kept
+# would add about 1p to every script.
 ALREADY_TOLD = 12
 
 
@@ -260,7 +261,8 @@ def _already_made(template: TemplateSpec, ctx: PlanContext) -> list[str]:
         return [
             "Earlier batch and page ideas. Keep recurring themes and page identity. "
             "Invent a new angle, form, look, opening moment and running time within the brief. "
-            "Do not just reword. " + dumps([describe(p) for p in ctx.previous.values()])
+            "Do not just reword. "
+            + dumps([describe(p) for p in list(ctx.previous.values())[:ALREADY_TOLD]])
         ]
     told = [idea for p in ctx.previous.values() if (idea := describe(p)["angle"])]
     if not told:
