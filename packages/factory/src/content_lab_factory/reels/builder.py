@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import ClaudeWriter
-from content_lab_factory.reels import looks
+from content_lab_factory.reels import looks, storyline
 from content_lab_factory.reels.planner import PlanContext, PlannedBeat, PlannedShot, ReelPlan
 from content_lab_factory.reels.spec import (
     BeatSpec,
@@ -257,6 +257,7 @@ def compose(
             "avoid_openings": [h[:105] for h in ctx.recent_hooks[:20]],
             "edition": ctx.seed,
             "required_topic": ctx.brief.get("topic") or deck.name,
+            "ongoing_storyline": storyline.lines(ctx.brief),
         },
         ensure_ascii=False,
     )

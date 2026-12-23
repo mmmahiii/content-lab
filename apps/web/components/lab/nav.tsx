@@ -2,6 +2,7 @@
 
 import {
   Boxes,
+  CalendarDays,
   Ear,
   Eye,
   Clapperboard,
@@ -28,6 +29,7 @@ const GROUPS: { title?: string; items: Item[] }[] = [
     items: [
       { href: '/', label: 'NPCs', icon: Users, badge: 'new' },
       { href: '/create', label: 'Create', icon: Wand2, badge: 'new' },
+      { href: '/routine', label: 'Routine', icon: CalendarDays, badge: 'new' },
       { href: '/reels', label: 'Reels', icon: Film },
     ],
   },
