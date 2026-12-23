@@ -521,9 +521,6 @@ function ProposalCard({
             Spread over {p.templates.length} formats: {p.templates.map((t) => t.name).join(', ')}
           </p>
         ) : null}
-        {p.angles.length ? (
-          <p className="text-xs text-fg-subtle">Angles like: {p.angles.slice(0, 3).join(' · ')}…</p>
-        ) : null}
       </div>
       {!made ? (
         <div className="mt-3 flex gap-2">

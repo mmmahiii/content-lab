@@ -391,8 +391,16 @@ export interface ReelReport {
   steps: { name: string; seconds: number | null; cost_gbp: number; interrupted: boolean }[];
 }
 
+/** What really made a reel, from its paid calls and its saved design. */
+export interface MadeWith {
+  /** When the running version of the app was merged; null for reels made before this was kept. */
+  app_updated: string | null;
+  lines: { label: string; value: string }[];
+}
+
 export interface ReelDetail extends ReelSummary {
   report?: ReelReport;
+  made_with?: MadeWith | null;
   template_name: string | null;
   post_url: string | null;
   plan: {
@@ -411,7 +419,7 @@ export interface ReelDetail extends ReelSummary {
   recipe: {
     patterns?: (ScriptPattern & { supplied: boolean; cue: string })[];
     template?: { id: string; name: string; version: number };
-    models?: { writer: string; images: string };
+    design?: { rendered?: boolean };
     beats?: {
       role: string;
       seconds: number;

@@ -1,0 +1,100 @@
+from datetime import datetime, timedelta
+
+from content_lab_factory.db import dumps
+from content_lab_factory.reels import history
+from content_lab_factory.studio.npcs import estimate
+
+
+def _reel(db, reel_id, *, kind="animation", cost=0.05, start=0.0, minutes=10.0, **design):
+    """One finished reel that started ``start`` minutes after midnight."""
+
+    midnight = datetime.fromisoformat("2026-12-22T00:00:00+00:00")
+    begin, end = (midnight + timedelta(minutes=m) for m in (start, start + minutes))
+    recipe = {
+        "plan_source": "brief",
+        "beats": [{"parts": []}, {"parts": []}],
+        "design": {"rendered": True, "designer": "claude", "kind": kind} | design,
+    }
+    db.execute(
+        "INSERT INTO reels(id, status, recipe, cost_gbp, created_at, updated_at) "
+        "VALUES (?, 'ready', ?, ?, ?, ?)",
+        (reel_id, dumps(recipe), cost, begin.isoformat(), end.isoformat()),
+    )
+    for at, event, detail in (
+        (begin + timedelta(seconds=30), "reel_step", {"stage": "Script and review", "seconds": 30}),
+        (end, "made", {"status": "ready"}),
+    ):
+        db.execute(
+            "INSERT INTO events(at, subject, kind, detail) VALUES (?, ?, ?, ?)",
+            (at.isoformat(), reel_id, event, dumps(detail)),
+        )
+    return db.one("SELECT * FROM reels WHERE id = ?", (reel_id,))
+
+
+def _charge(db, reel_id, purpose, model, status="ok"):
+    db.execute(
+        "INSERT INTO spend(at, month, provider, model, purpose, subject, status, cost_gbp) "
+        "VALUES ('a', 'b', 'test', ?, ?, ?, ?, 0.001)",
+        (model, purpose, reel_id, status),
+    )
+
+
+def _lines(db, row):
+    return {line["label"]: line["value"] for line in history.made_with(db, row)["lines"]}
+
+
+def test_estimates_follow_what_recent_reels_really_cost(factory):
+    db = factory.db
+    assert history.typical_cost(db, "animation") == history.START_COST_GBP["animation"]
+    for i, cost in enumerate((0.09, 0.02, 0.03, 0.05, 0.04, 0.06)):
+        _reel(db, f"REEL_000{i}", cost=cost)
+    _reel(db, "REEL_0008", kind="text", cost=0.08)
+    _reel(db, "REEL_0009", cost=0)  # a free stand-in reel says nothing about the price
+    assert history.typical_cost(db, "animation") == 0.04  # the oldest of the six no longer counts
+    assert history.typical_cost(db, "text") == 0.08
+    assert estimate(db, factory.templates, [(None, 10)])["typical_gbp"] == 0.4
+
+
+def test_reels_made_side_by_side_share_their_time(factory):
+    db = factory.db
+    assert history.minutes_each(db) is None
+    _reel(db, "REEL_0001", start=0, minutes=12)
+    _reel(db, "REEL_0002", start=0, minutes=18)
+    assert history.minutes_each(db) == 9
+    # A long gap between two reels is not time spent making them.
+    _reel(db, "REEL_0003", start=600, minutes=24)
+    assert history.minutes_each(db) == 14
+
+
+def test_a_reel_says_what_really_made_it(factory):
+    db = factory.db
+    row = _reel(db, "REEL_0001", still_scenes=[], pictures=[], style={"name": "riso lamplit wall"})
+    _charge(db, "REEL_0001", "plan_reel", "claude-sonnet-5-5")
+    _charge(db, "REEL_0001", "rewrite_script", "claude-haiku-5-5", status="failed")
+    _charge(db, "REEL_0001", "design_reel", "claude-haiku-5-5")
+    row["recipe"]["narration"] = {"on": True, "lines": ["one", "", "two"]}
+    assert _lines(db, row) == {
+        "Script": "Written by Claude Sonnet 5.5",
+        "Look": "Drawn from scratch by Claude Haiku 5.5 in the style “riso lamplit wall”",
+        "Movement": "All 2 scenes have something drawn that moves",
+        "Narrator": "Speaks 2 lines",
+        "Pictures": "None bought",
+    }
+    assert history.made_with(db, row)["app_updated"] is None
+
+
+def test_a_reel_owns_up_to_the_old_look_and_to_unused_pictures(factory):
+    db = factory.db
+    row = _reel(db, "REEL_0001", still_scenes=[1], pictures=[0], weaker="Claude was busy")
+    row["recipe"]["beats"] = [
+        {"parts": [{"asset_id": "A", "decision": "reuse"}]},
+        {"parts": [{"asset_id": "B", "decision": "create"}]},
+    ]
+    lines = _lines(db, row)
+    assert lines["Look"] == "Simpler built-in design, not the art director"
+    assert lines["Movement"] == "1 of 2 scenes have nothing drawn that moves"
+    assert lines["Narrator"] == "Nobody speaks"
+    assert lines["Pictures"] == "1 new, 1 from the asset bank (1 not shown)"
+    row["recipe"]["design"] = {"fallback": True}
+    assert _lines(db, row)["Look"].startswith("Old classic layout")
+    assert history.made_with(db, {"recipe": {"patterns": []}}) is None

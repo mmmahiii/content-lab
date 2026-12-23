@@ -13,8 +13,9 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 
+import { updatedLabel } from '@/components/lab/nav';
 import { ReelPatterns } from '@/components/lab/patterns';
 import { PostedDialog, ResultsDialog } from '@/components/lab/pilot-dialogs';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,7 @@ import {
   formatNumber,
   formatWhen,
   type ActivityEvent,
+  type MadeWith,
   type ReelResult,
   type ReelDetail,
   useFactory,
@@ -142,6 +144,8 @@ export function ReelDetailView({ id }: { id: string }) {
   const plan = data.plan;
   const findings = data.qa?.findings ?? [];
   const hashtags = plan?.hashtags?.join(' ') ?? '';
+  // The art director draws these scenes itself, so the template's picture layout doesn't apply.
+  const drawn = Boolean(data.recipe?.design?.rendered);
 
   return (
     <>
@@ -328,15 +332,8 @@ export function ReelDetailView({ id }: { id: string }) {
 
           {data.recipe?.beats?.length ? (
             <Card>
-              <CardTitle
-                hint={
-                  data.recipe.models
-                    ? `writer: ${data.recipe.models.writer} · images: ${data.recipe.models.images}`
-                    : undefined
-                }
-              >
-                How it was made
-              </CardTitle>
+              <CardTitle>How it was made</CardTitle>
+              {data.made_with ? <MadeWithList made={data.made_with} /> : null}
               {plan?.concept ? <p className="mb-4 text-sm text-fg-muted">{plan.concept}</p> : null}
               <ol className="space-y-3">
                 {data.recipe.beats.map((beat, i) => (
@@ -345,11 +342,20 @@ export function ReelDetailView({ id }: { id: string }) {
                       <span className="font-semibold uppercase tracking-wider text-fg">
                         {beat.role}
                       </span>
-                      <span>{beat.seconds}s</span>·
-                      <span>{ROUTE_LABELS[beat.route] ?? beat.route}</span>·
-                      <span>camera {beat.camera.replaceAll('_', ' ')}</span>
+                      <span>{beat.seconds}s</span>
+                      {drawn ? null : (
+                        <>
+                          ·<span>{ROUTE_LABELS[beat.route] ?? beat.route}</span>·
+                          <span>camera {beat.camera.replaceAll('_', ' ')}</span>
+                        </>
+                      )}
                     </div>
                     {beat.text ? <p className="mb-2 text-sm font-semibold">“{beat.text}”</p> : null}
+                    {drawn && plan?.beats[i]?.shot.action ? (
+                      <p className="mb-2 text-sm text-fg-muted">
+                        Meant to show: {String(plan.beats[i].shot.action)}
+                      </p>
+                    ) : null}
                     <ul className="space-y-1.5">
                       {beat.parts.map((part, j) => {
                         const d = DECISION_LABELS[part.decision] ?? DECISION_LABELS.none;
@@ -417,6 +423,27 @@ export function ReelDetailView({ id }: { id: string }) {
       <PostedDialog reelId={posting} onClose={() => setPosting(null)} onDone={reload} />
       <ResultsDialog reelId={numbers} onClose={() => setNumbers(null)} onDone={reload} />
     </>
+  );
+}
+
+/** The version and the parts that really made this reel. */
+function MadeWithList({ made }: { made: MadeWith }) {
+  const version = updatedLabel(made.app_updated ?? undefined);
+  const newer = version && made.app_updated !== process.env.NEXT_PUBLIC_APP_UPDATED;
+  return (
+    <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+      <dt className="text-fg-subtle">App version</dt>
+      <dd>
+        {version ?? 'Not recorded for this reel'}
+        {version ? (newer ? ' (the app has changed since)' : ' (the one running now)') : ''}
+      </dd>
+      {made.lines.map(({ label, value }) => (
+        <Fragment key={label}>
+          <dt className="text-fg-subtle">{label}</dt>
+          <dd>{value}</dd>
+        </Fragment>
+      ))}
+    </dl>
   );
 }
 

@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from content_lab_factory.db import dumps, now_iso
 from content_lab_factory.studio.hookdrop import HookDrop
-from content_lab_factory.studio.npcs import NpcStore, _merge, _split, split_count, suggest_angles
+from content_lab_factory.studio.npcs import NpcStore, _merge, _split, split_count
 
 CHAT_MODEL = "claude-haiku-5-5"
 
@@ -189,9 +189,6 @@ class NpcBrain:
             "kind": kind,
             "templates": [{"id": t["id"], "name": t["name"], "kind": t["kind"]} for t in templates[:12]],
             "kinds": [kind] if kind else ["text", "animation"],
-            "angles": suggest_angles(
-                p.get("topic") or "", p["count"], self.store.pages.niche_of(page_id) if page_id else None
-            )[:6],
             "status": "proposed",
         }
 

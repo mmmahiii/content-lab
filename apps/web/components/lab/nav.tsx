@@ -63,7 +63,7 @@ const GROUPS: { title?: string; items: Item[] }[] = [
 
 const UPDATED = process.env.NEXT_PUBLIC_APP_UPDATED;
 
-function updatedLabel(iso: string | undefined) {
+export function updatedLabel(iso: string | undefined) {
   const date = iso ? new Date(iso) : null;
   if (!date || Number.isNaN(date.getTime())) return null;
   return `Updated ${date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;

@@ -183,7 +183,7 @@ def test_hook_drop_learns_and_changes_next_videos(client, factory):
         "/studio/angles", json={"topic": "villain origin stories", "count": 10, "page_id": pip["pages"][0]["id"]}
     ).json()
     assert angles["by"] == "learned" and len(angles["angles"]) == 10
-    assert any("hook:" in a for a in angles["angles"])
+    assert sum(shape["count"] for shape in angles["hook_plan"]) == 10
     learning = client.get("/studio/learning").json()
     assert learning["hooks"]["pasted"] == 8
     assert {m["id"] for m in learning["modes"]} >= {"chaos", "mutation", "explore", "exploit"}
@@ -216,7 +216,7 @@ def test_batch_preview_spreads_kinds(client, factory):
     ).json()
     assert out["count"] == 6
     assert {v["kind"] for v in out["videos"]} == {"text", "animation"}
-    assert len({v["angle"] for v in out["videos"]}) == 6
+    assert {v["angle"] for v in out["videos"]} == {""}  # the writer finds its own
     assert not factory.line.queue_calls  # nothing was made
 
 
@@ -229,7 +229,7 @@ def test_reel_brief_and_eyes_lists_screenshots_only(client, factory):
     brief = client.get(f"/studio/reels/{made['reel_ids'][0]}/brief").json()
     assert brief["topic"] == "villain origin stories"
     assert brief["npc"]["name"] == "Pip"
-    assert " hook: " not in brief["angle"]
+    assert brief["angle"] == "" and brief["hook_shape"]
     eyes = client.get("/eyes").json()
     assert eyes["pasted"] == 2
     assert all(s["source"] != "pasted" for s in eyes["sightings"])
