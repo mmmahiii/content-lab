@@ -27,15 +27,22 @@ export const sky = (k: Kit, x: number, y: number, w: number, h: number, time: st
       {time === 'night' ? (
         <>
           {Array.from({ length: 16 }, (_, i) => <circle key={i} cx={x + w * k.r(i + 5)} cy={y + h * 0.75 * k.r(i + 31)} r={1.6 + 2 * k.r(i + 60)} fill="#fff" opacity={0.45 + 0.45 * Math.sin(t * 1.7 + i * 2)} />)}
-          <circle cx={x + w * 0.72} cy={y + h * 0.26} r={Math.min(w, h) * 0.1} fill="#fff4cf" />
-          <circle cx={x + w * 0.72 + Math.min(w, h) * 0.05} cy={y + h * 0.26 - Math.min(w, h) * 0.02} r={Math.min(w, h) * 0.085} fill={top} />
+          <circle cx={x + w * 0.72} cy={y + h * 0.26} r={Math.min(90, Math.min(w, h) * 0.1)} fill="#fff4cf" />
+          <circle cx={x + w * 0.72 + Math.min(45, Math.min(w, h) * 0.05)} cy={y + h * 0.26 - Math.min(18, Math.min(w, h) * 0.02)} r={Math.min(77, Math.min(w, h) * 0.085)} fill={top} />
         </>
       ) : (
         <>
-          {time === 'dusk' || time === 'dawn' ? <circle cx={x + w * 0.66} cy={y + h * 0.68} r={Math.min(w, h) * 0.13} fill="#fff1c9" /> : null}
-          {[0, 1].map((i) => {
-            const cx = x - 80 + ((t * 9 + i * w * 0.6 + w * k.r(i)) % (w + 160));
-            return <g key={i} fill="#fff" opacity={0.85}><ellipse cx={cx} cy={y + h * (0.2 + 0.2 * i)} rx={46} ry={16} /><ellipse cx={cx + 20} cy={y + h * (0.2 + 0.2 * i) - 11} rx={26} ry={16} /></g>;
+          {time === 'dusk' || time === 'dawn' ? <circle cx={x + w * 0.66} cy={y + h * 0.68} r={Math.min(130, Math.min(w, h) * 0.13)} fill="#fff1c9" /> : null}
+          {(w > 900 ? [0, 1, 2, 3, 4] : [0, 1]).map((i) => {
+            const big = w > 900 ? 2.6 + 1.6 * k.r(i + 3) : 1;
+            const span = w + 320 * big;
+            const cx = x - 160 * big + ((t * 9 * (big > 1 ? 1.6 : 1) + (i * span) / (w > 900 ? 5 : 2) + 90 * k.r(i)) % span);
+            const cy = y + h * (w > 900 ? 0.24 + 0.36 * k.r(i + 11) : 0.2 + 0.2 * i);
+            return (
+              <g key={i} fill="#fff" opacity={w > 900 ? 0.55 + 0.35 * k.r(i + 7) : 0.85} transform={`translate(${cx} ${cy}) scale(${big})`}>
+                <path d="M-52 10C-66 10 -66 -10 -48 -10C-46 -30 -18 -34 -8 -20C4 -32 30 -26 30 -10C52 -12 54 10 38 10Z" />
+              </g>
+            );
           })}
         </>
       )}

@@ -5,7 +5,7 @@
  */
 import type { CharacterLayer } from '../schema';
 import { ACTIONS, between, framed, PACE, REST, type Frame } from './poses';
-import { clamp, joint, lerp, settle, smooth, turn, type Pt } from './rig';
+import { angleOf, clamp, joint, lerp, settle, smooth, turn, type Pt } from './rig';
 
 export type Act = NonNullable<CharacterLayer['actions']>[number];
 
@@ -89,9 +89,14 @@ function poseOf(a: Act, feeling: string | undefined, u: number, dur: number, goi
 }
 
 export interface Aim {
-  /** Where the hand has to go, in figure units, and the seconds the reach takes. */
+  /** Where the front hand has to go, in figure units, and how firmly (0..1). */
   to: Pt;
   k: number;
+  /** The other hand, for things that take two. */
+  left?: Pt;
+  /** What the eyes are on, and how firmly. */
+  look?: Pt;
+  lk?: number;
 }
 
 export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: number, index: number, aim?: Aim, holding?: boolean): Frame & { moment: Moment } {
@@ -158,11 +163,20 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
     f.drop += aim.k * clamp((aim.to[1] - 590) * 0.55, 0, 150);
     f.hRx = lerp(f.hRx, aim.to[0], aim.k);
     f.hRy = lerp(f.hRy, aim.to[1], aim.k);
-    f.gx = lerp(f.gx, clamp((aim.to[0] - 20) / 160, -1, 1), aim.k);
-    f.gy = lerp(f.gy, clamp((aim.to[1] - 240) / 220, -1, 1), aim.k);
-    f.pitch = lerp(f.pitch, clamp((aim.to[1] - 300) / 420, -0.8, 0.8), aim.k * 0.8);
+    if (aim.left) {
+      f.hLx = lerp(f.hLx, aim.left[0], aim.k);
+      f.hLy = lerp(f.hLy, aim.left[1], aim.k);
+      f.front = f.front || aim.k > 0.5;
+      if (aim.k > 0.5) f.handL = 'grip';
+    }
+    const look = aim.look ?? aim.to;
+    const lk = aim.lk ?? aim.k;
+    f.gx = lerp(f.gx, clamp((look[0] - 20) / 160, -1, 1), lk);
+    f.gy = lerp(f.gy, clamp((look[1] - 240) / 220, -1, 1), lk);
+    f.yaw = lerp(f.yaw, clamp((look[0] - 10) / 260, -0.9, 0.9), lk * 0.6);
+    f.pitch = lerp(f.pitch, clamp((look[1] - 300) / 420, -0.8, 0.8), lk * 0.8);
   }
-  if (holding && f.handR !== 'thumb') f.handR = 'grip';
+  if (holding) f.handR = 'grip';
   return f;
 }
 
@@ -222,6 +236,15 @@ export function bonesOf(f: Frame, m: Shape): Bones {
     pelvis, chest, sL, sR, eL: l.j, pL: l.end, eR: r.j, pR: r.end, hipL, hipR,
     kL: legL.j, aL: legL.end, kR: legR.j, aR: legR.end, neck, head: up, tilt: f.tilt + f.lean * 0.08, side: t,
   };
+}
+
+/** The front palm: where a held thing sits, and the angle of the hand. */
+export function palmOf(b: Bones, f: Frame): { at: Pt; angle: number } {
+  const dir = angleOf(b.eR, b.pR);
+  const wrist: Pt = [b.pR[0] - Math.cos((dir * Math.PI) / 180) * 21, b.pR[1] - Math.sin((dir * Math.PI) / 180) * 21];
+  const loose = dir - 90 + f.wR;
+  const angle = loose + ((((f.oR - loose) % 360) + 540) % 360 - 180) * f.kR;
+  return { at: turn([wrist[0], wrist[1] + 20], wrist, angle), angle };
 }
 
 /** A point in the figure's own units, in frame px. */

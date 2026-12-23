@@ -4,11 +4,11 @@
  * the hour. The seed moves things about, so two offices are never the same office.
  */
 import React from 'react';
-import { FURNITURE, sky } from './Furniture';
+import { sky } from './Furniture';
 import { blend, down, inkOf, Kit, up, type Ink } from './kit';
 import { thingFor } from './library';
 import { DAYLIGHT, lit, lum, type Light } from './rig';
-import type { VisualStyle } from '../schema';
+import type { Background, VisualStyle } from '../schema';
 
 type N = React.ReactNode;
 export const GROUND = 1440; // where the wall meets the floor; people stand a step in front of it
@@ -37,7 +37,7 @@ interface Put {
 class Set_ {
   readonly k: Kit;
   readonly soft: Ink;
-  constructor(readonly t: number, readonly c: string[], readonly time: string | undefined, readonly light: Light, ink: Ink, readonly keep: number[][] | undefined, readonly seed: number, readonly speed: number) {
+  constructor(readonly t: number, readonly c: string[], readonly time: string | undefined, readonly light: Light, ink: Ink, readonly keep: number[][] | undefined, readonly seed: number, readonly speed: number, readonly lamps = 1, readonly taken: ReadonlySet<string> = new Set(), readonly mine: number[][] = []) {
     this.soft = { ...ink, w: ink.w * 0.72 };
     this.k = new Kit({ t, light, ink: this.soft, seed, id: `pl${seed}` });
   }
@@ -60,10 +60,12 @@ class Set_ {
   }
   put(name: string, x: number, y = GROUND + 26, s = 1, o: Put = {}): N {
     const thing = thingFor(name);
-    if (!thing) return null;
+    if (!thing || this.taken.has(name)) return null;
+    // Small clutter makes way for what the scene puts there.
+    if (this.mine.length && thing.w * s < 380 && thing.h * s < 480 && this.mine.some(([a, b, w, h]) => x + (thing.w * s) / 2 > a! && x - (thing.w * s) / 2 < a! + w! && y > b! && y - thing.h * s < b! + h!)) return null;
     const flip = o.flip ? -1 : 1;
     const light: Light = { ...this.light, from: (this.light.from * flip) as -1 | 1 };
-    const kit = new Kit({ t: this.t, light, ink: { ...this.soft, w: this.soft.w / s }, colors: o.colors, on: o.on ?? 0, says: o.says, seed: (o.seed ?? 0) + this.seed, id: `p${name}${Math.round(x)}${Math.round(y)}` });
+    const kit = new Kit({ t: this.t, light, ink: { ...this.soft, w: this.soft.w / s }, colors: o.colors, on: (o.on ?? 0) * this.lamps, says: o.says, seed: (o.seed ?? 0) + this.seed, id: `p${name}${Math.round(x)}${Math.round(y)}` });
     const ground = (thing.sits ?? 'stand') === 'stand' && o.shadow !== false;
     return (
       <g key={`${name}${x}`} transform={`translate(${x} ${y})`}>
@@ -408,7 +410,7 @@ const PLACES: Record<string, Place> = {
     ], near: [{ depth: 1.12, node: s.put(pick(s, 12, ['car', 'taxi', 'car', 'bus']), go, 1900, 1.02, { on: 1, colors: [s.col(2, '#3f8fe8')] }) }] };
   } },
   alley: { indoor: false, time: 'night', lamp: '#ffd98a', draw: (s) => ({ planes: [
-    plane(0.4, s.openSky('#a9c6e0'), s.skyline(1250, '#4a4f78', 6, 0.8)),
+    plane(0.4, s.openSky('#a9c6e0', 1500), s.skyline(1440, '#4a4f78', 6, 0.9)),
     plane(0.88, s.k.p('M-400 -300H330L250 1440H-400Z', s.col(0, '#8a5a52')), s.k.p('M1480 -300H770L850 1440H1480Z', s.calm(1, '#6b5a78', 0.4)), Array.from({ length: 22 }, (_, i) => <rect key={i} x={i % 2 ? -200 + s.r(i) * 380 : 880 + s.r(i) * 260} y={60 + i * 62} width={110} height={34} rx={4} fill="#fff" opacity={0.06} />), s.hang('window', 90, 820, 0.62, { on: 1 }), s.hang('window', 1000, 700, 0.62, { on: 1, seed: 3 }), s.ground('#5b5f70')),
     plane(0.95, s.put('street-light', 860, undefined, 1.02, { on: 1, flip: true }), s.put('bin', 170, undefined, 1.06), s.put('bin', 300, 1486, 0.95, { colors: ['#5f7f6a'] }), s.put('box', 60, 1500, 0.9)),
   ] }) },
@@ -438,7 +440,7 @@ const PLACES: Record<string, Place> = {
   forest: { indoor: false, draw: (s) => ({ planes: [
     plane(0.25, s.openSky(s.col(0, '#cfe8d8'), 1500)),
     plane(0.45, [0, 1, 2, 3, 4, 5, 6].map((i) => <React.Fragment key={i}>{s.put('pine', -60 + i * 200, 1330, 1 + 0.4 * s.r(i), { shadow: false, colors: [s.time === 'night' ? '#2a4668' : '#8fbfa8', ''] })}</React.Fragment>)),
-    plane(0.68, [0, 1, 2, 3, 4].map((i) => <React.Fragment key={i}>{s.put(i % 2 ? 'pine' : 'tree', 20 + i * 270, 1400, 1.05 + 0.3 * s.r(i + 9), { shadow: false, colors: [s.time === 'night' ? '#1f4a55' : '#5f9f7a', ''] })}</React.Fragment>)),
+    plane(0.68, <rect key="under" x={-400} y={1290} width={1880} height={400} fill={s.k.lit(s.time === 'night' ? '#1b3a4a' : '#7fb08f')} />, [0, 1, 2, 3, 4].map((i) => <React.Fragment key={i}>{s.put(i % 2 ? 'pine' : 'tree', 20 + i * 270, 1400, 1.05 + 0.3 * s.r(i + 9), { shadow: false, colors: [s.time === 'night' ? '#1f4a55' : '#5f9f7a', ''] })}</React.Fragment>)),
     plane(0.93, s.ground(s.calm(1, '#6b8f55', 0.6), 1420), s.put('pine', 40, 1500, 1.5, { colors: ['#2f7a52', ''] }), s.put('pine', 1050, 1490, 1.6, { colors: ['#2a6f4a', ''] }), s.put('rocks', 850, 1510, 0.8), s.put('bush', 230, 1490, 0.7)),
   ], near: [near(s, 'bush', 60, 2010, 1.7, { colors: ['#23503a', ''] }), near(s, 'grass', 990, 1970, 2.4, { colors: ['#2f6b45'] })] }) },
   camp: { indoor: false, time: 'night', lamp: '#ffb066', draw: (s) => ({ planes: [
@@ -529,12 +531,16 @@ const hash = (s: string) => {
   return h % 9973;
 };
 
-export function drawPlace(name: string, o: { t: number; colors: string[]; time?: string; style: VisualStyle; keep?: number[][]; seed: string; speed?: number }): DrawnPlace {
+export function drawPlace(name: string, o: { t: number; colors: string[]; time?: string; style: VisualStyle; keep?: number[][]; seed: string; speed?: number; lamps?: number; decor?: Background['decor']; taken?: ReadonlySet<string>; mine?: number[][] }): DrawnPlace {
   const p = PLACES[name] ?? PLACES.room!;
   const time = o.time && o.time !== 'day' ? o.time : o.time === 'day' ? undefined : p.time;
   const light = lightIn(name, o.time ?? p.time);
-  const set = new Set_(o.t, o.colors, time, light, inkOf(o.style), o.keep, hash(o.seed + name), o.speed ?? 1);
+  const set = new Set_(o.t, o.colors, time, light, inkOf(o.style), o.keep, hash(o.seed + name), o.speed ?? 1, o.lamps ?? 1, o.taken, o.mine);
   const out = p.draw(set);
-  return { planes: out.planes, near: out.near ?? [], light };
+  const own = (o.decor ?? []).map((d, i): Plane => ({
+    depth: d.depth ?? 0.96,
+    node: <React.Fragment key={i}>{set.put(d.thing, d.x, d.y ?? GROUND + 30, d.size ?? 1, { colors: d.colors, says: d.says, on: d.on === false ? 0 : d.on ? 1 : thingFor(d.thing)?.lit ? 1 : 0, flip: d.flip, seed: i })}</React.Fragment>,
+  }));
+  const back = own.filter((d) => d.depth <= 1).sort((a, b) => a.depth - b.depth);
+  return { planes: [...out.planes, ...back], near: [...own.filter((d) => d.depth > 1), ...(out.near ?? [])], light };
 }
-void FURNITURE;

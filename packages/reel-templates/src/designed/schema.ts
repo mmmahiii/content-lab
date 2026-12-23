@@ -257,6 +257,8 @@ export interface MediaLayer extends Motion {
 
 export interface CharacterLayer extends Motion {
   kind: 'character';
+  /** How actions and the camera refer to them. */
+  id?: string;
   /** Set by code, not the designer: mouth openness per frame (0..1) from the narration. */
   voice?: number[];
   x: number;
@@ -393,6 +395,7 @@ export interface StickerLayer extends Motion {
 
 export interface AnimalLayer extends Motion {
   kind: 'animal';
+  id?: string;
   /** cat | dog | bird */
   species?: string;
   x: number;
@@ -405,7 +408,49 @@ export interface AnimalLayer extends Motion {
   actions?: Array<{ at: number; action: string }>;
 }
 
-export type Layer = CaptionsLayer | WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
+/** A drawn thing that lives in the scene: people can pick it up, press it, read it, throw it. */
+export interface ObjectLayer extends Motion {
+  kind: 'object';
+  /** How actions and the camera refer to it. */
+  id?: string;
+  /** Any name from toon/library.ts. */
+  thing: string;
+  /** Its base middle, in frame px. */
+  x: number;
+  y: number;
+  /** Where it is, in words: floor | wall | air | front (the desk in front) | hand | hand of <id> | the id of the thing it stands on. */
+  place?: string;
+  /** Its own drawing (SVG inside a w x h box) for a thing the library has not got. */
+  markup?: string;
+  w?: number;
+  h?: number;
+  /** 1 = its natural size next to the people in the scene. */
+  size?: number;
+  colors?: string[];
+  /** What is written on it. */
+  says?: string;
+  /** Lit, open or switched on from the start. */
+  on?: boolean;
+  flip?: boolean;
+  rotate?: number;
+  /** Things it does by itself: on | off | open | close | slide | fly | fall | shake | bounce | spin | grow | shrink | vanish | appear | drive */
+  moves?: Array<{ at: number; do: string; x?: number; y?: number; seconds?: number }>;
+}
+
+/** One camera set-up inside a scene. */
+export interface Shot {
+  at: number;
+  /** wide | full | medium | close | extreme */
+  size?: string;
+  /** lead | other | both | the id of a character or object */
+  on?: string;
+  /** still | drift | push | pull | follow | handheld | shake | rise | sink | tilt | pan */
+  move?: string;
+  /** cut | glide | snap | whip: how the camera gets here from the shot before. */
+  enter?: string;
+}
+
+export type Layer = ObjectLayer | CaptionsLayer | WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
 
 export interface Background {
   /** media | gradient | solid | pattern | world | split | grid */
@@ -425,6 +470,8 @@ export interface Background {
   time?: string;
   /** Drawn places: which part the shot shows: wide | left | right | close | mirrored. */
   view?: string;
+  /** More drawn things that belong to the place: [name, x, base y, size]. */
+  decor?: Array<{ thing: string; x: number; y?: number; size?: number; colors?: string[]; says?: string; on?: boolean; flip?: boolean; depth?: number }>;
   /** Furniture in front of the characters: desk | table | counter, its top edge at front_y. */
   front?: string;
   front_y?: number;
@@ -465,6 +512,8 @@ export interface Scene {
   transition?: Transition;
   /** Whole-scene move: none | push | pull | drift | shake | tilt | spin-slow | bounce-beat */
   camera?: string;
+  /** Camera set-ups for a drawn scene, in order. Words stay on the glass, outside them. */
+  shots?: Shot[];
   /** Edit points (seconds into the scene): the frame punches in, then back out, like a jump cut. */
   cuts?: number[];
   /** Optional overlay tint over everything in this scene. */

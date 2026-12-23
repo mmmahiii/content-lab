@@ -4,6 +4,7 @@ import { AnimalView } from './Animals';
 import { WordWallView } from './WordWall';
 import { CharacterView } from './Character';
 import { CaptionsView } from './Captions';
+import { inPlace, isStaged, StageView } from './toon/Stage';
 /** The designed reel composition: renders an art director's scene document frame by frame. */
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, Sequence, useCurrentFrame, type CalculateMetadataFunction } from 'remotion';
@@ -319,7 +320,47 @@ const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: num
   }
 };
 
-const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProps }> = ({ scene, index, props }) => {
+/** A scene that happens somewhere: the place, people and things go through the stage and its
+ * camera, and everything written stays on the glass in front, so no zoom can cut a word off. */
+const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProps }> = ({ scene, index, props }) => {
+  const frame = useCurrentFrame();
+  const t = frame / props.fps;
+  const seconds = scene.seconds;
+  const style = props.direction.style ?? {};
+  const styleId = `art${index}`;
+  const drawnAt = artTime(t, style);
+  const trans = index > 0 ? transitionStyle(scene.transition, t / TRANSITION_S, index) : null;
+  const seed = `s${index}`;
+  const glass = scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !inPlace(l));
+  return (
+    <StyleContext.Provider value={style}>
+      <AbsoluteFill style={{ overflow: 'hidden', ...trans }}>
+        <StyleDefs id={styleId} style={style} t={t} />
+        <StageView
+          scene={scene}
+          index={index}
+          t={drawnAt}
+          palette={props.direction.palette}
+          styleId={styleId}
+          backdrop={<BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={drawnAt} seconds={seconds} seed={seed} palette={props.direction.palette} />}
+          weather={(scene.atmosphere ?? []).map((a, i) => (
+            <AtmosphereView key={`a${i}`} kind={a.kind} t={t} seed={`${seed}${i}`} intensity={a.intensity ?? 0.6} color={a.color} sceneSeconds={seconds} />
+          ))}
+          other={(layer, i) => <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />}
+        />
+        {glass.map(([layer, i]) => (
+          <LayerView key={`g${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+        ))}
+        {scene.transition === 'flash' && index > 0 && t < 0.2 ? <AbsoluteFill style={{ background: '#fff', opacity: 1 - t / 0.2 }} /> : null}
+        {scene.transition === 'dip-black' && index > 0 && t < TRANSITION_S ? <AbsoluteFill style={{ background: '#000', opacity: 1 - clamp01(t / TRANSITION_S) }} /> : null}
+      </AbsoluteFill>
+    </StyleContext.Provider>
+  );
+};
+
+const SceneView: React.FC<{ scene: Scene; index: number; props: DesignedReelProps }> = (all) => (isStaged(all.scene) ? <StagedScene {...all} /> : <FlatScene {...all} />);
+
+const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProps }> = ({ scene, index, props }) => {
   const frame = useCurrentFrame();
   const t = frame / props.fps;
   const seconds = scene.seconds;
