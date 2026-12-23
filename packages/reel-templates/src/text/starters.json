@@ -1,0 +1,1057 @@
+[
+ {
+  "id": "notes",
+  "deck": {
+   "name": "Notes I never sent",
+   "direction": "A private phone note about one ordinary situation. The title says what the list is, then each entry is more honest than the last. End on the entry that gives the writer away.",
+   "font": "Inter",
+   "paper": "#fffdf6",
+   "ink": "#1b1a17",
+   "accent": "#f0a400",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "things my flatmate thinks i haven't noticed",
+     "fixed": false,
+     "seconds": 2.7
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "the oat milk is *half water*",
+     "fixed": false,
+     "seconds": 2.3
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "he \"worked from home\" in my hoodie",
+     "fixed": false,
+     "seconds": 2.6
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "he named the mouse. so we're keeping the mouse",
+     "fixed": false,
+     "seconds": 3.2
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "he waters my plants when i'm sad",
+     "fixed": false,
+     "seconds": 2.6
+    }
+   ],
+   "screen": "notes",
+   "sounds": true,
+   "title": "Notes",
+   "motion": "snappy",
+   "vary": true
+  }
+ },
+ {
+  "id": "texts",
+  "deck": {
+   "name": "Family group energy",
+   "direction": "A text chat between two people who know each other too well. Something small goes wrong and the replies make it funnier. The last message changes how you read the whole chat.",
+   "font": "Inter",
+   "paper": "#ffffff",
+   "ink": "#101114",
+   "accent": "#2f7bff",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "did you feed the cat",
+     "fixed": false,
+     "seconds": 2.1,
+     "side": "them"
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "yes at 6",
+     "fixed": false,
+     "seconds": 1.6,
+     "side": "me"
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "so did i",
+     "fixed": false,
+     "seconds": 1.7,
+     "side": "them"
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "dad just texted me \"cat fed\"",
+     "fixed": false,
+     "seconds": 2.4,
+     "side": "them"
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "mum who is in charge of this cat",
+     "fixed": false,
+     "seconds": 2.9,
+     "side": "me"
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "the cat",
+     "fixed": false,
+     "seconds": 2.0,
+     "side": "them"
+    }
+   ],
+   "screen": "texts",
+   "sounds": true,
+   "title": "Mum",
+   "motion": "snappy",
+   "vary": true
+  }
+ },
+ {
+  "id": "lockscreen",
+  "deck": {
+   "name": "Notifications tell the story",
+   "direction": "Alerts arrive one by one and tell a small disaster in order, without anyone explaining it. Every alert must sound like the thing that sent it.",
+   "font": "Inter",
+   "paper": "#06343f",
+   "ink": "#e9fbf7",
+   "accent": "#ff7f6b",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "Movement detected in the kitchen",
+     "fixed": false,
+     "seconds": 2.2,
+     "extras": [
+      "Doorbell cam"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "did you leave the oven on",
+     "fixed": false,
+     "seconds": 2.2,
+     "extras": [
+      "Neighbour Pat"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Oven has been on for 3 hours",
+     "fixed": false,
+     "seconds": 2.3,
+     "extras": [
+      "Oven"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "i've made a lasagne. your spare key works",
+     "fixed": false,
+     "seconds": 2.8,
+     "extras": [
+      "Neighbour Pat"
+     ]
+    }
+   ],
+   "screen": "lockscreen",
+   "sounds": true,
+   "title": "Saturday 14 June",
+   "backdrop": "glow",
+   "vary": true
+  }
+ },
+ {
+  "id": "search",
+  "deck": {
+   "name": "2am searches",
+   "direction": "A string of late night searches that show what is happening to the person typing, without saying it. Each search follows from the one before.",
+   "font": "Inter",
+   "paper": "#0c0c0e",
+   "ink": "#f7f7f5",
+   "accent": "#e8ff52",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "is it normal for a sourdough starter to",
+     "fixed": false,
+     "seconds": 3.8,
+     "extras": [
+      "smell like nail polish",
+      "double in an hour",
+      "make a noise"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "how to calm down a sourdough starter",
+     "fixed": false,
+     "seconds": 3.5,
+     "extras": [
+      "put it in the fridge",
+      "without hurting it",
+      "when it knows"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "do sourdough starters remember",
+     "fixed": false,
+     "seconds": 2.8,
+     "extras": [
+      "who fed them",
+      "who didn't"
+     ]
+    }
+   ],
+   "screen": "search",
+   "sounds": true,
+   "backdrop": "glow",
+   "vary": true
+  }
+ },
+ {
+  "id": "slam",
+  "deck": {
+   "name": "Say it with your chest",
+   "direction": "One strong opinion, a few words at a time, building to the line people will repeat.",
+   "font": "Anton",
+   "paper": "#c8102e",
+   "ink": "#fff4e6",
+   "accent": "#ffc2cf",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "Nobody *needs* a meeting",
+     "fixed": false,
+     "seconds": 1.8
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "to plan a meeting",
+     "fixed": false,
+     "seconds": 1.5
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "about the *last* meeting",
+     "fixed": false,
+     "seconds": 1.7
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "Send the email. *Go home.*",
+     "fixed": false,
+     "seconds": 2.2
+    }
+   ],
+   "screen": "slam",
+   "sounds": true,
+   "motion": "loud",
+   "vary": true
+  }
+ },
+ {
+  "id": "lyrics",
+  "deck": {
+   "name": "Sing it like you mean it",
+   "direction": "One honest thought split into short spoken lines with a beat to them. Never real lyrics.",
+   "font": "Poppins Black",
+   "paper": "#3a0f3d",
+   "ink": "#ffe9f1",
+   "accent": "#ffb000",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "i said i'd be there at eight",
+     "fixed": false,
+     "seconds": 2.2
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "it is now ten past nine",
+     "fixed": false,
+     "seconds": 2.0
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "i am not in the car",
+     "fixed": false,
+     "seconds": 2.0
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "i am not even *dressed*",
+     "fixed": false,
+     "seconds": 2.0
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "but i did find a really good hat",
+     "fixed": false,
+     "seconds": 2.5
+    }
+   ],
+   "screen": "lyrics",
+   "sounds": true,
+   "backdrop": "glow",
+   "motion": "calm",
+   "vary": true
+  }
+ },
+ {
+  "id": "magazine",
+  "deck": {
+   "name": "The weekly column",
+   "direction": "One observation about everyday life, written like a magazine pull quote. Specific and dry, never grand.",
+   "font": "DM Serif",
+   "paper": "#f4f1ea",
+   "ink": "#141414",
+   "accent": "#0f7b5f",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "Every kitchen has *one good knife* and a drawer of regret",
+     "fixed": false,
+     "seconds": 3.2
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Everyone in the house knows which one it is",
+     "fixed": false,
+     "seconds": 2.8
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "Nobody will say who put it in the dishwasher",
+     "fixed": false,
+     "seconds": 3.0
+    }
+   ],
+   "screen": "magazine",
+   "sounds": true,
+   "title": "Homebody",
+   "motion": "calm",
+   "vary": true
+  }
+ },
+ {
+  "id": "marker",
+  "deck": {
+   "name": "Worked it out on paper",
+   "direction": "A useful idea, explained by hand one line at a time, starting from the bit people get wrong.",
+   "font": "Caveat",
+   "paper": "#ffdf6b",
+   "ink": "#2a1a10",
+   "accent": "#d8342b",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "you don't hate mornings",
+     "fixed": false,
+     "seconds": 2.2
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "you hate *deciding* things in the morning",
+     "fixed": false,
+     "seconds": 2.8
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "clothes, breakfast, bag. the *night before*",
+     "fixed": false,
+     "seconds": 3.0
+    }
+   ],
+   "screen": "marker",
+   "sounds": true,
+   "motion": "calm",
+   "vary": true
+  }
+ },
+ {
+  "id": "sticky",
+  "deck": {
+   "name": "Notes on the fridge",
+   "direction": "A war fought in sticky notes. Each note answers the one underneath it and the last one wins.",
+   "font": "Permanent Marker",
+   "paper": "#a9d8ff",
+   "ink": "#0b1f4b",
+   "accent": "#ff4b3e",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "who ate my yoghurt",
+     "fixed": false,
+     "seconds": 1.9
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "it said DAVE on it",
+     "fixed": false,
+     "seconds": 1.8
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "there is no Dave here",
+     "fixed": false,
+     "seconds": 1.9
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "then who has been paying *rent*",
+     "fixed": false,
+     "seconds": 2.4
+    }
+   ],
+   "screen": "sticky",
+   "sounds": true,
+   "backdrop": "dots",
+   "vary": true
+  }
+ },
+ {
+  "id": "ranking",
+  "deck": {
+   "name": "Ranked, fight me",
+   "direction": "Rank everyday things from worst to best. Strong opinions, short names, a winner people will argue about.",
+   "font": "Archivo Black",
+   "paper": "#10162f",
+   "ink": "#f6efdd",
+   "accent": "#ff8a3d",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "Ways to eat a potato, *ranked*",
+     "fixed": false,
+     "seconds": 2.4
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Boiled",
+     "fixed": false,
+     "seconds": 1.6,
+     "extras": [
+      "why"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Wedges",
+     "fixed": false,
+     "seconds": 1.6,
+     "extras": [
+      "trying hard"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Mash",
+     "fixed": false,
+     "seconds": 1.6,
+     "extras": [
+      "a hug"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Chips",
+     "fixed": false,
+     "seconds": 1.8,
+     "extras": [
+      "obviously"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "Roast",
+     "fixed": false,
+     "seconds": 2.6,
+     "extras": [
+      "no contest"
+     ]
+    }
+   ],
+   "screen": "ranking",
+   "sounds": true,
+   "motion": "snappy",
+   "vary": true
+  }
+ },
+ {
+  "id": "receipt",
+  "deck": {
+   "name": "The real receipt",
+   "direction": "A receipt for something you can't buy, itemised honestly. The total is the joke or the point.",
+   "font": "Inter",
+   "paper": "#ffb38a",
+   "ink": "#2b1420",
+   "accent": "#7a1fa2",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "one \"quick\" trip to the shop for milk",
+     "fixed": false,
+     "seconds": 2.6
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "candle",
+     "fixed": false,
+     "seconds": 1.6,
+     "extras": [
+      "£14.00"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "plant (doomed)",
+     "fixed": false,
+     "seconds": 1.7,
+     "extras": [
+      "£9.00"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "a second candle",
+     "fixed": false,
+     "seconds": 1.7,
+     "extras": [
+      "£14.00"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "milk",
+     "fixed": false,
+     "seconds": 1.7,
+     "extras": [
+      "forgot"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "TOTAL",
+     "fixed": false,
+     "seconds": 2.8,
+     "extras": [
+      "£37.00"
+     ]
+    }
+   ],
+   "screen": "receipt",
+   "sounds": true,
+   "title": "THE BIG SHOP",
+   "vary": true
+  }
+ },
+ {
+  "id": "quiz",
+  "deck": {
+   "name": "Bet you get one wrong",
+   "direction": "Quick general knowledge people feel sure about. Clear questions, believable wrong answers, facts that are easy to check.",
+   "font": "Bricolage",
+   "paper": "#1f3cff",
+   "ink": "#ffffff",
+   "accent": "#ffe14d",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "question",
+     "label": "",
+     "text": "Which planet spins *on its side*?",
+     "fixed": false,
+     "seconds": 5.0,
+     "extras": [
+      "Uranus",
+      "Saturn",
+      "Neptune"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "question",
+     "label": "",
+     "text": "How many hearts does an octopus have?",
+     "fixed": false,
+     "seconds": 5.0,
+     "extras": [
+      "Three",
+      "One",
+      "Eight"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "cta",
+     "label": "",
+     "text": "How many did you get? *Be honest*",
+     "fixed": false,
+     "seconds": 2.4
+    }
+   ],
+   "screen": "quiz",
+   "sounds": true,
+   "backdrop": "grid",
+   "vary": true
+  }
+ },
+ {
+  "id": "versus",
+  "deck": {
+   "name": "Pick a side",
+   "direction": "Two things people love, one has to go. Each round is harder than the last.",
+   "font": "Poppins Black",
+   "paper": "#f8eed8",
+   "ink": "#20283b",
+   "accent": "#e95b35",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "You can only keep one",
+     "fixed": false,
+     "seconds": 2.8,
+     "extras": [
+      "Toast",
+      "Cereal"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Forever. No swapping",
+     "fixed": false,
+     "seconds": 2.8,
+     "extras": [
+      "Butter",
+      "Cheese"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "Choose carefully",
+     "fixed": false,
+     "seconds": 3.0,
+     "extras": [
+      "Tea",
+      "Weekends"
+     ]
+    }
+   ],
+   "screen": "versus",
+   "sounds": true,
+   "vary": true
+  }
+ },
+ {
+  "id": "comment",
+  "deck": {
+   "name": "Answering your comments",
+   "direction": "Open with a cheeky comment, then answer it straight, in a few short lines that get more useful or funnier.",
+   "font": "Bricolage",
+   "paper": "#123524",
+   "ink": "#f3ead2",
+   "accent": "#f2a65a",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "why does your pasta never taste like the restaurant",
+     "fixed": false,
+     "seconds": 2.8,
+     "extras": [
+      "hungry_hana"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "because they salt the water like they're *angry*",
+     "fixed": false,
+     "seconds": 2.6
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "and finish it in the pan *with* the sauce",
+     "fixed": false,
+     "seconds": 2.8
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "also: more butter than you want to know about",
+     "fixed": false,
+     "seconds": 2.8
+    }
+   ],
+   "screen": "comment",
+   "sounds": true,
+   "backdrop": "glow",
+   "vary": true
+  }
+ },
+ {
+  "id": "post",
+  "deck": {
+   "name": "A thread nobody asked for",
+   "direction": "One person posts an everyday theory, then keeps adding to it until it becomes completely convincing.",
+   "font": "Inter",
+   "paper": "#ffffff",
+   "ink": "#0f1115",
+   "accent": "#7a3cff",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "there are two types of people and it's about how they load a dishwasher",
+     "fixed": false,
+     "seconds": 4.0
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "type one is an architect. everything has a place",
+     "fixed": false,
+     "seconds": 2.8
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "type two throws it in like a raccoon with a deadline",
+     "fixed": false,
+     "seconds": 3.2
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "they always marry each other",
+     "fixed": false,
+     "seconds": 2.6
+    }
+   ],
+   "screen": "post",
+   "sounds": true,
+   "title": "Jo from upstairs",
+   "vary": true
+  }
+ },
+ {
+  "id": "terminal",
+  "deck": {
+   "name": "System report",
+   "direction": "A deadpan computer runs a check on a human and reports exactly what it finds.",
+   "font": "VT323",
+   "paper": "#07130d",
+   "ink": "#d8ffe6",
+   "accent": "#4dff9a",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "starting human.exe",
+     "fixed": false,
+     "seconds": 1.8
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "coffee level: low",
+     "fixed": false,
+     "seconds": 1.8
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "opening 14 tabs for no reason",
+     "fixed": false,
+     "seconds": 2.3
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "warning: nap detected at 14:00",
+     "fixed": false,
+     "seconds": 2.4
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "human is now *a blanket*",
+     "fixed": false,
+     "seconds": 2.6
+    }
+   ],
+   "screen": "terminal",
+   "sounds": true,
+   "vary": true
+  }
+ },
+ {
+  "id": "flap",
+  "deck": {
+   "name": "Now departing",
+   "direction": "Station announcements about everyday life. Short, official and slightly too honest.",
+   "font": "Bebas",
+   "paper": "#141518",
+   "ink": "#fff4d6",
+   "accent": "#ffc02e",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "Now boarding: *Monday*",
+     "fixed": false,
+     "seconds": 2.4
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Motivation delayed",
+     "fixed": false,
+     "seconds": 2.2
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "Last call for *lunch*",
+     "fixed": false,
+     "seconds": 2.2
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "Friday on time",
+     "fixed": false,
+     "seconds": 2.6
+    }
+   ],
+   "screen": "flap",
+   "sounds": true,
+   "vary": true
+  }
+ },
+ {
+  "id": "small-mysteries",
+  "deck": {
+   "name": "Small mysteries",
+   "direction": "Open with an everyday mystery. Give a clue, then reveal the unexpected explanation.",
+   "font": "Playfair",
+   "paper": "#f8eed8",
+   "ink": "#20283b",
+   "accent": "#e95b35",
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "question",
+     "label": "Small mysteries",
+     "text": "Why do we knock on watermelons?",
+     "fixed": false,
+     "seconds": 2.8
+    },
+    {
+     "layout": "split",
+     "kind": "fact",
+     "label": "The clue",
+     "text": "Listen for a *deep, hollow* sound",
+     "fixed": false,
+     "seconds": 2.6
+    },
+    {
+     "layout": "ticket",
+     "kind": "reveal",
+     "label": "The reveal",
+     "text": "A dull thud can mean the flesh has gone soft",
+     "fixed": false,
+     "seconds": 3.2
+    }
+   ],
+   "screen": "paper",
+   "sounds": true,
+   "motion": "snappy",
+   "vary": true
+  }
+ },
+ {
+  "id": "quote-card",
+  "deck": {
+   "name": "One line worth sending",
+   "direction": "A single line people send to one specific friend. Plain words and one real detail.",
+   "font": "Syne",
+   "paper": "#d8ff3e",
+   "ink": "#11140a",
+   "accent": "#5a2bff",
+   "scenes": [
+    {
+     "layout": "spotlight",
+     "kind": "quote",
+     "label": "",
+     "text": "Good friends *also* want to leave",
+     "fixed": false,
+     "seconds": 4.0
+    }
+   ],
+   "screen": "paper",
+   "sounds": true,
+   "backdrop": "rays",
+   "motion": "loud",
+   "vary": true
+  }
+ },
+ {
+  "id": "kind-truths",
+  "deck": {
+   "name": "Said out loud",
+   "direction": "Something people think and rarely say, in two or three quotable cards.",
+   "font": "Shrikhand",
+   "paper": "#d9c8ff",
+   "ink": "#22133f",
+   "accent": "#ff5b2e",
+   "scenes": [
+    {
+     "layout": "quote",
+     "kind": "hook",
+     "label": "",
+     "text": "You are allowed to just *like* the thing",
+     "fixed": false,
+     "seconds": 2.8
+    },
+    {
+     "layout": "spotlight",
+     "kind": "reveal",
+     "label": "",
+     "text": "It does not have to become a *side hustle*",
+     "fixed": false,
+     "seconds": 3.2
+    }
+   ],
+   "screen": "paper",
+   "sounds": true,
+   "backdrop": "waves",
+   "motion": "calm",
+   "vary": true
+  }
+ }
+]

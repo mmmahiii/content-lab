@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import inspect
 import re
+import zlib
 from collections import Counter
 from typing import Any
 
@@ -513,6 +514,28 @@ class NpcStore:
         own = [t for t in rows if niche and t["spec"].get("niche") == niche]
         return own or [t for t in rows if not t["spec"].get("niche")]
 
+    def batch_templates(self, page_id: str, topic: str) -> list[dict[str, Any]]:
+        """What "let the system choose" picks from: the drawn text looks, the one that has
+        rested longest first, so small batches still move through all of them. They never buy a
+        picture. Without a topic or a writer key only the older templates can be filled."""
+
+        drawn = [
+            t for t in self.templates.text_templates(status="active")
+            if t["spec"].get("cards") and t["spec"]["cards"].get("style", "cards") == "cards"
+            and t["page_id"] in (None, page_id)
+        ]
+        writer = getattr(self.line, "writer", None)
+        if not (drawn and topic and writer is not None and writer.enabled):
+            return [t for t in self.templates_for(page_id, "text") if not t["spec"].get("cards")]
+        last = {
+            r["template_id"]: r["n"]
+            for r in self.db.all("SELECT template_id, MAX(rowid) AS n FROM reels GROUP BY template_id")
+        }
+        # Never used comes first, in an order that differs from page to page.
+        return sorted(
+            drawn, key=lambda t: (last.get(t["id"], 0), zlib.crc32(f"{page_id}{t['id']}".encode()))
+        )
+
     def kinds_for(self, page_id: str) -> dict[str, int]:
         # Every kind is listed, so the screen can show what isn't built yet.
         return {
@@ -561,7 +584,7 @@ class NpcStore:
         if count > animations:
             chosen = (
                 [self.templates.require(t) for t in template_ids]
-                if template_ids else self.templates_for(page_id, "text")
+                if template_ids else self.batch_templates(page_id, topic)
             )
             if not chosen or any(t["status"] != "active" or template_kind(self.db, t) != "text"
                                  for t in chosen):

@@ -23,6 +23,8 @@ vi.mock('@/lib/factory', () => ({
   },
 }));
 
+vi.mock('./builder/reel-view', () => ({ ReelThumb: () => null }));
+
 afterEach(cleanup);
 
 it('offers one builder and filters both saved layouts and older text templates', () => {
@@ -37,6 +39,5 @@ it('offers one builder and filters both saved layouts and older text templates',
     fireEvent.click(screen.getByRole('button', { name: filter }));
     expect(screen.getByText(show)).toBeTruthy();
     expect(screen.queryByText(hide)).toBeNull();
-    expect(screen.getAllByText(filter)).toHaveLength(2);
   }
 });

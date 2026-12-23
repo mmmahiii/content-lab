@@ -137,7 +137,7 @@ HexColour = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 class CardScene(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    layout: Literal["poster", "split", "ticket"]
+    layout: Literal["poster", "split", "ticket", "quote", "spotlight"]
     kind: Literal["hook", "question", "fact", "tip", "quote", "story", "reveal", "cta"]
     label: str = Field(max_length=26)
     text: str = Field(min_length=1, max_length=105)
@@ -146,6 +146,28 @@ class CardScene(BaseModel):
     # Still-pictures templates only: what this scene's picture shows (an example; each reel
     # gets its own pictures for its own topic).
     picture: str = Field(default="", max_length=200, exclude_if=lambda v: not v)
+    # Text looks only: small extra words whose meaning depends on the look (a quiz's answers,
+    # right one first; the two sides of a this-or-that; a price; who sent a notification).
+    extras: list[Annotated[str, Field(max_length=44)]] = Field(
+        default_factory=list, max_length=4, exclude_if=lambda v: not v
+    )
+    side: Literal["them", "me"] = Field(
+        default="them",
+        description="Text messages only: who sends it",
+        exclude_if=lambda v: v == "them",
+    )
+
+
+TextScreen = Literal[
+    "paper", "notes", "texts", "lockscreen", "search", "slam", "lyrics", "magazine", "marker",
+    "sticky", "ranking", "receipt", "quiz", "versus", "comment", "post", "terminal", "flap",
+]  # fmt: skip
+TextFont = Literal[
+    "Inter", "Playfair", "Playfair Italic", "DM Serif", "Instrument Serif", "Fraunces", "Abril",
+    "Anton", "Bebas", "Archivo Black", "Poppins Black", "Bricolage", "Space Grotesk", "Syne",
+    "Unbounded", "Bangers", "Shrikhand", "Caveat", "Permanent Marker", "Special Elite", "VT323",
+    "Space Mono",
+]  # fmt: skip
 
 
 class CardDeck(BaseModel):
@@ -155,7 +177,7 @@ class CardDeck(BaseModel):
     paper: HexColour
     ink: HexColour
     accent: HexColour
-    font: Literal["Inter", "Playfair", "Playfair Italic"]
+    font: TextFont
     scenes: list[CardScene] = Field(min_length=1, max_length=10)
     # "cards": typography on coloured paper, silent. "pictures": a new still picture for each
     # scene with gentle camera moves, words on screen and a narrator. Not animation.
@@ -167,6 +189,30 @@ class CardDeck(BaseModel):
     )
     place: Literal["upper", "center", "lower"] = Field(
         default="lower", exclude_if=lambda v: v == "lower"
+    )
+    # Text looks only: which screen the words are drawn as (see reels/looks.py).
+    screen: TextScreen = Field(default="paper", exclude_if=lambda v: v == "paper")
+    title: str = Field(
+        default="",
+        max_length=30,
+        description="The screen's heading: chat name, masthead, shop or account name",
+        exclude_if=lambda v: not v,
+    )
+    backdrop: Literal[
+        "plain", "glow", "grid", "dots", "rays", "waves", "stripes", "confetti"
+    ] = Field(default="plain", exclude_if=lambda v: v == "plain")
+    motion: Literal["calm", "snappy", "loud"] = Field(
+        default="snappy", exclude_if=lambda v: v == "snappy"
+    )
+    sounds: bool = Field(
+        default=False,
+        description="Real recorded clicks, pops and typing on the action. Never music",
+        exclude_if=lambda v: not v,
+    )
+    vary: bool = Field(
+        default=False,
+        description="Give each reel in a batch its own colours",
+        exclude_if=lambda v: not v,
     )
 
 

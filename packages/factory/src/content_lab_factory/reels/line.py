@@ -44,6 +44,7 @@ from content_lab_factory.reels import (
     delivery,
     frame_check,
     intent,
+    looks,
     patterns,
     qa,
     storyline,
@@ -74,6 +75,7 @@ from content_lab_factory.render.designed import (
     render_designed,
     scenes_using_media,
 )
+from content_lab_factory.render.designed import available as render_available
 from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
 from content_lab_factory.render.motion import (
     animation_effects,
@@ -87,6 +89,7 @@ from content_lab_factory.render.music import beat_seconds
 from content_lab_factory.render.plates import PlateCache
 from content_lab_factory.render.prewarm import BundleWarmup
 from content_lab_factory.render.text import TextStyle, render_text_layer
+from content_lab_factory.render.text_reel import render_text_reel
 from content_lab_factory.sounds import SoundShelf
 from content_lab_factory.spend import SpendBlocked
 
@@ -669,6 +672,9 @@ class ReelLine:
         assert deck is not None
         reel_id = reel["id"]
         timer = StepTimer(self.db, reel_id)
+        browser = render_available() and self.db.get_setting("designed_reels") is not False
+        if browser:
+            self._bundle.start()
         with self._planning, patterns.capture(self.db) as selected:
             ctx = self._context(template, page, reel_id)
             recent = self.db.all(
@@ -685,7 +691,7 @@ class ReelLine:
                 r["plan"]["beats"][answer]["text"][:105]
                 for r in recent if len(r["plan"].get("beats", [])) > answer
             ]
-            plan = timer.run("Script and review", builder.write_copy, self.writer, deck, ctx)
+            plan, drawn = timer.run("Script and review", builder.compose, self.writer, deck, ctx)
             reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
             self._set(
                 reel_id, status="rendering", plan=plan.model_dump() | {"source": "builder"},
@@ -693,23 +699,51 @@ class ReelLine:
             )
         folder = self.config.files_dir / "reels" / reel_id
         folder.mkdir(parents=True, exist_ok=True)
-        cuts = [builder.card_cut(deck, i, beat.text) for i, beat in enumerate(plan.beats)]
-        video = folder / "reel.mp4"
-        timer.run(
-            "Rendering", render_reel,
-            cuts, CaptionTrack([]), video, subject=plan.subject, overlays=(),
-            ffmpeg=self.config.ffmpeg_bin, first_frame=folder / "cover.jpg",
-        )
+        batch = self.db.get_setting(f"batch:{reel_id}") or [reel_id]
+        drawn = looks.recoloured(drawn, batch.index(reel_id), batch[0])
+        video, cover = folder / "reel.mp4", folder / "cover.jpg"
+        record: dict[str, Any] = {"cards": deck.model_dump(), "drawn": drawn.model_dump()}
+        if browser:
+            try:
+                self._bundle.wait()
+                timer.run(
+                    "Rendering", render_text_reel, record["drawn"], folder, video,
+                    ffmpeg=self.config.ffmpeg_bin,
+                )
+                # Late enough in the first scene for everything on it to have arrived.
+                record["rendered"] = first_frame_jpeg(
+                    video, cover, ffmpeg=self.config.ffmpeg_bin, at=drawn.scenes[0].seconds * 0.8
+                )
+            except DesignedRenderError as exc:
+                self.db.log_event(reel_id, "designed_render_failed", {"error": str(exc)[:1200]})
+        if record.get("rendered"):
+            with Image.open(cover) as frame:
+                visuals = [BeatVisual(frame.convert("RGB"), "card") for _ in plan.beats]
+        else:
+            # Without the browser only the plain cards can be drawn, as stills.
+            if browser or deck.screen != "paper":
+                record["fallback"] = True
+            cuts = [builder.card_cut(drawn, i, beat.text) for i, beat in enumerate(plan.beats)]
+            timer.run(
+                "Rendering", render_reel,
+                cuts, CaptionTrack([]), video, subject=plan.subject, overlays=(),
+                ffmpeg=self.config.ffmpeg_bin, first_frame=cover,
+            )
+            visuals = [BeatVisual(c.image, "card") for c in cuts]
+        # A line that needed longer to read makes this reel longer than the template.
+        total = sum(s.seconds for s in drawn.scenes)
         checks, info = timer.run(
             "Video checks", qa.check_media,
-            video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
+            video, template.model_copy(update={"max_seconds": max(template.max_seconds, total)}),
+            ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
         )
-        checks.extend(frame_check.check_label(folder / "cover.jpg", plan.subject))
-        visuals = [BeatVisual(c.image, "card") for c in cuts]
+        if not record.get("rendered"):
+            checks.extend(frame_check.check_label(cover, plan.subject))
         return timer.run(
             "Packaging", self._package,
             reel, row, template, plan, "builder", folder, visuals,
-            music_record={"mode": "none"}, design_record={"cards": deck.model_dump()},
+            music_record={"mode": "effects" if drawn.sounds and record.get("rendered") else "none"},
+            design_record=record,
             findings=checks, media_info=info,
         )
 
