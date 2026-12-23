@@ -348,10 +348,14 @@ def kinds(page_id: str | None = None) -> dict[str, Any]:
         )
     return {
         "kinds": [
-            {"id": k, **v, "typical_gbp": history.typical_cost(store.db, k)}
+            {
+                "id": k,
+                **v,
+                "typical_gbp": history.typical_cost(store.db, k),
+                "minutes_each": history.minutes_each(store.db, k),
+            }
             for k, v in KINDS.items()
         ],
-        "minutes_each": history.minutes_each(store.db),
         "templates": out,
         "page_kind": store.db.get_setting(f"page_kind:{page_id}") if page_id else None,
         "spend": store.spend.status().as_dict(),

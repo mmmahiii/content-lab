@@ -57,13 +57,44 @@ def test_estimates_follow_what_recent_reels_really_cost(factory):
 
 def test_reels_made_side_by_side_share_their_time(factory):
     db = factory.db
-    assert history.minutes_each(db) is None
+    assert history.minutes_each(db, "animation") is None
     _reel(db, "REEL_0001", start=0, minutes=12)
     _reel(db, "REEL_0002", start=0, minutes=18)
-    assert history.minutes_each(db) == 9
+    assert history.minutes_each(db, "animation") == 9
     # A long gap between two reels is not time spent making them.
     _reel(db, "REEL_0003", start=600, minutes=24)
-    assert history.minutes_each(db) == 14
+    assert history.minutes_each(db, "animation") == 14
+
+
+def test_template_reels_count_as_text_reels(factory):
+    """They finish without the art director, so they record no kind and are never "designed"."""
+
+    db = factory.db
+    _reel(db, "REEL_0001", cost=0.07, minutes=13)
+    deck = {"cards": {"screen": "notes"}, "kind": None}
+    _reel(db, "REEL_0002", cost=0.01, minutes=1, start=60, **deck)
+    _reel(db, "REEL_0003", cost=0.03, minutes=3, start=120, **deck, rendered=False)
+    stills = {"why": "still-pictures template", "kind": None}
+    _reel(db, "REEL_0004", cost=0.02, minutes=2, start=180, **stills, rendered=False)
+    # The renderer broke: neither its price nor its time says anything about the next one.
+    _reel(db, "REEL_0005", cost=0.09, minutes=50, start=240, **deck, fallback=True)
+    assert history.typical_cost(db, "text") == 0.02
+    assert history.minutes_each(db, "text") == 2
+    assert history.typical_cost(db, "animation") == 0.07
+    assert history.minutes_each(db, "animation") == 13
+
+
+def test_a_template_reel_names_its_writer_and_its_look(factory):
+    db = factory.db
+    row = _reel(db, "REEL_0001", cards={"screen": "notes"}, kind=None)
+    _charge(db, "REEL_0001", "template_copy", "claude-sonnet-5-5")
+    lines = _lines(db, row)
+    assert lines["Script"] == "Written by Claude Sonnet 5.5"
+    assert lines["Look"] == "Notes app, from a template"
+    row["recipe"]["design"] = {"cards": {"style": "cards"}}  # made before templates had looks
+    assert _lines(db, row)["Look"] == "Poster cards, from a template"
+    row["recipe"]["design"] = {"rendered": False, "why": "still-pictures template"}
+    assert _lines(db, row)["Look"] == "Still pictures with words, from a template"
 
 
 def test_a_reel_says_what_really_made_it(factory):

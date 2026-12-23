@@ -236,6 +236,8 @@ export interface KindInfo {
   cost: string;
   status: 'built' | 'experimental' | 'not built';
   typical_gbp: number;
+  /** How long the last few finished reels took; null until some have been timed. */
+  minutes_each?: number | null;
 }
 
 export interface StudioTemplate {
@@ -258,8 +260,6 @@ export interface KindsResponse {
   page_kind: CreationKind | null;
   spend: { spent_gbp: number; cap_gbp: number; paused: boolean; reel_cap_gbp: number };
   reel_cap_gbp: number;
-  /** How long the last few finished reels took; null until some have been timed. */
-  minutes_each?: number | null;
 }
 
 export interface BatchResult {
