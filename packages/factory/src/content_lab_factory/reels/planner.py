@@ -239,7 +239,7 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
 
     parts = [
         writing.writing_notes(template, ctx),
-        writing.STORY,
+        writing.FREE_STORY if template.freeform else writing.STORY,
         *(["Page observations. Consider why viewers responded. Ideas only, never copy a format or structure.", *ctx.result_ideas] if ctx.result_ideas else []),
         f"Template:\n{dumps(format_notes)}",
         f"Page DNA:\n{dumps((ctx.page or {}).get('dna') or {})}" if ctx.page else "Page: none yet",
