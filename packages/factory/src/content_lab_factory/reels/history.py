@@ -1,0 +1,190 @@
+"""What finished reels really cost, how long they really took, and what really made them.
+
+Estimates shown before a batch come from here, so they follow the app as it changes. The
+"how it was made" lines come from the paid calls themselves, not from the settings.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Iterable
+from datetime import datetime, timedelta
+from pathlib import Path
+from statistics import median
+from typing import Any
+
+from content_lab_factory.db import Database
+
+# The last few reels: enough to even out one slow one, few enough to notice a faster app.
+RECENT = 5
+# Used until a kind has finished reels of its own (what December 2026's test reels cost).
+START_COST_GBP = {"text": 0.06, "animation": 0.07, "real": 0.06}
+
+MODEL_NAMES = {
+    "claude-haiku": "Claude Haiku",
+    "claude-sonnet": "Claude Sonnet",
+    "claude-opus": "Claude Opus",
+    "claude-fable": "Claude Fable",
+    "gpt": "ChatGPT",
+    "gemini": "Gemini",
+}
+
+
+def _app_updated() -> str:
+    """When the running version was merged, or "" when there is no git history to ask."""
+
+    try:
+        return subprocess.run(
+            ["git", "log", "-1", "--format=%cI"],
+            cwd=Path(__file__).parent,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+# Read once, when the service starts: an update that lands later isn't running yet.
+APP_UPDATED = _app_updated()
+
+
+def _finished(db: Database, kind: str | None = None) -> list[dict[str, Any]]:
+    """The latest paid-for reels that reached a video, newest first."""
+
+    found = []
+    for row in db.all(
+        "SELECT id, cost_gbp, recipe FROM reels WHERE recipe IS NOT NULL AND cost_gbp > 0 "
+        "ORDER BY id DESC LIMIT 100"
+    ):
+        design = (row["recipe"] or {}).get("design") or {}
+        if design.get("rendered") and (kind is None or design.get("kind") == kind):
+            found.append(row)
+        if len(found) == RECENT:
+            break
+    return found
+
+
+def typical_cost(db: Database, kind: str) -> float:
+    costs = [row["cost_gbp"] for row in _finished(db, kind)]
+    return round(median(costs), 3) if costs else START_COST_GBP.get(kind, 0.07)
+
+
+def minutes_each(db: Database) -> float | None:
+    """Minutes of waiting per finished reel. Two reels made side by side share their time."""
+
+    spans = []
+    for row in _finished(db):
+        events = db.all(
+            "SELECT at, kind, detail FROM events WHERE subject = ? "
+            "AND kind IN ('reel_step', 'made') ORDER BY id",
+            (row["id"],),
+        )
+        starts = [
+            datetime.fromisoformat(e["at"]) - timedelta(seconds=e["detail"]["seconds"])
+            for e in events
+            if e["kind"] == "reel_step"
+        ]
+        ends = [datetime.fromisoformat(e["at"]) for e in events if e["kind"] == "made"]
+        if starts and ends:
+            spans.append((min(starts), max(ends)))
+    if not spans:
+        return None
+    total, reached = timedelta(), datetime.min.replace(tzinfo=spans[0][0].tzinfo)
+    for start, end in sorted(spans):
+        total += max(end - max(start, reached), timedelta())
+        reached = max(reached, end)
+    return round(total.total_seconds() / 60 / len(spans), 1)
+
+
+def _model(name: str) -> str:
+    for prefix, label in MODEL_NAMES.items():
+        if name.startswith(prefix):
+            version = name.removeprefix(prefix).strip("-").split("-")
+            number = ".".join(part for part in version if part.isdigit() and len(part) < 3)
+            return f"{label} {number}".strip() if label.startswith("Claude") else label
+    return name
+
+
+def _models(db: Database, reel_id: str, purposes: Iterable[str]) -> list[str]:
+    """The models that did this work, in the order they were first used."""
+
+    purposes = tuple(purposes)
+    rows = db.all(
+        f"SELECT model FROM spend WHERE subject = ? AND status = 'ok' "
+        f"AND purpose IN ({', '.join('?' * len(purposes))}) ORDER BY id",
+        (reel_id, *purposes),
+    )
+    return list(dict.fromkeys(_model(row["model"]) for row in rows if row["model"]))
+
+
+def made_with(db: Database, row: dict[str, Any]) -> dict[str, Any] | None:
+    """Which version and which parts of the app really made this reel."""
+
+    recipe = row.get("recipe") or {}
+    if not recipe.get("beats"):
+        return None
+    design = recipe.get("design") or {}
+    animation = design.get("kind") == "animation"
+    lines: list[dict[str, str]] = []
+
+    def add(label: str, value: str) -> None:
+        lines.append({"label": label, "value": value})
+
+    drafted = _models(db, row["id"], ("plan_reel",))
+    rewritten = _models(db, row["id"], ("rewrite_script",))
+    if recipe.get("plan_source") == "built-in":
+        add("Script", "Built-in draft, no AI writer")
+    elif drafted:
+        again = f", then reworked by {' and '.join(rewritten)}" if rewritten else ""
+        add("Script", f"Written by {' and '.join(drafted)}{again}")
+
+    designers = " and ".join(_models(db, row["id"], ("design_reel",)))
+    look = (design.get("style") or {}).get("name") or design.get("name")
+    if design.get("fallback"):
+        add("Look", "Old classic layout, because the browser renderer failed")
+    elif design.get("weaker") or design.get("designer") == "built-in":
+        add("Look", "Simpler built-in design, not the art director")
+    elif design.get("rendered"):
+        what = "Drawn from scratch" if animation else "Designed for this reel"
+        by = f" by {designers}" if designers else ""
+        add("Look", f"{what}{by}" + (f" in the style “{look}”" if look else ""))
+    else:
+        add("Look", "Old classic layout")
+
+    if animation and "still_scenes" in design:
+        still, scenes = len(design["still_scenes"]), len(recipe["beats"])
+        add(
+            "Movement",
+            f"{still} of {scenes} scenes have nothing drawn that moves"
+            if still
+            else f"All {scenes} scenes have something drawn that moves",
+        )
+
+    narration = recipe.get("narration") or {}
+    spoken = len([line for line in narration.get("lines", []) if line])
+    add(
+        "Narrator",
+        f"Speaks {spoken} line{'' if spoken == 1 else 's'}"
+        if narration.get("on") and spoken
+        else "Nobody speaks",
+    )
+
+    shown = design.get("pictures")
+    pictures: dict[str, str] = {}
+    unseen = set()
+    for i, beat in enumerate(recipe["beats"]):
+        for part in beat.get("parts", []):
+            pictures.setdefault(part["asset_id"], part["decision"])
+            if shown is not None and i not in shown:
+                unseen.add(part["asset_id"])
+            else:
+                unseen.discard(part["asset_id"])
+    if pictures:
+        new = sum(decision == "create" for decision in pictures.values())
+        text = f"{new} new, {len(pictures) - new} from the asset bank"
+        add("Pictures", text + (f" ({len(unseen)} not shown)" if unseen else ""))
+    else:
+        add("Pictures", "None bought")
+    return {"app_updated": recipe.get("app_updated") or None, "lines": lines}

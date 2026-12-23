@@ -69,7 +69,7 @@ def test_dna_rough_draft_and_clean():
     assert cleaned.niche_tags == ["soft_life"] and cleaned.hashtags == ["#fun", "#ab"]
 
 
-def test_pilot_day_post_and_results(factory, image_file):
+def test_pilot_day_post_and_results(factory, image_file, short_pov_preview):
     page = _page_ready(factory, image_file, target=2)
     ids = factory.pilot.fill(page["id"], run=False)
     assert len(ids) == 2 and factory.pilot.fill(page["id"], run=False) == []

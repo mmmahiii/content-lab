@@ -17,8 +17,16 @@ def test_partial_evidence_and_failed_checks():
         "Stops the scroll": "Weak",
         "New detail every 2s": "Failed",
         "Worth sharing": "Passed",
+        "Point comes across": "Not checked",
         "Text contrast": "Not checked",
     }
+    # The finished drawing's check wins over the script's score, and a failed check says so.
+    review["lands"] = 2
+    assert report._checks(row)["Point comes across"] == "Passed"
+    row["recipe"] = {"design": {"intention_check": {"lands": 0}}}
+    assert report._checks(row)["Point comes across"] == "Failed"
+    row["recipe"]["design"]["intention_redesign"] = {"lands": None, "why": "cut off"}
+    assert report._checks(row)["Point comes across"] == "Not checked"
     row["plan"]["source"] = "built-in"
     row["qa"] = {"frames": {"contrast": "poor", "vision": True}}
     checks = report._checks(row)

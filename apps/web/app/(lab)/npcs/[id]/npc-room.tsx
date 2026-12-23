@@ -3,6 +3,7 @@
 import {
   ArrowLeft,
   Brain,
+  CalendarDays,
   Check,
   Ear,
   Eye,
@@ -153,6 +154,11 @@ export function NpcRoom({ id }: { id: string }) {
               <Button asChild size="sm">
                 <Link href={`/create?npc=${n.id}`}>
                   <Sparkles className="h-4 w-4" /> Make videos
+                </Link>
+              </Button>
+              <Button asChild size="sm">
+                <Link href={n.pages[0] ? `/routine?page=${n.pages[0].id}` : '/routine'}>
+                  <CalendarDays className="h-4 w-4" /> My week
                 </Link>
               </Button>
             </div>
@@ -520,9 +526,6 @@ function ProposalCard({
           <p className="text-xs text-fg-subtle">
             Spread over {p.templates.length} formats: {p.templates.map((t) => t.name).join(', ')}
           </p>
-        ) : null}
-        {p.angles.length ? (
-          <p className="text-xs text-fg-subtle">Angles like: {p.angles.slice(0, 3).join(' · ')}…</p>
         ) : null}
       </div>
       {!made ? (

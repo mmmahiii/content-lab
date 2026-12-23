@@ -16,6 +16,7 @@ import {
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { Recording } from './recording';
 import { PatternLibrary } from '@/components/lab/patterns';
 import { LearnReportCard } from '@/components/npc/learn-report';
 import { NpcAvatar } from '@/components/npc/avatar';
@@ -76,6 +77,7 @@ export function LearnView() {
               data.reload();
             }}
           />
+          <Recording onLearned={data.reload} />
 
           {result ? (
             <Card>
@@ -235,7 +237,7 @@ export function LearnView() {
               <li className="flex gap-2">
                 <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                 The NPCs learn the moment a pile lands. Their very next batch uses it: you can see
-                the hook plan in Create, step 6.
+                the hook plan in Create, under Angles, when making text reels.
               </li>
             </ul>
             {d?.cost ? (

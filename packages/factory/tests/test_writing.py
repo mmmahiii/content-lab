@@ -170,8 +170,11 @@ def test_truncated_review_keeps_estimate_and_releases_reservation(factory):
             subject="REEL_test",
         )
     assert factory.spend.reserved_gbp() == 0
+    # Asked twice: a cut-off answer gets one more try with three times the room.
     assert factory.spend.spent_on("REEL_test") == pytest.approx(
-        writer.estimate_gbp(input_tokens=4000, output_tokens=2400), abs=1e-6
+        writer.estimate_gbp(input_tokens=4000, output_tokens=2400)
+        + writer.estimate_gbp(input_tokens=4000, output_tokens=3 * 2400),
+        abs=1e-6,
     )
 
 

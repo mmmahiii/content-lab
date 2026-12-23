@@ -4,6 +4,8 @@ import { REEL_FONT_FAMILY, waitForReelFont } from './fonts';
 import { KineticReel } from './KineticReel';
 import { DesignedReel, designedMetadata } from './designed/DesignedReel';
 import { designedFixture } from './designed/fixture';
+import { TextReel, textMetadata } from './text/TextReel';
+import { STARTERS } from './text/starters';
 import type { ReelTimeline } from './timeline';
 import { buildOverlayRenderTrace, type OverlayRenderTrace } from './trace';
 
@@ -101,6 +103,12 @@ export const Root: React.FC = () => (
       component={DesignedReel}
       defaultProps={designedFixture}
       calculateMetadata={designedMetadata}
+    />
+    <Composition
+      id="TextReel"
+      component={TextReel}
+      defaultProps={{ deck: STARTERS[0]!.deck, assetBase: '', fps: 30 }}
+      calculateMetadata={textMetadata}
     />
   </>
 );

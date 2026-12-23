@@ -212,7 +212,13 @@ class EyesStore:
 
     # ---- sightings ------------------------------------------------------------------------
     def add_screenshot(
-        self, file: Path, *, note: str = "", link: str = "", run: bool = True
+        self,
+        file: Path,
+        *,
+        note: str = "",
+        link: str = "",
+        run: bool = True,
+        source: str = "screenshot",
     ) -> dict[str, Any]:
         folder = self.files_dir / "eyes"
         folder.mkdir(parents=True, exist_ok=True)
@@ -232,9 +238,10 @@ class EyesStore:
             stamp = now_iso()
             self.db.execute(
                 "INSERT INTO sightings(id, source, file, link, note, status, created_at, updated_at)"
-                " VALUES (?, 'screenshot', ?, ?, ?, 'reading', ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, 'reading', ?, ?)",
                 (
                     sighting_id,
+                    source,
                     target.relative_to(self.files_dir).as_posix(),
                     link.strip() or None,
                     note.strip() or None,
@@ -242,7 +249,7 @@ class EyesStore:
                     stamp,
                 ),
             )
-            self.db.log_event(sighting_id, "spotted", {"source": "screenshot"})
+            self.db.log_event(sighting_id, "spotted", {"source": source})
         if run:
             self._pool.submit(self._read_safely, sighting_id)
         else:
@@ -289,6 +296,7 @@ class EyesStore:
             if key in allowed and value is not None:
                 reading[key] = str(value).strip()
         clean = ReelReading.model_validate({"is_reel": True, **reading}).model_dump()
+        clean = {**reading, **clean}  # keep what other finders add: the lesson, the platform
         self._set(sighting_id, reading=clean, status="read", error=None)
         return self.require(sighting_id)
 
@@ -363,18 +371,23 @@ class EyesStore:
             + "\n\nRead this screenshot."
         )
         try:
-            reading = self.writer.structured(
-                purpose="eyes_read",
-                system=SYSTEM,
-                prompt=prompt,
-                output=ReelReading,
-                images=[path],
-                subject=sighting_id,
-                max_tokens=3000,
-                effort="low",
-                estimate_input_tokens=900,
-                model=READER_MODEL,
-            )
+            if row["source"] == "recording":
+                from content_lab_factory.scroll import read_sheet
+
+                reading = read_sheet(self, path, sighting_id)
+            else:
+                reading = self.writer.structured(
+                    purpose="eyes_read",
+                    system=SYSTEM,
+                    prompt=prompt,
+                    output=ReelReading,
+                    images=[path],
+                    subject=sighting_id,
+                    max_tokens=3000,
+                    effort="low",
+                    estimate_input_tokens=900,
+                    model=READER_MODEL,
+                )
         except SpendBlocked as exc:
             self._set(sighting_id, status="waiting", error=str(exc)[:300])
             return
@@ -382,6 +395,8 @@ class EyesStore:
             self._set(sighting_id, status="failed", error=str(exc)[:300])
             return
         data = reading.model_dump()
+        if row["source"] == "recording":
+            data["lesson"] = data["why_it_works"]
         known = {t["id"] for t in self.templates.list(status="active")}
         if data.get("closest_template") not in known:
             data["closest_template"] = ""
@@ -554,7 +569,10 @@ class EyesStore:
             if r["status"] == "read" and r["reading"].get("hook_text")
         ]
         rows.sort(key=lambda r: -r["weight"])
-        mine = [r for r in rows if r["reading"].get("closest_template") == template_id]
+        # An animation has no template: a reading that matched none isn't "its own" match.
+        mine = [
+            r for r in rows if template_id and r["reading"].get("closest_template") == template_id
+        ]
         rest = [r for r in rows if r not in mine]
         if niche:
             rest = [

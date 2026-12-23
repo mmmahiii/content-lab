@@ -1099,6 +1099,7 @@ def design_prompt(
             f"Story and action to show: {script.get('story', '')}",
             _point(script),
             str(script.get("drawing_feedback") or ""),
+            str(script.get("returning") or ""),
             f"Opening intention: {script.get('first_frame', '')}. Reaction: {script.get('reaction', '')}",
             KIND_GUIDE.get(kind, KIND_GUIDE["text"]),
             (
