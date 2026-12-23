@@ -200,6 +200,41 @@ CREATE TABLE IF NOT EXISTS sightings (
 );
 CREATE INDEX IF NOT EXISTS sightings_created ON sightings(created_at);
 
+-- Things a page keeps returning to, and the posts planned for it (studio/routine.py).
+CREATE TABLE IF NOT EXISTS storylines (
+  id TEXT PRIMARY KEY,                  -- STORY_001
+  page_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  premise TEXT NOT NULL DEFAULT '',     -- what keeps coming back, and why people would too
+  who TEXT NOT NULL DEFAULT '',  -- who or what is always the same, and how it looks
+  direction TEXT NOT NULL DEFAULT '',   -- where it could go next, loosely
+  status TEXT NOT NULL,                 -- active | resting | ended
+  made_by TEXT NOT NULL,                -- page | you
+  locked INTEGER NOT NULL DEFAULT 0,    -- edited by the user: the planner can't change it
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS planned_posts (
+  id TEXT PRIMARY KEY,                  -- POST_0001
+  page_id TEXT NOT NULL,
+  position REAL NOT NULL,               -- order in the queue; days are worked out from it
+  topic TEXT NOT NULL,
+  first_picture TEXT NOT NULL DEFAULT '',
+  why TEXT NOT NULL DEFAULT '',
+  this_time TEXT NOT NULL DEFAULT '',   -- what is new in its storyline
+  storyline_id TEXT,
+  kind TEXT NOT NULL,                   -- text | animation
+  template_id TEXT,                     -- for a text reel; NULL = whichever rested longest
+  only_on TEXT,                         -- a date it must go out on, else NULL
+  status TEXT NOT NULL,                 -- planned | starting | made | again | removed
+  made_by TEXT NOT NULL,                -- page | you
+  locked INTEGER NOT NULL DEFAULT 0,    -- typed or edited by the user: never replanned
+  reel_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS planned_posts_page ON planned_posts(page_id, status, position);
+
 -- The paper trail: what happened, to what, and why.
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

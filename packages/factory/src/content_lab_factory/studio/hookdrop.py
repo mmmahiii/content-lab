@@ -127,6 +127,13 @@ def shape_of(hook: str) -> str:
     return "other"
 
 
+def style_of(reading: dict[str, Any]) -> str:
+    """The shape a reader named, or the free rules' answer when it only said "other"."""
+
+    style = str(reading.get("hook_style") or "other")
+    return shape_of(str(reading.get("hook_text") or "")) if style == "other" else style
+
+
 def split_hooks(text: str) -> list[str]:
     """One hook per line; drops bullets, numbering, quotes, @handles and like counts."""
 
@@ -221,7 +228,7 @@ class HookDrop:
                 prompt=dumps({"niche": niche, "hooks": hooks}),
                 output=Sorted,
                 subject="hooks",
-                max_tokens=40 + 8 * len(hooks),
+                max_tokens=1500 + 12 * len(hooks),  # room to think before it answers
                 effort="low",
                 estimate_input_tokens=60 + 20 * len(hooks),
             )
@@ -247,7 +254,7 @@ class HookDrop:
             n = (reading.get("niche") or "").lower()
             if niches and n and not any(x and x in n for x in niches):
                 continue
-            out.append({**r, "reading": reading})
+            out.append({**r, "reading": {**reading, "hook_style": style_of(reading)}})
         return out
 
     def digest(self, niches: list[str] | None = None, *, next_count: int = 20, since: str | None = None) -> dict[str, Any]:
@@ -262,7 +269,7 @@ class HookDrop:
         moves = []
         for s, pct in now_share.items():
             b = before_share.get(s, 0)
-            if old and abs(pct - b) >= 5:
+            if s != "other" and old and abs(pct - b) >= 5:
                 moves.append({"id": s, "label": SHAPES.get(s, SHAPES["other"])["label"], "before": b, "after": pct})
         moves.sort(key=lambda m: -abs(m["after"] - m["before"]))
         plan = next_shapes(now_share, next_count)
@@ -277,10 +284,11 @@ class HookDrop:
         ][:6]
         lengths = [len(r["reading"]["hook_text"].split()) for r in all_rows]
         findings: list[str] = []
-        if top:
-            findings.append(f"{top[0]['label']} hooks are the most common shape right now ({top[0]['pct']}% of {len(all_rows)}).")
-        if len(top) > 1:
-            findings.append(f"next is {top[1]['label']} ({top[1]['pct']}%).")
+        named = [t for t in top if t["id"] != "other"]
+        if named:
+            findings.append(f"{named[0]['label']} hooks are the most common shape right now ({named[0]['pct']}% of {len(all_rows)}).")
+        if len(named) > 1:
+            findings.append(f"next is {named[1]['label']} ({named[1]['pct']}%).")
         planned = {item["id"]: item["count"] for item in plan}
         for tool in top:
             sid = tool["id"]

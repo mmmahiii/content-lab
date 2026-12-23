@@ -46,6 +46,7 @@ from content_lab_factory.reels import (
     intent,
     patterns,
     qa,
+    storyline,
     styles,
 )
 from content_lab_factory.reels import captions as spoken_captions
@@ -934,10 +935,15 @@ class ReelLine:
                 f"{x['lesson']} (seen on: {', '.join(x.get('platforms') or ['unknown'])})"
                 for x in (self.db.get_setting("feed_lessons") or {}).get("lessons", [])
             ],
-            brief=dict(self.db.get_setting(f"reel_brief:{reel_id}") or {}),
+            brief=storyline.with_history(
+                self.db, dict(self.db.get_setting(f"reel_brief:{reel_id}") or {}), reel_id
+            ),
             seed=reel_id,
             previous=history(self.db, own, reel_id),
         )
+
+    def _returning(self, ctx: PlanContext, reel_id: str) -> str:
+        return storyline.drawn_before(self.db, self.config.files_dir, ctx.brief, reel_id)
 
     def _feed_openings(self, template: TemplateSpec | None, reel_id: str) -> list[dict[str, str]]:
         if self.eyes is None or not hasattr(self.eyes, "openings_for"):
@@ -2233,7 +2239,11 @@ class ReelLine:
                 "Design", art.design_reel,
                 writer=self.writer,
                 script=plan.model_dump()
-                | {"ideas": ctx.ideas(), "drawing_feedback": intent.feedback(plan.intention, result)},
+                | {
+                    "ideas": ctx.ideas(),
+                    "returning": self._returning(ctx, reel_id),
+                    "drawing_feedback": intent.feedback(plan.intention, result),
+                },
                 scenes=scenes,
                 kind=kind,
                 reel_id=reel_id,
@@ -2357,7 +2367,11 @@ class ReelLine:
             raw, designer, seed = timer.run(
                 "Design", art.design_reel,
                 writer=self.writer,
-                script=plan.model_dump() | {"ideas": ctx.ideas()},
+                script=plan.model_dump()
+                | {
+                    "ideas": ctx.ideas(),
+                    "returning": self._returning(ctx, reel_id),
+                },
                 scenes=scenes,
                 kind=kind,
                 reel_id=reel_id,

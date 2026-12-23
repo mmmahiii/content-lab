@@ -46,3 +46,29 @@ def test_winning_tools_explain_viewer_interest_and_planned_openings(factory):
     )
     angles = shaped_angles("dinner", digest["next"]["shapes"], [])
     assert angles.count("Quiz hook: can you spot the mistake in dinner?") == 8
+
+
+def test_a_picture_filed_as_other_is_sorted_by_the_free_rules(factory):
+    drop = HookDrop(factory.db)
+    drop.drop("HOW TO MAKE garlic parmesan chicken pasta\nHOT HONEY MAC & CHEESE\nSMASH BURGER TACOS")
+    factory.db.execute("UPDATE sightings SET reading = json_set(reading, '$.hook_style', 'other')")
+    shape = shape_of("HOW TO MAKE garlic parmesan chicken pasta")
+    assert shape != "other"
+    digest = drop.digest()
+    assert digest["shares"] == {shape: 33, "other": 67}
+    assert not any(line.lower().startswith(("other", "next is other")) for line in digest["findings"])
+    assert "are the most common shape right now (33% of 3)" in digest["findings"][0]
+
+
+def test_sorting_a_pile_leaves_the_reader_room_to_think(factory):
+    asked = {}
+
+    class Writer:
+        enabled = True
+
+        def structured(self, **kw):
+            asked.update(kw)
+            raise RuntimeError("offline")
+
+    HookDrop(factory.db, Writer()).drop("\n".join(f"dinner idea {n}" for n in range(10)))
+    assert asked["max_tokens"] >= 1500

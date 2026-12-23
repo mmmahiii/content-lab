@@ -16,7 +16,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import canvas, writing
+from content_lab_factory.reels import canvas, storyline, writing
 from content_lab_factory.reels.spec import TemplateSpec
 from content_lab_factory.sounds import WORDS as _SOUND_WORDS
 from content_lab_factory.spend import SpendBlocked
@@ -371,6 +371,7 @@ def _brief_lines(brief: dict[str, Any]) -> list[str]:
             "Recurring elements that must appear in every reel of this batch (work them in"
             " naturally, in the story or the shots): " + "; ".join(themes[:12])
         )
+    out += storyline.lines(brief)
     if brief.get("angle"):
         angle = str(brief["angle"])
         shape = re.match(r"^([\w /-]{2,40}) hook:\s*", angle, re.IGNORECASE)
