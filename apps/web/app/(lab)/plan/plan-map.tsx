@@ -67,7 +67,7 @@ const PLAN: Section[] = [
       { name: 'Pilot queue: N reels a day, approve or kill, manual posting', status: 'works', what: 'Today tab on each page.', where: '/pages' },
       { name: 'Results typed in 48h after posting', status: 'works', what: 'Views, retention, shares, follows per reel.', where: '/pages' },
       { name: 'Faceless cooking test page', status: 'works', what: '@faceless.kitchen, never posted, for getting quality right.', where: '/pages' },
-      { name: 'Routine posts that plan themselves', status: 'experimental', what: 'Plans its next week, with storylines it comes back to. Off until you switch it on, and you can change anything in it.', where: '/routine' },
+      { name: 'Routine posts that plan themselves', status: 'not built', what: 'The page picks its own topics day after day and carries storylines on. Grows into the Narrative State Engine below.' },
       { name: 'Automatic results collection', status: 'not built', what: 'Needs Instagram API setup.' },
     ],
   },
@@ -132,7 +132,7 @@ const PLAN: Section[] = [
   {
     title: 'Parked ideas (from ChatGPT, not commitments)',
     parts: [
-      { name: 'Narrative State Engine (pages as evolving worlds)', status: 'partly', what: 'Started on the Routine page: ongoing storylines, returning characters and nods to older reels. Rivals and guests from other pages come with the NPC network.', where: '/routine' },
+      { name: 'Narrative State Engine (pages as evolving worlds)', status: 'parked', what: 'Recurring characters and rivals, ongoing storylines, callbacks to older reels and series with cliffhangers, so people come back. Pairs with the NPC network later.' },
       { name: 'Synthetic audience testing', status: 'parked', what: 'Only once real data can calibrate it.' },
       { name: 'Reality Distillation (tiny realism patterns)', status: 'parked', what: 'Timings would have to be learned from real reels.' },
     ],
