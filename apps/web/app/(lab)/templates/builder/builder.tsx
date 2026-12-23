@@ -55,6 +55,7 @@ import {
 
 import { sceneLabel } from '../scenes';
 import { LookPicker } from './look-picker';
+import { PreviewsOffline } from './offline';
 import { ReelThumb, ReelView, type ReelViewHandle } from './reel-view';
 
 const starter = STARTERS.find((x) => x.id === 'small-mysteries')!.deck as CardDeck;
@@ -406,6 +407,7 @@ export function Builder({
           </>
         }
       />
+      <PreviewsOffline />
       {error && <Notice tone="danger">{error}</Notice>}
       <div className="grid items-start gap-5 lg:grid-cols-[1.35fr_1fr]">
         <fieldset disabled={!!busy} className="min-w-0 space-y-4">

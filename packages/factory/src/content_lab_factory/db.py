@@ -166,6 +166,18 @@ CREATE TABLE IF NOT EXISTS spend (
 );
 CREATE INDEX IF NOT EXISTS spend_month ON spend(month);
 
+-- Paid calls running right now and the most each can cost. Kept here, not in memory, so a
+-- crash can't hide a call that was already paid for.
+CREATE TABLE IF NOT EXISTS spend_holds (
+  token TEXT PRIMARY KEY,
+  gbp REAL NOT NULL,
+  expires REAL NOT NULL,                -- seconds since 1970
+  provider TEXT NOT NULL,
+  model TEXT,
+  purpose TEXT NOT NULL,
+  subject TEXT
+);
+
 CREATE TABLE IF NOT EXISTS instagram_pages (
   handle TEXT PRIMARY KEY,
   niche TEXT NOT NULL,
