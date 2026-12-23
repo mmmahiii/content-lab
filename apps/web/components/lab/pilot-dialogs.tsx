@@ -95,6 +95,7 @@ const RESULT_FIELDS: { key: string; label: string; hint?: string; step?: string 
     hint: 'Leave empty and it is worked out from the average watch time.',
     step: '0.1',
   },
+  { key: 'skip_pct', label: 'Skipped in 3 s (%)', step: '0.1' },
 ];
 
 export function ResultsDialog(props: {

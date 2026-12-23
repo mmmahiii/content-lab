@@ -497,8 +497,20 @@ function Sightings({ sightings, onChange }: { sightings: Sighting[]; onChange: (
           ].filter(Boolean);
           return (
             <Card key={s.id} className="flex gap-4 p-4">
-              {s.source === 'watchlist' ? (
-                <span className="text-xs text-fg-subtle">Watchlist</span>
+              {!s.file ? (
+                <span className="w-[90px] shrink-0 text-xs text-fg-subtle">
+                  {s.source === 'feed' ? 'Found by scrolling' : 'Watchlist'}
+                  {s.link ? (
+                    <a
+                      href={s.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1 block underline"
+                    >
+                      Watch on YouTube
+                    </a>
+                  ) : null}
+                </span>
               ) : (
                 <a
                   href={`${FACTORY_BASE}/eyes/sightings/${s.id}/file`}
@@ -509,7 +521,7 @@ function Sightings({ sightings, onChange }: { sightings: Sighting[]; onChange: (
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={`${FACTORY_BASE}/eyes/sightings/${s.id}/file`}
-                    alt={r.hook_text ? `Screenshot: ${r.hook_text}` : 'Reel screenshot'}
+                    alt={r.hook_text ? `Screenshot: ${r.hook_text}` : 'Reel opening'}
                     className="h-40 w-[90px] rounded-xl border border-line object-cover"
                   />
                 </a>
@@ -553,7 +565,7 @@ function Sightings({ sightings, onChange }: { sightings: Sighting[]; onChange: (
                       Fix
                     </Button>
                   ) : null}
-                  {s.status !== 'reading' && s.source !== 'watchlist' ? (
+                  {s.status !== 'reading' && s.file ? (
                     <Button
                       size="sm"
                       variant="ghost"

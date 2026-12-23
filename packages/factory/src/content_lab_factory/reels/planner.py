@@ -177,6 +177,8 @@ class PlanContext:
     # How those reels OPEN (what frame one shows, why it works), so the writer learns the
     # picture, not just the words (Mahi 2026-12-22: "I know what it's about in a split second").
     feed_openings: list[dict[str, str]] = field(default_factory=list)
+    # What videos that spread to strangers have in common, on any subject (see feed.py).
+    feed_lessons: list[str] = field(default_factory=list)
     # A batch brief: {"topic": str, "themes": [str], "kind": "text"|"animation"|"real"}.
     brief: dict[str, Any] = field(default_factory=dict)
     seed: str = ""
@@ -194,6 +196,7 @@ class PlanContext:
                     "tools": self.learned,
                     "hooks": self.feed_hooks[:5],
                     "openings_that_worked": self.feed_openings[:5],
+                    "what_spreads_now": self.feed_lessons[:6],
                     "opening": re.sub(r" hook:", " idea:", angle, flags=re.IGNORECASE)
                     if re.match(r"^.+? hook:", angle, re.IGNORECASE)
                     else "",

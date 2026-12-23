@@ -145,6 +145,7 @@ CREATE TABLE IF NOT EXISTS results (
   views INTEGER, reach INTEGER, likes INTEGER, comments INTEGER, shares INTEGER,
   saves INTEGER, follows INTEGER,
   avg_watch_seconds REAL, retention_pct REAL,
+  skip_pct REAL,                        -- views that skipped in the first 3 seconds
   hours_after_post REAL,
   note TEXT,
   entered_at TEXT NOT NULL
@@ -301,6 +302,10 @@ class Database:
         with self._lock:
             # executescript manages its own transaction.
             self._conn.executescript(SCHEMA)
+            # Added 2026-12-23: databases made before then lack the column.
+            columns = {r[1] for r in self._conn.execute("PRAGMA table_info(results)")}
+            if "skip_pct" not in columns:
+                self._conn.execute("ALTER TABLE results ADD COLUMN skip_pct REAL")
             self._conn.execute(
                 "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
                 (str(SCHEMA_VERSION),),
