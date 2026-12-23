@@ -110,7 +110,8 @@
      "text": "mum who is in charge of this cat",
      "fixed": false,
      "seconds": 2.9,
-     "side": "me"
+     "side": "me",
+     "act": "haha"
     },
     {
      "layout": "poster",
@@ -127,6 +128,135 @@
    "title": "Mum",
    "motion": "snappy",
    "vary": true
+  }
+ },
+ {
+  "id": "almost-sent",
+  "deck": {
+   "name": "What I nearly said",
+   "direction": "A tense little chat where the honest reply gets typed, deleted and swapped for something polite. The gap between the two is the joke.",
+   "font": "Inter",
+   "paper": "#0b0b0f",
+   "ink": "#f5f5f7",
+   "accent": "#7a5cff",
+   "screen": "texts",
+   "title": "Priya (landlord)",
+   "sounds": true,
+   "vary": true,
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "hi! how's the new shower",
+     "fixed": false,
+     "seconds": 2.4
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "honestly lovely, thank you",
+     "fixed": false,
+     "seconds": 5.2,
+     "side": "me",
+     "act": "rethink",
+     "extras": [
+      "it's a hose. it's a garden hose"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "so glad!! rent goes up in march",
+     "fixed": false,
+     "seconds": 3.0
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "no problem at all",
+     "fixed": false,
+     "seconds": 4.6,
+     "side": "me",
+     "act": "rethink",
+     "extras": [
+      "i will live in the shower"
+     ]
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "also is that your cat in the window",
+     "fixed": false,
+     "seconds": 4.3,
+     "act": "rethink"
+    }
+   ]
+  }
+ },
+ {
+  "id": "tiny-wins",
+  "deck": {
+   "name": "Today's tiny list",
+   "direction": "A to-do list for one ordinary day. Small things get ticked, the big one gets crossed out, and the last line gives the person away.",
+   "font": "Inter",
+   "paper": "#15161a",
+   "ink": "#f4f2ea",
+   "accent": "#ffc93c",
+   "screen": "notes",
+   "title": "Lists",
+   "sounds": true,
+   "vary": true,
+   "scenes": [
+    {
+     "layout": "poster",
+     "kind": "hook",
+     "label": "",
+     "text": "today i will *finally*",
+     "fixed": false,
+     "seconds": 2.0
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "drink water before coffee",
+     "fixed": false,
+     "seconds": 2.6,
+     "act": "tick"
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "reply to dave",
+     "fixed": false,
+     "seconds": 2.4,
+     "act": "strike"
+    },
+    {
+     "layout": "poster",
+     "kind": "story",
+     "label": "",
+     "text": "think about replying to dave",
+     "fixed": false,
+     "seconds": 2.7,
+     "act": "tick"
+    },
+    {
+     "layout": "poster",
+     "kind": "reveal",
+     "label": "",
+     "text": "move this list to tomorrow",
+     "fixed": false,
+     "seconds": 3.0,
+     "act": "tick"
+    }
+   ]
   }
  },
  {

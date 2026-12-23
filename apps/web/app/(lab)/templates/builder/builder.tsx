@@ -24,6 +24,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  ACTS,
   BACKDROPS,
   contrast,
   OWN_BACKDROP,
@@ -34,6 +35,7 @@ import {
   TEXT_FONTS,
   withPalette,
   withScreen,
+  type Act,
   type Backdrop,
   type Motion,
   type TextDeck,
@@ -104,8 +106,8 @@ function tidy(deck: CardDeck): CardDeck {
     ...deck,
     scenes: deck.scenes.map((s) => {
       const extras = (s.extras ?? []).map((e) => e.trim()).filter(Boolean);
-      const { extras: _drop, ...rest } = s;
-      return extras.length ? { ...rest, extras } : rest;
+      const { extras: _drop, act, ...rest } = s;
+      return { ...rest, ...(act ? { act } : {}), ...(extras.length ? { extras } : {}) };
     }),
   };
 }
@@ -356,6 +358,7 @@ export function Builder({
       ...(OWN_BACKDROP.includes(look.id) ? {} : { backdrop: pick(BACKDROPS) }),
     });
   };
+  const drafted = current.act === 'rethink' && current.side === 'me';
   const hardToRead = !pictures && contrast(deck.ink, deck.paper) < 4.5;
   const rushed = deck.scenes.filter((s) => readingSeconds(s, deck.screen) > s.seconds + 0.25);
   const several: TextDeck[] =
@@ -705,6 +708,8 @@ export function Builder({
                   const fresh = {
                     ...current,
                     fixed: false,
+                    act: undefined,
+                    ...(look.id === 'texts' ? { extras: undefined } : {}),
                     ...(look.id === 'texts'
                       ? { side: current.side === 'me' ? ('them' as const) : ('me' as const) }
                       : {}),
@@ -773,14 +778,53 @@ export function Builder({
                     size="sm"
                     aria-pressed={(current.side ?? 'them') === side}
                     variant={(current.side ?? 'them') === side ? 'primary' : 'glass'}
-                    onClick={() => edit({ side })}
+                    onClick={() => edit({ side, ...(side === 'them' ? { extras: undefined } : {}) })}
                   >
                     {side === 'me' ? 'Sent by me' : `Sent by ${deck.title || 'them'}`}
                   </Button>
                 ))}
               </div>
             )}
-            {!pictures && look.extras_max > 0 && (
+            {!pictures && ACTS[look.id] && (
+              <Field label="What happens to it">
+                <select
+                  className={inputClass}
+                  value={current.act ?? ''}
+                  onChange={(e) => {
+                    const act = (e.target.value || undefined) as Act | undefined;
+                    restyle({
+                      scenes: deck.scenes.map((s, i) =>
+                        i === scene
+                          ? {
+                              ...s,
+                              act,
+                              ...(look.id === 'texts'
+                                ? {
+                                    extras:
+                                      act === 'rethink' && s.side === 'me'
+                                        ? s.extras?.length
+                                          ? s.extras
+                                          : ['what i really think']
+                                        : undefined,
+                                  }
+                                : {}),
+                              seconds: Math.max(s.seconds, act === 'rethink' ? 4.5 : 2.4),
+                            }
+                          : s,
+                      ),
+                    });
+                  }}
+                >
+                  <option value="">Nothing</option>
+                  {ACTS[look.id]!.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {!pictures && look.extras_max > 0 && (look.id !== 'texts' || drafted) && (
               <div>
                 <span className="mb-1.5 block text-xs font-semibold text-fg-muted">
                   {look.extras}

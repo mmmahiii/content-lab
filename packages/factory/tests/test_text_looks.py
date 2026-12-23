@@ -239,3 +239,17 @@ def test_words_get_the_script_model_unless_the_reel_cannot_afford_it(factory, mo
     factory.spend.set_reel_cap(0.01)
     builder.compose(factory.writer, deck, PlanContext(seed="REEL_0002"))
     assert [a["model"] for a in asked] == ["claude-sonnet-5-5", "claude-haiku-5-5"]
+
+
+def test_a_deleted_first_go_has_time_and_new_words(factory, monkeypatch):
+    deck = CardDeck.model_validate(STARTERS["almost-sent"])
+    slow = next(s for s in deck.scenes if s.act == "rethink" and s.side == "me")
+    plain = slow.model_copy(update={"act": "", "extras": []})
+    assert looks.reading_seconds(slow, "texts") > looks.reading_seconds(plain, "texts") + 1.5
+    respond, asked = answer(deck)
+    monkeypatch.setattr(factory.writer, "structured", respond)
+    _, drawn = builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    sent = json.loads(asked[0]["prompt"])["scenes"]
+    assert [s.get("act", "") for s in sent] == [s.act for s in deck.scenes]
+    assert [s.act for s in drawn.scenes] == [s.act for s in deck.scenes]
+    assert all(s.extras == ["extra 0"] for s in drawn.scenes if s.extras)

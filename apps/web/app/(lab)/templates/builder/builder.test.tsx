@@ -109,6 +109,20 @@ it('puts the same words in another look and asks for what that look needs', () =
   expect(screen.queryByLabelText('Layout')).toBeNull();
 });
 
+it('lets a message be typed, deleted and typed again', () => {
+  render(<Builder />);
+  click(/Change look/);
+  click(/Text messages/);
+  click('2');
+  click('Sent by me');
+  expect(screen.queryByLabelText(/nearly said/)).toBeNull();
+  change('What happens to it', 'rethink');
+  fireEvent.change(screen.getByLabelText(/nearly said/), { target: { value: 'no chance' } });
+  expect(playing().scenes[1]).toMatchObject({ act: 'rethink', extras: ['no chance'], side: 'me' });
+  click(/Sent by them/);
+  expect(playing().scenes[1]!.extras).toBeUndefined();
+});
+
 it('offers to slow down a scene that is too quick to read', () => {
   render(<Builder />);
   change(/^Example text/, 'one two three four five six seven eight nine ten eleven twelve');

@@ -27,7 +27,7 @@ export function withScreen<T extends TextDeck>(deck: T, screen: ScreenId): T {
   if ((deck.screen ?? 'paper') === screen) return deck;
   const info = screenInfo(screen);
   const scenes = deck.scenes.map((scene, i): TextScene => {
-    const { extras: _extras, side: _side, ...rest } = scene;
+    const { extras: _extras, side: _side, act: _act, ...rest } = scene;
     const next: TextScene = { ...rest };
     // A receipt's first line is its heading; a quiz's last line can be a sign-off.
     const plainLine = (screen === 'receipt' && i === 0) || ((screen === 'quiz' || screen === 'versus') && scene.kind === 'cta');

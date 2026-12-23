@@ -156,6 +156,12 @@ class CardScene(BaseModel):
         description="Text messages only: who sends it",
         exclude_if=lambda v: v == "them",
     )
+    act: Literal["", "rethink", "heart", "haha", "strike", "tick"] = Field(
+        default="",
+        description="One small thing that happens to the line. texts: rethink, heart, haha. "
+        "notes: strike, tick",
+        exclude_if=lambda v: not v,
+    )
 
 
 TextScreen = Literal[

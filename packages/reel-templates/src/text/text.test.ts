@@ -12,7 +12,7 @@ import {
   TEXT_FONTS,
   withScreen,
 } from './index';
-import { readable, shuffled, soundsOf, startsOf, totalSeconds, words } from './kit';
+import { markAt, reactAt, readable, rethink, sendAt, shuffled, soundsOf, startsOf, totalSeconds, words } from './kit';
 
 const SOUNDS = fileURLToPath(
   new URL('../../../factory/src/content_lab_factory/sounds/sfx_kit', import.meta.url),
@@ -77,4 +77,20 @@ it('shuffles quiz answers the same way every time and keeps the right one marked
   const scene = { ...STARTERS[0]!.deck.scenes[0]!, extras: ['Right', 'Wrong', 'Also wrong'] };
   expect(shuffled(scene)).toEqual(shuffled(scene));
   expect(shuffled(scene).filter((o) => o.right).map((o) => o.text)).toEqual(['Right']);
+});
+
+it('fits second thoughts, reactions and ticks inside their scene', () => {
+  for (const { id, deck } of STARTERS) {
+    deck.scenes.forEach((scene, i) => {
+      if (deck.screen === 'texts') expect(sendAt(scene, i), id).toBeLessThan(scene.seconds - 0.8);
+      if (scene.act === 'rethink') {
+        const r = rethink(scene);
+        expect(r.typed).toBeLessThanOrEqual(r.hold);
+        expect(r.hold).toBeLessThan(r.gone);
+        expect(r.gone).toBeLessThan(r.send);
+      }
+      if (scene.act === 'heart' || scene.act === 'haha') expect(reactAt(scene, i)).toBeLessThan(scene.seconds);
+      if (scene.act === 'tick' || scene.act === 'strike') expect(markAt(scene, i)).toBeLessThan(scene.seconds - 0.3);
+    });
+  }
 });

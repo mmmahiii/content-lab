@@ -22,7 +22,23 @@ export interface TextScene {
   extras?: string[];
   /** Text messages: who sends it. */
   side?: 'them' | 'me';
+  /** One small thing that happens to this line, the way it would in the real app. */
+  act?: Act;
 }
+
+export type Act = 'rethink' | 'heart' | 'haha' | 'strike' | 'tick';
+/** What can happen in each look, in the builder's words. */
+export const ACTS: Partial<Record<ScreenId, { id: Act; label: string }[]>> = {
+  texts: [
+    { id: 'rethink', label: 'Typed, deleted, typed again' },
+    { id: 'heart', label: 'Gets a heart' },
+    { id: 'haha', label: 'Gets a "haha"' },
+  ],
+  notes: [
+    { id: 'strike', label: 'Crossed out' },
+    { id: 'tick', label: 'Ticked off a list' },
+  ],
+};
 
 export interface TextDeck {
   name: string;

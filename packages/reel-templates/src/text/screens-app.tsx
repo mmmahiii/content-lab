@@ -2,14 +2,14 @@
  * comments, posts. Drawn generically, with no real brand's marks. */
 import React from 'react';
 import { backOut, clamp01, easeInOut, easeOut } from '../designed/motion';
-import { fit, H, isDark, lettersAt, mix, plain, readable, SAFE, sendAt, typing, ui, W, width100, wrapAt } from './kit';
+import { fit, H, isDark, lettersAt, markAt, mix, plain, reactAt, readable, rethink, SAFE, sendAt, typing, ui, W, width100, wrapAt } from './kit';
 import { Avatar, BackdropView, Keyboard, Lines, pressing, StatusBar, Typed, type Moment } from './parts';
 
 /** How far a growing column must slide up to keep its newest line in view, eased per scene. */
-function follow(bottoms: number[], index: number, s: number, floor: number): number {
+function follow(bottoms: number[], index: number, s: number, floor: number, from = 0): number {
   const need = (b: number | undefined) => Math.max(0, (b ?? 0) - floor);
   const now = need(bottoms[index]);
-  const before = index ? need(bottoms[index - 1]) : now;
+  const before = index ? need(bottoms[index - 1]! + from) : now;
   return before + (now - before) * easeOut(clamp01(s / 0.35));
 }
 
@@ -21,8 +21,10 @@ export const Notes: React.FC<Moment> = ({ deck, index, s, paper, ink, accent, fo
   const title = deck.font === 'Inter' ? ui(800) : font;
   const width = 1080 - 150;
   let y = 420;
+  const listed = deck.scenes.some((m) => m.act === 'tick');
+  const indent = (i: number) => (listed && i ? 92 : 0);
   const blocks = deck.scenes.map((scene, i) => {
-    const f = i === 0 ? fit(scene.text, title, { w: width, h: 330, max: 104, min: 60, lead: 1.16 }) : wrapAt(scene.text, body, 66, width, 1.3);
+    const f = i === 0 ? fit(scene.text, title, { w: width, h: 330, max: 104, min: 60, lead: 1.16 }) : wrapAt(scene.text, body, 66, width - indent(i), 1.3);
     const lead = i === 0 ? 1.16 : 1.3;
     const top = y;
     y += f.height + (i === 0 ? 46 : 36);
@@ -37,10 +39,28 @@ export const Notes: React.FC<Moment> = ({ deck, index, s, paper, ink, accent, fo
           if (i > index) return null;
           const scene = deck.scenes[i]!;
           const letters = i < index || i === 0 ? 9999 : lettersAt(scene.text, s / typing(scene.text, scene.seconds));
+          const marked = scene.act ? (i < index ? 1 : easeInOut(clamp01((s - markAt(scene, i)) / 0.32))) : 0;
+          const struck = scene.act === 'strike' ? marked : 0;
           const blink = i === index && (letters < plain(scene.text).length || Math.floor(s * 2.2) % 2 === 0);
           return (
-            <div key={i} style={{ position: 'absolute', left: 75, top: b.top, fontFamily: (i ? body : title).family, fontWeight: (i ? body : title).weight, textTransform: !i && title.caps ? 'uppercase' : undefined, fontSize: b.f.size, color: ink }}>
+            <div key={i} style={{ position: 'absolute', left: 75 + indent(i), top: b.top, opacity: 1 - 0.45 * (struck || (i < index ? marked : 0)), fontFamily: (i ? body : title).family, fontWeight: (i ? body : title).weight, textTransform: !i && title.caps ? 'uppercase' : undefined, fontSize: b.f.size, color: ink }}>
               <Typed fitted={b.f} letters={letters} lead={b.lead} caret={blink ? tint : undefined} em={{ background: mix(paper, accent, 0.42), borderRadius: 8, boxShadow: `0 0 0 6px ${mix(paper, accent, 0.42)}`, color: readable(ink, mix(paper, accent, 0.42)) }} />
+              {struck
+                ? b.f.lines.map((l, k) => {
+                    const share = clamp01(struck * b.f.lines.length - k);
+                    const w = width100(l.map((x) => x.text).join(' '), i ? body : title) * (b.f.size / 100);
+                    return <div key={k} style={{ position: 'absolute', left: -6, top: (k + 0.52) * b.f.size * b.lead, width: (w + 12) * share, height: 7, borderRadius: 7, background: tint }} />;
+                  })
+                : null}
+              {listed && i ? (
+                <div style={{ position: 'absolute', left: -92, top: 14, width: 58, height: 58, borderRadius: 58, boxSizing: 'border-box', border: `5px solid ${scene.act === 'tick' && marked > 0.3 ? tint : soft}`, background: scene.act === 'tick' && marked > 0.3 ? tint : undefined, transform: `scale(${1 + 0.25 * Math.sin(Math.PI * (scene.act === 'tick' ? marked : 0))})` }}>
+                  {scene.act === 'tick' ? (
+                    <svg width={48} height={48} viewBox="0 0 24 24" style={{ display: 'block' }}>
+                      <path d="M5 12.5 L10 17.5 L19 7" fill="none" stroke={paper} strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - clamp01((marked - 0.3) / 0.7)} />
+                    </svg>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           );
         })}
@@ -77,18 +97,36 @@ export const Texts: React.FC<Moment> = ({ deck, scene, index, s, paper, ink, acc
     const h = f.height + pad.y * 2;
     const same = i > 0 && (deck.scenes[i - 1]!.side === 'me') === mine;
     if (i) y += same ? 12 : 40;
+    // A reaction sits on the bubble's top corner and needs a little air.
+    if (i && (m.act === 'heart' || m.act === 'haha')) y += 34;
     const top = y;
     y += h;
     return { m, mine, f, w, h, top, bottom: y };
   });
   const sent = sendAt(scene, index);
   const arrived = s >= sent;
-  const dots = !arrived && scene.side !== 'me';
+  const again = scene.act === 'rethink' && index > 0 ? rethink(scene) : null;
+  // They start typing, stop, and start again.
+  const dots = !arrived && scene.side !== 'me' && !(again && s > again.typed && s < again.gone);
+  const draft = again && scene.side === 'me' ? plain(scene.extras?.[0] ?? '') : '';
+  const writing = (): string => {
+    if (draft && again) {
+      if (s < again.hold) return draft.slice(0, Math.round(draft.length * clamp01(s / again.typed)));
+      if (s < again.gone) return draft.slice(0, Math.round(draft.length * (1 - clamp01((s - again.hold) / (again.gone - again.hold - 0.12)))));
+      return plain(scene.text).slice(0, lettersAt(scene.text, (s - again.gone) / (sent - again.gone)));
+    }
+    return plain(scene.text).slice(0, lettersAt(scene.text, s / sent));
+  };
+  const composing = scene.side === 'me' && !arrived ? writing() : '';
+  // What they nearly said is the joke, so the message box grows to show it at full size.
+  const box = draft ? wrapAt(draft, body, 64, 820, 1.2) : null;
+  const grown = box && again ? (box.height - 64) * (s < again.hold ? easeOut(clamp01(s / 0.3)) : 1 - easeInOut(clamp01((s - again.gone + 0.1) / 0.25))) * (arrived ? 0 : 1) : 0;
+  const room = scene.side === 'me' ? 0 : 150;
   // Slide up for the bubble as it lands, and a little early for the typing dots.
   const bottoms = list.map((b) => b.bottom);
   const floor = 1300;
-  const up = index && !arrived ? Math.max(0, bottoms[index - 1]! + (dots ? 150 : 0) - floor) : follow(bottoms, index, s - sent, floor);
-  const composing = scene.side === 'me' && !arrived ? plain(scene.text).slice(0, lettersAt(scene.text, s / sent)) : '';
+  const up = index && !arrived ? Math.max(0, bottoms[index - 1]! + room + Math.max(0, grown) - floor) : follow(bottoms, index, s - sent, floor, room);
+  const erasing = !!(draft && again && s >= again.hold && s < again.gone);
   return (
     <div style={{ position: 'absolute', inset: 0, background: paper, fontFamily: body.family }}>
       <div style={{ position: 'absolute', inset: 0, transform: `translateY(${-up}px)` }}>
@@ -110,6 +148,9 @@ export const Texts: React.FC<Moment> = ({ deck, scene, index, s, paper, ink, acc
                   ))}
                 </div>
               ))}
+              {b.m.act === 'heart' || b.m.act === 'haha' ? (
+                <Reaction kind={b.m.act} p={i < index ? 1 : clamp01((s - reactAt(b.m, i)) / 0.3)} mine={b.mine} paper={paper} them={them} accent={accent} soft={soft} />
+              ) : null}
               {last && b.mine && since > 0.5 ? (
                 <div style={{ position: 'absolute', right: 12, top: b.h + 8, fontSize: 32, fontWeight: 600, color: soft, opacity: clamp01((since - 0.5) / 0.2) }}>{since > 1.1 ? 'Read' : 'Delivered'}</div>
               ) : null}
@@ -131,13 +172,41 @@ export const Texts: React.FC<Moment> = ({ deck, scene, index, s, paper, ink, acc
         <Avatar name={who} size={138} color={mix(accent, '#8a8f9c', 0.55)} />
         <div style={{ fontSize: 42, fontWeight: 700, color: ink }}>{who}</div>
       </div>
-      <div style={{ position: 'absolute', left: 0, right: 0, top: 1390, height: 130, background: paper, padding: '16px 34px', boxSizing: 'border-box' }}>
-        <div style={{ height: 92, borderRadius: 50, border: `3px solid ${mix(paper, ink, 0.2)}`, display: 'flex', alignItems: 'center', padding: '0 16px 0 38px', fontSize: 46, color: composing ? ink : soft, overflow: 'hidden' }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 1390 - Math.max(0, grown), height: 130 + Math.max(0, grown), background: paper, padding: '16px 34px', boxSizing: 'border-box' }}>
+        <div style={{ height: 92 + Math.max(0, grown), borderRadius: 50, border: `3px solid ${mix(paper, ink, 0.2)}`, display: 'flex', alignItems: 'center', padding: '0 16px 0 38px', fontSize: 46, color: composing ? ink : soft, overflow: 'hidden' }}>
+          {box && again && s < again.gone ? (
+            <div style={{ flex: 1, fontSize: box.size, fontWeight: 500 }}>
+              <Typed fitted={box} letters={composing.length} lead={1.2} caret={accent} />
+            </div>
+          ) : (
           <div style={{ flex: 1, overflow: 'hidden', display: 'flex', justifyContent: composing.length > 28 ? 'flex-end' : 'flex-start', whiteSpace: 'pre' }}>{composing || 'Message'}</div>
+          )}
           <div style={{ width: 66, height: 66, borderRadius: 66, background: composing ? accent : mix(paper, ink, 0.16), color: composing ? mineInk : paper, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 44, fontWeight: 800, flexShrink: 0, marginLeft: 14 }}>↑</div>
         </div>
       </div>
-      <Keyboard dark={dark} top={1520} pressed={scene.side === 'me' && !arrived ? composing.slice(-1) : undefined} />
+      <Keyboard dark={dark} top={1520} pressed={erasing ? '⌫' : scene.side === 'me' && !arrived ? composing.slice(-1) : undefined} />
+    </div>
+  );
+};
+
+/** The little answer that lands on the corner of a message. */
+const Reaction: React.FC<{ kind: 'heart' | 'haha'; p: number; mine: boolean; paper: string; them: string; accent: string; soft: string }> = ({ kind, p, mine, paper, them, accent, soft }) => {
+  if (p <= 0) return null;
+  // It comes from the other person, so it wears the other bubble's colour.
+  const bg = mine ? them : accent;
+  return (
+    <div style={{ position: 'absolute', top: -58, [mine ? 'left' : 'right']: -38, width: 108, height: 108, borderRadius: 108, boxSizing: 'border-box', border: `7px solid ${paper}`, background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: `scale(${backOut(p)}) rotate(${(1 - p) * (mine ? 30 : -30)}deg)`, color: mine ? readable(soft, them, 5) : readable('#ffffff', accent, 3), fontSize: 33, lineHeight: 0.92, fontWeight: 800, textAlign: 'center' }}>
+      {kind === 'heart' ? (
+        <svg width={56} height={56} viewBox="0 0 24 24">
+          <path d="M12 21 C5 15.5 2 12 2 8 A5.4 5.4 0 0 1 12 5.6 A5.4 5.4 0 0 1 22 8 C22 12 19 15.5 12 21 Z" fill={mine ? '#ff3b6b' : readable('#ffffff', accent, 3)} />
+        </svg>
+      ) : (
+        <span>
+          HA
+          <br />
+          HA
+        </span>
+      )}
     </div>
   );
 };

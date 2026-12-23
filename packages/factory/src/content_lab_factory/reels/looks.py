@@ -48,6 +48,16 @@ def bare(text: str) -> str:
     return text.replace("*", "")
 
 
+def rethink_seconds(scene: CardScene) -> float:
+    """Text messages: how long someone types a first go, deletes it and writes the real one
+    (the same sums as rethink() in kit.ts)."""
+
+    draft = bare(scene.extras[0]) if scene.side == "me" and scene.extras else ""
+    if not draft:
+        return 0.7 + 0.45 + 0.6
+    return 0.15 + len(draft) / 24 + 0.4 + 0.12 + len(draft) / 70 + 0.55
+
+
 def reading_seconds(scene: CardScene, screen: str) -> float:
     """How long this scene needs to be read once, comfortably."""
 
@@ -59,7 +69,10 @@ def reading_seconds(scene: CardScene, screen: str) -> float:
         need = (0.8 + words / WORDS_A_SECOND) / 0.68
     elif scene.extras:
         need += sum(len(e.split()) for e in scene.extras) / (WORDS_A_SECOND * 3)
-    if screen == "texts":
+    if screen == "texts" and scene.act == "rethink":
+        # The first go is read while it is typed.
+        need = 0.5 + len(scene.text.split()) / WORDS_A_SECOND + rethink_seconds(scene)
+    elif screen == "texts":
         need += 0.35  # the typing dots
     elif screen in ("notes", "terminal", "search"):
         need += min(0.5, len(bare(scene.text)) / 100)  # typed as you read
