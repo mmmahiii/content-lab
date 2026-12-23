@@ -264,9 +264,24 @@ export interface CharacterLayer extends Motion {
   w: number;
   h: number;
   /** The choreography: from `at` seconds the character does `action` (talk, wave, walk...). */
-  actions?: Array<{ at: number; action: string; expression?: string }>;
+  actions?: Array<{
+    at: number;
+    action: string;
+    expression?: string;
+    facing?: 'left' | 'right';
+    /** walk/run: the frame x to walk to. */
+    to?: number;
+    /** pick-up, peel, press, point, give...: the `id` of an object (or person) in the scene. */
+    target?: string;
+  }>;
   expression?: string;
   facing?: 'left' | 'right';
+  /** kid | adult | old */
+  age?: string;
+  /** none | stubble | beard | moustache | goatee */
+  beard?: string;
+  eye_color?: string;
+  shoe_color?: string;
   skin?: string;
   hair?: string;
   hair_color?: string;
@@ -274,8 +289,9 @@ export interface CharacterLayer extends Motion {
   bottom_color?: string;
   line_color?: string;
   accent?: string;
-  accessory?: 'none' | 'glasses' | 'headphones' | 'scarf';
-  /** Held in the front hand: phone, mug, pan, laptop, book, sign, flower, microphone. */
+  /** none | glasses | sunglasses | headphones | scarf | earrings | backpack | medal | crown | chef-hat | party-hat */
+  accessory?: string;
+  /** Held in the front hand: any drawn object (toon/Things.tsx). */
   prop?: string;
   /** tee | hoodie | dress | suit | apron | jacket | stripes */
   outfit?: string;
