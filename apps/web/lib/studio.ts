@@ -49,7 +49,6 @@ export interface Proposal {
   kind: CreationKind | '';
   templates: { id: string; name: string; kind?: CreationKind }[];
   kinds?: CreationKind[];
-  angles: string[];
   status: 'proposed' | 'made';
   reel_ids?: string[];
 }
@@ -260,6 +259,8 @@ export interface KindsResponse {
   page_kind: CreationKind | null;
   spend: { spent_gbp: number; cap_gbp: number; paused: boolean; reel_cap_gbp: number };
   reel_cap_gbp: number;
+  /** How long the last few finished reels took; null until some have been timed. */
+  minutes_each?: number | null;
 }
 
 export interface BatchResult {

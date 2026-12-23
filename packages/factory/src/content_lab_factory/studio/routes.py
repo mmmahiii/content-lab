@@ -12,18 +12,17 @@ from pydantic import BaseModel, Field
 
 from content_lab_factory.pilot.pages import PageError
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import patterns, styles
+from content_lab_factory.reels import history, patterns, styles
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.spend import SpendBlocked
 from content_lab_factory.studio.chat import NpcBrain
 from content_lab_factory.studio.formats import KINDS, ensure_demo_templates, template_kind
 from content_lab_factory.studio.hookdrop import SHAPES as HOOK_SHAPES
-from content_lab_factory.studio.hookdrop import HookDrop, next_shapes, shaped_angles
+from content_lab_factory.studio.hookdrop import HookDrop, next_shapes
 from content_lab_factory.studio.npcs import (
     ACCESSORIES,
     EYES,
     INTERVIEW,
-    KIND_COST_GBP,
     SHAPES,
     NpcError,
     NpcStore,
@@ -348,7 +347,11 @@ def kinds(page_id: str | None = None) -> dict[str, Any]:
             }
         )
     return {
-        "kinds": [{"id": k, **v, "typical_gbp": KIND_COST_GBP[k]} for k, v in KINDS.items()],
+        "kinds": [
+            {"id": k, **v, "typical_gbp": history.typical_cost(store.db, k)}
+            for k, v in KINDS.items()
+        ],
+        "minutes_each": history.minutes_each(store.db),
         "templates": out,
         "page_kind": store.db.get_setting(f"page_kind:{page_id}") if page_id else None,
         "spend": store.spend.status().as_dict(),
@@ -399,12 +402,7 @@ def angles(body: AnglesIn) -> dict[str, Any]:
     shares = store.brain(owner["id"]).get("hook_shares") if owner else None
     if shares:
         plan = next_shapes(shares, body.count)
-        return {
-            "angles": shaped_angles(body.topic, plan, base, seed=body.topic),
-            "by": "learned",
-            "hook_plan": plan,
-            "npc": owner["name"],
-        }
+        return {"angles": base, "by": "learned", "hook_plan": plan, "npc": owner["name"]}
     return {"angles": base, "by": "built-in"}
 
 
@@ -647,14 +645,14 @@ def reel_brief(reel_id: str) -> dict[str, Any]:
     brief = dict(store.db.get_setting(f"reel_brief:{reel_id}") or {})
     owner = store.owner_of(reel["page_id"]) if reel["page_id"] else None
     angle = str(brief.get("angle") or "")
-    shape, _, rest = angle.partition(" hook: ")
+    shape, learned, _ = angle.partition(" hook: ")
     return {
         "brief": brief or None,
         "topic": brief.get("topic") or "",
         "themes": brief.get("themes") or [],
         "kind": brief.get("kind") or "",
-        "angle": rest if rest else angle,
-        "hook_shape": shape if rest else "",
+        "angle": "" if learned else angle,
+        "hook_shape": shape if learned else "",
         "npc": {"id": owner["id"], "name": owner["name"], "look": owner["look"]} if owner else None,
     }
 

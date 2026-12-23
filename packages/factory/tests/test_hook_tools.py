@@ -1,6 +1,6 @@
 import pytest
 
-from content_lab_factory.studio.hookdrop import HookDrop, shape_of, shaped_angles
+from content_lab_factory.studio.hookdrop import HookDrop, shape_of, shaped_openings
 
 
 @pytest.mark.parametrize(
@@ -44,8 +44,8 @@ def test_winning_tools_explain_viewer_interest_and_planned_openings(factory):
         line.startswith("POV (5 of the next 20 openings) puts viewers in the scene")
         for line in findings
     )
-    angles = shaped_angles("dinner", digest["next"]["shapes"], [])
-    assert angles.count("Quiz hook: can you spot the mistake in dinner?") == 8
+    openings = shaped_openings(digest["next"]["shapes"], seed="dinner")
+    assert openings.count("Quiz hook: gets viewers to guess so they stay for the answer") == 8
 
 
 def test_a_picture_filed_as_other_is_sorted_by_the_free_rules(factory):

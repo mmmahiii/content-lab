@@ -621,7 +621,10 @@ class EyesStore:
             and (r["reading"].get("hook_text") or (wordless and r["reading"].get("first_frame")))
         ]
         rows.sort(key=lambda r: -r["weight"])
-        mine = [r for r in rows if r["reading"].get("closest_template") == template_id]
+        # An animation has no template: a reading that matched none isn't "its own" match.
+        mine = [
+            r for r in rows if template_id and r["reading"].get("closest_template") == template_id
+        ]
         rest = [r for r in rows if r not in mine]
         if niche:
             rest = [

@@ -240,7 +240,7 @@ export function LearnView() {
               <li className="flex gap-2">
                 <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                 The NPCs learn the moment a pile lands. Their very next batch uses it: you can see
-                the hook plan in Create, step 6.
+                the hook plan in Create, under Angles, when making text reels.
               </li>
             </ul>
             {d?.cost ? (

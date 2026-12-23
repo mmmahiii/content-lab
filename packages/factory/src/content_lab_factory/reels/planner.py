@@ -8,6 +8,7 @@ fixed rules before any visual work. The script and its review are metered.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
@@ -171,7 +172,6 @@ class PlanContext:
     known_settings: list[str] = field(default_factory=list)
     recent_hooks: list[str] = field(default_factory=list)
     result_ideas: list[str] = field(default_factory=list)
-    bank_hooks: list[str] = field(default_factory=list)
     # Real hooks that are working in the feed right now (from the eyes): shapes, not words.
     feed_hooks: list[str] = field(default_factory=list)
     # How those reels OPEN (what frame one shows, why it works), so the writer learns the
@@ -194,7 +194,7 @@ class PlanContext:
             + dumps(
                 {
                     "tools": self.learned,
-                    "hooks": self.feed_hooks[:5] + self.bank_hooks[:3],
+                    "hooks": self.feed_hooks[:5],
                     "openings_that_worked": self.feed_openings[:5],
                     "what_spreads_now": self.feed_lessons[:6],
                     "opening": re.sub(r" hook:", " idea:", angle, flags=re.IGNORECASE)
@@ -206,6 +206,75 @@ class PlanContext:
 
 
 SYSTEM = writing.RULES
+
+
+# Page DNA about how reels are posted, or that would pick the format and the setting for the
+# writer. An open canvas gets who the page is for and how it talks, never a ready-made reel.
+_NOT_FOR_OPEN_CANVAS = frozenset(
+    ("_source", "notes", "open_questions", "posting_rhythm", "suggested_reel_type", "visual_style")
+)
+# A place this many of the page's last ten reels share has worn out.
+WORN_OUT = 4
+# Earlier reels the writer is told about: the newest, batch included. All forty that are kept
+# would add about 1p to every script.
+ALREADY_TOLD = 12
+
+
+def _page_dna(template: TemplateSpec, ctx: PlanContext) -> dict[str, Any]:
+    dna = (ctx.page or {}).get("dna") or {}
+    if not template.freeform:
+        return dna
+    return {k: v for k, v in dna.items() if k not in _NOT_FOR_OPEN_CANVAS and v}
+
+
+def _places(template: TemplateSpec, ctx: PlanContext) -> list[str]:
+    """Picture reels reuse places already paid for. Drawn reels have no pictures to reuse, so
+    pointing them at the bank only sent every reel back to the same room."""
+
+    if not template.freeform:
+        return [
+            "Places already in the asset bank (reuse these when they fit): "
+            + (", ".join(ctx.known_settings[:40]) or "none yet")
+        ]
+    seen: Counter[str] = Counter()
+    for plan in list(ctx.previous.values())[:10]:
+        settings = " , ".join(
+            str((beat.get("shot") or {}).get("setting") or "") for beat in plan.get("beats") or []
+        )
+        seen.update({part.strip().lower() for part in settings.split(",") if part.strip()})
+    worn = [p for p, n in seen.most_common(12) if n >= WORN_OUT and not p.startswith("same ")]
+    if not worn:
+        return []
+    return [
+        "Worn out on this page: " + ", ".join(worn) + ". Its last reels all used these places"
+        " and times of day. Go somewhere else unless this topic can't happen anywhere else."
+    ]
+
+
+def _already_made(template: TemplateSpec, ctx: PlanContext) -> list[str]:
+    """What this batch and page have done, so the next reel is something else. Every earlier
+    reel is still compared in code (see variety.duplicate). An open canvas gets one line for
+    each of the latest: nine whole stories about a founder at 2am read like a style to match."""
+
+    from .variety import describe
+
+    if not ctx.previous:
+        return []
+    if not template.freeform:
+        return [
+            "Earlier batch and page ideas. Keep recurring themes and page identity. "
+            "Invent a new angle, form, look, opening moment and running time within the brief. "
+            "Do not just reword. "
+            + dumps([describe(p) for p in list(ctx.previous.values())[:ALREADY_TOLD]])
+        ]
+    told = [idea for p in ctx.previous.values() if (idea := describe(p)["angle"])]
+    if not told:
+        return []
+    return [
+        "Already told, newest first. These are used up, not examples: tell a different story, with"
+        " a different thing going on and a different way of telling it.\n- "
+        + "\n- ".join(told[:ALREADY_TOLD])
+    ]
 
 
 def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
@@ -238,21 +307,15 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
     elif template.cards is not None and template.summary:
         # A builder template's saved writing direction, for every reel made from it.
         format_notes["owner_direction"] = template.summary
-    from .variety import describe
-
     parts = [
         writing.writing_notes(template, ctx),
         writing.FREE_STORY if template.freeform else writing.STORY,
         *(["Page observations. Consider why viewers responded. Ideas only, never copy a format or structure.", *ctx.result_ideas] if ctx.result_ideas else []),
         f"Template:\n{dumps(format_notes)}",
-        f"Page DNA:\n{dumps((ctx.page or {}).get('dna') or {})}" if ctx.page else "Page: none yet",
+        f"Page DNA:\n{dumps(_page_dna(template, ctx))}" if ctx.page else "Page: none yet",
         f"Recurring cast by role:\n{dumps(cast)}" if cast else "Cast: describe roles generically",
-        "Places already in the asset bank (reuse these when they fit): "
-        + (", ".join(ctx.known_settings[:40]) or "none yet"),
-        *(["Earlier batch and page ideas. Keep recurring themes and page identity. "
-           "Invent a new angle, form, look, opening moment and running time within the brief. "
-           "Do not just reword. " + dumps([describe(p) for p in ctx.previous.values()])]
-          if ctx.previous else []),
+        *_places(template, ctx),
+        *_already_made(template, ctx),
         "Recent hooks on this page (do not repeat or paraphrase): "
         + (" | ".join(ctx.recent_hooks[:30]) or "none"),
         ctx.ideas(),
@@ -565,7 +628,7 @@ def _blind_read(
             output=writing.BlindRead,
             subject=subject,
             model=model,
-            max_tokens=600,
+            max_tokens=1500,
             effort="low",
             estimate_input_tokens=len(prompt.encode()) // 3 + 500,
         )

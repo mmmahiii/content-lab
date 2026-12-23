@@ -6,7 +6,6 @@ import {
   GraduationCap,
   Loader2,
   Plus,
-  RefreshCw,
   Shuffle,
   Sparkles,
   Wand2,
@@ -96,6 +95,9 @@ export function BatchBuilder() {
   const [lookId, setLookId] = useState('');
   const look = looks.data?.styles.find((s) => s.id === lookId);
   const [angles, setAngles] = useState<string[]>([]);
+  // Suggestions only. A video gets an angle when the user picks one; otherwise the writer
+  // finds its own.
+  const [angleIdeas, setAngleIdeas] = useState<string[]>([]);
   const [hookPlan, setHookPlan] = useState<{ plan: HookPlanItem[]; npc: string } | null>(null);
   const [angle, setAngle] = useState('');
   const [count, setCount] = useState(Number(params.get('count')) || 20);
@@ -195,7 +197,7 @@ export function BatchBuilder() {
         page_id: pageId,
       });
       if (request !== angleRequest.current) return;
-      setAngles(out.angles);
+      setAngleIdeas(out.angles);
       setHookPlan(
         out.by === 'learned' && out.hook_plan ? { plan: out.hook_plan, npc: out.npc ?? '' } : null,
       );
@@ -206,6 +208,7 @@ export function BatchBuilder() {
   useEffect(() => {
     angleRequest.current++;
     setAngles([]);
+    setAngleIdeas([]);
     setHookPlan(null);
     if (!textOnly) return;
     const t = setTimeout(() => {
@@ -219,6 +222,7 @@ export function BatchBuilder() {
   const typicalCost = (id: CreationKind) => kindInfo.find((k) => k.id === id)?.typical_gbp ?? 0.06;
   const typical =
     animationCount * typicalCost('animation') + (count - animationCount) * typicalCost('text');
+  const minutesEach = kindsData.data?.minutes_each ?? null;
   const cap = kindsData.data?.reel_cap_gbp ?? 0.1;
   const spend = kindsData.data?.spend;
   const left = spend ? Math.max(0, spend.cap_gbp - spend.spent_gbp) : null;
@@ -278,13 +282,12 @@ export function BatchBuilder() {
         {npc ? <NpcAvatar look={npc.look} size={110} mood="happy" className="mx-auto" /> : null}
         <h1 className="mt-3 text-2xl font-bold">{done.reel_ids.length} videos on the way</h1>
         <p className="mt-2 text-sm text-fg-muted">
-          {npc ? `${npc.name} is` : 'The factory is'} making them one at a time so your computer
-          stays responsive. Typical cost {pence(done.estimate_gbp.typical_gbp)}, never more than{' '}
-          {pence(done.estimate_gbp.most_gbp)}. They land in Reels as each one finishes.
+          {npc ? `${npc.name} is` : 'The factory is'} making them, up to two at a time so your
+          computer stays responsive. Typical cost {pence(done.estimate_gbp.typical_gbp)}, never more
+          than {pence(done.estimate_gbp.most_gbp)}. They land in Reels as each one finishes.
         </p>
         <p className="mt-2 text-xs text-fg-subtle">
-          {done.angles.length ? `Exploring ${done.angles.length} angles.` : ''}
-          {done.themes.length ? ` In every one: ${done.themes.join(', ')}.` : ''}
+          {done.themes.length ? `In every one: ${done.themes.join(', ')}.` : ''}
         </p>
         <div className="mt-5 flex justify-center gap-2">
           <Button asChild variant="accent">
@@ -391,7 +394,10 @@ export function BatchBuilder() {
                       <Pill tone={STATUS_BADGE[k.status].tone}>{STATUS_BADGE[k.status].label}</Pill>
                     </div>
                     <p className="mt-1 text-xs text-fg-muted">{k.short}</p>
-                    <p className="mt-1 text-[11px] text-fg-subtle">{k.cost}</p>
+                    <p className="mt-1 text-[11px] text-fg-subtle">
+                      {k.cost}
+                      {k.status === 'not built' ? '' : ` About ${pence(k.typical_gbp)} a reel.`}
+                    </p>
                   </button>
                 ))}
               </div>
@@ -404,7 +410,7 @@ export function BatchBuilder() {
                 </Chip>
                 <span>
                   {npc ? `${npc.name} can make both about the same topic. ` : ''}
-                  Real-life video isn't built yet.
+                  Real-life video isn&apos;t built yet.
                 </span>
               </div>
               {kinds.has('text') && (
@@ -568,16 +574,8 @@ export function BatchBuilder() {
             {textOnly && (
               <Step
                 n={5}
-                title="Angles, so no two videos feel the same"
-                hint={
-                  <button
-                    type="button"
-                    onClick={suggestAngles}
-                    className="inline-flex items-center gap-1 underline"
-                  >
-                    <RefreshCw className="h-3 w-3" /> new ideas
-                  </button>
-                }
+                title="Angles"
+                hint="optional: leave empty and the writer finds one for each video"
               >
                 {hookPlan ? (
                   <div className="mb-3 rounded-xl border border-accent/30 bg-accent/5 p-3">
@@ -606,11 +604,18 @@ export function BatchBuilder() {
                       </span>
                     ))}
                   </div>
-                ) : (
-                  <p className="text-sm text-fg-muted">
-                    Type a topic and angle ideas appear here. Each video gets a different one.
-                  </p>
-                )}
+                ) : null}
+                {angleIdeas.some((a) => !angles.includes(a)) ? (
+                  <div className={cn('flex flex-wrap gap-1.5', angles.length && 'mt-2')}>
+                    {angleIdeas
+                      .filter((a) => !angles.includes(a))
+                      .map((a) => (
+                        <Chip key={a} onClick={() => setAngles([...angles, a])}>
+                          <Plus className="h-3 w-3" /> {a}
+                        </Chip>
+                      ))}
+                  </div>
+                ) : null}
                 <form
                   className="mt-2"
                   onSubmit={(e) => {
@@ -649,10 +654,12 @@ export function BatchBuilder() {
                 ))}
               </div>
               <p className="mt-2 text-xs text-fg-subtle">
-                They&apos;re made one at a time (about a minute each on your computer), so a batch
-                of {count} takes roughly{' '}
-                {count < 60 ? `${count} minutes` : `${Math.round(count / 60)} hours`}. Each reel is
-                hard-limited to {pence(cap)}.
+                {minutesEach
+                  ? `Your last few reels took about ${Math.max(1, Math.round(minutesEach))} minutes each, so ${
+                      count === 1 ? 'this one' : `a batch of ${count}`
+                    } takes roughly ${duration(count * minutesEach)}.`
+                  : 'Each reel takes several minutes on your computer.'}{' '}
+                Each reel is hard-limited to {pence(cap)}.
               </p>
             </Step>
 
@@ -682,15 +689,17 @@ export function BatchBuilder() {
                           </span>
                         </div>
                         <p className="mt-1 line-clamp-2 text-sm leading-snug">
-                          {v.angle || topic || 'no topic yet'}
+                          {openingShape(v.angle) || v.angle || topic || 'no topic yet'}
                         </p>
                       </div>
                     );
                   })}
                 </div>
                 <p className="mt-2 text-xs text-fg-subtle">
-                  {new Set(preview.videos.map((v) => v.angle)).size} different angles
-                  {preview.themes.length ? ` · in every one: ${preview.themes.join(', ')}` : ''}
+                  {angles.length
+                    ? 'Uses the angles you picked.'
+                    : 'The writer finds a different angle for each one.'}
+                  {preview.themes.length ? ` In every one: ${preview.themes.join(', ')}.` : ''}
                 </p>
               </Step>
             ) : null}
@@ -777,6 +786,19 @@ export function BatchBuilder() {
       ) : null}
     </>
   );
+}
+
+/** A learned opening arrives as "Question hook: gets viewers thinking of an answer". */
+function openingShape(angle: string) {
+  const [shape, effect] = angle.split(' hook: ');
+  return effect ? `Opens with: ${shape.toLowerCase()}` : '';
+}
+
+/** "35 minutes" or "4 hours", rounded the way people say it. */
+function duration(minutes: number) {
+  if (minutes < 90) return `${Math.max(1, Math.round(minutes))} minutes`;
+  const hours = Math.round(minutes / 30) / 2;
+  return `${hours} hours`;
 }
 
 function Step({

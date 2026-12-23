@@ -17,9 +17,10 @@ import tempfile
 import threading
 import traceback
 import zipfile
+from collections.abc import Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import copy_context
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,7 @@ from content_lab_factory.reels import (
     canvas,
     delivery,
     frame_check,
+    history,
     intent,
     looks,
     patterns,
@@ -105,6 +107,7 @@ REEL_STATUSES = (
     "posted",
 )
 MAX_NEW_IMAGES_PER_REEL = 6
+SHARED_FOR_BUDGET = "a picture of its own would go over the limit for one reel"
 BATCH_WORKERS = 2
 STARTER_SET = 3
 
@@ -126,7 +129,7 @@ class BeatVisual:
     clip: Path | None = None  # a real video clip for this beat (image is one of its frames)
     visual_source: str = "still"  # clip | ai_video | moving_still | still
 
-    def shared(self, how: str) -> BeatVisual:
+    def shared(self, how: str, why: str = "") -> BeatVisual:
         """The same picture again for a later beat: nothing new is resolved or paid for."""
 
         return BeatVisual(
@@ -136,9 +139,12 @@ class BeatVisual:
             decisions=[
                 {
                     "decision": "reuse",
-                    "reason": "same picture as the previous beat"
-                    if how == "previous"
-                    else "back to the first picture",
+                    "reason": why
+                    or (
+                        "back to the first picture"
+                        if how == "first"
+                        else "same picture as the previous beat"
+                    ),
                     "asset_id": self.source_asset,
                 }
             ],
@@ -465,6 +471,8 @@ class ReelLine:
             timer.run, "Narration", self._narrate, plan, page, reel_id, kind, folder, source,
             self._known_look(ctx, page) if kind == "animation" else None,
         )
+        if _still_pictures(template):
+            narration.result()  # what the narrator cost decides how many pictures still fit
         visuals, chosen = timer.run(
             "Pictures and clips", self._pictures,
             plan, template, ctx, page, reel_id, beat_counts, beat, stock
@@ -829,6 +837,23 @@ class ReelLine:
                     "Add one in Settings for a written script and design.",
                 )
             )
+        unclear = intent.warning(design_record, plan.intention)
+        if unclear:
+            findings.append(Finding("intention", "warning", unclear))
+        sharing = sum(
+            any(d.get("reason") == SHARED_FOR_BUDGET for d in v.decisions) for v in visuals
+        )
+        if sharing:
+            cap = self.maker.spend.reel_cap_gbp * 100
+            findings.append(
+                Finding(
+                    "pictures",
+                    "warning",
+                    f"{sharing} of its {len(visuals)} scenes "
+                    f"{'uses' if sharing == 1 else 'use'} the picture from the scene before. "
+                    f"New pictures for all of them would go over the {cap:.0f}p limit for one reel.",
+                )
+            )
         silent = self._voice_failed.pop(reel_id, None)
         if voiceless:
             needs_look = True
@@ -942,15 +967,8 @@ class ReelLine:
             " ORDER BY created_at DESC LIMIT 40",
             (page["id"] if page else None, own, reel_id),
         )
-        from .variety import history
-
-        bank_hooks = [
-            a["attrs"].get("text", "")
-            for a in self.bank.list(
-                kind="hook", status="approved", page_id=page["id"] if page else None
-            )
-        ]
         from .outcomes import ideas
+        from .variety import history
 
         return PlanContext(
             result_ideas=ideas(self.db, page["id"]) if page else [],
@@ -962,7 +980,6 @@ class ReelLine:
                 for r in recent
                 if isinstance(r["plan"], dict) and r["plan"].get("hook")
             ],
-            bank_hooks=[h for h in bank_hooks if h],
             feed_hooks=self._feed_hooks(template, reel_id) if template else [],
             feed_openings=self._feed_openings(template, reel_id),
             feed_lessons=[
@@ -982,16 +999,15 @@ class ReelLine:
     def _feed_openings(self, template: TemplateSpec | None, reel_id: str) -> list[dict[str, str]]:
         if self.eyes is None or not hasattr(self.eyes, "openings_for"):
             return []
-        borrow = getattr(self.eyes, "borrowed", None)
-        others = borrow(reel_id, niche=template.niche if template else "") if borrow else []
-        if template is None:
-            return others
         try:
             reel = self.get(reel_id) or {}
-            kin = set(self.mix_templates(reel.get("page_id"))) if template.niche else None
-            ours = self.eyes.openings_for(
-                reel.get("template_id") or "", niche=template.niche, kin=kin
-            )
+            scope = self._niche_scope(template, reel) if template else {}
+            niche = scope.get("niche") or self.page_niche(reel.get("page_id")) or ""
+            borrow = getattr(self.eyes, "borrowed", None)
+            others = borrow(reel_id, niche=niche) if borrow else []
+            if template is None:
+                return others
+            ours = self.eyes.openings_for(reel.get("template_id") or "", **scope)
             return [*ours[: 5 - len(others)], *others]
         except Exception:  # noqa: BLE001 - the eyes only advise; never stop a reel
             return []
@@ -1002,13 +1018,17 @@ class ReelLine:
         reel = self.get(reel_id) or {}
         template_id = reel.get("template_id") or ""
         try:
-            return self.eyes.hooks_for(
-                template_id,
-                niche=template.niche,
-                kin=set(self.mix_templates(reel.get("page_id"))) if template.niche else None,
-            )
+            return self.eyes.hooks_for(template_id, **self._niche_scope(template, reel))
         except Exception:  # noqa: BLE001 - the eyes only advise; never stop a reel
             return []
+
+    def _niche_scope(self, template: TemplateSpec, reel: dict[str, Any]) -> dict[str, Any]:
+        """Learn from the page's own niche. An open canvas and the any-page templates name
+        none, and used to study every page's reels: a founders page was shown recipes."""
+
+        niche = template.niche or self.page_niche(reel.get("page_id")) or ""
+        kin = set(self.mix_templates(reel.get("page_id"))) if niche else None
+        return {"niche": niche, "kin": kin}
 
     def _all_drawn(self, ctx: PlanContext, template: TemplateSpec) -> bool:
         """An animation reel the browser will draw: it never shows a picture or a clip."""
@@ -1023,8 +1043,11 @@ class ReelLine:
             and designed_render.available()
         )
 
-    def _picture_budget(self, reel_id: str, beats: int) -> PictureBudget:
-        """Plan after script costs are known. Keep room for both frame inspections."""
+    def _picture_budget(
+        self, reel_id: str, beats: int, *, designed: bool = True
+    ) -> PictureBudget:
+        """Plan after script costs are known. Keep room for both frame inspections, and for
+        the art director when one will design the reel."""
         spend = self.maker.spend
         price = self.maker.estimate_gbp(1)
         count = MAX_NEW_IMAGES_PER_REEL
@@ -1033,7 +1056,7 @@ class ReelLine:
             if self.writer.enabled:
                 reserve = 2 * frame_check.PASS_LIMIT
                 # Leave room for the art director when the selected model fits.
-                if self.db.get_setting("designed_reels") is not False:
+                if designed and self.db.get_setting("designed_reels") is not False:
                     left = spend.reel_left_gbp(reel_id) - reserve - price
                     _, design = art.design_cost(self.writer, left)
                     if design <= left:
@@ -1069,10 +1092,26 @@ class ReelLine:
             # The art director draws this reel: a bought picture would never be on screen.
             return [_drawn_backdrop(reel_id, b) for b in plan.beats], []
         new_shots = sum(i == 0 or template.beats[i].shot.picture == "new" for i in needed)
-        budget = self._picture_budget(reel_id, new_shots)
+        # Still pictures tell the story: a scene without its own picture stays on the one
+        # before it (with a new camera move) and never borrows one of something else.
+        still = _still_pictures(template)
+        budget = self._picture_budget(reel_id, new_shots, designed=not still)
+        buying: set[int] = set()
+        if still:
+            missing = [
+                i
+                for i in needed
+                if self.resolver.resolve(
+                    self._scene_slot(plan.beats[i], template, ctx, page), can_create=True
+                ).decision
+                == "create"
+            ]
+            buying = _spread(missing, budget.left)
         chosen: list[str] = []
         parts = {}
         for i in needed:
+            if still:
+                budget = PictureBudget(int(i in buying), 1)
             part = self._visual(
                 plan.beats[i],
                 template.beats[i],
@@ -1083,9 +1122,9 @@ class ReelLine:
                 chosen,
                 budget,
                 stock_seconds=counts[i] * beat if stock else 0,
-                share_on_miss=i > 0 and template.beats[i].shot.picture != "new",
+                share_on_miss=i > 0 and (still or template.beats[i].shot.picture != "new"),
             )
-            if part is None:  # no stock clip, use the template's planned shared shot
+            if part is None:  # no stock clip or picture, use the planned shared shot
                 continue
             if i == 0 or template.beats[i].shot.picture == "new":
                 budget.beats_left -= 1
@@ -1102,8 +1141,10 @@ class ReelLine:
             }
             for i, (planned, spec) in enumerate(zip(plan.beats, template.beats, strict=True)):
                 if i not in parts:
-                    same = visuals[-1] if spec.shot.picture == "previous" else visuals[0]
-                    visuals.append(same.shared(spec.shot.picture))
+                    same = visuals[0] if spec.shot.picture == "first" else visuals[-1]
+                    visuals.append(
+                        same.shared(spec.shot.picture, SHARED_FOR_BUDGET if still else "")
+                    )
                     continue
                 visual = parts[i]
                 if isinstance(visual, PictureOrder):
@@ -1112,6 +1153,9 @@ class ReelLine:
                         res = jobs[i].result()
                         visual = self._still(res, spec.shot.route, template, order.decisions)
                     except (SpendBlocked, ImageProviderError) as exc:
+                        if still and visuals and not isinstance(exc, ImageBusy):
+                            visuals.append(visuals[-1].shared("previous", f"{exc}"))
+                            continue
                         # Retry the bank without authorizing another purchase.
                         visual = self._visual(
                             planned,
@@ -1213,6 +1257,42 @@ class ReelLine:
             source_asset=res.asset_id,
         )
 
+    @staticmethod
+    def _scene_slot(
+        planned: Any,
+        template: TemplateSpec,
+        ctx: PlanContext,
+        page: dict[str, Any] | None,
+        avoid: Sequence[str] = (),
+    ) -> Slot:
+        """The finished picture a scene asks for."""
+
+        shot = planned.shot
+        cast_ids = [ctx.cast[r]["id"] for r in shot.cast_roles if r in ctx.cast]
+        tags = {"setting": shot.setting_tags, "mood": shot.mood_tags}
+        if template.faceless:
+            tags["shot"] = ["faceless"]
+            if getattr(shot, "dish", ""):
+                tags["dish"] = [shot.dish.strip().lower()]
+        cast_words = ", ".join(
+            f"{r} ({ctx.cast[r]['name']})" if r in ctx.cast else r for r in shot.cast_roles
+        )
+        description = f"{shot.setting}. {shot.action}" + (
+            f" People: {cast_words}." if cast_words else ""
+        )
+        return Slot(
+            role="scene",
+            kind="scene",
+            tags=tags,
+            cast_ids=cast_ids,
+            description=description,
+            page_id=page["id"] if page else None,
+            avoid_ids=avoid,
+            # A page's own cast is matched by who is in the picture, over text that tells the
+            # story. Any other scene picture has to show what the script says happens.
+            shows="" if cast_ids else shot.action,
+        )
+
     def _visual(
         self,
         planned: Any,
@@ -1230,28 +1310,22 @@ class ReelLine:
     ) -> BeatVisual | PictureOrder | None:
         page_id = page["id"] if page else None
         shot = planned.shot
-        cast_ids = [ctx.cast[r]["id"] for r in shot.cast_roles if r in ctx.cast]
-        tags = {"setting": shot.setting_tags, "mood": shot.mood_tags}
-        if template.faceless:
-            tags["shot"] = ["faceless"]
-            if getattr(shot, "dish", ""):
-                tags["dish"] = [shot.dish.strip().lower()]
+        avoid = [*chosen]
+        scene_slot = self._scene_slot(planned, template, ctx, page, avoid)
+        if retry and not _still_pictures(template):
+            # No new picture can be made right now, so a related one is the best there is.
+            scene_slot = replace(scene_slot, shows="")
+        cast_ids, tags = list(scene_slot.cast_ids), dict(scene_slot.tags)
+        description = scene_slot.description
         style = ", ".join(
             filter(
                 None,
                 [template.visual_style, ((page or {}).get("dna") or {}).get("visual_style", "")],
             )
         )
-        cast_words = ", ".join(
-            f"{r} ({ctx.cast[r]['name']})" if r in ctx.cast else r for r in shot.cast_roles
-        )
-        description = f"{shot.setting}. {shot.action}" + (
-            f" People: {cast_words}." if cast_words else ""
-        )
         decisions: list[dict[str, Any]] = []
         used: list[dict[str, Any]] = []
         route = spec.shot.route
-        avoid = [*chosen]
         # Video first: a real clip beats any still, and a bank or stock clip costs nothing.
         # A still-pictures template never swaps a picture for video.
         if (
@@ -1275,15 +1349,6 @@ class ReelLine:
                 return None
 
         if route == "scene_still":
-            scene_slot = Slot(
-                role="scene",
-                kind="scene",
-                tags=tags,
-                cast_ids=cast_ids,
-                description=description,
-                page_id=page_id,
-                avoid_ids=avoid,
-            )
             res = self.resolver.resolve(
                 scene_slot,
                 chosen=chosen,
@@ -1331,6 +1396,8 @@ class ReelLine:
                 return PictureOrder(res, style, refs, decisions)
             if res.asset_id:
                 return self._still(res, route, template, decisions)
+            if share_on_miss and _still_pictures(template):
+                return None
             decisions.append(res.as_dict())
             route = "composite" if cast_ids else "background_only"
 
@@ -2266,7 +2333,7 @@ class ReelLine:
         if not result:
             return design, notes, designer, seed
         record["intention_check"] = result
-        if result["lands"] > 0 or self.maker.spend.reel_left_gbp(reel_id) < 0.01:
+        if result["lands"] != 0 or self.maker.spend.reel_left_gbp(reel_id) < 0.01:
             return design, notes, designer, seed
         try:
             raw, designer2, seed2 = timer.run(
@@ -2301,8 +2368,6 @@ class ReelLine:
             return design, notes, designer, seed
         again = intent.check(self.writer, plan.intention, design2, said, subject=reel_id)
         record["intention_redesign"] = again or {"lands": None}
-        if again and again["lands"] < result["lands"]:
-            return design, notes, designer, seed
         return design2, [*notes2, "Redrawn so the point is visible"], designer2, seed2
 
     def _designed(
@@ -2592,6 +2657,7 @@ class ReelLine:
             "hook_asset": hook,
             "sound": music,
             "made_at": now_iso(),
+            "app_updated": history.APP_UPDATED,
         }
 
     def _zip(self, folder: Path, reel_id: str) -> None:
@@ -2678,6 +2744,14 @@ def _drawn_backdrop(reel_id: str, planned: PlannedBeat) -> BeatVisual:
         "background_only",
         decisions=[{"decision": "draw", "role": "place", "reason": "Animated: drawn, not bought"}],
     )
+
+
+def _spread(scenes: list[int], count: int) -> set[int]:
+    """Which scenes get a new picture when only ``count`` fit: the first, then evenly on."""
+
+    if count >= len(scenes):
+        return set(scenes)
+    return {scenes[n * len(scenes) // count] for n in range(count)}
 
 
 def _still_pictures(template: TemplateSpec) -> bool:

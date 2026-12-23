@@ -120,9 +120,11 @@ def test_screenshots_change_the_next_ten_queued_briefs(factory, monkeypatch):
     assert [b["angle"] for b in briefs] == queued["angles"]
     # Preview and queue shuffle independently, but must honour the same allocations.
     allocation = {v["label"]: v["count"] for v in plan}
-    for lines in (angles["angles"], [v["angle"] for v in preview], queued["angles"]):
-        assert len(set(lines)) == 10
+    for lines in ([v["angle"] for v in preview], queued["angles"]):
         assert Counter(s.split(" hook: ")[0] for s in lines) == allocation
+    # The learned shape says how to open, never what the reel is about.
+    assert not any("tacos" in line for line in queued["angles"])
+    assert not any(" hook: " in idea for idea in angles["angles"])
 
     connect.assert_not_called()
     assert sdk.beta.messages.parse.call_count == 31
