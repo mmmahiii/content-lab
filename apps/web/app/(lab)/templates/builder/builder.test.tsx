@@ -11,6 +11,7 @@ import { Builder } from './builder';
 import { Start } from './start';
 
 const push = vi.fn();
+vi.mock('./offline', () => ({ PreviewsOffline: () => null }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 // The real player needs a browser that can play video. This one shows what it was given.
 vi.mock('./reel-view', () => ({

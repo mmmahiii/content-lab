@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import type { CardDeck } from '@/lib/factory';
 
 import { Builder } from './builder';
+import { PreviewsOffline } from './offline';
 import { ReelThumb } from './reel-view';
 
 /** A new template: describe one, or start from a design that already works. */
@@ -28,6 +29,7 @@ export function Start() {
         title="New template"
         subtitle="Describe the reel you want, or start from one of these. You can change everything afterwards."
       />
+      <PreviewsOffline />
       <form
         className="mb-8 flex flex-col gap-3 sm:flex-row"
         onSubmit={(e) => {

@@ -19,7 +19,13 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from content_lab_factory.providers.errors import provider_message
-from content_lab_factory.providers.llm import ANSWER_TOOL, WriterUnavailable, answer_schema, salvage
+from content_lab_factory.providers.llm import (
+    ANSWER_TOOL,
+    WriterUnavailable,
+    answer_schema,
+    input_allowance,
+    salvage,
+)
 from content_lab_factory.spend import SpendGuard, llm_cost_usd
 
 T = TypeVar("T", bound=BaseModel)
@@ -89,18 +95,20 @@ class OpenAIWriter:
         if not self.enabled:
             raise WriterUnavailable("no OpenAI key configured")
         model = self.model
+        # Before any money is held: a picture that can't be read costs nothing.
+        content: list[dict[str, Any]] = [_image_part(p) for p in images[:20]]
+        content.append({"type": "input_text", "text": prompt})
         reservation = self.spend.authorize(
             provider="openai",
             model=model,
             purpose=purpose,
             estimate_gbp=self.estimate_gbp(
-                input_tokens=estimate_input_tokens + 1600 * len(images),
-                output_tokens=max_tokens if self.spend.is_reel(subject) else max_tokens // 2,
+                input_tokens=input_allowance(estimate_input_tokens, system, prompt, output)
+                + 1600 * len(images),
+                output_tokens=max_tokens,
             ),
             subject=subject,
         )
-        content: list[dict[str, Any]] = [_image_part(p) for p in images[:20]]
-        content.append({"type": "input_text", "text": prompt})
         try:
             import openai
         except ImportError as exc:  # pragma: no cover - the package is a dependency

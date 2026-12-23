@@ -325,7 +325,7 @@ export function BatchBuilder() {
         </p>
       </header>
       {npcs.error && !npcs.data ? <Notice tone="danger">{npcs.error}</Notice> : null}
-      {!npcs.data ? <Skeleton className="h-96" /> : null}
+      {!npcs.data && !npcs.error ? <Skeleton className="h-96" /> : null}
       {npcs.data ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="space-y-5">
