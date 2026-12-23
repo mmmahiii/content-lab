@@ -63,7 +63,7 @@ export function ResultsTab({ page }: { page: PageDetail }) {
           Posted reels
         </CardTitle>
         {data.reels.length ? (
-          <table className="w-full min-w-[720px] text-sm">
+          <table className="results-table w-full min-w-[720px] text-sm">
             <thead className="text-left text-xs text-fg-subtle">
               <tr>
                 <th className="pb-2 font-semibold">Reel</th>
@@ -98,18 +98,24 @@ export function ResultsTab({ page }: { page: PageDetail }) {
                       </a>
                     ) : null}
                   </td>
-                  <td className="py-2 pr-3 text-xs text-fg-muted">
+                  <td data-label="Posted" className="py-2 pr-3 text-xs text-fg-muted">
                     {r.posted_at ? formatWhen(r.posted_at) : '–'}
                   </td>
-                  <td className="py-2 text-right tabular-nums">{formatNumber(r.result?.views)}</td>
-                  <td className="py-2 text-right tabular-nums">
+                  <td data-label="Views" className="py-2 text-right tabular-nums">
+                    {formatNumber(r.result?.views)}
+                  </td>
+                  <td data-label="Watched" className="py-2 text-right tabular-nums">
                     {r.result?.retention_pct === null || r.result?.retention_pct === undefined
                       ? '–'
                       : `${formatNumber(r.result.retention_pct)}%`}
                   </td>
-                  <td className="py-2 text-right tabular-nums">{formatNumber(r.result?.shares)}</td>
-                  <td className="py-2 text-right tabular-nums">{formatNumber(r.result?.saves)}</td>
-                  <td className="py-2 text-right tabular-nums">
+                  <td data-label="Shares" className="py-2 text-right tabular-nums">
+                    {formatNumber(r.result?.shares)}
+                  </td>
+                  <td data-label="Saves" className="py-2 text-right tabular-nums">
+                    {formatNumber(r.result?.saves)}
+                  </td>
+                  <td data-label="Follows" className="py-2 text-right tabular-nums">
                     {formatNumber(r.result?.follows)}
                   </td>
                   <td className="py-2 pl-3 text-right">

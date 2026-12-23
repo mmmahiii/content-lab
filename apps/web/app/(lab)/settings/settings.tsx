@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Notice, PageHeader, Skeleton, inputClass } from '@/components/lab/ui';
 import { useToast } from '@/components/ui/toast';
-import { sendJson, useFactory, type Capability } from '@/lib/factory';
+import { factoryFetch, sendJson, useFactory, type Capability } from '@/lib/factory';
 
 import { InstagramWatchlist } from './instagram-watchlist';
 import { OwnPages } from './own-pages';
@@ -310,6 +310,7 @@ export function SettingsView() {
       {!current && !error ? <Skeleton className="h-64" /> : null}
       {current ? (
         <div className="space-y-4">
+          <BackupPanel />
           <WriterChoice view={current} onSaved={onSaved} />
           <Section title="Needed" hint={missing ? `${missing} still to add` : 'all set'}>
             {needed.map(row)}
@@ -350,5 +351,66 @@ export function SettingsView() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+function BackupPanel() {
+  const { data, error, reload } = useFactory<string[]>('/backups');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function run(name?: string) {
+    if (
+      name &&
+      !window.confirm(
+        'Restore ' +
+          name +
+          '? Everything made since then goes back to how it was. What you have now is backed up' +
+          ' first, so you can undo this.',
+      )
+    )
+      return;
+    setBusy(true);
+    setMessage('');
+    try {
+      await factoryFetch(name ? '/backups/' + name + '/restore' : '/backups', {
+        method: 'POST',
+        body: name ? JSON.stringify({ restore: name }) : undefined,
+      });
+      if (name) window.location.reload();
+      else {
+        reload();
+        setMessage('Backup saved.');
+      }
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Could not finish. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Section title="Local backups" hint="Last seven days">
+      <p className="text-sm">
+        Your reels, pictures, pages and settings are copied once a day while the app is open. Your
+        saved keys are never in a backup. The copies stay on this laptop, so they don&apos;t help if
+        the laptop itself is lost.
+      </p>
+      <Button disabled={busy} onClick={() => run()}>
+        Back up now
+      </Button>
+      <p role="status">{busy ? 'Working…' : message || error}</p>
+      {data?.map((n) => (
+        <div key={n} className="flex flex-wrap items-center justify-between gap-2 py-1">
+          <time>
+            {n
+              .slice(0, 19)
+              .replace('_', ' ')
+              .replace(/-(?=\d\d(-\d\d)?$)/g, ':')}
+          </time>
+          <Button variant="glass" disabled={busy} onClick={() => run(n)}>
+            Restore
+          </Button>
+        </div>
+      ))}
+    </Section>
   );
 }
