@@ -34,6 +34,14 @@ def palettes() -> list[dict[str, str]]:
     return json.loads((KIT / "palettes.json").read_text(encoding="utf-8"))
 
 
+@lru_cache(maxsize=1)
+def starters() -> list[dict[str, Any]]:
+    """The ready designs shown when someone starts a new template."""
+
+    rows = json.loads((KIT / "starters.json").read_text(encoding="utf-8"))
+    return [row["deck"] for row in rows]
+
+
 def bare(text: str) -> str:
     """The words without the stars that mark an emphasised word."""
 

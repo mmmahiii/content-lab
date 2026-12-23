@@ -15,6 +15,7 @@ from content_lab_factory.reels import line as line_module
 from content_lab_factory.reels.planner import PlanContext
 from content_lab_factory.reels.spec import CardDeck
 from content_lab_factory.render.designed import DesignedRenderError
+from content_lab_factory.studio.npcs import NpcStore
 
 STARTERS = {
     s["id"]: s["deck"]
@@ -185,3 +186,45 @@ def test_preview_files_are_served_and_nothing_else(factory, monkeypatch):
     assert client.get(f"/builder/assets/sounds/{sound}").status_code == 200
     for bad in ("fonts/OFL.txt", "sounds/..%2F..%2Fserver.py", f"sounds/{font}", "other/x"):
         assert client.get(f"/builder/assets/{bad}").status_code == 404
+
+
+def test_every_look_is_ready_to_use_and_added_once(factory):
+    factory.templates.ensure_looks()
+    rows = [t for t in factory.templates.list() if t["spec"].get("cards")]
+    assert {t["spec"]["cards"].get("screen", "paper") for t in rows} == set(looks.screens())
+    factory.templates.update(rows[0]["id"], status="archived")
+    factory.templates.ensure_looks()
+    again = [t for t in factory.templates.list() if t["spec"].get("cards")]
+    assert len(again) == len(rows)
+    assert factory.templates.require(rows[0]["id"])["status"] == "archived"
+
+
+def test_create_moves_through_the_looks_and_falls_back_without_a_writer(factory, monkeypatch):
+    factory.templates.ensure_looks()
+    page = factory.db.one("SELECT id FROM pages LIMIT 1") or factory.pages.create(handle="@x")
+    store = NpcStore(
+        db=factory.db, pages=factory.pages, templates=factory.templates, line=factory.line,
+        spend=factory.spend,
+    )  # fmt: skip
+    old = store.batch_templates(page["id"], "Rice")
+    assert old and not any(t["spec"].get("cards") for t in old)
+    monkeypatch.setattr(factory.writer.claude, "enabled", True)
+    first = store.batch_templates(page["id"], "Rice")
+    assert {t["spec"]["cards"].get("screen", "paper") for t in first} == set(looks.screens())
+    assert first == store.batch_templates(page["id"], "Rice")  # the preview is what gets made
+    used = [t["id"] for t in first[:3]]
+    for tid in used:
+        factory.line.queue(template_id=tid, brief={"topic": "Rice"}, run=False)
+    then = [t["id"] for t in store.batch_templates(page["id"], "Rice")]
+    assert then[-3:] == used
+    assert not any(t["spec"].get("cards") for t in store.batch_templates(page["id"], ""))
+
+
+def test_the_writer_knows_the_page(factory, monkeypatch):
+    deck = deck_for("notes")
+    respond, asked = answer(deck)
+    monkeypatch.setattr(factory.writer, "structured", respond)
+    page = {"handle": "@k", "dna": {"voice": "dry and warm", "off_limits": ["diet talk"]}}
+    builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001", page=page))
+    sent = json.loads(asked[0]["prompt"])
+    assert sent["page"] == {"voice": "dry and warm", "off_limits": "diet talk"}

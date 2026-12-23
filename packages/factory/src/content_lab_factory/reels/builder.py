@@ -135,6 +135,13 @@ def template(deck: CardDeck) -> TemplateSpec:
     )
 
 
+def ready_designs() -> dict[str, TemplateSpec]:
+    """The builder's gallery as saved templates, by name."""
+
+    decks = (CardDeck.model_validate(d) for d in looks.starters())
+    return {deck.name: template(deck) for deck in decks}
+
+
 def _text_role(kind: str) -> str:
     return kind if kind in {"hook", "reveal", "cta"} else "line"
 
@@ -198,6 +205,15 @@ def keep_fixed(deck: CardDeck, plan: ReelPlan) -> ReelPlan:
     return plan
 
 
+def page_notes(ctx: PlanContext) -> dict[str, str]:
+    """Who the page talks to and how, so a cooking page's quiz sounds like that page."""
+
+    dna = (ctx.page or {}).get("dna") or {}
+    notes = {k: str(dna.get(k) or "")[:300] for k in ("niche", "audience", "voice")}
+    notes["off_limits"] = ", ".join(str(w) for w in dna.get("off_limits") or [])[:600]
+    return {k: v for k, v in notes.items() if v}
+
+
 def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPlan:
     return compose(writer, deck, ctx)[0]
 
@@ -234,6 +250,8 @@ def compose(
                 )
                 for s in deck.scenes
             ],
+            "page": page_notes(ctx),
+            "ideas": ctx.ideas(),
             "earlier_plans_to_differ_from": [describe(p) for p in ctx.previous.values()],
             "avoid_answers": ctx.brief.get("avoid_answers", []),
             "avoid_openings": [h[:105] for h in ctx.recent_hooks[:20]],
@@ -267,6 +285,8 @@ def compose(
             "Follow each kind and permanent label. Copy fixed text exactly. Write fresh lines "
             "directly about required_topic, at most 105 characters each. Aim for three words per "
             "second. Start with a concrete curiosity, pay it off with a surprising detail. "
+            "Write for the page's own audience and never touch what is off limits. ideas are "
+            "optional sparks, never wording or topics to copy. "
             "In a quiz, explicitly name the answer on the reveal card before the detail. "
             "Choose a DIFFERENT underlying event, object, fact and answer from every "
             "previous reel. Never just rephrase a previous idea. No invented facts, fake "
