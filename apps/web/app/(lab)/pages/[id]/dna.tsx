@@ -176,7 +176,7 @@ function Sources({ page, onChange }: { page: PageDetail; onChange: () => void })
                     type="button"
                     aria-label="Remove screenshot"
                     onClick={() => remove(s.id)}
-                    className="absolute right-1 top-1 rounded-full bg-ink/80 p-1.5 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                    className="absolute right-1 top-1 rounded-full bg-ink/80 p-1.5 max-md:opacity-100 md:opacity-0 group-hover:opacity-100 focus:opacity-100"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
