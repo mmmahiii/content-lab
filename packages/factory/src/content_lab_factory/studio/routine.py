@@ -192,7 +192,8 @@ class Routine:
     def _templates(self, page_id: str) -> dict[str, str]:
         return {
             t["id"]: f"{t['name']}: {t.get('description') or ''}"[:200]
-            for t in self.store.templates_for(page_id, "text")
+            # Every planned post has a topic, so it can use the drawn text looks.
+            for t in self.store.batch_templates(page_id, "planned")
         }
 
     def _rested_template(self, page_id: str) -> str | None:

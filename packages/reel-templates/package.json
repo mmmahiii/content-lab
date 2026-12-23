@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
+    "./text": "./src/text/index.ts",
     "./render": "./render/index.ts"
   },
   "scripts": {
