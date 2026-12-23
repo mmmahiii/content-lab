@@ -192,7 +192,8 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         if (gap && kind !== 'door' && kind !== 'fridge') {
           // They stand beside it, not inside it.
           tx = prop.layer.x;
-          want = a.action === 'peer' ? big + 172 * unit : Math.min(Math.max(want, big + 66 * unit), 215 * unit + Math.abs(g[0]) * prop.k);
+          // What hangs at head height needs an arm's length, or the head covers it.
+          want = a.action === 'peer' ? big + 172 * unit : prop.thing.sits === 'wall' && a.action !== 'point' && a.action !== 'throw' ? Math.min(big + 118 * unit, 250 * unit) : Math.min(Math.max(want, big + 66 * unit), 215 * unit + Math.abs(g[0]) * prop.k);
         }
         if ((a.action === 'push' || a.action === 'pull') && big > 60) want = big + 70 * unit;
         if (kind === 'fridge') tx = prop.layer.x - 138 * prop.k;

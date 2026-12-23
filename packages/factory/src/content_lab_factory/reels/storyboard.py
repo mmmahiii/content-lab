@@ -50,6 +50,11 @@ class Person(_Loose):
     outfit: str | None = None
     accessory: str | None = None
     beard: str | None = None
+    species: str | None = Field(
+        default=None, description="for an animal or creature in the cast: cat, owl, robot..."
+    )
+    color: str | None = Field(default=None, description="an animal's main colour")
+    accent: str | None = Field(default=None, description="an animal's second colour")
 
 
 class Present(_Loose):
@@ -85,7 +90,10 @@ class Thing(_Loose):
     at: str | float | None = None
     size: float | None = Field(default=None, description="1 = natural size beside a person")
     colors: list[str] | None = None
-    says: str | None = Field(default=None, description="words written on it")
+    says: str | None = Field(
+        default=None, description="words written on it; with `many`, one for each, split by |"
+    )
+    many: int | None = Field(default=None, description="this many of it: a wall or a pile of them")
     on: bool | None = None
     moves: list[ThingMove] | None = None
     svg: str | None = Field(default=None, description="your own drawing, inside a w by h box")
@@ -95,18 +103,22 @@ class Thing(_Loose):
 
 class Animal(_Loose):
     id: str | None = None
-    species: str = "cat"
+    species: str | None = Field(default=None, description="cat, owl, robot... (not needed for one in `cast`)")  # fmt: skip
+    where: str | None = Field(
+        default=None, description="floor | air | id of a thing it is on | in <thing> | arms of <person>"
+    )
     at: str | float | None = None
     size: float | None = None
     color: str | None = None
     accent: str | None = None
     facing: str | None = None
+    feeling: str | None = None
 
 
 class Shot(_Loose):
     at: float = 0
     size: str | None = None
-    on: str | None = Field(default=None, description="id of a person or thing, or 'both'")
+    on: str | None = Field(default=None, description="id of a person, animal or thing, 'both' or 'all'")
     move: str | None = None
     enter: str | None = None
 
@@ -122,7 +134,7 @@ class Weather(_Loose):
 SYSTEM = """You direct short vertical cartoons (1080x1920) that stop a thumb. You get a \
 finished script (never rewrite it) and stage it: who is there, where, which things, who does \
 what to what, and what the camera is on. A drawing engine performs your storyboard with \
-fully jointed characters, real hands, 40 places and over 200 things, so think like the \
+fully jointed characters, real hands, 80 animals and creatures, 40 places and over 200 things, so think like the \
 director of a sharp animated short, not like a slide designer.
 
 What makes a scene work:
@@ -153,8 +165,7 @@ def _names(names: list[str]) -> str:
     return ", ".join(names)
 
 
-def catalogue(*, atmospheres: list[str], animals: list[str], animal_actions: list[str],
-              hair: list[str], outfits: list[str], accessories: list[str], builds: list[str],
+def catalogue(*, atmospheres: list[str], hair: list[str], outfits: list[str], accessories: list[str], builds: list[str],
               transitions: list[str]) -> str:  # fmt: skip
     things = [t for t in staging.THINGS if t not in ("sun", "cloud", "moon")]
     walls = [t for t in things if staging.THINGS[t].get("sits") == "wall"]
@@ -168,6 +179,7 @@ def catalogue(*, atmospheres: list[str], animals: list[str], animal_actions: lis
                 "beside a person 820 tall) and it can be picked up, thrown and put down like the rest."
             ),
             (
+                "`many`: a wall of 40 notes or a pile of 12 boxes is one thing with `many`. "
                 "`where`: floor, wall, air, front (the desk in front), 'hand of <person>', or the id of "
                 "the thing it stands on (a mug on 'table'). `at`: far-left, left, centre, right, "
                 f"far-right or x in px. On walls: {_names(walls)}."
@@ -186,7 +198,14 @@ def catalogue(*, atmospheres: list[str], animals: list[str], animal_actions: lis
                 f"PEOPLE: hair {_names(hair)}; outfit {_names(outfits)}; accessory {_names(accessories)}; "
                 f"build {_names(builds)}; age {_names(AGES)}; beard {_names(BEARDS)}; skin = a hex skin tone."
             ),
-            f"ANIMALS: {_names(animals)}; their acts: {_names(animal_actions)}.",
+            (
+                f"ANIMALS and creatures (`species`): {_names(list(staging.CREATURES))}; other breeds and "
+                "kinds become the nearest one, so give `color` and `accent`. `where`: floor, air, a thing "
+                "it is on, 'in <thing>' (a box, a basket) or 'arms of <person>'. Their acts (`who` = its id): "
+                f"{_names(staging.CREATURE_ACTIONS)}; with a target they go to it (push a mug off the "
+                "table, jump on the sofa, chase the ball, stare at someone). People can pet, hug, pick up, "
+                "feed and give things to them. An animal can lead a reel: put it in `cast` with `species`."
+            ),
             f"SHOTS: size {_names(SHOT_SIZES)}; move {_names(SHOT_MOVES)}; enter {_names(SHOT_ENTERS)}.",
             f"WEATHER and air (`weather`): {_names(atmospheres)} (intensity 0-1).",
             f"TRANSITIONS into a scene: {_names(transitions)} (mostly cut).",
@@ -231,7 +250,13 @@ def _spread(n: int) -> list[float]:
 def compile_board(board: dict[str, Any]) -> dict[str, Any]:
     """The scene document (design.py's ReelDesign shape) a storyboard describes."""
 
-    cast = {staging.key(p.get("id")): p for p in board.get("cast") or [] if p.get("id")}
+    cast = {}
+    for p in board.get("cast") or []:
+        if p.get("id"):
+            p = dict(p)
+            if not staging.creature_name(p.get("species")):
+                p.pop("species", None)
+            cast[staging.key(p["id"])] = p
     out = []
     for i, sc in enumerate(board.get("scenes") or []):
         out.append(_scene(sc, i, cast))
@@ -241,9 +266,28 @@ def compile_board(board: dict[str, Any]) -> dict[str, Any]:
 def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> dict[str, Any]:
     layers: list[dict[str, Any]] = []
     acts = [a for a in sc.get("acts") or [] if isinstance(a, dict)]
-    animals = [a for a in sc.get("animals") or [] if isinstance(a, dict)]
-    beasts = {staging.key(a.get("id") or a.get("species")) for a in animals}
+    animals = [dict(a) for a in sc.get("animals") or [] if isinstance(a, dict)]
     present = [dict(p) for p in sc.get("people") or [] if isinstance(p, dict) and p.get("id")]
+    things = [t for t in sc.get("things") or [] if isinstance(t, dict)]
+
+    def beastly(who: str) -> bool:
+        known = cast.get(who)
+        return bool(known.get("species") if known else staging.creature_name(who))
+
+    # An animal written down as a person or a thing is still an animal.
+    animals += [p for p in present if beastly(staging.key(p["id"]))]
+    present = [p for p in present if not beastly(staging.key(p["id"]))]
+    for t in list(things):
+        name = t.get("thing")
+        if staging.creature_name(name) and not staging.thing_name(name) and not t.get("svg"):
+            things.remove(t)
+            animals.append({**{k: t.get(k) for k in ("id", "where", "at", "size")}, "species": name})
+    beasts = {staging.key(a.get("id") or a.get("species")) for a in animals}
+    for a in acts:
+        who = staging.key(a.get("who"))
+        if who and who not in beasts and cast.get(who, {}).get("species"):
+            animals.append({"id": who})
+            beasts.add(who)
     # Someone who acts is there, whether or not they were listed.
     listed = {staging.key(p["id"]) for p in present}
     for a in acts:
@@ -253,12 +297,10 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
             listed.add(who)
     holding = {
         staging.key(t.get("where")).removeprefix("hand-of-").removeprefix("hand-"): t
-        for t in sc.get("things") or []
-        if isinstance(t, dict) and staging.key(t.get("where")).startswith("hand")
+        for t in things
+        if staging.key(t.get("where")).startswith("hand")
     }
-    for t in sc.get("things") or []:
-        if isinstance(t, dict):
-            layers.append(_thing(t))
+    layers += [_thing(t) for t in things]
     spots = _spread(len(present))
     xs = [_x(p.get("at"), spots[n]) for n, p in enumerate(present)]
     for n, p in enumerate(present):
@@ -289,12 +331,15 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
         layers.append(layer)
     for n, a in enumerate(animals):
         who = staging.key(a.get("id") or a.get("species"))
+        a = {**cast.get(who, {}), **{k: v for k, v in a.items() if v is not None}}
         w = 380 * float(a.get("size") or 1)
         layers.append(
             {
                 "kind": "animal",
                 "id": who,
-                "species": a.get("species"),
+                "species": a.get("species") or who,
+                "place": a.get("where"),
+                "expression": staging.key(a.get("feeling")) or None,
                 "x": _x(a.get("at"), 760.0 if present else 540.0 + 220 * n) - w / 2,
                 "y": staging.FEET + 10 - w * 0.8,
                 "w": w,
@@ -339,7 +384,7 @@ def _thing(t: dict[str, Any]) -> dict[str, Any]:
         "x": _x(t.get("at"), 760.0),
         "effect": "none",
     }
-    for name in ("size", "colors", "says", "on", "w", "h"):
+    for name in ("size", "colors", "says", "many", "on", "w", "h"):
         if t.get(name) is not None:
             layer[name] = t[name]
     if t.get("svg"):

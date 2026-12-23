@@ -304,21 +304,18 @@ STICKERS = [
     "planet",
 ]
 WORDWALL_STYLES = ["slam", "slide", "drop", "flash", "karaoke"]
-ANIMALS = ["cat", "dog", "bird"]
-ANIMAL_ACTIONS = [
-    "idle",
-    "walk",
-    "run",
-    "jump",
-    "sit",
-    "sleep",
-    "wag",
-    "speak",
-    "look",
-    "eat",
-    "fly",
-    "hop",
-]
+ANIMALS = list(staging.CREATURES)
+ANIMAL_ACTIONS = staging.CREATURE_ACTIONS
+# What a person would do, as an animal does it.
+_LIKE_A_PERSON = {
+    "knock": "push", "swipe": "paw", "bat": "paw", "press": "paw", "point": "paw", "open": "paw", "type": "paw",
+    "bark": "speak", "meow": "speak", "shout": "roar", "scream": "roar", "sing": "howl", "cry": "howl",
+    "watch": "stare", "read": "stare", "peer": "sniff", "look-up": "look", "look-down": "look", "point-up": "look",
+    "march": "walk", "walk-sad": "walk", "follow": "walk", "trot": "walk", "gallop": "run", "climb": "jump", "leap": "jump",
+    "celebrate": "cheer", "laugh": "cheer", "clap": "cheer", "high-five": "wave", "think": "tilt", "shrug": "tilt",
+    "scratch-head": "scratch", "yawn": "stretch", "hide": "cower", "shiver": "cower", "collapse": "lie", "kneel": "lie",
+    "float": "fly", "pray": "beg", "sigh": "lie", "hug": "sit", "spin": "roll", "purr": "lie",
+}  # fmt: skip
 STICKER_LOOPS = ["none", "bob", "spin", "pulse", "wiggle", "float"]
 STICKER_STYLES = ["diecut", "flat", "shadow"]
 CARD_SKINS = ["post", "search", "notify", "headline", "poll", "review", "comments"]
@@ -357,10 +354,20 @@ CHAR_EXPRESSIONS = staging.FEELINGS
 CHAR_ACCESSORIES = staging.ACCESSORIES
 CHAR_OUTFITS = staging.OUTFITS
 _ALSO_WORN = {
-    "dressing-gown": "coat", "robe": "coat", "raincoat": "coat", "t-shirt": "tee", "tshirt": "tee",
-    "jumper": "sweater", "cardigan": "sweater", "blazer": "suit", "uniform": "shirt",
-    "dungarees": "overalls", "tracksuit": "hoodie", "vest": "tank", "blouse": "shirt",
-    "pajamas": "pyjamas", "gown": "dress", "scrubs": "lab-coat", "tuxedo": "suit",
+    "dressing-gown": "coat", "raincoat": "coat", "trench-coat": "coat", "t-shirt": "tee", "tshirt": "tee",
+    "jumper": "sweater", "cardigan": "sweater", "blazer": "suit", "polo-neck": "turtleneck",
+    "dungarees": "overalls", "tracksuit": "hoodie", "blouse": "shirt", "pajamas": "pyjamas", "waistcoat": "vest",
+    "ball-gown": "gown", "wedding-dress": "gown", "dinner-suit": "tuxedo", "astronaut": "spacesuit", "space-suit": "spacesuit",
+    "knight": "armour", "armor": "armour", "superhero-suit": "superhero", "costume": "superhero", "wizard": "robe", "wizard-robe": "robe",
+    "cloak": "robe", "monk": "robe", "police": "uniform", "pilot": "uniform", "security": "uniform", "nurse": "scrubs", "doctor": "lab-coat",
+    "football-shirt": "football-kit", "sportswear": "football-kit", "jersey": "football-kit", "kit": "football-kit",
+    "builder": "hi-vis", "high-vis": "hi-vis", "hi-viz": "hi-vis", "jumpsuit": "overalls", "chef-whites": "chef", "gi": "ninja",
+}  # fmt: skip
+_ALSO_ON = {
+    "space-helmet": "helmet", "bike-helmet": "helmet", "cycling-helmet": "helmet", "builders-hat": "hard-hat", "stetson": "cowboy-hat",
+    "fedora": "detective-hat", "trilby": "detective-hat", "straw-hat": "sun-hat", "mortarboard": "graduation-cap", "christmas-hat": "santa-hat",
+    "sweatband": "headband", "mask": "eye-mask", "cloak": "cape", "tiara": "crown", "ribbon": "bow", "hair-bow": "bow", "devil-horns": "horns",
+    "shades": "sunglasses", "specs": "glasses", "rucksack": "backpack", "earphones": "headphones", "birthday-hat": "party-hat",
 }  # fmt: skip
 CHAR_BUILDS = ["slim", "regular", "broad"]
 CHAR_PROPS = ["none", *staging.THINGS]
@@ -1013,8 +1020,6 @@ def board_prompt(
     parts = [
         storyboard.catalogue(
             atmospheres=ATMOSPHERES,
-            animals=ANIMALS,
-            animal_actions=ANIMAL_ACTIONS,
             hair=CHAR_HAIR,
             outfits=CHAR_OUTFITS,
             accessories=CHAR_ACCESSORIES,
@@ -2307,13 +2312,16 @@ def _known_targets(layers: list[dict[str, Any]], bg: dict[str, Any]) -> None:
     ids = {str(la["id"]) for la in layers if la.get("id")}
     kinds = {staging.thing_name(la.get("thing")) for la in layers if la["kind"] == "object"}
     held = {staging.thing_name(la.get("prop")) for la in layers if la["kind"] == "character"}
-    for who in [la for la in layers if la["kind"] == "character"]:
+    for who in [la for la in layers if la["kind"] in ("character", "animal")]:
         for act in who["actions"]:
             target = act.get("target")
             if not target or target in ids or target in ("other", "lead"):
                 continue
             name = staging.thing_name(target)
-            if name and name in kinds | held:
+            pet = next((la for la in layers if la["kind"] == "animal" and staging.creature_name(target) == la["species"]), None)  # fmt: skip
+            if pet:
+                act["target"] = pet.setdefault("id", pet["species"])
+            elif name and name in kinds | held:
                 act["target"] = next(
                     (la["id"] for la in layers if la["kind"] == "object" and staging.thing_name(la["thing"]) == name),
                     name,
@@ -2601,19 +2609,36 @@ def _police_layer(
     if kind == "animal":
         acts = []
         for a in raw.get("actions") or []:
-            if isinstance(a, dict) and a.get("action") in ANIMAL_ACTIONS:
-                acts.append(
-                    {"at": round(_num(a.get("at", 0), 0, seconds, 0), 2), "action": a["action"]}
-                )
-        size = _num(raw.get("w", 380), 200, 700, 380)
+            if not isinstance(a, dict):
+                continue
+            does = _LIKE_A_PERSON.get(str(a.get("action")), a.get("action"))
+            if does not in ANIMAL_ACTIONS:
+                continue
+            act = {"at": round(_num(a.get("at", 0), 0, seconds, 0), 2), "action": does}
+            if a.get("expression") in CHAR_EXPRESSIONS:
+                act["expression"] = a["expression"]
+            if a.get("facing") in ("left", "right"):
+                act["facing"] = a["facing"]
+            if a.get("to") is not None:
+                act["to"] = _num(a["to"], -300, W + 300, 540)
+            if a.get("target"):
+                act["target"] = staging.key(a["target"])[:40]
+            acts.append(act)
+        size = _num(raw.get("w", 380), 130, 1150, 380)
         out.update(
-            species=_pick(raw.get("species"), ANIMALS, "cat"),
-            x=min(max(x, -40), W - size + 40),
+            species=staging.creature_name(raw.get("species")) or staging.creature_name(raw.get("id")) or "dog",
+            x=min(max(x, -size / 2), W - size / 2),
             y=min(max(y, SAFE["top"]), H - size * 0.8 - 60),
             w=size,
             facing="left" if raw.get("facing") == "left" else "right",
-            actions=acts[:6] or [{"at": 0, "action": "idle"}],
+            actions=acts[:10] or [{"at": 0, "action": "idle"}],
         )
+        if raw.get("id"):
+            out["id"] = staging.key(raw["id"])[:40]
+        if raw.get("place"):
+            out["place"] = staging.key(raw["place"])[:60]
+        if raw.get("expression") in CHAR_EXPRESSIONS:
+            out["expression"] = raw["expression"]
         for key in ("color", "accent"):
             if _colour(raw.get(key)):
                 out[key] = _colour(raw.get(key))
@@ -2721,7 +2746,8 @@ def _police_layer(
         out["hair_color"] = _colour(raw.get("hair_color"), "#2b1d14")
         out["top_color"] = _colour(raw.get("top_color"), palette[2 % len(palette)])
         out["bottom_color"] = _colour(raw.get("bottom_color"), "#263238")
-        out["accessory"] = _pick(raw.get("accessory"), CHAR_ACCESSORIES, "none")
+        on = staging.key(raw.get("accessory"))
+        out["accessory"] = _pick(_ALSO_ON.get(on, on), CHAR_ACCESSORIES, "none")
         out["prop"] = staging.thing_name(raw.get("prop")) or "none"
         wears = staging.key(raw.get("outfit"))
         out["outfit"] = _pick(_ALSO_WORN.get(wears, wears), CHAR_OUTFITS, "tee")
@@ -2756,6 +2782,9 @@ def _police_layer(
     return None
 
 
+_BROKEN = re.compile(r"(?:broken|smashed|shattered|cracked)-")
+
+
 def _police_object(
     raw: dict[str, Any], out: dict[str, Any], seconds: float
 ) -> dict[str, Any] | None:
@@ -2771,11 +2800,12 @@ def _police_object(
             )
             for side in ("w", "h"):
                 out[side] = _num(raw.get(side, 200), 24, 1400, 200)
-    if not name and "markup" not in out:
+    label = " ".join(str(raw.get("thing") or name or "").split())[:40]
+    if not label:
         return None
-    label = " ".join(str(raw.get("thing") or name).split())[:40]
+    # A thing nobody can draw is still there: a parcel with its name on it (toon/director.ts).
     out.update(
-        thing=label if "markup" in out else name,
+        thing=label if "markup" in out or _BROKEN.match(staging.key(label)) else name or label,
         id=staging.key(raw.get("id") or label)[:40],
         x=round(_num(raw.get("x", 760), -200, W + 200, 760), 1),
         # 0: the renderer works out the height from where it is.
@@ -2788,8 +2818,11 @@ def _police_object(
     cols = [c for c in (_colour(c) for c in raw.get("colors") or []) if c][:4]
     if cols:
         out["colors"] = cols
+    many = int(_num(raw.get("many", 1), 1, 60, 1))
+    if many > 1:
+        out["many"] = many
     if str(raw.get("says") or "").strip():
-        out["says"] = " ".join(str(raw["says"]).split())[:60]
+        out["says"] = " ".join(str(raw["says"]).split())[: 900 if many > 1 else 60]
     if raw.get("on") is not None:
         out["on"] = bool(raw["on"])
     moves = []

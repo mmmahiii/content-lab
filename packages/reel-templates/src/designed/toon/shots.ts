@@ -6,6 +6,7 @@
 import type { Scene, Shot } from '../schema';
 import { momentOf, sorted } from './acting';
 import { reachOf, type Stage } from './director';
+import { BEAST_PACE } from './creatures';
 import { PACE } from './poses';
 
 const STRONG = new Set(['shock', 'cry', 'laugh', 'facepalm', 'scream', 'shout', 'yawn', 'whisper', 'pray', 'sigh', 'think', 'sleep']);
@@ -13,6 +14,10 @@ const FELT = new Set(['surprised', 'sad', 'angry', 'scared', 'love', 'excited', 
 const TOUCH = new Set(['pick-up', 'take', 'catch', 'peel', 'press', 'open', 'put-down', 'write', 'type', 'stir', 'chop', 'knock', 'read', 'peer', 'scroll', 'drink', 'eat', 'lift']);
 const WHOLE = new Set(['dance', 'jump', 'celebrate', 'cheer', 'trip', 'fall', 'collapse', 'throw', 'push', 'pull', 'give', 'handshake', 'high-five', 'hug', 'bow', 'hide', 'kneel', 'float', 'march', 'sneak', 'stretch']);
 const GESTURE = new Set(['thumbs-up', 'wave', 'shrug', 'clap', 'salute', 'flex', 'point-up', 'point-self', 'hands-on-hips', 'crossed-arms', 'check-watch', 'pray', 'scratch-head']);
+// The same for animals: what is worth a look at the face, and what needs the whole body.
+const BEAST_FACE = new Set(['speak', 'talk', 'howl', 'roar', 'hiss', 'shock', 'stare', 'tilt', 'beg', 'shake-head', 'nod', 'lick', 'sleep', 'sniff', 'look']);
+const BEAST_WHOLE = new Set(['jump', 'pounce', 'hop', 'dance', 'cheer', 'roll', 'stretch', 'shake', 'scratch', 'cower', 'fly', 'swim', 'wag', 'wave']);
+const BEAST_TOUCH = new Set(['paw', 'push', 'eat', 'drink', 'peck']);
 const MAX_HOLD = 2.3;
 const MIN_HOLD = 0.75;
 
@@ -33,11 +38,15 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
   const D = scene.seconds;
   const seed = seedOf(scene);
   const beats: Beat[] = [];
-  const crowd = stage.actors.length > 1;
-  if (!stage.actors.length) {
+  const people = stage.actors.length > 1;
+  const crowd = stage.actors.length + stage.animals.length > 1;
+  // Something that flies past or falls is one of the performers.
+  const stirs = stage.objects.some((o) => (o.layer.moves ?? []).some((m) => ['fall', 'fly', 'drive', 'slide', 'appear', 'grow'].includes(m.do)));
+  const everyone = stage.animals.length || stirs ? 'all' : 'both';
+  if (!stage.actors.length && !stage.animals.length) {
     // Nobody here: a look round the place, or at the thing that matters.
-    const star = stage.objects.find((o) => o.thing.w * o.k < 700)?.id ?? (stage.animals.length ? stage.animals[0]!.id : 'place');
-    const out: Shot[] = [{ at: 0, size: stage.objects.length || stage.animals.length ? 'full' : 'wide', on: star, move: 'push' }];
+    const star = stage.objects.find((o) => o.thing.w * o.k < 700)?.id ?? 'place';
+    const out: Shot[] = [{ at: 0, size: stage.objects.length ? 'full' : 'wide', on: star, move: 'push' }];
     for (let t = MAX_HOLD, i = 0; t < D - MIN_HOLD; t += MAX_HOLD - 0.3, i++) out.push({ at: t, size: ['medium', 'wide', 'close'][i % 3], on: star, move: i % 2 ? 'drift' : 'push' });
     return out;
   }
@@ -65,44 +74,64 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
         return;
       }
       if (WHOLE.has(act.action)) {
-        beats.push({ at: Math.max(0, at - 0.1), shot: { size: 'full', on: crowd && ['give', 'handshake', 'high-five', 'hug'].includes(act.action) ? 'both' : a.id, move: ['dance', 'jump', 'celebrate', 'cheer'].includes(act.action) ? 'handheld' : 'drift' }, weight: 4 + bias });
+        beats.push({ at: Math.max(0, at - 0.1), shot: { size: 'full', on: people && ['give', 'handshake', 'high-five', 'hug'].includes(act.action) ? 'both' : a.id, move: ['dance', 'jump', 'celebrate', 'cheer'].includes(act.action) ? 'handheld' : 'drift' }, weight: 4 + bias });
         return;
       }
       if (GESTURE.has(act.action)) {
         // Said with the hands: they have to be in the picture.
-        beats.push({ at, shot: { size: 'medium', on: a.id, move: 'push' }, weight: 4 + bias });
+        beats.push({ at, shot: { size: 'medium', on: stage.animals.length ? everyone : a.id, move: 'push' }, weight: (stage.animals.length ? 3 : 4) + bias });
         return;
       }
       if (STRONG.has(act.action) || (act.expression && FELT.has(act.expression) && act.expression !== list[i - 1]?.expression)) {
         beats.push({ at, shot: { size: 'close', on: a.id, move: 'push', enter: act.action === 'shock' || act.expression === 'surprised' ? 'snap' : 'cut' }, weight: 4 + bias });
         return;
       }
-      if (crowd && act.action === 'talk') beats.push({ at, shot: { size: i % 2 ? 'close' : 'medium', on: a.id, move: 'drift' }, weight: 3 + bias });
+      if (people && act.action === 'talk') beats.push({ at, shot: { size: i % 2 ? 'close' : 'medium', on: a.id, move: 'drift' }, weight: 3 + bias });
       else if (act.action === 'point' && reach?.id) beats.push({ at: at + 0.35, shot: { size: 'medium', on: reach.id, move: 'push' }, weight: 3 + bias });
+    });
+  });
+  stage.animals.forEach((a, n) => {
+    // With people about they share the picture; alone, the animal is the star.
+    const bias = n === 0 && !stage.actors.length ? 0 : -0.5;
+    a.acts.forEach((act, i) => {
+      const at = Math.max(0, act.at);
+      const felt = act.expression !== undefined && FELT.has(act.expression) && act.expression !== a.acts[i - 1]?.expression;
+      if (BEAST_PACE[act.action] || BEAST_WHOLE.has(act.action)) {
+        if (at > 0.05 || act.target || act.to !== undefined) beats.push({ at: Math.max(0, at - 0.1), shot: { size: 'full', on: a.id, move: BEAST_PACE[act.action] ? 'follow' : 'drift' }, weight: (act.target ? 5.5 : 4.5) + bias });
+      } else if (BEAST_TOUCH.has(act.action) || (act.target && stage.objects.some((o) => o.id === act.target))) beats.push({ at: Math.max(0, at - 0.1), shot: { size: 'medium', on: a.id, move: 'push' }, weight: 5 + bias });
+      else if (BEAST_FACE.has(act.action) || felt) beats.push({ at, shot: { size: 'close', on: a.id, move: 'push', enter: act.action === 'shock' || act.expression === 'surprised' ? 'snap' : 'cut' }, weight: 4 + bias });
     });
   });
   stage.objects.forEach((o) => (o.layer.moves ?? []).forEach((m) => {
     if (['fall', 'fly', 'drive', 'slide', 'open', 'on', 'off', 'appear'].includes(m.do)) beats.push({ at: Math.max(0, m.at - 0.15), shot: { size: m.do === 'drive' ? 'wide' : o.thing.w * o.k < 420 && ['open', 'on', 'off', 'appear', 'shake'].includes(m.do) ? 'medium' : 'full', on: o.id, move: 'drift' }, weight: 3 });
   }));
+  // Pushed off, dropped, knocked over: follow it down and look at what is left.
+  stage.objects.forEach((o) => o.segs.forEach((s) => {
+    if (s.kind !== 'fall' || s.t < 0.3 || s.to[1] - s.from[1] < 170) return;
+    beats.push({ at: s.t + 0.05, shot: { size: 'full', on: o.id, move: 'drift' }, weight: 6 });
+  }));
 
-  const lead = stage.actors[0]!.id;
+  const lead = (stage.actors[0] ?? stage.animals[0])!.id;
+  const second = (stage.actors[1] ?? stage.animals[stage.actors.length ? 0 : 1])?.id ?? lead;
   // How it opens: the subject big enough to read at a glance, or the whole place first.
-  const early = beats.filter((b) => b.at < 0.35).sort((a, b) => b.weight - a.weight)[0];
-  const opening: Array<Omit<Shot, 'at'>> = crowd ? [{ size: 'full', on: 'both', move: 'push' }, { size: 'medium', on: 'both', move: 'drift' }] : [{ size: 'medium', on: lead, move: 'push' }, { size: 'full', on: lead, move: 'push' }, { size: 'wide', on: lead, move: 'push' }, { size: 'full', on: lead, move: 'drift' }];
+  const first = beats.filter((b) => b.at < 0.35).sort((a, b) => b.weight - a.weight);
+  // Two of them busy at once: the first picture holds both, or half of it is missed.
+  const early = (crowd || stirs) && new Set(first.map((b) => b.shot.on)).size > 1 ? { at: 0, weight: 9, shot: { size: 'full', on: everyone, move: 'push' } } : first[0];
+  const opening: Array<Omit<Shot, 'at'>> = crowd ? [{ size: 'full', on: everyone, move: 'push' }, { size: 'medium', on: everyone, move: 'drift' }] : [{ size: 'medium', on: lead, move: 'push' }, { size: 'full', on: lead, move: 'push' }, { size: 'wide', on: lead, move: 'push' }, { size: 'full', on: lead, move: 'drift' }];
   const out: Shot[] = [{ at: 0, ...(early?.shot ?? (scene.camera === 'close-up' ? { size: 'close', on: lead, move: 'push' } : opening[seed % opening.length]!)) }];
   if (out[0]!.enter) delete out[0]!.enter;
   // Strongest beats first; anything too near a shot already there gives way.
   const placed: Array<Beat> = [];
   for (const b of beats.filter((q) => q !== early).sort((a, c) => c.weight - a.weight || a.at - c.at)) {
     if (b.at < MIN_HOLD || b.at > D - 0.6) continue;
-    if (placed.some((q) => Math.abs(q.at - b.at) < MIN_HOLD)) continue;
+    if (b.at < 0.35 || placed.some((q) => Math.abs(q.at - b.at) < MIN_HOLD)) continue;
     placed.push(b);
   }
   // Words change with the scene's own cuts, so the picture may as well.
   for (const at of scene.cuts ?? []) if (at > MIN_HOLD && at < D - 0.6 && !placed.some((q) => Math.abs(q.at - at) < 1)) placed.push({ at, shot: { size: 'any' }, weight: 1 });
   placed.sort((a, b) => a.at - b.at);
   const fill: Array<Omit<Shot, 'at'>> = crowd
-    ? [{ size: 'medium', on: 'both', move: 'drift' }, { size: 'close', on: stage.actors[1]!.id, move: 'push' }, { size: 'full', on: 'both', move: 'pull' }, { size: 'close', on: lead, move: 'push' }]
+    ? [{ size: 'medium', on: everyone, move: 'drift' }, { size: 'close', on: second, move: 'push' }, { size: 'full', on: everyone, move: 'pull' }, { size: 'close', on: lead, move: 'push' }]
     : [{ size: 'close', on: lead, move: 'push' }, { size: 'full', on: lead, move: 'pull' }, { size: 'medium', on: lead, move: 'drift' }, { size: 'wide', on: lead, move: 'push' }];
   let turn = seed % fill.length;
   const differ = (shot: Omit<Shot, 'at'>, was: Shot): Omit<Shot, 'at'> => {
@@ -129,6 +158,12 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
       add(last, { size: 'any' });
     }
     if (b.at < D) add(b.at, b.shot);
+  }
+  // Nobody acts out of sight for a whole scene.
+  const seen = (id: string) => out.some((s) => s.on === id || s.on === 'all' || (s.on === 'both' && !stage.animals.some((a) => a.id === id)) || s.size === 'wide');
+  if (crowd && [...stage.actors, ...stage.animals].some((a) => !seen(a.id))) {
+    const roomy = out.find((s) => s.size === 'medium' || s.size === 'full') ?? out[0]!;
+    Object.assign(roomy, { size: 'full', on: everyone });
   }
   return out;
 }

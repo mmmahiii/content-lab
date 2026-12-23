@@ -34,6 +34,9 @@ def _load() -> dict[str, Any]:
 _CATALOG = _load()
 THINGS: dict[str, dict[str, Any]] = _CATALOG.get("things") or {}
 _ALSO: dict[str, str] = _CATALOG.get("also") or {}
+CREATURES: dict[str, dict[str, Any]] = _CATALOG.get("creatures") or {"cat": {}, "dog": {}, "bird": {}}
+_CREATURE_ALSO: dict[str, str] = _CATALOG.get("creature_also") or {}
+CREATURE_ACTIONS: list[str] = _CATALOG.get("creature_actions") or ["idle", "walk", "sit", "sleep"]
 PLACES: list[str] = _CATALOG.get("places") or ["kitchen", "bedroom", "office", "street", "room"]
 _PLACE_ALSO: dict[str, str] = _CATALOG.get("place_also") or {}
 ACTIONS: list[str] = _CATALOG.get("actions") or ["idle", "talk", "walk"]
@@ -66,6 +69,20 @@ def thing_name(name: Any) -> str | None:
             if form in _ALSO:
                 return _ALSO[form]
         # "old desk lamp": the words at the end say what it is.
+        _, _, k = k.partition("-")
+    return None
+
+
+def creature_name(name: Any) -> str | None:
+    """The drawn animal or creature a name means ("a scruffy golden retriever")."""
+
+    k = key(name)
+    while k:
+        for form in (k, re.sub(r"s$", "", k), re.sub(r"ies$", "y", k)):
+            if form in CREATURES:
+                return form
+            if form in _CREATURE_ALSO:
+                return _CREATURE_ALSO[form]
         _, _, k = k.partition("-")
     return None
 
@@ -137,7 +154,7 @@ _HANDLING: list[tuple[str, str]] = [
     ("push", r"pushes|pushing|shoves|shoving"),
     ("pull", r"pulls|pulling|drags|dragging"),
     ("stir", r"stirs|stirring|whisks|whisking"),
-    ("chop", r"chops|chopping|slices|slicing"),
+    ("chop", r"chops|chopping|slicing|slices(?= (?:the|a|an|up|open|some|into|her|his)\b)"),
     ("write", r"writes|writing|scribbles|scribbling|jots|crosses out|signs|signing"),
     ("read", r"reads|reading"),
     ("scroll", r"scrolls|scrolling|swipes|swiping"),
@@ -160,7 +177,57 @@ _ALIKE = [
 _DENIED = re.compile(
     r"(?:\b(?:no|not|nobody|no one|never|without|stops?|instead of)|n't)\W+(?:\w+\W+){0,2}$"
 )
-_NOT_A_PERSON = re.compile(r"\b(?:cat|dog|bird|puppy|kitten|pet|crowd|audience)\W+(?:\w+\W+)?$")
+# Animals whose names mostly mean something else in a script about people.
+_NOT_AN_ANIMAL = {"mouse", "bug", "bot", "fly", "python", "spirit", "beast", "creature", "worm", "troll", "seal", "moth", "bull", "ram"}  # fmt: skip
+_CREATURE_WORDS = "|".join(
+    sorted(
+        (re.escape(n).replace(r"\-", "[- ]") for n in {*CREATURES, *_CREATURE_ALSO, "pet"} - _NOT_AN_ANIMAL),
+        key=len,
+        reverse=True,
+    )
+)
+_CREATURE = re.compile(
+    rf"\b(?:an?|the|this|that|his|her|their|my|your|our|its|one|two|three|some|\w+'s)\s+(?:[a-z-]+\s+){{0,3}}?({_CREATURE_WORDS})s?\b(?!'s? \w)(?! (?:food|bowl|bed|lead|toy|walker|person|lady|hair|flap|video|poster|print))"
+)
+_NOT_A_PERSON = re.compile(rf"\b(?:{_CREATURE_WORDS}|crowd|audience)s?\W+(?:\w+\W+)?$")
+_SOMEONE = r"person|owner|man|woman|boy|girl|kid|child|mum|mom|dad|baby|postman|human|friend|boss"
+# What animals do, in the words scripts use for it.
+_BEASTLY: list[tuple[str, str]] = [
+    ("push", r"knock(?:s)?|push(?:es)?|swipe(?:s)?|nudge(?:s)?|bat(?:s)?|shove(?:s)?|tip(?:s)?"),
+    ("pounce", r"pounce(?:s)?|lunge(?:s)?"),
+    ("chase", r"chase(?:s)?|race(?:s)? after|run(?:s)? after"),
+    ("run", r"run(?:s)?|sprint(?:s)?|bolt(?:s)?|gallop(?:s)?|race(?:s)?|charge(?:s)?|dash(?:es)?"),
+    ("walk", r"walk(?:s)?|trot(?:s)?|wander(?:s)?|stroll(?:s)?|pads|strut(?:s)?|plod(?:s)?|waddle(?:s)?"),
+    ("sneak", r"sneak(?:s)?|creep(?:s)?|stalk(?:s)?|tiptoe(?:s)?"),
+    ("jump", r"jump(?:s)?|leap(?:s)?|hop(?:s)? (?:up|onto|on)|climb(?:s)?"),
+    ("hop", r"hop(?:s)?|bounce(?:s)?"),
+    ("sleep", r"sleep(?:s)?|sleeping|asleep|nap(?:s)?|napping|snooze(?:s)?|doze(?:s)?|snore(?:s)?|curled up"),
+    ("eat", r"eat(?:s)?|eating|munch(?:es)?|chew(?:s)?|nibble(?:s)?|gobble(?:s)?|wolfs"),
+    ("drink", r"drink(?:s)?|laps"),
+    ("howl", r"howl(?:s)?|howling"),
+    ("roar", r"roar(?:s)?|roaring"),
+    ("hiss", r"hisses|growl(?:s)?|snarl(?:s)?"),
+    ("speak", r"bark(?:s)?|barking|meow(?:s)?|miaow(?:s)?|chirp(?:s)?|moo(?:s)?|quack(?:s)?|squawk(?:s)?|neigh(?:s)?|bleat(?:s)?|honk(?:s)?|tweets|yaps|squeak(?:s)?"),
+    ("talk", r"say(?:s)?|talk(?:s)?|explain(?:s)?|announce(?:s)?|complain(?:s)?"),
+    ("stare", r"stare(?:s)?|staring|watches|watching|glare(?:s)?|judge(?:s)?|judging|eyes"),
+    ("tilt", r"(?:tilts|cocks) (?:its|his|her) head"),
+    ("beg", r"beg(?:s)?|begging"),
+    ("sit", r"sit(?:s)?|sitting|perch(?:es)?|perched|wait(?:s)?|waiting"),
+    ("lie", r"lie(?:s)?|lying|sprawl(?:s)?|sprawled|flop(?:s)?|loaf(?:s)?|rest(?:s)?"),
+    ("lick", r"lick(?:s)?|licking"),
+    ("scratch", r"scratch(?:es)?|scratching"),
+    ("stretch", r"stretch(?:es)?|stretching"),
+    ("wag", r"wag(?:s)?|wagging"),
+    ("sniff", r"sniff(?:s)?|sniffing"),
+    ("roll", r"roll(?:s)?|rolling"),
+    ("fly", r"fl(?:y|ies|ying)|flap(?:s)?|soar(?:s)?|swoop(?:s)?|glide(?:s)?|hover(?:s)?"),
+    ("swim", r"swim(?:s)?|swimming"),
+    ("dance", r"dance(?:s)?|dancing"),
+    ("cower", r"cower(?:s)?|hide(?:s)?|tremble(?:s)?"),
+    ("shock", r"freeze(?:s)?|jolt(?:s)?|startled|gasp(?:s)?"),
+    ("paw", r"paws|tap(?:s)?|poke(?:s)?|prod(?:s)?"),
+    ("look", r"look(?:s)?|turn(?:s)?|glance(?:s)?|peek(?:s)?|peer(?:s)?"),
+]  # fmt: skip
 
 # Words that name a thing but in a sentence usually mean something else, or are the place itself.
 _NOT_A_THING = {
@@ -169,7 +236,7 @@ _NOT_A_THING = {
     "tick", "star", "heart", "sun", "moon", "ring", "cloud", "arrow", "mask", "shield", "tower",
     "register", "stall", "rock", "toy", "building", "mountain", "timer", "award", "brush", "case",
     "present", "picture", "mail", "cup", "pound", "penny", "weights", "medicine", "post-it",
-    "sheet", "document", "bag", "watch", "table-light", "chip", "chips", "die", "carpet", "curtain",
+    "sheet", "document", "bag", "watch", "window", "table-light", "chip", "chips", "die", "carpet", "curtain",
 }  # fmt: skip
 _KEEP_ANYWAY = {"post-it", "cup", "bag", "bill", "carpet", "curtain", "sheet", "document"}
 
@@ -274,11 +341,21 @@ def events(text: str) -> list[tuple[int, str, str | None]]:
 
     low = text.lower()
     named = things_in(low)
+    animals = creatures_in(low)
+
+    def theirs(at: int) -> bool:
+        """Said of an animal: "an alien takes the pizza and hugs it"."""
+        before = [end for _, end, _ in animals if end <= at]
+        if not before:
+            return False
+        between = low[max(before) : at]
+        return not re.search(rf"[.;!?]|\b(?:{_SOMEONE}|he|she|they|who)\b", between)
+
     found: list[tuple[int, str, str | None]] = []
     for name, words in _GESTURES:
         for m in re.finditer(rf"\b(?:{words})\b", low):
             before = low[: m.start()]
-            if _DENIED.search(before) or _NOT_A_PERSON.search(before):
+            if _DENIED.search(before) or _NOT_A_PERSON.search(before) or theirs(m.start()):
                 continue
             thing = None
             if name in CONTACT:
@@ -290,7 +367,7 @@ def events(text: str) -> list[tuple[int, str, str | None]]:
     for name, words in _HANDLING:
         for m in re.finditer(rf"\b(?:{words})", low):
             before = low[: m.start()]
-            if _DENIED.search(before) or _NOT_A_PERSON.search(before):
+            if _DENIED.search(before) or _NOT_A_PERSON.search(before) or theirs(m.start()):
                 continue
             rest = low[m.end() :]
             stop = re.search(r"[.;,]| and | then | while | as ", rest)
@@ -303,6 +380,52 @@ def events(text: str) -> list[tuple[int, str, str | None]]:
             found.append((m.start(), name, hit))
             break
     return sorted(found, key=lambda e: e[0])
+
+
+def creatures_in(text: str) -> list[tuple[int, int, str]]:
+    """Every animal a text puts in the picture: (from, to, which)."""
+
+    out = []
+    for m in _CREATURE.finditer(text.lower()):
+        name = creature_name(m.group(1)) or ("dog" if m.group(1) == "pet" else None)
+        if name and not _DENIED.search(text.lower()[: m.start()]):
+            out.append((m.start(), m.end(), name))
+    return out
+
+
+def creature_events(text: str) -> dict[str, list[tuple[str, str | None]]]:
+    """What each animal in a written action does, in order, and to what."""
+
+    low = text.lower()
+    named = things_in(low)
+    found = creatures_in(low)
+    out: dict[str, list[tuple[str, str | None]]] = {}
+    for n, (_, end, who) in enumerate(found):
+        acts = out.setdefault(who, [])
+        # Its own part of the sentence: up to a full stop, or the next one to do something.
+        stop = re.search(r"[.;!?]|\b(?:while|as) (?:the|a|he|she|they|his|her)\b", low[end:])
+        limit = end + stop.start() if stop else len(low)
+        other = None
+        if n + 1 < len(found) and found[n + 1][0] < limit:
+            other, limit = found[n + 1][2], found[n + 1][0]
+        part = low[end:limit]
+        hits = []
+        for name, words in _BEASTLY:
+            for m in re.finditer(rf"\b(?:{words})\b", part):
+                if re.search(rf"\b(?:{_SOMEONE}|he|she|they|an?|the|his|her)\W+(?:\w+ly\W+)?$", part[: m.start()]):
+                    continue  # someone else's doing, or "a sleeping child"
+                if not any(m.start() < e and s < m.end() for s, e, _ in hits):
+                    hits.append((m.start(), m.end(), name))
+        hits.sort()
+        for i, (_, e, name) in enumerate(hits):
+            to = min(hits[i + 1][0] if i + 1 < len(hits) else len(part), e + 40)
+            target = next((t for at, t in named if end + e <= at < end + to), None)
+            if re.search(rf"^\W+(?:\w+\W+){{0,4}}?(?:{_SOMEONE}|him|her|them)\b", part[e:to]):
+                target = "person"
+            elif target is None and other != who and i == len(hits) - 1:
+                target = other
+            acts.append((name, target))
+    return out
 
 
 def time_of_day(text: str) -> str | None:
@@ -322,13 +445,16 @@ def wanted(spec: dict[str, Any]) -> dict[str, Any]:
     text = _text(spec)
     action = str(spec.get("action") or spec.get("picture") or "").lower()
     happens = events(action)
+    beasts = creature_events(action)
+    place = named_place(str(spec.get("setting") or "")) or named_place(action)
     return {
         "events": happens,
+        "creatures": beasts,
         "gestures": [name for _, name, _ in happens],
-        "things": [t for _, t in things_in(action)][:6],
+        "things": [t for _, t in things_in(action) if t not in beasts and t != place][:6],
         "two": any(name in CONTACT for _, name, _ in happens),
         "time": time_of_day(text),
-        "place": named_place(str(spec.get("setting") or "")) or named_place(action),
+        "place": place,
     }
 
 
@@ -343,6 +469,9 @@ def brief(spec: dict[str, Any]) -> str:
         )
     if want["things"]:
         must.append("things " + ", ".join(want["things"]))
+    for who, acts in want["creatures"].items():
+        does = ", ".join(f"{name} the {t}" if t else name for name, t in acts)
+        must.append(f"animal {who}" + (f" ({does})" if does else ""))
     if want["two"]:
         must.append("two people, hands meeting")
     if want["time"]:
@@ -484,15 +613,26 @@ def add_thing(layers: list[dict[str, Any]], name: str, near: float = 760.0) -> d
     return layer
 
 
+def _same(a: str | None, b: str) -> bool:
+    """A desk lamp is a lamp, whichever of the two the script or the drawing says."""
+
+    if not a:
+        return False
+    # ... and a pizza box brings the pizza.
+    mine, theirs = a.split("-"), b.split("-")
+    return a == b or mine[-1] in theirs or theirs[-1] in mine
+
+
 def _has_thing(scene: dict[str, Any], name: str) -> bool:
     for la in scene.get("layers") or []:
         if not isinstance(la, dict):
             continue
-        if la.get("kind") == "object" and name in (
-            thing_name(la.get("thing")), thing_name(la.get("id")), key(la.get("id")),
-        ):  # fmt: skip
+        if la.get("kind") == "object" and any(
+            _same(n, name)
+            for n in (thing_name(la.get("thing")), thing_name(la.get("id")), key(la.get("id")))
+        ):
             return True
-        if la.get("kind") == "character" and thing_name(la.get("prop")) == name:
+        if la.get("kind") == "character" and _same(thing_name(la.get("prop")), name):
             return True
         if (
             la.get("kind") == "svg"
@@ -526,19 +666,13 @@ def stage(
                 want["time"] = last[1] if last[0] == (want["place"] or bg["world"]) else None
             _set_place(bg, want, notes, beat)
             last = (bg["world"], bg["time"]) if bg.get("time") else None
+        _bring_animals(sc, want["creatures"], spec, notes, beat)
         people = _figures(sc)
         if not people:
+            _things_for(sc, want["things"], notes, beat)
             continue  # drawn another way (an animal, the designer's own artwork)
         lead = people[0]
-        layers = sc["layers"]
-        placed = bool(isinstance(bg, dict) and place_name(bg.get("world")))
-        if placed:
-            absent = [t for t in want["things"] if not _has_thing(sc, t)][:4]
-            at = 760.0 if _num(lead.get("x"), 210) < 420 else 320.0
-            for t in absent:
-                add_thing(layers, t, at)
-            if absent:
-                notes.append(f"scene {beat}: drew the {', '.join(absent)} the script names")
+        _things_for(sc, want["things"], notes, beat)
         shown = {a["action"] for la in people for a in _acts_of(la)}
         missing = [e for e in want["events"] if not _alike(e[1]) & shown]
         if missing:
@@ -553,6 +687,67 @@ def stage(
             )
         _together(sc, lead, people, cast, palette, notes, beat)
         _seat(sc, people, any(a["action"] in CONTACT for a in _acts_of(lead)))
+
+
+def _things_for(sc: dict[str, Any], things: list[str], notes: list[str], beat: int) -> None:
+    """The things the script names and the design left out, away from whoever is there."""
+
+    bg = sc.get("background")
+    if not (isinstance(bg, dict) and place_name(bg.get("world"))):
+        return
+    cast = [*_figures(sc), *_figures(sc, "animal")]
+    if not cast:
+        return
+    absent = [t for t in things if not _has_thing(sc, t)][:4]
+    at = 760.0 if _num(cast[0].get("x"), 210) < 420 else 320.0
+    for t in absent:
+        add_thing(sc["layers"], t, at)
+    if absent:
+        notes.append(f"scene {beat}: drew the {', '.join(absent)} the script names")
+
+
+def _bring_animals(
+    sc: dict[str, Any],
+    beasts: dict[str, list[tuple[str, str | None]]],
+    spec: dict[str, Any],
+    notes: list[str],
+    beat: int,
+) -> None:
+    """The animals a script names are there, and do what it says they do."""
+
+    here = _figures(sc, "animal")
+    seconds = max(0.8, _num(spec.get("seconds"), 3.0))
+    for who, does in list(beasts.items())[:3]:
+        layer = next(
+            (la for la in here if creature_name(la.get("species") or la.get("id")) == who), None
+        ) or (here[0] if len(here) == 1 and len(beasts) == 1 else None)
+        if layer is None:
+            if _has_thing(sc, who) or not isinstance(sc.get("layers"), list):
+                continue
+            people = _figures(sc)
+            left = bool(people) and _num(people[0].get("x"), 210) > 420
+            layer = {
+                "kind": "animal",
+                "id": who,
+                "species": who,
+                "x": (320.0 if left else 760.0) - 190,
+                "y": FEET + 10 - 304,
+                "w": 380.0,
+                "facing": "right" if left else "left",
+                "actions": [],
+            }
+            sc["layers"].append(layer)
+            notes.append(f"scene {beat}: drew the {who} the script names")
+        if does and not {a["action"] for a in _acts_of(layer)} - {"idle", "look"}:
+            lead = next((la.get("id") for la in _figures(sc) if la.get("id")), None)
+            step = seconds / len(does)
+            if step < MIN_ACTION:
+                does = does[: max(1, int(seconds / MIN_ACTION))]
+                step = seconds / len(does)
+            layer["actions"] = [
+                {"at": round(i * step, 2), "action": name, **({"target": t} if t else {})}
+                for i, (name, t) in enumerate((n, lead if t == "person" else t) for n, t in does)
+            ]
 
 
 # What a designer writes when nothing in particular happens.

@@ -8,6 +8,7 @@ import { combine, enter, exit, lifecycle, toStyle } from '../motion';
 import type { CharacterLayer } from '../schema';
 import { BODIES, lineWeight, useVisualStyle } from '../Style';
 import { bonesOf, frameAt, type Aim, type Bones, type Shape } from './acting';
+import { Cape, costume, COSTUMES, headgear, HEADGEAR, LONG_SLEEVED, TO_THE_FLOOR, wholeSuit } from './Costumes';
 import { beardShape, hairBack, hairFront } from './Hair';
 import { Hand } from './Hand';
 import type { Frame } from './poses';
@@ -42,9 +43,9 @@ interface Inks {
 }
 
 /** What people can wear, for the art director's list. */
-export const OUTFITS = ['tee', 'hoodie', 'sweater', 'dress', 'skirt', 'suit', 'apron', 'jacket', 'coat', 'lab-coat', 'chef', 'stripes', 'shorts', 'tank', 'crop', 'pyjamas', 'overalls', 'shirt'];
-export const ACCESSORIES = ['none', 'glasses', 'sunglasses', 'headphones', 'scarf', 'earrings', 'backpack', 'medal', 'crown', 'chef-hat', 'party-hat'];
-const LONG = new Set(['hoodie', 'suit', 'jacket', 'shirt', 'sweater', 'coat', 'chef', 'lab-coat', 'stripes', 'pyjamas']);
+export const OUTFITS = ['tee', 'hoodie', 'sweater', 'dress', 'skirt', 'suit', 'apron', 'jacket', 'coat', 'lab-coat', 'chef', 'stripes', 'shorts', 'tank', 'crop', 'pyjamas', 'overalls', 'shirt', ...COSTUMES];
+export const ACCESSORIES = ['none', 'glasses', 'sunglasses', 'headphones', 'scarf', 'earrings', 'backpack', 'medal', 'crown', 'chef-hat', 'party-hat', 'cape', ...HEADGEAR];
+const LONG = new Set(['hoodie', 'suit', 'jacket', 'shirt', 'sweater', 'coat', 'chef', 'lab-coat', 'stripes', 'pyjamas', ...LONG_SLEEVED]);
 
 export const ActorView: React.FC<{
   layer: CharacterLayer;
@@ -206,20 +207,23 @@ const Marks: React.FC<{ layer: CharacterLayer; f: Frame & { moment: { cur: { act
 const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: Light; inks: Inks; sway: number; index: number; held?: (angle: number) => React.ReactNode; face?: string; fw: number; since: number }> = ({ layer, f, b, m, L, inks, sway, index, held, face, fw, since }) => {
   const c = useMemo(() => {
     const at = (v: string) => lit(v, L);
+    const whole = wholeSuit(layer.outfit, layer.top_color ?? '#3d5afe');
+    const bottom = whole ?? layer.bottom_color ?? '#263238';
     return {
       skin: at(layer.skin ?? '#f1c27d'),
       hair: at(layer.age === 'old' && !layer.hair_color ? '#dcdcdc' : layer.hair_color ?? '#2b1d14'),
-      top: at(layer.top_color ?? '#3d5afe'),
-      bottom: at(layer.bottom_color ?? '#263238'),
+      top: at(whole ?? layer.top_color ?? '#3d5afe'),
+      bottom: at(bottom),
       accent: at(layer.accent ?? '#ffd43b'),
       white: at('#ffffff'),
-      shoe: at(layer.shoe_color ?? (lum(layer.bottom_color ?? '#263238') < 0.28 ? '#f1efe9' : '#2d2a35')),
+      shoe: at(layer.outfit === 'spacesuit' || layer.outfit === 'armour' ? shade(whole!, 0.12) : layer.shoe_color ?? (layer.outfit === 'superhero' ? layer.accent ?? '#ffd43b' : lum(bottom) < 0.28 && layer.outfit !== 'ninja' ? '#f1efe9' : '#2d2a35')),
     };
-  }, [layer.skin, layer.hair_color, layer.top_color, layer.bottom_color, layer.accent, layer.shoe_color, layer.age, L.ambient, L.amount]);
+  }, [layer.skin, layer.hair_color, layer.top_color, layer.bottom_color, layer.accent, layer.shoe_color, layer.age, layer.outfit, L.ambient, L.amount]);
   const outfit = layer.outfit ?? 'tee';
   const g = m.girth;
-  const isSkirt = outfit === 'dress' || outfit === 'skirt';
-  const shorts = outfit === 'shorts' || layer.age === 'kid';
+  const puffy = outfit === 'spacesuit' ? 1.24 : outfit === 'robe' ? 1.2 : 1;
+  const isSkirt = outfit === 'dress' || outfit === 'skirt' || outfit === 'gown';
+  const shorts = outfit === 'shorts' || outfit === 'football-kit' || (layer.age === 'kid' && !wholeSuit(outfit, '') && outfit !== 'robe');
   const long = LONG.has(outfit);
   const coat = outfit === 'coat' || outfit === 'lab-coat';
 
@@ -243,7 +247,7 @@ const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     return (
       <g key={key}>
         {isSkirt || shorts ? limb('skin', line, 48 * g, 30 * g, bare) : null}
-        {isSkirt ? null : limb('cloth', line, 62 * g, (shorts ? 64 : outfit === 'suit' ? 40 : 38) * g, cloth, 0, shorts ? 0.46 : 0.97)}
+        {isSkirt ? null : limb('cloth', line, 62 * g * (puffy > 1.2 ? 1.12 : 1), (shorts ? 64 : outfit === 'suit' ? 40 : 38) * g * puffy ** 1.5, cloth, 0, shorts ? 0.46 : 0.97)}
         <Shoe at={ankle} angle={shoeAngle} fill={c.shoe} inks={inks} far={far} sole={mix(c.shoe, lum(c.shoe) > 0.5 ? '#6d6a78' : '#ffffff', 0.55)} />
       </g>
     );
@@ -267,7 +271,7 @@ const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     return (
       <g key={key}>
         {limb('skin', line, 38 * g, 27 * g, c.skin, 0, 0.92, inward)}
-        {sleeve ? limb('sleeve', line, 47 * g, (coat || outfit === 'suit' ? 40 : 36) * g, jacket, 0, sleeve, inward) : outfit === 'tank' || outfit === 'apron' && !layer.top_color ? null : limb('tee', line, 48 * g, 44 * g, cloth, 0, 0.3, inward)}
+        {sleeve ? limb('sleeve', line, 47 * g * puffy, (coat || outfit === 'suit' ? 40 : 36) * g * puffy ** (outfit === 'robe' ? 3 : 1.4), jacket, 0, sleeve, inward) : outfit === 'tank' || outfit === 'apron' && !layer.top_color ? null : limb('tee', line, 48 * g, 44 * g, cloth, 0, 0.3, inward)}
         {sleeve && (outfit === 'hoodie' || outfit === 'sweater') ? limb('cuff', line, 42 * g, 38 * g, shade(cloth, 0.14), 0.85, 0.92) : null}
         {sleeve && outfit === 'suit' ? limb('cuff', line, 34 * g, 32 * g, c.white, 0.89, 0.93) : null}
         {holds ? (
@@ -289,6 +293,7 @@ const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     <g>
       <BackHair layer={layer} b={b} m={m} f={f} color={c.hair} inks={inks} sway={sway} />
       {layer.accessory === 'backpack' ? <Backpack b={b} fill={c.accent} inks={inks} /> : null}
+      {outfit === 'superhero' || layer.accessory === 'cape' ? <Cape l={b.sL} r={b.sR} sway={sway} fill={c.accent} edge={inks.edge(c.accent)} w={inks.w} t={since} /> : null}
       {f.seat ? <Stool b={b} fill={c.accent} inks={inks} /> : null}
       {f.front ? null : armL}
       {f.tucked ? null : leg(b.hipL, b.kL, b.aL, f.aL, 'll', true)}
@@ -347,11 +352,13 @@ const Torso: React.FC<{ layer: CharacterLayer; outfit: string; b: Bones; m: Shap
   const hem = x(57) + belly * 0.7;
   const side = (s: 1 | -1) => (s === 1 ? `C${x(70)} -14 ${x(76)} 10 ${x(74)} 40 C${x(72)} 90 ${waist} 120 ${waist} 158` : '');
   const coat = outfit === 'coat' || outfit === 'lab-coat';
-  const bottom = coat ? 330 : outfit === 'crop' ? 150 : 218;
+  const bottom = coat ? 330 : TO_THE_FLOOR.has(outfit) ? 456 : outfit === 'crop' ? 150 : 218;
   const top = `M${-x(30)} -30 C${-x(48)} -26 ${-x(70)} -14 ${-x(76)} 12 C${-x(78)} 60 ${-waist} 116 ${-waist} 158 L${-hem - (coat ? 14 : 0)} ${bottom} Q0 ${bottom + 14} ${hem + (coat ? 14 : 0)} ${bottom} L${waist} 158 C${waist} 116 ${x(78)} 60 ${x(76)} 12 C${x(70)} -14 ${x(48)} -26 ${x(30)} -30 Q0 -14 ${-x(30)} -30Z`;
+  const long_ = `M${-x(28)} -30 C${-x(50)} -26 ${-x(70)} -14 ${-x(74)} 14 C${-x(70)} 70 ${-x(58)} 110 ${-x(56)} 146 C${-x(74)} 230 ${-x(100)} 340 ${-x(122)} 446 Q0 482 ${x(122)} 446 C${x(100)} 340 ${x(74)} 230 ${x(56)} 146 C${x(58)} 110 ${x(70)} 70 ${x(74)} 14 C${x(70)} -14 ${x(50)} -26 ${x(28)} -30 Q0 -14 ${-x(28)} -30Z`;
+  const floor = TO_THE_FLOOR.has(outfit);
   const dress = `M${-x(28)} -30 C${-x(48)} -26 ${-x(66)} -14 ${-x(70)} 14 C${-x(66)} 70 ${-x(54)} 100 ${-x(52)} 132 C${-x(70)} 210 ${-x(96)} 290 ${-x(112)} 344 Q0 372 ${x(112)} 344 C${x(96)} 290 ${x(70)} 210 ${x(52)} 132 C${x(54)} 100 ${x(66)} 70 ${x(70)} 14 C${x(66)} -14 ${x(48)} -26 ${x(28)} -30 Q0 -14 ${-x(28)} -30Z`;
   const fill = outfit === 'lab-coat' || outfit === 'chef' ? mix(c.white, c.top, 0.06) : c.top;
-  const d = outfit === 'dress' ? dress : top;
+  const d = floor ? long_ : outfit === 'dress' ? dress : top;
   const id = `torso${index}`;
   const dark = shade(fill);
   const line = inks.edge(fill);
@@ -361,7 +368,7 @@ const Torso: React.FC<{ layer: CharacterLayer; outfit: string; b: Bones; m: Shap
   void side;
   return (
     <g transform={fit}>
-      {outfit === 'dress' ? null : outfit === 'skirt' ? (
+      {outfit === 'dress' || floor ? null : outfit === 'skirt' ? (
         <path d={`M${-x(54)} 180 L${-x(92)} 330 Q0 352 ${x(92)} 330 L${x(54)} 180Z`} fill={c.bottom} stroke={inks.edge(c.bottom)} strokeWidth={inks.w * 1.4} strokeLinejoin="round" />
       ) : (
         <g>
@@ -380,10 +387,10 @@ const Torso: React.FC<{ layer: CharacterLayer; outfit: string; b: Bones; m: Shap
         {outfit === 'stripes' ? [20, 62, 104, 146, 188].map((y) => <path key={y} d={`M-120 ${y} Q0 ${y + 16} 120 ${y}`} stroke={mix(c.white, c.top, 0.08)} strokeWidth={17} fill="none" />) : null}
         {outfit === 'pyjamas' ? [-40, -10, 20, 50].map((v) => <path key={v} d={`M${v} -40 V230`} stroke={tintUp(fill, 0.4)} strokeWidth={6} fill="none" />) : null}
         {/* the side turned from the light */}
-        <path d={L.from < 0 ? 'M120 -60 L120 380 L6 380 C44 250 50 120 40 -60Z' : 'M-120 -60 L-120 380 L-6 380 C-44 250 -50 120 -40 -60Z'} fill={dark} opacity={0.6} />
+        <path d={L.from < 0 ? 'M140 -60 L140 500 L6 500 C44 250 50 120 40 -60Z' : 'M-140 -60 L-140 500 L-6 500 C-44 250 -50 120 -40 -60Z'} fill={dark} opacity={0.6} />
         <path d="M-60 -34 Q0 30 60 -34 L60 -60 L-60 -60Z" fill={dark} opacity={0.55} />
         {L.rim ? <path d={L.from < 0 ? `M-120 -60 L-120 380 L${-waist - 2} 380 C${-waist + 8} 200 ${-x(66)} 90 ${-x(66)} -20Z` : `M120 -60 L120 380 L${waist + 2} 380 C${waist - 8} 200 ${x(66)} 90 ${x(66)} -20Z`} fill={L.rim} opacity={0.7} /> : null}
-        {outfit !== 'dress' ? <path d={`M${-waist} 196 Q-20 206 -14 188 M${waist} 176 Q24 190 20 170 M${-x(66)} 44 Q-46 60 -40 84`} {...fold} /> : <path d="M-34 150 Q-44 240 -60 340 M4 150 Q4 250 0 350 M36 150 Q48 240 58 340" {...fold} />}
+        {outfit !== 'dress' && !floor ? <path d={`M${-waist} 196 Q-20 206 -14 188 M${waist} 176 Q24 190 20 170 M${-x(66)} 44 Q-46 60 -40 84`} {...fold} /> : <path d="M-34 150 Q-44 240 -60 340 M4 150 Q4 250 0 350 M36 150 Q48 240 58 340" {...fold} />}
       </g>
       <Outfit outfit={outfit} c={c} fill={fill} line={line} dark={dark} thin={thin} x={x} inks={inks} waist={waist} hem={hem} bottom={bottom} />
       {layer.accessory === 'scarf' ? (
@@ -493,14 +500,6 @@ const Outfit: React.FC<{ outfit: string; c: Colours; fill: string; line: string;
           {[24, 66, 108].map((y) => [-16, 34].map((q) => <circle key={`${y}${q}`} cx={q} cy={y} r={5} fill={shade(fill, 0.4)} />))}
         </g>
       );
-    case 'vest':
-      return (
-        <g>
-          <path d="M-24 -30 L0 78 L24 -30 Q0 -14 -24 -30Z" fill={mix(c.white, c.accent, 0.05)} />
-          <path d={`M-26 -32 L0 80 L26 -32 M0 80 V${bottom}`} {...seam} strokeWidth={thin * 1.2} />
-          {[108, 144, 180].map((y) => <circle key={y} cx={10} cy={y} r={5} fill={c.accent} />)}
-        </g>
-      );
     case 'dress':
       return (
         <g>
@@ -510,9 +509,12 @@ const Outfit: React.FC<{ outfit: string; c: Colours; fill: string; line: string;
       );
     case 'tank':
       return <path d={`M-26 -30 Q0 40 26 -30 Q0 -14 -26 -30Z`} fill={c.skin} />;
-    default:
+    default: {
+      const worn = costume(outfit, { c, fill, line, edge: inks.edge, thin, x, waist, hem, bottom });
+      if (worn) return worn;
       // tee, stripes, shorts, skirt: a collar
       return <path d="M-30 -31 Q0 12 30 -31 Q0 -6 -30 -31Z" fill={dark} />;
+    }
   }
 };
 
@@ -709,6 +711,7 @@ const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
           {[-1, 1].map((s) => (yaw * s > 0.55 ? null : <rect key={s} x={s * 84 - 15 + yaw * 9} y={-28} width={30} height={60} rx={14} fill={c.accent} stroke={inks.edge(c.accent)} strokeWidth={inks.w} />))}
         </g>
       ) : null}
+      {headgear(layer.accessory === 'helmet' || layer.outfit !== 'spacesuit' ? layer.accessory : 'helmet', { accent: c.accent, top: c.top, edge: inks.edge, w: inks.w, yaw, outfit: layer.outfit, eyeY, fx })}
       {layer.accessory === 'crown' ? <path d="M-58 -78 L-70 -146 L-34 -112 L0 -158 L34 -112 L70 -146 L58 -78 Q0 -94 -58 -78Z" fill="#ffc93c" stroke="#b67a10" strokeWidth={5} strokeLinejoin="round" /> : null}
       {layer.accessory === 'chef-hat' ? (
         <g fill={c.white} stroke={inks.edge('#d9d9e2')} strokeWidth={Math.max(3, inks.w)}>

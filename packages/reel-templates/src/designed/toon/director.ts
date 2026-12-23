@@ -132,6 +132,19 @@ function held(stage: Stage, who: number, t: number): Obj | undefined {
 }
 export const heldBy = held;
 
+const FRAGILE = new Set(['mug', 'glass', 'plate', 'bowl', 'vase', 'tea-cup', 'wine-glass', 'jar', 'bulb', 'light-bulb', 'bottle', 'snow-globe', 'piggy-bank', 'mirror', 'picture', 'milk', 'candle', 'cocktail', 'egg', 'trophy-glass']);
+/** Seconds since it hit the floor and broke; undefined while it is in one piece. */
+export function brokenFor(o: Obj, t: number): number | undefined {
+  if (/^(broken|smashed|shattered|cracked)-/.test(word(o.layer.thing))) return 9;
+  if (!FRAGILE.has(kindOf(o.layer))) return undefined;
+  for (const s of o.segs) {
+    if (s.kind !== 'fall' || s.gone || s.to[1] - s.from[1] < 170) continue;
+    const hit = s.t + Math.sqrt((2 * (s.to[1] - s.from[1])) / 5200);
+    if (t >= hit) return t - hit;
+  }
+  return undefined;
+}
+
 function segAt(o: Obj, t: number): Seg {
   let out = o.segs[0]!;
   for (const s of o.segs) if (s.t <= t + 1e-6) out = s;
@@ -729,7 +742,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
     const end = stage.shots[i + 1]?.at ?? scene.seconds;
     const zone = zoneOf(scene, s.at, end);
     stage.zones.push(zone);
-    stage.frames.push(frameShot(stage, s, end, zone));
+    stage.frames.push(clearOf(stage, s, end, zone, frameShot(stage, s, end, zone)));
   });
   return stage;
 }
@@ -851,7 +864,8 @@ function headBox(stage: Stage, who: number, t: number): Box {
   const a = stage.actors[who]!;
   const [x, y] = faceOf(stage, who, t);
   const k = (a.layer.h / 820) * a.shape.tall * a.shape.head;
-  return [x - 92 * k, y - 112 * k, x + 92 * k, y + 92 * k];
+  const hair = ['afro', 'bun', 'mohawk', 'quiff'].includes(a.layer.hair ?? '') || (a.layer.accessory ?? 'none') !== 'none' ? 34 : 0;
+  return [x - (92 + hair * 0.6) * k, y - (112 + hair) * k, x + (92 + hair * 0.6) * k, y + 92 * k];
 }
 function objBox(stage: Stage, o: Obj, t: number): Box {
   const m = markOf(stage, o, t);
@@ -873,6 +887,7 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   const beasts = all_ ? stage.animals.map((_, i) => i) : named.animal !== undefined ? [named.animal] : [];
   const people = on === 'both' || all_ ? stage.actors.map((_, i) => i) : named.who !== undefined && named.who >= 0 ? [named.who] : [];
   const mainObj = named.obj;
+  const stirring = all_ ? stage.objects.filter((o) => (o.layer.moves ?? []).some((m) => ['fall', 'fly', 'drive', 'slide', 'appear', 'grow'].includes(m.do) && m.at < end && m.at + (m.seconds ?? 1.5) > shot.at)) : [];
 
   // Close on a thing: it fills the picture, whoever is holding it.
   if (mainObj && size !== 'wide' && size !== 'full') {
@@ -964,6 +979,10 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
       all = join(all, b);
       feet = Math.max(feet, b[3]);
     }
+    for (const o of stirring) {
+      const b = objBox(stage, o, t);
+      if (b[0] > 0 && b[2] < 1080 && b[1] > 60 && markOf(stage, o, t).alpha > 0.5) all = join(all, b);
+    }
     if (mainObj) {
       all = join(all, objBox(stage, mainObj, t));
       feet = Math.max(feet, objBox(stage, mainObj, t)[3]);
@@ -993,7 +1012,8 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   }
   const want = (SIZES[size] ?? SIZES.medium!) / k;
   const room = zone.bottom - zone.top;
-  if (size === 'full') {
+  // People and animals together: heads high and low, so the words go between or below them.
+  if (size === 'full' || (beasts.length > 0 && who.length > 0)) {
     const top = all[1] - 14 * k;
     const low = Math.max(feet || all[3], all[3]);
     const z = clamp(Math.min(want, (1720 - zone.top) / (low - top), 960 / (all[2] - all[0])), 1, 3);
@@ -1007,6 +1027,55 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   const slack = room - high;
   const sTop = zone.top + slack * (size === 'medium' ? 0.42 : 0.5);
   return within({ c: [cx, all[1]], s: [540, sTop], z, roll: 0, follow: walks ? who[0] : undefined });
+}
+
+/**
+ * The words stay where they are, so the picture makes room: if a face would sit under them or
+ * be sliced by the edge of the screen, slide or widen the shot by as little as it takes.
+ */
+function clearOf(stage: Stage, shot: Shot, end: number, zone: Zone, f: Framing): Framing {
+  if (shot.size === 'extreme') return f;
+  const on = word(shot.on);
+  const heads: Array<{ box: Box; mine: boolean }> = [];
+  const t = (shot.at + end) / 2;
+  const every = !on || ['both', 'all', 'lead'].includes(on);
+  stage.actors.forEach((a, i) => heads.push({ box: headBox(stage, i, t), mine: every || a.id === on }));
+  stage.animals.forEach((a, i) => {
+    const h = beastHead(a, t, stage.seconds, armsOf(stage));
+    heads.push({ box: [h.p[0] - h.r, h.p[1] - h.r * 1.25, h.p[0] + h.r, h.p[1] + h.r], mine: on === a.id || on === 'all' });
+  });
+  const bands: Array<[number, number]> = [];
+  if (zone.top > 200) bands.push([Math.min(250, zone.top - 60), zone.top - 22]);
+  if (zone.bottom < 1490) bands.push([zone.bottom + 16, zone.bottom + 170]);
+  const wrong = (g: Framing): number => {
+    let sum = 0;
+    for (const { box: b, mine } of heads) {
+      const [l, tp, r, bt] = [(b[0] - g.c[0]) * g.z + g.s[0], (b[1] - g.c[1]) * g.z + g.s[1], (b[2] - g.c[0]) * g.z + g.s[0], (b[3] - g.c[1]) * g.z + g.s[1]];
+      const h = bt - tp;
+      const seen = (Math.max(0, Math.min(1080, r) - Math.max(0, l)) / (r - l)) * (Math.max(0, Math.min(1920, bt) - Math.max(0, tp)) / h);
+      if (seen < 0.06) {
+        sum += mine ? 3 : 0;
+        continue;
+      }
+      for (const [from, to] of bands) sum += (mine ? 3 : 2) * seen * clamp((Math.min(bt, to) - Math.max(tp, from)) / h, 0, 1);
+      sum += (1 - seen) * (mine ? 3 : 1.1);
+    }
+    return sum;
+  };
+  const was = wrong(f);
+  if (was < 0.22) return f;
+  let best = { f, cost: was };
+  for (const zoom of [1, 0.88, 0.76, 0.64]) {
+    const z = Math.max(1, f.z * zoom);
+    for (let dy = -520; dy <= 420; dy += 47) {
+      for (const dx of f.follow !== undefined || f.chase !== undefined ? [0] : [0, -120, 120, -240, 240, -360, 360]) {
+        const g = within({ ...f, z, c: [f.c[0] + dx / z, f.c[1]], s: [f.s[0], f.s[1] + dy] });
+        const cost = wrong(g) + Math.abs(dy) / 900 + Math.abs(dx) / 1100 + Math.log(f.z / z) * 0.9;
+        if (cost < best.cost - 0.02) best = { f: g, cost };
+      }
+    }
+  }
+  return best.f;
 }
 
 /** Never show past the edge of the drawing. */

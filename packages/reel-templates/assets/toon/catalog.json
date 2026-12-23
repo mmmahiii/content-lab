@@ -388,6 +388,16 @@
    "h": 260,
    "sits": "stand"
   },
+  "pizza-box": {
+   "w": 230,
+   "h": 40,
+   "sits": "stand"
+  },
+  "tin": {
+   "w": 96,
+   "h": 58,
+   "sits": "stand"
+  },
   "can": {
    "w": 68,
    "h": 116,
@@ -1374,6 +1384,10 @@
   "water-bottle": "bottle",
   "soda": "can",
   "soda-can": "can",
+  "tin-can": "tin",
+  "tuna-tin": "tin",
+  "can-of-tuna": "tin",
+  "cat-food": "tin",
   "beer": "bottle",
   "dish": "plate",
   "soup": "bowl",
@@ -2261,7 +2275,20 @@
   "crop",
   "pyjamas",
   "overalls",
-  "shirt"
+  "shirt",
+  "spacesuit",
+  "superhero",
+  "armour",
+  "robe",
+  "gown",
+  "uniform",
+  "football-kit",
+  "hi-vis",
+  "scrubs",
+  "ninja",
+  "tuxedo",
+  "turtleneck",
+  "vest"
  ],
  "accessories": [
   "none",
@@ -2274,6 +2301,26 @@
   "medal",
   "crown",
   "chef-hat",
-  "party-hat"
+  "party-hat",
+  "cape",
+  "helmet",
+  "hard-hat",
+  "cowboy-hat",
+  "wizard-hat",
+  "witch-hat",
+  "santa-hat",
+  "top-hat",
+  "pirate-hat",
+  "graduation-cap",
+  "detective-hat",
+  "sun-hat",
+  "headband",
+  "eye-mask",
+  "headset",
+  "flower-crown",
+  "bow",
+  "halo",
+  "horns",
+  "cat-ears"
  ]
 }

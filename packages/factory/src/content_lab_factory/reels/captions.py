@@ -166,7 +166,7 @@ def _bright(colour: str) -> bool:
         return False
     r, g, b = (int(m.group(1)[i : i + 2], 16) / 255 for i in (0, 2, 4))
     lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-    return 0.55 < lum < 0.92 and max(r, g, b) - min(r, g, b) > 0.25
+    return 0.66 < lum < 0.92 and max(r, g, b) - min(r, g, b) > 0.25
 
 
 def layer_for(

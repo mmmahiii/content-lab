@@ -526,6 +526,8 @@ export const placeFor = (name: string | undefined): string | undefined => {
 export function lightIn(name: string, time: string | undefined): Light {
   const p = PLACES[name];
   const hour = time ?? p?.time;
+  // Out there the sun is hard and clean: suits stay white, skin stays skin.
+  if (name === 'space') return { from: -1, ambient: '#3a3f86', amount: 0.09, rim: '#cfe0ff' };
   if (hour === 'night') return p?.indoor ? { from: -1, ambient: '#3a2f6b', amount: 0.13, rim: p.lamp ?? '#ffd9a0' } : { from: -1, ambient: '#2a3278', amount: 0.24, rim: p?.lamp ?? '#a9c0ff' };
   if (hour === 'dusk') return { from: 1, ambient: '#ff8a5c', amount: 0.12, rim: '#ffd0a0' };
   if (hour === 'dawn') return { from: -1, ambient: '#ffc39a', amount: 0.1, rim: '#fff0d8' };

@@ -13,9 +13,10 @@ import { momentOf } from './acting';
 import { Beast } from './Beast';
 import { extentOf } from './creatures';
 import { down, inkOf, Kit, up } from './kit';
+import { nameOf } from './library';
 import { drawPlace, lightIn, placeFor, type Plane } from './Places';
 import { clamp, DAYLIGHT, lerp, LightContext, mix, type Light } from './rig';
-import { aimOf, bedOf, cameraAt, heldBy, lampsAt, markOf, mirrored, petAt, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
+import { aimOf, bedOf, brokenFor, cameraAt, heldBy, lampsAt, markOf, mirrored, petAt, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
 
 const box: React.CSSProperties = { position: 'absolute', inset: 0, overflow: 'visible' };
 
@@ -32,6 +33,39 @@ const Planes: React.FC<{ planes: Plane[]; cam: Cam }> = ({ planes, cam }) => (
   </svg>
 );
 
+const WET: Record<string, string> = { mug: '#6b4327', coffee: '#6b4327', 'tea-cup': '#a8672f', glass: '#bfe3f2', 'wine-glass': '#8e1b3b', bottle: '#bfe3f2', jar: '#e0a43a', milk: '#fdfdf8', cocktail: '#ff9f5a', vase: '#bfe3f2', egg: '#ffc93c' };
+/** What is left of a cup: two halves, the bits that jumped, and what was in it. */
+const Broken: React.FC<{ o: StageObject; m: { x: number; y: number; k: number; alpha: number }; kit: Kit; since: number; flip: number; light: Light }> = ({ o, m, kit, since, flip, light }) => {
+  const { w, h } = o.thing;
+  const id = `bk${o.index}`.replace('.', '-');
+  const p = 1 - (1 - clamp(since / 0.34, 0, 1)) ** 3;
+  const zig = `L${-w * 0.02} ${-h * 0.72}L${w * 0.09} ${-h * 0.55}L${-w * 0.07} ${-h * 0.34}L${w * 0.05} ${-h * 0.16}L0 30`;
+  const wet = WET[nameOf(o.layer.thing) ?? ''];
+  const main = o.layer.colors?.[0] ?? (nameOf(o.layer.thing) === 'mug' ? '#ff6b5e' : '#e9eef2');
+  const bits = [-1.25, -0.85, -0.4, 0.35, 0.8, 1.2, 1.5].map((s, i) => {
+    const far = s * w * (0.62 + 0.13 * (i % 3)) * p;
+    const up_ = h * (0.5 + 0.24 * ((i * 2) % 3)) * 4 * clamp(since / 0.42, 0, 1) * (1 - clamp(since / 0.42, 0, 1));
+    const r = Math.min(w, h) * (0.09 + 0.035 * (i % 3));
+    return <path key={i} d={`M${-r} 0L${r * 0.3} ${-r * 1.3}L${r} ${-r * 0.1}Z`} transform={`translate(${far.toFixed(1)} ${(-up_).toFixed(1)}) rotate(${(s * 130 * p).toFixed(0)})`} fill={i % 2 ? main : down(main, 0.16)} stroke={kit.ink.edge(main)} strokeWidth={kit.ink.w * 0.7} strokeLinejoin="round" />;
+  });
+  return (
+    <div style={{ position: 'absolute', left: m.x - 1, top: m.y - 1, width: 2, height: 2, opacity: m.alpha }}>
+      <svg width={2} height={2} viewBox="-1 -1 2 2" style={{ overflow: 'visible', display: 'block' }}>
+        <defs>
+          <clipPath id={`${id}a`}><path d={`M${-w * 2} ${-h * 2}H${w * 0.04}V${-h}${zig}H${-w * 2}Z`} /></clipPath>
+          <clipPath id={`${id}b`}><path d={`M${w * 2} ${-h * 2}H${w * 0.04}V${-h}${zig}H${w * 2}Z`} /></clipPath>
+        </defs>
+        <g transform={`scale(${(flip * m.k).toFixed(4)} ${m.k.toFixed(4)})`}>
+          {wet ? <path d={`M${-w * 0.9} 6C${-w * 0.7} -12 ${w * 0.2} -10 ${w * 0.75} -7C${w * 1.35} -4 ${w * 1.1} 16 ${w * 0.5} 15C${w * 0.1} 24 ${-w * 0.5} 17 ${-w * 0.9} 6Z`} transform={`scale(${(0.35 + 0.75 * p).toFixed(3)} ${(0.6 + 0.6 * p).toFixed(3)})`} fill={wet} opacity={0.9} /> : <ellipse cx={-light.from * 8} cy={2} rx={w * 0.8 * p} ry={9} fill="#0b0620" opacity={0.18} />}
+          <g transform={`translate(${(-w * 0.2 * p).toFixed(1)} 0) rotate(${(-32 * p).toFixed(1)} ${-w * 0.4} 0)`}><g clipPath={`url(#${id}a)`}>{o.thing.draw(kit)}</g></g>
+          <g transform={`translate(${(w * 0.24 * p).toFixed(1)} 0) rotate(${(38 * p).toFixed(1)} ${w * 0.4} 0)`}><g clipPath={`url(#${id}b)`}>{o.thing.draw(kit)}</g></g>
+          {bits}
+        </g>
+      </svg>
+    </div>
+  );
+};
+
 /** One object where it stands, hangs, falls or flies. */
 const Loose: React.FC<{ o: StageObject; stage: Stage; t: number; style: VisualStyle; light: Light; seconds: number }> = ({ o, stage, t, style, light, seconds }) => {
   const m = markOf(stage, o, t);
@@ -40,7 +74,9 @@ const Loose: React.FC<{ o: StageObject; stage: Stage; t: number; style: VisualSt
   const look = combine(enter(o.layer.effect ?? 'none', life.p, 0, o.index), exit(o.layer.exit, life.exitP));
   const flip = o.layer.flip ? -1 : 1;
   const ink = inkOf(style);
-  const kit = new Kit({ t, light: { ...light, from: (light.from * flip) as -1 | 1 }, ink: { ...ink, w: ink.w * Math.min(1.25, stage.scale / m.k) }, colors: o.layer.colors, on: m.on, says: o.layer.says, seed: o.index, id: `o${o.index}`, mirrored: flip < 0 });
+  const since = brokenFor(o, t);
+  const kit = new Kit({ t, light: { ...light, from: (light.from * flip) as -1 | 1 }, ink: { ...ink, w: ink.w * Math.min(1.25, stage.scale / m.k) }, colors: o.layer.colors, on: since === undefined ? m.on : 0, says: o.layer.says, seed: o.index, id: `o${o.index}`, mirrored: flip < 0 });
+  if (since !== undefined) return <Broken o={o} m={m} kit={kit} since={since} flip={flip} light={light} />;
   const stands = (o.thing.sits ?? 'stand') === 'stand' && Math.abs(m.rot) < 30;
   return (
     <div style={{ position: 'absolute', left: m.x - 1, top: m.y - 1, width: 2, height: 2, opacity: m.alpha, ...withAlpha(toStyle(look), m.alpha) }}>
