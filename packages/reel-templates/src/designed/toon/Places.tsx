@@ -37,9 +37,9 @@ interface Put {
 class Set_ {
   readonly k: Kit;
   readonly soft: Ink;
-  constructor(readonly t: number, readonly c: string[], readonly time: string | undefined, readonly light: Light, ink: Ink, readonly keep: number[][] | undefined, readonly seed: number, readonly speed: number, readonly lamps = 1, readonly taken: ReadonlySet<string> = new Set(), readonly mine: number[][] = []) {
+  constructor(readonly t: number, readonly c: string[], readonly time: string | undefined, readonly light: Light, ink: Ink, readonly keep: number[][] | undefined, readonly seed: number, readonly speed: number, readonly lamps = 1, readonly taken: ReadonlySet<string> = new Set(), readonly mine: number[][] = [], readonly mirrored = false) {
     this.soft = { ...ink, w: ink.w * 0.72 };
-    this.k = new Kit({ t, light, ink: this.soft, seed, id: `pl${seed}` });
+    this.k = new Kit({ t, light, ink: this.soft, seed, id: `pl${seed}${mirrored ? 'm' : ''}`, mirrored });
   }
   night() {
     return this.time === 'night';
@@ -60,6 +60,10 @@ class Set_ {
   calm(i: number, usual: string, k = 0.35) {
     return blend(this.col(i, usual), usual, k);
   }
+  /** What grows outside stays green (or gold, or sand) whatever the palette, warmed or cooled by it. */
+  land(usual: string, i = 1) {
+    return blend(this.col(i, usual), usual, 0.78);
+  }
   r(n: number) {
     return this.k.r(n);
   }
@@ -73,7 +77,7 @@ class Set_ {
     if (this.mine.length && thing.w * s < 380 && thing.h * s < 480 && this.mine.some(([a, b, w, h]) => x + (thing.w * s) / 2 > a! && x - (thing.w * s) / 2 < a! + w! && y > b! && y - thing.h * s < b! + h!)) return null;
     const flip = o.flip ? -1 : 1;
     const light: Light = { ...this.light, from: (this.light.from * flip) as -1 | 1 };
-    const kit = new Kit({ t: this.t, light, ink: { ...this.soft, w: this.soft.w / s }, colors: o.colors, on: (o.on ?? 0) * this.lamps, says: o.says, seed: (o.seed ?? 0) + this.seed, id: `p${name}${Math.round(x)}${Math.round(y)}` });
+    const kit = new Kit({ t: this.t, light, ink: { ...this.soft, w: this.soft.w / s }, colors: o.colors, on: (o.on ?? 0) * this.lamps, says: o.says, seed: (o.seed ?? 0) + this.seed, id: `p${name}${Math.round(x)}${Math.round(y)}${this.mirrored ? 'm' : ''}`, mirrored: this.mirrored !== flip < 0 });
     const ground = (thing.sits ?? 'stand') === 'stand' && o.shadow !== false;
     return (
       <g key={`${name}${x}`} transform={`translate(${x} ${y})`}>
@@ -212,7 +216,9 @@ class Set_ {
     );
   }
   openSky(day: string, horizon = 1200): N {
-    return sky(this.k, -400, -300, 1880, horizon + 300, this.time, day);
+    // Blue first, then the reel's own colour: a cream sky at noon reads as no sky at all.
+    const c = this.time || lum(day) < 0.45 ? day : blend(day, '#9ed6fb', 0.62);
+    return sky(this.k, -400, -300, 1880, horizon + 300, this.time, c);
   }
   hills(y: number, h: number, color: string, salt: number): N {
     const pts = Array.from({ length: 8 }, (_, i) => `${-400 + i * 270} ${y - h * (0.3 + 0.7 * this.r(salt + i))}`);
@@ -428,7 +434,7 @@ const PLACES: Record<string, Place> = {
     plane(0.92, s.k.box(-400, 1260, 1880, 190, 4, '#a98a78'), s.k.box(-400, 1236, 1880, 34, 6, '#cbb0a0'), s.floor('#8f8480', 'tiles'), s.put('plant', 90, 1480, 1), s.put('chair', 960, 1500, 0.95), <g key="lights">{Array.from({ length: 13 }, (_, i) => { const x = -80 + i * 104; const y = 560 + 70 * Math.sin((i / 12) * Math.PI * 2 + 1.2); return <g key={i}>{s.k.glow(x, y + 18, 62, '#ffd98a', 0.6)}<circle cx={x} cy={y + 16} r={12} fill="#fff1b8" /></g>; })}</g>),
   ] }) },
   park: { indoor: false, draw: (s) => {
-    const g = s.calm(1, '#7cc26a', 0.5);
+    const g = s.land('#7cc26a');
     return { planes: [
       plane(0.25, s.openSky(s.col(0, '#a9dcff'), 1400), s.time === 'night' ? null : s.put('sun', 880, 520, 0.8, { shadow: false })),
       plane(0.5, s.hills(1180, 170, blend(g, '#cfe8f2', 0.35), 4)),
@@ -437,7 +443,7 @@ const PLACES: Record<string, Place> = {
     ], near: [near(s, 'grass', 120, 1960, 2.1), near(s, 'grass', 960, 1970, 2.3, { seed: 4 })] };
   } },
   garden: { indoor: false, draw: (s) => {
-    const g = s.calm(1, '#86c96e', 0.5);
+    const g = s.land('#86c96e');
     return { planes: [
       plane(0.25, s.openSky(s.col(0, '#a9dcff'), 1400)),
       plane(0.7, s.put('house', 270, 1400, 1.1, { shadow: false, colors: [s.calm(3, '#ffe0b0', 0.5), s.calm(2, '#c8453b', 0.5)] }), s.put('tree', 860, 1390, 0.94)),
@@ -448,7 +454,7 @@ const PLACES: Record<string, Place> = {
     plane(0.25, s.openSky(s.col(0, '#cfe8d8'), 1500)),
     plane(0.45, [0, 1, 2, 3, 4, 5, 6].map((i) => <React.Fragment key={i}>{s.put('pine', -60 + i * 200, 1330, 1 + 0.4 * s.r(i), { shadow: false, colors: [s.time === 'night' ? '#2a4668' : '#8fbfa8', ''] })}</React.Fragment>)),
     plane(0.68, <rect key="under" x={-400} y={1290} width={1880} height={400} fill={s.k.lit(s.time === 'night' ? '#1b3a4a' : '#7fb08f')} />, [0, 1, 2, 3, 4].map((i) => <React.Fragment key={i}>{s.put(i % 2 ? 'pine' : 'tree', 20 + i * 270, 1400, 1.05 + 0.3 * s.r(i + 9), { shadow: false, colors: [s.time === 'night' ? '#1f4a55' : '#5f9f7a', ''] })}</React.Fragment>)),
-    plane(0.93, s.ground(s.calm(1, '#6b8f55', 0.6), 1420), s.put('pine', 40, 1500, 1.5, { colors: ['#2f7a52', ''] }), s.put('pine', 1050, 1490, 1.6, { colors: ['#2a6f4a', ''] }), s.put('rocks', 850, 1510, 0.8), s.put('bush', 230, 1490, 0.7)),
+    plane(0.93, s.ground(s.land('#6b8f55'), 1420), s.put('pine', 40, 1500, 1.5, { colors: ['#2f7a52', ''] }), s.put('pine', 1050, 1490, 1.6, { colors: ['#2a6f4a', ''] }), s.put('rocks', 850, 1510, 0.8), s.put('bush', 230, 1490, 0.7)),
   ], near: [near(s, 'bush', 60, 2010, 1.7, { colors: ['#23503a', ''] }), near(s, 'grass', 990, 1970, 2.4, { colors: ['#2f6b45'] })] }) },
   camp: { indoor: false, time: 'night', lamp: '#ffb066', draw: (s) => ({ planes: [
     plane(0.2, s.openSky(s.col(0, '#a9dcff'), 1500)),
@@ -458,19 +464,19 @@ const PLACES: Record<string, Place> = {
   ] }) },
   beach: { indoor: false, draw: (s) => ({ planes: [
     plane(0.2, s.openSky(s.col(0, '#8fd3ff'), 1000), s.night() ? null : s.put('sun', 760, 620, 0.9, { shadow: false })),
-    plane(0.4, <rect key="sea" x={-400} y={980} width={1880} height={520} fill={s.k.lit(s.calm(1, '#3fa9d8', 0.4))} />, [0, 1, 2, 3, 4].map((i) => <path key={i} d={`M${-420 + ((s.t * 26 * s.speed + i * 60) % 120)} ${1030 + i * 74}q30 -16 60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0`} stroke="#fff" strokeWidth={5 + i} fill="none" opacity={0.35} />), s.put('boat', 250, 1040, 0.4, { shadow: false })),
+    plane(0.4, <rect key="sea" x={-400} y={980} width={1880} height={520} fill={s.k.lit(s.land('#3fa9d8'))} />, [0, 1, 2, 3, 4].map((i) => <path key={i} d={`M${-420 + ((s.t * 26 * s.speed + i * 60) % 120)} ${1030 + i * 74}q30 -16 60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0`} stroke="#fff" strokeWidth={5 + i} fill="none" opacity={0.35} />), s.put('boat', 250, 1040, 0.4, { shadow: false })),
     plane(0.9, <path key="foam" d={`M-400 ${1400 + 16 * Math.sin(s.t * 1.1)}Q100 ${1350 + 20 * Math.sin(s.t * 1.1 + 1)} 560 ${1410 + 14 * Math.sin(s.t * 1.1 + 2)}T1480 ${1390 + 16 * Math.sin(s.t * 1.1)}V2300H-400Z`} fill="#fff" opacity={0.8} />, <path key="sand" d="M-400 1440Q100 1396 560 1450T1480 1430V2300H-400Z" fill={s.k.lit(s.calm(2, '#f6dba6', 0.75))} />, s.put('palm', 960, 1500, 1.16), <g key="u">{s.put('umbrella', 200, 1530, 1.1, { colors: [s.col(2, '#ff5a5f')] })}</g>, <ellipse key="t" cx={260} cy={1556} rx={170} ry={24} fill={s.k.lit(s.col(3, '#3fa7a0'))} />),
   ] }) },
   field: { indoor: false, draw: (s) => ({ planes: [
     plane(0.2, s.openSky(s.col(0, '#a9dcff'), 1400)),
     plane(0.5, s.hills(1200, 170, '#9fc98a', 6), s.put('house', 760, 1210, 0.42, { shadow: false, colors: ['#c8453b', '#8a3a30', '#fffdf6'] })),
-    plane(0.9, s.ground(s.calm(1, '#e0c05a', 0.6), 1380), Array.from({ length: 26 }, (_, i) => <path key={i} d={`M${-380 + i * 74} 1400q${8 * Math.sin(s.t * 1.4 + i)} -40 ${10 * Math.sin(s.t * 1.4 + i)} -86`} stroke={s.k.lit('#d9a93a')} strokeWidth={11} strokeLinecap="round" fill="none" />), s.put('fence', 200, 1490, 0.94, { shadow: false, colors: ['#c98f55'] })),
+    plane(0.9, s.ground(s.land('#e0c05a'), 1380), Array.from({ length: 26 }, (_, i) => <path key={i} d={`M${-380 + i * 74} 1400q${8 * Math.sin(s.t * 1.4 + i)} -40 ${10 * Math.sin(s.t * 1.4 + i)} -86`} stroke={s.k.lit('#d9a93a')} strokeWidth={11} strokeLinecap="round" fill="none" />), s.put('fence', 200, 1490, 0.94, { shadow: false, colors: ['#c98f55'] })),
   ], near: [near(s, 'grass', 100, 1970, 2.4, { colors: ['#c9992f'] }), near(s, 'grass', 980, 1980, 2.4, { colors: ['#c9992f'], seed: 3 })] }) },
   mountain: { indoor: false, draw: (s) => ({ planes: [
     plane(0.2, s.openSky(s.col(0, '#a9dcff'), 1500)),
     plane(0.4, s.put('mountain', 250, 1300, 1.3, { shadow: false, colors: ['#9fb0d3'] }), s.put('mountain', 900, 1300, 1.1, { shadow: false, colors: ['#8f9fc4'] })),
     plane(0.66, s.hills(1360, 180, '#7f9f8a', 9), [0, 1, 2, 3].map((i) => <React.Fragment key={i}>{s.put('pine', 60 + i * 320, 1400, 0.5, { shadow: false, colors: ['#4f7f6a', ''] })}</React.Fragment>)),
-    plane(0.93, s.ground(s.calm(1, '#8fa86f', 0.6), 1420), s.put('rocks', 140, 1510, 1.2), s.put('rocks', 960, 1500, 0.9, { flip: true }), s.put('flag', 860, 1490, 0.96, { colors: [s.col(2, '#ff5a5f')] })),
+    plane(0.93, s.ground(s.land('#8fa86f'), 1420), s.put('rocks', 140, 1510, 1.2), s.put('rocks', 960, 1500, 0.9, { flip: true }), s.put('flag', 860, 1490, 0.96, { colors: [s.col(2, '#ff5a5f')] })),
   ] }) },
   snow: { indoor: false, draw: (s) => ({ planes: [
     plane(0.2, s.openSky(s.col(0, '#bcd9ee'), 1500)),
@@ -481,20 +487,20 @@ const PLACES: Record<string, Place> = {
   playground: { indoor: false, draw: (s) => ({ planes: [
     plane(0.25, s.openSky(s.col(0, '#a9dcff'), 1400)),
     plane(0.6, s.hills(1300, 120, '#9fd08a', 4), s.put('tree', 160, 1330, 0.6), s.put('tree', 960, 1330, 0.66, { seed: 4 })),
-    plane(0.92, s.ground(s.calm(1, '#8fce7a', 0.5), 1410), <g key="slide">{s.k.s('M820 1470V1000M960 1470V1000', '#5b6070', 17)}{[0, 1, 2, 3, 4].map((i) => <React.Fragment key={i}>{s.k.s(`M820 ${1090 + i * 86}H960`, '#5b6070', 11)}</React.Fragment>)}{s.k.p('M800 1000C700 1100 640 1380 480 1430V1470C680 1450 760 1180 860 1040Z', s.col(2, '#ff5a5f'))}{s.k.box(796, 980, 184, 30, 8, '#ffc93c')}</g>, <g key="swing">{s.k.s('M60 1470L130 860M280 1470L210 860M110 860H230', '#3f8fe8', 19)}<g transform={`rotate(${9 * Math.sin(s.t * 1.8)} 170 866)`}>{s.k.s('M140 866V1290M200 866V1290', '#8b92a5', 7)}{s.k.box(120, 1286, 100, 22, 8, '#ffc93c')}</g></g>),
+    plane(0.92, s.ground(s.land('#8fce7a'), 1410), <g key="slide">{s.k.s('M820 1470V1000M960 1470V1000', '#5b6070', 17)}{[0, 1, 2, 3, 4].map((i) => <React.Fragment key={i}>{s.k.s(`M820 ${1090 + i * 86}H960`, '#5b6070', 11)}</React.Fragment>)}{s.k.p('M800 1000C700 1100 640 1380 480 1430V1470C680 1450 760 1180 860 1040Z', s.col(2, '#ff5a5f'))}{s.k.box(796, 980, 184, 30, 8, '#ffc93c')}</g>, <g key="swing">{s.k.s('M60 1470L130 860M280 1470L210 860M110 860H230', '#3f8fe8', 19)}<g transform={`rotate(${9 * Math.sin(s.t * 1.8)} 170 866)`}>{s.k.s('M140 866V1290M200 866V1290', '#8b92a5', 7)}{s.k.box(120, 1286, 100, 22, 8, '#ffc93c')}</g></g>),
   ] }) },
   farm: { indoor: false, draw: (s) => ({ planes: [
     plane(0.2, s.openSky(s.col(0, '#a9dcff'), 1400)),
     plane(0.55, s.hills(1240, 150, '#a7d38a', 7)),
     plane(0.8, <g key="barn">{s.k.p('M560 1420V960L640 800L800 720L960 800L1040 960V1420Z', '#c8453b')}{s.k.p('M700 1420V1110H900V1420Z', '#fffdf6')}{s.k.p('M714 1420V1124H886V1420Z', '#8f3029')}{s.k.s('M714 1124L886 1420M886 1124L714 1420', '#fffdf6', 13)}{s.k.box(750, 870, 100, 100, 6, '#fffdf6')}</g>),
-    plane(0.93, s.ground(s.calm(1, '#8fc46a', 0.6), 1410), s.put('fence', 230, 1480, 1, { shadow: false }), s.put('bush', 1010, 1500, 0.8)),
+    plane(0.93, s.ground(s.land('#8fc46a'), 1410), s.put('fence', 230, 1480, 1, { shadow: false }), s.put('bush', 1010, 1500, 0.8)),
   ] }) },
   market: { indoor: false, draw: (s) => ({ planes: [
     plane(0.3, s.openSky(s.col(0, '#a9dcff'), 1400)),
     plane(0.6, s.skyline(1330, '#d9b99a', 5, 0.7)),
     plane(0.92, s.ground('#c9b79f'), s.put('market-stall', 130, 1480, 1.02, { colors: [s.col(2, '#3fa7a0')], says: 'fresh today' }), s.put('market-stall', 960, 1480, 1.02, { colors: [s.col(1, '#e8453f')], says: '3 for £1', seed: 3 }), <g key="b">{Array.from({ length: 12 }, (_, i) => <path key={i} d={`M${-60 + i * 104} ${470 + 40 * Math.sin(i * 0.6)}h72l-36 70z`} fill={[s.col(2, '#ff5a5f'), '#ffc93c', '#3f8fe8', '#5cb85c'][i % 4]} />)}</g>),
   ] }) },
-  outdoors: { indoor: false, draw: (s) => ({ planes: [plane(0.25, s.openSky(s.col(0, '#a9dcff'), 1400)), plane(0.55, s.hills(1240, 150, blend(s.calm(1, '#8fce7a', 0.5), '#ffffff', 0.25), 4)), plane(0.93, s.ground(s.calm(1, '#8fce7a', 0.5), 1410))] }) },
+  outdoors: { indoor: false, draw: (s) => ({ planes: [plane(0.25, s.openSky(s.col(0, '#a9dcff'), 1400)), plane(0.55, s.hills(1240, 150, blend(s.land('#8fce7a'), '#ffffff', 0.25), 4)), plane(0.93, s.ground(s.land('#8fce7a'), 1410))] }) },
   underwater: { indoor: false, draw: (s) => ({ planes: [
     plane(0.3, <rect key="w" x={-400} y={-300} width={1880} height={2600} fill={s.k.lit(s.col(0, '#1f7fa8'))} />, <path key="s" d="M200 -300L-100 1700H200L420 -300ZM620 -300L560 1700H860L800 -300Z" fill="#dff6ff" opacity={0.12} />, s.hills(1500, 260, '#17627f', 5)),
     plane(0.93, s.ground(s.calm(2, '#e8cf9a', 0.7), 1450), [100, 220, 860, 980].map((x, i) => <path key={x} d={`M${x} 1480C${x - 50 + 22 * Math.sin(s.t + i)} 1340 ${x + 50 + 22 * Math.sin(s.t + i + 1)} 1240 ${x + 26 * Math.sin(s.t + i)} ${1060 + 60 * (i % 2)}`} stroke={['#3fae7a', '#ff7aa8'][i % 2]} strokeWidth={30} fill="none" strokeLinecap="round" />), s.put('rocks', 720, 1500, 0.8)),
@@ -540,11 +546,11 @@ const hash = (s: string) => {
   return h % 9973;
 };
 
-export function drawPlace(name: string, o: { t: number; colors: string[]; time?: string; style: VisualStyle; keep?: number[][]; seed: string; speed?: number; lamps?: number; decor?: Background['decor']; taken?: ReadonlySet<string>; mine?: number[][] }): DrawnPlace {
+export function drawPlace(name: string, o: { t: number; colors: string[]; time?: string; style: VisualStyle; keep?: number[][]; seed: string; speed?: number; lamps?: number; decor?: Background['decor']; taken?: ReadonlySet<string>; mine?: number[][]; mirrored?: boolean }): DrawnPlace {
   const p = PLACES[name] ?? PLACES.room!;
   const time = o.time && o.time !== 'day' ? o.time : o.time === 'day' ? undefined : p.time;
   const light = lightIn(name, o.time ?? p.time);
-  const set = new Set_(o.t, o.colors, time, light, inkOf(o.style), o.keep, hash(o.seed + name), o.speed ?? 1, o.lamps ?? 1, o.taken, o.mine);
+  const set = new Set_(o.t, o.colors, time, light, inkOf(o.style), o.keep, hash(o.seed + name), o.speed ?? 1, o.lamps ?? 1, o.taken, o.mine, o.mirrored);
   const out = p.draw(set);
   const own = (o.decor ?? []).map((d, i): Plane => ({
     depth: d.depth ?? 0.96,

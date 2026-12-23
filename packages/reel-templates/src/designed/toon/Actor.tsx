@@ -686,9 +686,9 @@ const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
             <ellipse cx={fx(50, 2)} cy={fy(24, 5)} rx={16} ry={11} />
           </g>
         )}
-        {q(6) > 0.78 ? <g fill={shade(c.skin, 0.3)}>{[[-56, 14], [-46, 20], [-60, 24], [44, 14], [54, 20], [42, 24]].map(([x, y], i) => <circle key={i} cx={fx(x!, 3)} cy={fy(y!, 5)} r={2.7} />)}</g> : null}
+        {q(6) > 0.78 && layer.age !== 'old' ? <g fill={shade(c.skin, 0.3)}>{[[-56, 14], [-46, 20], [-60, 24], [44, 14], [54, 20], [42, 24]].map(([x, y], i) => <circle key={i} cx={fx(x!, 3)} cy={fy(y!, 5)} r={2.7} />)}</g> : null}
         {beardShape(layer.beard, hairDark, yaw)}
-        {layer.age === 'old' ? <path d={pathOf('M', fx(-28), fy(-62), 'q', 28, -6, 56, 0, 'M', fx(-52), fy(20), 'q', 8, 8, 6, 20, 'M', fx(52), fy(20), 'q', -8, 8, -6, 20)} stroke={shade(c.skin, 0.3)} strokeWidth={3.6} fill="none" strokeLinecap="round" /> : null}
+        {layer.age === 'old' ? <path d={pathOf('M', fx(-28), fy(-62), 'q', 28, -6, 56, 0, 'M', fx(-32), fy(30), 'q', -8, 8, -7, 20, 'M', fx(32), fy(30), 'q', 8, 8, 7, 20)} stroke={shade(c.skin, 0.22)} strokeWidth={3.2} fill="none" strokeLinecap="round" /> : null}
       </g>
       {eye(-1)}
       {eye(1)}

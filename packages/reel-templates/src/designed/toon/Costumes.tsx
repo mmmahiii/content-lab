@@ -196,7 +196,7 @@ export function headgear(kind: string | undefined, o: { accent: string; top: str
       if (o.outfit === 'spacesuit')
         return (
           <g>
-            <path d="M-118 34 A124 124 0 1 1 118 34 Q104 96 60 112 H-60 Q-104 96 -118 34Z" fill="#bfe6ff" opacity={0.2} />
+            <path d="M-118 34 A124 124 0 1 1 118 34 Q104 96 60 112 H-60 Q-104 96 -118 34Z" fill="#bfe6ff" opacity={0.1} />
             <path d="M-118 34 A124 124 0 1 1 118 34 Q104 96 60 112 H-60 Q-104 96 -118 34Z" fill="none" stroke={o.edge('#dfe7f2')} strokeWidth={Math.max(4, o.w * 1.3)} />
             <path d="M-92 -40 Q-74 -98 -22 -112" stroke="#ffffff" strokeWidth={13} strokeLinecap="round" fill="none" opacity={0.75} />
             <path d="M-99 4 Q-101 -8 -98 -18" stroke="#ffffff" strokeWidth={13} strokeLinecap="round" fill="none" opacity={0.75} />

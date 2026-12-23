@@ -20,10 +20,27 @@ import { aimOf, bedOf, brokenFor, cameraAt, heldBy, lampsAt, markOf, mirrored, p
 
 const box: React.CSSProperties = { position: 'absolute', inset: 0, overflow: 'visible' };
 
-const Planes: React.FC<{ planes: Plane[]; cam: Cam }> = ({ planes, cam }) => (
+/** A place is drawn from -300 to 1380. Past that it comes round again, mirrored so its edges meet. */
+const [FROM, WIDE] = [-300, 1680];
+const Planes: React.FC<{ planes: Plane[]; cam: Cam; again?: () => Plane[] }> = ({ planes, cam, again }) => (
   <svg width={1080} height={1920} viewBox="0 0 1080 1920" style={box}>
+    {again ? <clipPath id="tile"><rect x={FROM - 1} y={-3000} width={WIDE + 2} height={8000} /></clipPath> : null}
     {planes.map((p, i) => {
       const at = planeAt(cam, p.depth);
+      if (again) {
+        const first = Math.floor((-at.x / at.z - FROM) / WIDE);
+        const last = Math.floor(((1080 - at.x) / at.z - FROM) / WIDE);
+        const tiles = Array.from({ length: Math.min(4, last - first + 1) }, (_, n) => first + n);
+        return (
+          <g key={i} transform={`translate(${at.x.toFixed(2)} ${at.y.toFixed(2)}) scale(${at.z.toFixed(4)})`}>
+            {tiles.map((n) => (
+              <g key={n} transform={n % 2 ? `translate(${1080 + WIDE * n} 0) scale(-1 1)` : `translate(${WIDE * n} 0)`} clipPath="url(#tile)">
+                {n % 2 ? again()[i]?.node : p.node}
+              </g>
+            ))}
+          </g>
+        );
+      }
       return (
         <g key={i} transform={`translate(${at.x.toFixed(2)} ${at.y.toFixed(2)}) scale(${at.z.toFixed(4)})`}>
           {p.node}
@@ -199,11 +216,14 @@ export const StageView: React.FC<{
   const cam = cameraAt(stage, t);
   const lamps = lampsAt(stage, t);
   const colors = bg.colors?.length ? bg.colors : palette;
-  const place = name ? drawPlace(name, { t, colors, time: bg.time, style, keep: undefined, seed: `s${bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine }) : null;
+  const how = { t, colors, time: bg.time, style, keep: undefined, seed: `s${bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine };
+  const place = name ? drawPlace(name, how) : null;
+  let twin: ReturnType<typeof drawPlace> | undefined;
+  const mirror = () => (twin ??= drawPlace(name!, { ...how, mine: [], mirrored: true }));
   const hour: Light = place?.light ?? (bg.time ? lightIn('outdoors', bg.time) : DAYLIGHT);
   // Someone turns the light off: colours sink into blue and the bright edges go.
   const gloom = lamps === undefined ? 0 : 1 - lamps;
-  const light: Light = gloom > 0.01 ? { from: hour.from, ambient: mix(hour.ambient ?? '#2a2a66', '#1c1f55', gloom), amount: lerp(hour.amount ?? 0, 0.36, gloom), rim: gloom > 0.5 ? undefined : hour.rim } : hour;
+  const light: Light = gloom > 0.01 ? { from: hour.from, ambient: mix(hour.ambient ?? '#2a2a66', '#1c1f55', gloom), amount: lerp(hour.amount ?? 0, 0.26, gloom), rim: gloom > 0.5 ? '#8ea4ff' : hour.rim } : hour;
   const people = planeAt(cam, 1);
   const desk = front(bg, palette, style, light, t);
 
@@ -267,7 +287,7 @@ export const StageView: React.FC<{
     <LightContext.Provider value={light}>
       <AbsoluteFill style={{ overflow: 'hidden', transform: cam.roll ? `rotate(${cam.roll.toFixed(2)}deg) scale(1.09)` : undefined }}>
         <AbsoluteFill style={{ filter: artFilter(styleId, style, false) }}>
-          {place ? <Planes planes={place.planes} cam={cam} /> : <AbsoluteFill className={styleId} style={{ transformOrigin: '0 0', transform: `translate(${far.x.toFixed(2)}px, ${far.y.toFixed(2)}px) scale(${far.z.toFixed(4)})` }}>{backdrop}</AbsoluteFill>}
+          {place ? <Planes planes={place.planes} cam={cam} again={stage.roams ? () => mirror().planes : undefined} /> : <AbsoluteFill className={styleId} style={{ transformOrigin: '0 0', transform: `translate(${far.x.toFixed(2)}px, ${far.y.toFixed(2)}px) scale(${far.z.toFixed(4)})` }}>{backdrop}</AbsoluteFill>}
         </AbsoluteFill>
         {/* The closer the shot, the more the place falls back behind the people. */}
         {place && cam.z > 1.25 ? <AbsoluteFill style={{ background: light.ambient && light.amount ? mix('#1c1a3a', light.ambient, 0.3) : '#fff8ec', opacity: clamp((cam.z - 1.25) * 0.09, 0, 0.17) }} /> : null}
@@ -275,7 +295,7 @@ export const StageView: React.FC<{
           <div style={world}>{behind.map((i) => i.node)}</div>
           {desk ? <Planes planes={[desk]} cam={cam} /> : null}
           {onDesk.length ? <div style={world}>{onDesk.map((i) => i.node)}</div> : null}
-          {place?.near.length ? <Planes planes={place.near} cam={cam} /> : null}
+          {place?.near.length ? <Planes planes={place.near} cam={cam} again={stage.roams ? () => mirror().near : undefined} /> : null}
         </AbsoluteFill>
         {night ? <AbsoluteFill style={{ background: 'radial-gradient(ellipse 80% 60% at 50% 52%, rgba(12,8,44,0) 30%, rgba(12,8,44,0.42) 100%)' }} /> : null}
         {gloom > 0.01 ? <AbsoluteFill style={{ background: `radial-gradient(ellipse 90% 70% at 60% 45%, rgba(14,14,58,${(0.34 * gloom).toFixed(3)}) 0%, rgba(8,8,40,${(0.74 * gloom).toFixed(3)}) 100%)` }} /> : null}

@@ -13,7 +13,7 @@ import { block, dress, findProp, idOf, SEATS, staysPut, type Prop } from './rehe
 import { planShots } from './shots';
 import type { Thing } from './kit';
 import { beastAt, beastBounds, beastHead, carry, enrol, holdable, playBeast, settleIn, type Animal, type Arms, type World } from './zoo';
-import { extentOf } from './creatures';
+import { BEAST_PACE, extentOf } from './creatures';
 import { ON_FEET, PACE } from './poses';
 import { clamp, lerp, smooth, type Pt } from './rig';
 
@@ -89,6 +89,8 @@ export interface Stage {
   taken: ReadonlySet<string>;
   /** Where its small things are, [x, y, w, h]. */
   mine: number[][];
+  /** Somebody runs further than the place is wide. */
+  roams: boolean;
 }
 
 const LAMPS = new Set(['lamp', 'floor-lamp', 'desk-lamp', 'light-switch', 'bulb', 'candle', 'torch']);
@@ -414,7 +416,7 @@ function perform(stage: Stage, who: number, a: Act, next: number): void {
   }
   if (['press', 'open', 'knock'].includes(a.action) && target) {
     const touch = t + quick(0.4);
-    put({ touch, done: touch + 0.3, to: pressPoint(stage, target, t), mode: 'touch', big: a.action === 'press' && target.thing.w * target.k > 170 });
+    put({ touch, done: touch + 0.3, to: pressPoint(stage, target, t, centreOf(stage, who, t)), mode: 'touch', big: a.action === 'press' && target.thing.w * target.k > 170 });
     const key = kindOf(target.layer);
     const lit = markOf(stage, target, t).on > 0.5;
     if (a.action === 'open') target.changes.push({ t: touch, what: 'on', to: 1, over: 0.45 });
@@ -499,11 +501,17 @@ function middle(stage: Stage, o: Obj, t: number): Pt {
   const m = markOf(stage, o, t);
   return [m.x, m.y - (o.thing.h * m.k) / 2];
 }
-function pressPoint(stage: Stage, o: Obj, t: number): Pt {
+const centreOf = (stage: Stage, who: number, t: number) => {
+  const { layer } = stage.actors[who]!;
+  return layer.x + layer.w / 2 + momentOf(layer, t, stage.seconds).moved;
+};
+function pressPoint(stage: Stage, o: Obj, t: number, from: number): Pt {
   const key = kindOf(o.layer);
   const m = markOf(stage, o, t);
   if (key === 'door') return [m.x + 128 * m.k * (o.layer.flip ? -1 : 1), m.y - 420 * m.k];
   if (key === 'fridge') return [m.x - 138 * m.k, m.y - 420 * m.k];
+  // Something stuck to a wall is smoothed down at the corner nearest whoever is doing it.
+  if (o.thing.sits === 'wall' && o.thing.w * m.k > 150) return [m.x + Math.sign(from - m.x) * o.thing.w * m.k * 0.36, m.y - o.thing.h * m.k * 0.16];
   return o.thing.grip ? gripAt(stage, o, t) : middle(stage, o, t);
 }
 function floorDrop(stage: Stage, o: Obj, who: number, t: number): Pt {
@@ -710,6 +718,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
     if (animals.some((q) => q.id === a.id)) a.id = `${a.id}-${animals.length + 1}`;
     animals.push(a);
   });
+  const roams = roam(scene.background.world ?? '', cast.map((c) => c.layer), animals, scene.seconds);
   block(cast.map((c) => c.layer), ids, props, scene.seconds, animals.map((a) => ({ id: a.id, x: a.home[0], half: (extentOf(a.c).w * a.k) / 2 })));
   cast.forEach((c, i) => actors.push({ ...c, id: ids[i]!, shape: shapeOf(c.layer, body) }));
   for (const p of props) {
@@ -719,7 +728,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
     if (p.hand && actors[by]) o.segs.push({ t: -5, kind: 'held', from: [0, 0], to: [0, 0], dur: 0, by });
     objects.push(o);
   }
-  const stage: Stage = { seconds: scene.seconds, scale, actors, objects, animals, reaches: new Map(), shots: [], frames: [], zones: [], captioned: scene.layers.some((l) => l.kind === 'captions'), taken: takenBy(objects), mine: objects.filter((o) => o.segs.length < 2 || o.segs[1]!.t > 0).filter((o) => o.thing.w * o.k < 420).map((o) => [o.layer.x - (o.thing.w * o.k) / 2 - 12, o.layer.y - o.thing.h * o.k - 10, o.thing.w * o.k + 24, o.thing.h * o.k + 10]) };
+  const stage: Stage = { roams, seconds: scene.seconds, scale, actors, objects, animals, reaches: new Map(), shots: [], frames: [], zones: [], captioned: scene.layers.some((l) => l.kind === 'captions'), taken: takenBy(objects), mine: objects.filter((o) => o.segs.length < 2 || o.segs[1]!.t > 0).filter((o) => o.thing.w * o.k < 420).map((o) => [o.layer.x - (o.thing.w * o.k) / 2 - 12, o.layer.y - o.thing.h * o.k - 10, o.thing.w * o.k + 24, o.thing.h * o.k + 10]) };
   // Play the choreography through in order: every move knows what the ones before it did.
   const cues: Array<{ t: number; go: () => void }> = [];
   actors.forEach((a, who) => {
@@ -864,7 +873,7 @@ function headBox(stage: Stage, who: number, t: number): Box {
   const a = stage.actors[who]!;
   const [x, y] = faceOf(stage, who, t);
   const k = (a.layer.h / 820) * a.shape.tall * a.shape.head;
-  const hair = ['afro', 'bun', 'mohawk', 'quiff'].includes(a.layer.hair ?? '') || (a.layer.accessory ?? 'none') !== 'none' ? 34 : 0;
+  const hair = a.layer.hair === 'afro' ? 58 : ['bun', 'mohawk', 'quiff'].includes(a.layer.hair ?? '') || (a.layer.accessory ?? 'none') !== 'none' ? 34 : 0;
   return [x - (92 + hair * 0.6) * k, y - (112 + hair) * k, x + (92 + hair * 0.6) * k, y + 92 * k];
 }
 function objBox(stage: Stage, o: Obj, t: number): Box {
@@ -897,7 +906,7 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
     const room = zone.bottom - zone.top;
     const fill = size === 'medium' ? 0.42 : size === 'close' ? 0.66 : 0.86;
     const z = clamp(Math.min((940 * fill) / (box[2] - box[0]), (room * fill) / (box[3] - box[1])), 1, 6);
-    return within({ c: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], s: [540, (zone.top + zone.bottom) / 2], z, roll: 0 });
+    return within({ c: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], s: [540, (zone.top + zone.bottom) / 2], z, roll: 0 }, stage);
   }
   // An animal: its face, or all of it, and the camera runs along when it runs.
   if (named.animal !== undefined && size !== 'wide') {
@@ -930,7 +939,7 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
       const fill = size === 'extreme' ? 0.86 : size === 'close' ? 0.6 : size === 'medium' ? 0.72 : 0.5;
       const z = clamp(Math.min((940 * Math.min(1, fill + 0.16)) / (box[2] - box[0]), (room * fill) / (box[3] - box[1])), 1, 5.2);
       const cy = (box[1] + box[3]) / 2;
-      return within({ c: [(box[0] + box[2]) / 2, cy], s: [540, lerp(zone.top, zone.bottom, tight ? 0.5 : 0.56)], z, roll: 0, chase: runs ? i : undefined });
+      return within({ c: [(box[0] + box[2]) / 2, cy], s: [540, lerp(zone.top, zone.bottom, tight ? 0.5 : 0.56)], z, roll: 0, chase: runs ? i : undefined }, stage);
     }
   }
   if (size === 'wide' || (!people.length && !beasts.length && !mainObj && !stage.actors.length)) {
@@ -938,7 +947,11 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
     let head = Infinity;
     stage.actors.forEach((_, i) => times.forEach((t) => (head = Math.min(head, headBox(stage, i, t)[1]))));
     const shift = Number.isFinite(head) ? clamp(zone.top - head, 0, 250) : 0;
-    return within({ c: [540, 1040], s: [540, 960 + shift], z: 1.1, roll: 0 });
+    if (stage.roams) {
+      const first = stage.actors.length ? headBox(stage, 0, times[3]!) : beastBox(stage, 0, times[3]!);
+      return within({ c: [(first[0] + first[2]) / 2, 1040], s: [540, 960 + shift], z: 1.1, roll: 0, ...(stage.actors.length ? { follow: 0 } : { chase: 0 }) }, stage);
+    }
+    return within({ c: [540, 1040], s: [540, 960 + shift], z: 1.1, roll: 0 }, stage);
   }
   const who = people.length || beasts.length || mainObj ? people : [0];
   const k = stage.scale;
@@ -1018,7 +1031,7 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
     const low = Math.max(feet || all[3], all[3]);
     const z = clamp(Math.min(want, (1720 - zone.top) / (low - top), 960 / (all[2] - all[0])), 1, 3);
     const cx = (all[0] + all[2]) / 2;
-    return within({ c: [cx, top], s: [540, Math.max(zone.top, 1700 - (low - top) * z)], z, roll: 0, follow: walks ? who[0] : undefined });
+    return within({ c: [cx, top], s: [540, Math.max(zone.top, 1700 - (low - top) * z)], z, roll: 0, follow: walks ? who[0] : undefined }, stage);
   }
   const z = clamp(Math.min(want, (room * 0.96) / (all[3] - all[1]), 950 / (all[2] - all[0])), 1, 6.5);
   const cx = (all[0] + all[2]) / 2;
@@ -1026,7 +1039,7 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   // Faces sit a little above the middle of what the words leave free.
   const slack = room - high;
   const sTop = zone.top + slack * (size === 'medium' ? 0.42 : 0.5);
-  return within({ c: [cx, all[1]], s: [540, sTop], z, roll: 0, follow: walks ? who[0] : undefined });
+  return within({ c: [cx, all[1]], s: [540, sTop], z, roll: 0, follow: walks ? who[0] : undefined }, stage);
 }
 
 /**
@@ -1060,17 +1073,19 @@ function clearOf(stage: Stage, shot: Shot, end: number, zone: Zone, f: Framing):
       for (const [from, to] of bands) sum += (mine ? 3 : 2) * seen * clamp((Math.min(bt, to) - Math.max(tp, from)) / h, 0, 1);
       sum += (1 - seen) * (mine ? 3 : 1.1);
     }
-    return sum;
+    // Nothing but floor from halfway down is a picture of the floor.
+    const floor = (1580 - g.c[1]) * g.z + g.s[1];
+    return sum + Math.max(0, 1500 - floor) / 700;
   };
   const was = wrong(f);
   if (was < 0.22) return f;
   let best = { f, cost: was };
-  for (const zoom of [1, 0.88, 0.76, 0.64]) {
+  for (const zoom of [1, 0.88, 0.76, 0.64, 1.2, 1.4]) {
     const z = Math.max(1, f.z * zoom);
     for (let dy = -520; dy <= 420; dy += 47) {
       for (const dx of f.follow !== undefined || f.chase !== undefined ? [0] : [0, -120, 120, -240, 240, -360, 360]) {
-        const g = within({ ...f, z, c: [f.c[0] + dx / z, f.c[1]], s: [f.s[0], f.s[1] + dy] });
-        const cost = wrong(g) + Math.abs(dy) / 900 + Math.abs(dx) / 1100 + Math.log(f.z / z) * 0.9;
+        const g = within({ ...f, z, c: [f.c[0] + dx / z, f.c[1]], s: [f.s[0], f.s[1] + dy] }, stage);
+        const cost = wrong(g) + Math.abs(dy) / 900 + Math.abs(dx) / 1100 + (zoom > 1 ? Math.log(z / f.z) * 0.35 : Math.log(f.z / z) * 0.9);
         if (cost < best.cost - 0.02) best = { f: g, cost };
       }
     }
@@ -1078,11 +1093,43 @@ function clearOf(stage: Stage, shot: Shot, end: number, zone: Zone, f: Framing):
   return best.f;
 }
 
+/** Places without walls that can go on for ever: seen again in the mirror, nobody can tell. */
+const OPEN = new Set(['park', 'field', 'forest', 'beach', 'snow', 'mountain', 'garden', 'camp', 'desert', 'underwater', 'space', 'street', 'farm', 'road']);
+
+/** Whoever is left to run with nowhere to get to keeps running, and the world goes by. */
+function roam(place: string, cast: CharacterLayer[], animals: Animal[], seconds: number): boolean {
+  if (!OPEN.has(place)) return false;
+  type Run = { act: { at: number; action: string; to?: number; target?: string }; from: number; dir: number; pace: number; until: number };
+  const runs: Array<Run | undefined> = [];
+  const pick = (acts: Run['act'][], pace: (action: string) => number | undefined, at: (t: number) => { x: number; dir: number }) => {
+    const i = acts.findIndex((a) => pace(a.action) !== undefined && a.action !== 'fly');
+    const act = acts[i];
+    if (!act || act.target) return runs.push(undefined);
+    const until = acts[i + 1]?.at ?? seconds;
+    const speed = pace(act.action)!;
+    const { x, dir } = at(act.at);
+    const way = act.to === undefined ? dir : Math.sign(act.to - x) || dir;
+    const long = until - act.at;
+    // A mark they reach in good time is a mark; one they pass in a blink is a direction.
+    const fast = ['run', 'chase'].includes(act.action);
+    if (long < 1.1 || (act.to !== undefined && (!fast || Math.abs(act.to - x) / speed > long * 0.62))) return runs.push(undefined);
+    return runs.push({ act, from: x, dir: way, pace: speed, until });
+  };
+  cast.forEach((l) => pick(sorted(l), (a) => (PACE[a] === undefined ? undefined : PACE[a]! * (l.h / 820)), (t) => ({ x: l.x + l.w / 2 + momentOf(l, t, seconds).moved, dir: momentOf(l, t, seconds).flip })));
+  animals.forEach((a) => pick(a.acts, (q) => (BEAST_PACE[q] === undefined ? undefined : BEAST_PACE[q]! * (a.c.family === 'four' ? a.c.leg : a.c.family === 'bird' ? a.c.leg + 14 : 60) * a.k), () => ({ x: a.home[0], dir: a.flip })));
+  // One left standing would be out of the picture in a second.
+  if (!runs.length || runs.some((r) => !r)) return false;
+  const lead = runs[0]!;
+  for (const r of runs as Run[]) r.act.to = r.from + lead.dir * (r === lead ? r.pace : Math.min(r.pace, lead.pace * 1.04)) * (r.until - r.act.at);
+  return true;
+}
+
 /** Never show past the edge of the drawing. */
-function within(f: Framing): Framing {
+function within(f: Framing, stage: Stage): Framing {
   const halfL = (f.s[0]) / f.z;
   const halfR = (1080 - f.s[0]) / f.z;
-  const x = clamp(f.c[0], -300 + halfL, 1380 - halfR);
+  // Out in the open a runner takes the place along with them: it repeats for as long as they run.
+  const x = stage.roams ? f.c[0] : clamp(f.c[0], -300 + halfL, 1380 - halfR);
   const up_ = f.s[1] / f.z;
   const down_ = (1920 - f.s[1]) / f.z;
   const y = clamp(f.c[1], -240 + up_, 2150 - down_);
@@ -1103,11 +1150,11 @@ function during(stage: Stage, i: number, t: number): Cam {
   const cam: Cam = { c: [...f.c], s: [...f.s], z: f.z, roll: 0 };
   if (f.follow !== undefined) {
     const at = faceOf(stage, f.follow, Math.max(shot.at, t - 0.12))[0];
-    cam.c[0] = within({ ...f, c: [at, f.c[1]] }).c[0];
+    cam.c[0] = within({ ...f, c: [at, f.c[1]] }, stage).c[0];
   }
   if (f.chase !== undefined) {
     const at = petAt(stage, f.chase, Math.max(shot.at, t - 0.1)).x;
-    cam.c[0] = within({ ...f, c: [at, f.c[1]] }).c[0];
+    cam.c[0] = within({ ...f, c: [at, f.c[1]] }, stage).c[0];
   }
   switch (shot.move ?? 'drift') {
     case 'push': cam.z *= 1 + 0.09 * p; break;

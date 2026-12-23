@@ -80,8 +80,10 @@ export function limbLine(s: Pt, j: Pt, e: Pt, round = 0.42): Array<{ p: Pt; k: n
   const b = at(j, e, round);
   const out: Array<{ p: Pt; k: number }> = [];
   for (let i = 0; i <= 3; i++) out.push({ p: at(s, a, i / 3), k: (0.5 * (1 - round) * i) / 3 });
-  for (let i = 1; i <= 7; i++) {
-    const t = i / 8;
+  for (let i = 1; i <= 11; i++) {
+    // Most of the turn happens in the middle, so that is where the points go.
+    const u = i / 6 - 1;
+    const t = 0.5 + 0.5 * u * (0.35 + 0.65 * Math.abs(u));
     out.push({ p: at(at(a, j, t), at(j, b, t), t), k: 0.5 * (1 - round) + round * t });
   }
   for (let i = 0; i <= 3; i++) out.push({ p: at(b, e, i / 3), k: 0.5 * (1 + round) + (0.5 * (1 - round) * i) / 3 });
@@ -98,6 +100,22 @@ export interface Tube {
   rim: string;
   /** Its outline, left open where it joins the body on the side facing `inward`. */
   edge: string;
+}
+
+/** On the inside of a sharp bend an offset line crosses itself: cut the loop off where it does. */
+function unknot(pts: Pt[]): Pt[] {
+  for (let i = 0; i < pts.length - 3; i++) {
+    for (let j = pts.length - 2; j > i + 1; j--) {
+      const [a, b, c, d] = [pts[i]!, pts[i + 1]!, pts[j]!, pts[j + 1]!];
+      const den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
+      if (Math.abs(den) < 1e-6) continue;
+      const u = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den;
+      const v = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den;
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+      return [...pts.slice(0, i + 1), [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])], ...unknot(pts.slice(j + 1))];
+    }
+  }
+  return pts;
 }
 
 /** A tapered tube along part of a line (`from`..`to`), `w0` wide at the start, `w1` at the end. */
@@ -126,6 +144,21 @@ export function tube(line: Array<{ p: Pt; k: number }>, w0: number, w1: number, 
   const side = (k: number) => cut.map((_, i) => off(i, k));
   const back = (k: number) => side(k).reverse();
   const cap = (i: number) => `A${r1(rad[i]!)} ${r1(rad[i]!)} 0 0 0 `;
+  // Which way the limb bends and by how much, and how long it is.
+  const [u, v] = [norm[0]!, norm[n - 1]!];
+  const turned = Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]);
+  const long = cut.slice(1).reduce((sum, q, i) => sum + Math.hypot(q.p[0] - cut[i]!.p[0], q.p[1] - cut[i]!.p[1]), 0);
+  const strip = (k: number, reverse = false) => {
+    const all = cut.map((q, i): Pt => [q.p[0] + norm[i]![0] * rad[i]! * k, q.p[1] + norm[i]![1] * rad[i]! * k]);
+    // Folded so tight that the inside of the bend has no room for a strip at all.
+    if (k * turned > 0 && (Math.abs(k) * rad[Math.floor(n / 2)]!) / Math.max(0.01, Math.tan((Math.PI - Math.abs(turned)) / 2)) > long * 0.42) return '';
+    const pts = unknot(all);
+    return (reverse ? pts.reverse() : pts).map((p) => `${r1(p[0])} ${r1(p[1])}`).join('L');
+  };
+  const ribbon = (outer: number, within: number) => {
+    const [a, b] = [strip(outer), strip(within, true)];
+    return a && b ? `M${a}L${b}Z` : '';
+  };
   // The side facing away from the light (light comes from above and from `lightX`).
   const score = norm.reduce((sum, v) => sum + v[0] * lightX - v[1] * 0.6, 0);
   const away = score > 0 ? -1 : 1;
@@ -133,9 +166,9 @@ export function tube(line: Array<{ p: Pt; k: number }>, w0: number, w1: number, 
   const joined = cut.map((q, i) => (q.k >= 0.15 ? off(i, inner) : '')).filter(Boolean);
   return {
     body: `M${side(1).join('L')}${cap(n - 1)}${off(n - 1, -1)}L${back(-1).join('L')}${cap(0)}${off(0, 1)}Z`,
-    dark: `M${side(away).join('L')}L${back(away * 0.22).join('L')}Z`,
+    dark: ribbon(away, away * 0.22),
     edge: `M${joined.join('L')}A${r1(rad[n - 1]!)} ${r1(rad[n - 1]!)} 0 0 ${inner > 0 ? 0 : 1} ${off(n - 1, -inner)}L${back(-inner).join('L')}`,
-    rim: `M${side(-away).join('L')}L${back(-away * 0.74).join('L')}Z`,
+    rim: ribbon(-away, -away * 0.74),
   };
 }
 
