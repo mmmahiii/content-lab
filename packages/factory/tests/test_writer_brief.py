@@ -27,12 +27,24 @@ def _open_canvas(**context):
 
 
 def test_a_drawn_reel_is_not_sent_back_to_the_same_room():
-    night = {f"R{i}": _reel("cramped room, 2am", "same room, desk") for i in range(4)}
+    # Worded differently every time, but always the same desk at the same hour.
+    night = {
+        "R0": _reel("cramped room, 2am", "same room, desk"),
+        "R1": _reel("cozy desk at 2am, one lamp", "a room with plants"),
+        "R2": _reel("dim bedroom desk, 2am", "living room"),
+        "R3": _reel("cluttered desk, 2am", "her room"),
+    }
     days = {f"D{i}": _reel(f"place {i}, noon") for i in range(3)}
-    prompt = _open_canvas(page=PAGE, previous=night | days, known_settings=["bank kitchen"])
+    prompt = _open_canvas(
+        page=PAGE,
+        previous=night | days,
+        known_settings=["bank kitchen"],
+        brief={"topic": "a founder's first customer"},
+    )
     [worn] = [line for line in prompt.splitlines() if line.startswith("Worn out on this page")]
-    assert "cramped room" in worn and "2am" in worn and "desk" in worn
-    assert "same room" not in worn and "noon" not in worn
+    assert set(worn.split(": ")[1].split(". ")[0].split(", ")) == {"room", "2am", "desk"}
+    # Said after the topic, where it counts: in the middle of the brief it was ignored.
+    assert prompt.index("THIS REEL'S TOPIC") < prompt.index(worn)
     assert "bank kitchen" not in prompt
     assert "Worn out" not in _open_canvas(page=PAGE, previous=days)
 
