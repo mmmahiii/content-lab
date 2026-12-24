@@ -5,7 +5,7 @@
  */
 import type { Scene, Shot } from '../schema';
 import { momentOf, sorted } from './acting';
-import { hostOf, reachOf, type Stage } from './director';
+import { awayAt, hostOf, reachOf, type Stage } from './director';
 import { BEAST_PACE } from './creatures';
 import { PACE } from './poses';
 
@@ -178,5 +178,24 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
     const roomy = out.find((s) => s.size === 'medium' || s.size === 'full') ?? out[0]!;
     Object.assign(roomy, { size: 'full', on: everyone });
   }
+  return out;
+}
+
+/** Nobody films the spot where somebody used to be: once they have gone, look at who is left. */
+export function stayWith(stage: Stage, shots: Shot[]): Shot[] {
+  const everybody = [...stage.actors, ...stage.animals].map((a) => a.id);
+  const out: Shot[] = [];
+  shots.forEach((shot, i) => {
+    const end = shots[i + 1]?.at ?? stage.seconds;
+    const on = !shot.on || shot.on === 'lead' ? everybody[0] : shot.on;
+    if (!on || !everybody.includes(on) || !awayAt(stage, on, end - 0.05)) return void out.push(shot);
+    let gone = end - 0.05;
+    while (gone > shot.at && awayAt(stage, on, gone - 0.1)) gone -= 0.1;
+    const left = everybody.filter((id) => !awayAt(stage, id, (Math.max(gone, shot.at) + end) / 2));
+    const rest: Shot = left.length === 1 ? { at: shot.at, size: 'medium', on: left[0], move: 'push' } : { at: shot.at, size: left.length ? 'full' : 'wide', on: left.length ? (stage.animals.length ? 'all' : 'both') : 'place', move: 'push' };
+    if (gone <= shot.at + 0.3) return void out.push({ ...rest, ...(shot.enter ? { enter: shot.enter } : {}) });
+    out.push(shot);
+    if (end - gone > 0.5) out.push({ ...rest, at: gone });
+  });
   return out;
 }

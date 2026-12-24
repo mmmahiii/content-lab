@@ -79,8 +79,8 @@ def test_whoever_arrives_was_not_there_before() -> None:
     )["scenes"][0]  # fmt: skip
     mum = layer(sc, "mum")
     assert mum["x"] + 210 < 0
-    assert [a["action"] for a in mum["actions"]] == ["walk", "walk"]
-    assert mum["actions"][0]["to"] == storyboard.SPOTS["left"] and mum["actions"][1]["to"] < 0
+    assert [a["action"] for a in mum["actions"]] == ["idle", "walk", "walk"]
+    assert mum["actions"][1]["to"] == storyboard.SPOTS["left"] and mum["actions"][2]["to"] < 0
     assert layer(sc, "spider")["comes"] == 2.0
     assert layer(sc, "cup")["moves"] == [{"at": 2.5, "do": "land"}]
 
@@ -186,3 +186,69 @@ def test_somebody_nobody_described_is_still_somebody() -> None:
         assert set(words.values()) <= known
     for outfit, extra in casting._JOBS.values():
         assert outfit in art.CHAR_OUTFITS and (extra is None or extra in art.CHAR_ACCESSORIES)
+
+
+def test_an_animal_or_a_thing_with_a_name_is_not_a_person() -> None:
+    sc = board(
+        [{"beat": 0, "place": "living room", "here": ["fluffy: cat on sofa", "bert: kettle on table", "ben @right"],
+          "acts": ["1 fluffy jump", "2 bert talk"]}]
+    )["scenes"][0]  # fmt: skip
+    assert layer(sc, "fluffy")["kind"] == "animal" and layer(sc, "fluffy")["species"] == "cat"
+    assert layer(sc, "bert")["being"] == "kettle"
+    # Somebody who only stands there is a person all the same.
+    assert layer(sc, "ben")["kind"] == "character" and "being" not in layer(sc, "ben")
+
+
+def test_whoever_arrives_waits_out_of_the_picture_until_then() -> None:
+    doc = board([{"beat": 0, "place": "kitchen", "here": ["mum @left", "ben @right"], "acts": ["2 mum arrive"]}])  # fmt: skip
+    spec = {"role": "beat", "seconds": 4, "lines": [], "said": "", "action": "", "setting": "", "picture": "", "media": 0, "has_media": False}  # fmt: skip
+    final, _ = art.police_design(doc, [spec], media_count=0, kind="animation")
+    mum = layer(final["scenes"][0], "mum")
+    assert mum["x"] + mum["w"] < 0
+    assert [(a["at"], a["action"]) for a in mum["actions"]] == [(0, "idle"), (2, "walk")]
+
+
+def final(scenes: list[dict[str, Any]], seconds: float = 4) -> list[dict[str, Any]]:
+    spec = {"role": "beat", "seconds": seconds, "lines": [], "said": "", "action": "", "setting": "", "picture": "", "media": 0, "has_media": False}  # fmt: skip
+    doc, _ = art.police_design(board(scenes), [dict(spec) for _ in scenes], media_count=0, kind="animation")  # fmt: skip
+    return doc["scenes"]
+
+
+def test_two_people_meet_only_once_both_are_there() -> None:
+    [sc] = final([{"beat": 0, "place": "park", "here": ["sara @left", "dad @right"], "acts": ["1.6 dad arrive", "3 dad hug > sara"]}])  # fmt: skip
+    dad, sara = layer(sc, "dad"), layer(sc, "sara")
+    assert dad["x"] > 1300  # out of even the widest picture
+    assert [a["action"] for a in dad["actions"]] == ["idle", "walk", "hug"]
+    assert 0 <= sara["x"] <= 1080
+    assert "walk" not in [a["action"] for a in sara["actions"]]
+    assert [(a["at"], a["target"]) for a in sara["actions"] if a["action"] == "hug"] == [(3, "dad")]
+
+
+def test_whoever_acts_is_there_even_if_nobody_listed_them() -> None:
+    first, second = final(
+        [
+            {"beat": 0, "place": "kitchen", "here": ["fluffy: cat on table"], "acts": ["1 dog arrive", "2 cat jump"]},
+            {"beat": 1, "same": True, "acts": ["2 dog leave"]},
+        ]
+    )  # fmt: skip
+    dog = layer(first, "dog")
+    assert dog["x"] > 1080 or dog["x"] + dog["w"] < 0
+    animals = [la["id"] for la in first["layers"] if la["kind"] == "animal"]
+    assert sorted(animals) == ["dog", "fluffy"]  # "cat" is Fluffy, not a second cat
+    assert not -300 < layer(second, "dog")["actions"][-1]["to"] < 1380
+
+
+def test_a_grey_beard_is_grey() -> None:
+    assert casting.dress({"id": "dad", "look": "bald, grey beard"})["hair_color"] == casting._HAIR_COLOURS["grey"]  # fmt: skip
+
+
+def test_what_was_thrown_away_stays_gone() -> None:
+    scenes = board(
+        [
+            {"beat": 0, "place": "kitchen", "here": ["sam @left", "mug on table", "bin @right"], "acts": ["1 sam pick-up > mug"]},
+            {"beat": 1, "same": True, "acts": ["1 sam throw > bin"]},
+            {"beat": 2, "same": True, "acts": ["1 sam shrug"]},
+        ]
+    )["scenes"]  # fmt: skip
+    assert layer(scenes[1], "mug")["place"] == "hand of sam"
+    assert "mug" not in {la.get("id") for la in scenes[2]["layers"]}

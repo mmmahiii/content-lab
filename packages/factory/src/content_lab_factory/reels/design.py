@@ -2522,6 +2522,19 @@ def _motion(raw: dict[str, Any], out: dict[str, Any], seconds: float, default_ef
         out["until"] = round(_num(raw["until"], out["delay"] + 0.3, seconds, seconds), 3)
 
 
+def _entrance(raw: dict[str, Any], x: float, w: float) -> float:
+    """Where somebody starts: in the picture, or outside it if they are about to walk into it
+    (storyboard.py, "arrive")."""
+
+    enters = any(
+        isinstance(a, dict) and 0 <= _num(a.get("to"), -999, 9999, -1) <= W
+        for a in raw.get("actions") or []
+    )
+    if enters:
+        return _num(raw.get("x"), -w - 500, W + 500, x)
+    return min(max(x, -w / 2), W - w / 2)
+
+
 def _police_layer(
     raw: dict[str, Any], seconds: float, palette: list[str], media_count: int
 ) -> dict[str, Any] | None:
@@ -2686,7 +2699,7 @@ def _police_layer(
             if a.get("facing") in ("left", "right"):
                 act["facing"] = a["facing"]
             if a.get("to") is not None:
-                act["to"] = _num(a["to"], -300, W + 300, 540)
+                act["to"] = _num(a["to"], -500, W + 500, 540)
             if a.get("target"):
                 act["target"] = staging.key(a["target"])[:40]
             acts.append(act)
@@ -2695,7 +2708,7 @@ def _police_layer(
             species=staging.creature_name(raw.get("species"))
             or staging.creature_name(raw.get("id"))
             or "dog",
-            x=min(max(x, -size / 2), W - size / 2),
+            x=_entrance(raw, x, size),
             y=min(max(y, SAFE["top"]), H - size * 0.8 - 60),
             w=size,
             facing="left" if raw.get("facing") == "left" else "right",
@@ -2789,7 +2802,7 @@ def _police_layer(
         h = _num(raw.get("h", 820), 560, 900, 820)
         w = _num(raw.get("w", 420), 200, 700, 420)
         out.update(
-            x=min(max(x, -w / 2), W - w / 2),
+            x=_entrance(raw, x, w),
             y=round(staging.FEET - 800 * h / 820, 1),
             w=w,
             h=h,
@@ -2808,7 +2821,7 @@ def _police_layer(
             if a.get("facing") in ("left", "right"):
                 item["facing"] = a["facing"]
             if a.get("to") is not None:
-                item["to"] = _num(a["to"], -200, W + 200, 540)
+                item["to"] = _num(a["to"], -500, W + 500, 540)
             if a.get("target"):
                 item["target"] = staging.key(a["target"])[:40]
             acts.append(item)

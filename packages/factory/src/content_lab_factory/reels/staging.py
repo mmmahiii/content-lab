@@ -768,6 +768,22 @@ def _partner(
     return {"kind": "character", **{k: other[k] for k in keep if other.get(k)}}
 
 
+#: Where somebody stands to be out of even the widest shot, which sees -300 to 1380.
+OFF_LEFT, OFF_RIGHT = -500.0, 1580.0
+
+
+def walks_in(person: dict[str, Any]) -> dict[str, Any] | None:
+    """The walk that brings somebody who starts out of the picture into it, if there is one."""
+
+    middle = _num(person.get("x"), 330) + _num(person.get("w"), 420) / 2
+    if 0 <= middle <= 1080:
+        return None
+    for a in person.get("actions") or []:
+        if a.get("action") in ("walk", "run") and 0 <= _num(a.get("to"), -999) <= 1080:
+            return a  # type: ignore[no-any-return]
+    return None
+
+
 def _meet(lead: dict[str, Any], other: dict[str, Any]) -> None:
     """Two people face to face. The renderer closes the last bit of distance between them."""
 
@@ -776,7 +792,11 @@ def _meet(lead: dict[str, Any], other: dict[str, Any]) -> None:
     if (lead.get("facing") or "right") == "left":
         lead, other = other, lead
     for la, x, facing in ((lead, 330.0, "right"), (other, 750.0, "left")):
-        la.update(x=x - 210, y=y, w=420.0, h=h, facing=facing)
+        coming = walks_in(la)
+        if coming:  # still on their way: they stop here, and are not here until they do
+            coming["to"] = x
+        at = x if not coming else OFF_LEFT if x < 540 else OFF_RIGHT
+        la.update(x=at - 210, y=y, w=420.0, h=h, facing=facing)
         # Actions run on each person's own clock: both must start with the scene.
         for timed in ("delay", "until", "exit"):
             la.pop(timed, None)
@@ -1046,7 +1066,7 @@ def _together(
         for la in people[1:]:
             together = [a for a in _acts_of(la) if a["action"] in CONTACT]
             if together:
-                lead["actions"] = [dict(a) for a in _acts_of(la)]
+                lead, people = la, [la, *(p for p in people if p is not la)]
                 break
     if not together:
         return
@@ -1055,13 +1075,28 @@ def _together(
         sc["layers"].insert(sc["layers"].index(lead) + 1, other)
         notes.append(f"scene {beat}: added the second person")
     else:
-        other = people[1]
+        met = {key(a.get("target")) for a in together}
+        other = next((p for p in people[1:] if key(p.get("id")) in met), people[1])
     # The other person makes the same gesture at the same moment, or no hands meet.
-    other["actions"] = [
-        dict(a) if a["action"] in (*CONTACT, "cheer", "clap", "laugh", "jump")
-        else {"at": a.get("at", 0), "action": "nod", "expression": "happy"}
+    back = {"target": lead["id"]} if lead.get("id") else {}
+    same = [
+        {**a, **(back if a["action"] in CONTACT and a.get("target") else {})}
         for a in _acts_of(lead)
-    ]  # fmt: skip
+        if a["action"] in (*CONTACT, "cheer", "clap", "laugh", "jump")
+    ]
+    own = [dict(a) for a in _acts_of(other) if a["action"] not in CONTACT]
+    if any(a["action"] != "idle" for a in own):
+        # They have things of their own to do: walk in first, then hug.
+        when = [_num(a.get("at"), 0) for a in same if a["action"] in CONTACT]
+        own = [a for a in own if all(abs(_num(a.get("at"), 0) - t) > 0.3 for t in when)]
+        mine = own + [a for a in same if a["action"] in CONTACT]
+    else:
+        mine = same + [
+            {"at": a.get("at", 0), "action": "nod", "expression": "happy"}
+            for a in _acts_of(lead)
+            if a["action"] not in (*CONTACT, "cheer", "clap", "laugh", "jump")
+        ]
+    other["actions"] = sorted(mine, key=lambda a: _num(a.get("at"), 0))
     for la in (lead, other):
         la["prop"] = "none"
     _meet(lead, other)

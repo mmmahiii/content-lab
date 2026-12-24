@@ -189,17 +189,45 @@ def _named(it: dict[str, Any]) -> str:
     return staging.key(it.get("id") or it.get("species") or it.get("thing") or it.get("name"))
 
 
+def _among(here: dict[str, dict[str, Any]], name: Any) -> str | None:
+    """Which of those in the scene a name means: "fluffy", or "cat" when Fluffy is the cat."""
+
+    k = staging.key(name)
+    if not k or k in here:
+        return k or None
+    for kind_of in (staging.thing_name, staging.creature_name):
+        kind = kind_of(k)
+        for n, it in here.items():
+            if kind and kind in (kind_of(n), *(kind_of(it.get(f)) for f in ("name", "thing", "species") if it.get(f))):  # fmt: skip
+                return n
+    return None
+
+
+#: Said of whoever is there already, or of nobody.
+_NOBODY_NEW = {
+    "all", "both", "everyone", "everybody", "they", "them", "he", "she", "it", "lead", "other", "others",
+    "camera", "viewer", "narrator", "screen", "title", "caption", "captions", "text", "words",
+}  # fmt: skip
+
+
+def _turn_up(scene: dict[str, Any]) -> None:
+    """Whoever does something is there, whether or not they were listed ("2 dog arrive")."""
+
+    here = {_named(it): it for it in scene.get("here") or []}
+    for a in scene.get("acts") or []:
+        who = staging.key(a.get("who"))
+        if who and who not in _NOBODY_NEW and not _among(here, who):
+            here[who] = {"id": who}
+    scene["here"] = list(here.values())
+
+
 def afterwards(scene: dict[str, Any]) -> list[dict[str, Any]]:
     """Who and what is still there when a scene has played out, and where it ended up."""
 
     left = {_named(it): copy.deepcopy(it) for it in scene.get("here") or []}
 
     def one(name: Any) -> str | None:
-        k = staging.key(name)
-        if k in left:
-            return k
-        kind = staging.thing_name(k)
-        return next((n for n in left if kind and staging.thing_name(n) == kind), None)
+        return _among(left, name)
 
     for it in left.values():
         moves = [staging.key(m.get("do")) for m in it.get("moves") or [] if isinstance(m, dict)]
@@ -209,7 +237,12 @@ def afterwards(scene: dict[str, Any]) -> list[dict[str, Any]]:
         elif moves and moves[-1] in ("on", "off"):
             it["on"] = moves[-1] == "on"
     acts = sorted(scene.get("acts") or [], key=lambda a: float(a.get("at") or 0))
-    hands: dict[str, str] = {}
+    # Whatever they came in holding counts too, or it can never be thrown away.
+    hands: dict[str, str] = {
+        staging.key(str(it["where"])[8:]): n
+        for n, it in left.items()
+        if str(it.get("where") or "").startswith("hand of ")
+    }
     for a in acts:
         who, do = one(a.get("who")), staging.key(a.get("do"))
         does = staging.action_name(do) or do
@@ -262,5 +295,6 @@ def carry_over(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
             for k in ("place", "time", "colors", "front", "background", "weather"):
                 if not sc.get(k) and before.get(k):
                     sc[k] = before[k]
+        _turn_up(sc)
         out.append(sc)
     return out

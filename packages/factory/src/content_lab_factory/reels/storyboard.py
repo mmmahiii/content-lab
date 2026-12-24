@@ -354,13 +354,21 @@ _PEOPLE = {
 } | casting.PEOPLE  # fmt: skip
 
 
+def _known(name: Any) -> bool:
+    return bool(staging.thing_name(name) or staging.creature_name(name))
+
+
 def _strangers(scenes: list[dict[str, Any]]) -> list[str]:
     """Names that are no thing and no animal, but do what people do: people, though nobody put
     them in the cast ("sam", "postie")."""
 
     found = []
+    said_to_be = set()  # "fluffy: cat", "bert: kettle"
     for sc in scenes:
         for it in sc["here"]:
+            kind = it.get("name") or it.get("species") or it.get("thing")
+            if kind and _known(kind):
+                said_to_be.add(staging.key(it.get("id")))
             if it.get("holding") and not it.get("_is"):
                 found.append(staging.key(it.get("id")))
         for a in sc["acts"]:
@@ -368,7 +376,7 @@ def _strangers(scenes: list[dict[str, Any]]) -> list[str]:
             if a.get("who") and does not in THING_MOVES and staging.knows_action(does):
                 found.append(staging.key(a["who"]))
     drawn = {staging.key(it.get("id")) for sc in scenes for it in sc["here"] if it.get("svg")}
-    return [n for n in dict.fromkeys(found) if n and n not in drawn and not staging.thing_name(n) and not staging.creature_name(n)]  # fmt: skip
+    return [n for n in dict.fromkeys(found) if n and n not in drawn | said_to_be and not _known(n)]  # fmt: skip
 
 
 def _gather(sc: dict[str, Any]) -> dict[str, Any]:
@@ -397,7 +405,9 @@ def _sort_out(sc: dict[str, Any], cast: dict[str, dict[str, Any]]) -> dict[str, 
             lists[kind].append(it)
         elif who:
             lists["people"].append({**it, "id": who})
-        elif words.split("-")[-1] in _PEOPLE and not staging.creature_name(words):
+        elif (words.split("-")[-1] in _PEOPLE and not staging.creature_name(words)) or (
+            words in casting.NAMES and not _known(words)
+        ):
             who = staging.key(it.get("id") or words)
             cast[who] = casting.dress({"id": who}, words.replace("-", " "))
             lists["people"].append({**it, "id": who})
@@ -640,13 +650,23 @@ def _comings_and_goings(
         spot = _x(them.get("at"), 760.0 if who in beasts else 540.0)
         side = -1 if spot < 540 else 1
         if do in _LEAVES:
-            out.append({**a, "do": "walk", "to": 1500 if side > 0 else -420, "target": None})
+            out.append(
+                {
+                    **a,
+                    "do": "walk",
+                    "to": staging.OFF_RIGHT if side > 0 else staging.OFF_LEFT,
+                    "target": None,
+                }
+            )
             continue
         put = staging.key(them.get("where") or (cast.get(who) or {}).get("where"))
         if put in ("", "floor", "ground"):
             # On its own feet, from the nearer side, and it is where it belongs a moment later.
-            them["at"] = 1440 if side > 0 else -360
+            them["at"] = staging.OFF_RIGHT if side > 0 else staging.OFF_LEFT
             them["_spot"] = spot
+            if float(a.get("at") or 0) > 0:
+                # The first thing somebody does starts with the scene, so waiting is the first.
+                out.append({"at": 0, "who": a.get("who"), "do": "idle"})
             kind = staging.creature_name(
                 them.get("species") or (cast.get(who) or {}).get("species")
             )

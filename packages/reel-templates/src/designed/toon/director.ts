@@ -11,7 +11,7 @@ import { aliveBounds, aliveOf, liveliness, placed, stanceOf, topAlive } from './
 import { homemade } from './Homemade';
 import { LIBRARY, nameOf, thingFor } from './library';
 import { block, dress, findProp, idOf, SEATS, staysPut, type Prop } from './rehearse';
-import { planShots } from './shots';
+import { planShots, stayWith } from './shots';
 import type { Thing } from './kit';
 import { beastAt, beastBounds, beastHead, carry, enrol, holdable, playBeast, settleIn, type Animal, type Arms, type World } from './zoo';
 import { BEAST_PACE, extentOf } from './creatures';
@@ -939,7 +939,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   });
   objects.forEach((o) => (o.layer.moves ?? []).forEach((mv) => cues.push({ t: mv.at, go: () => moveBy(stage, o, mv) })));
   cues.sort((a, b) => a.t - b.t).forEach((c) => c.go());
-  stage.shots = shotsOf(scene) ?? planShots(stage, scene);
+  stage.shots = stayWith(stage, shotsOf(scene) ?? planShots(stage, scene));
   stage.shots.forEach((s, i) => {
     const end = stage.shots[i + 1]?.at ?? scene.seconds;
     const zone = zoneOf(scene, s.at, end);
@@ -1111,6 +1111,16 @@ function objBox(stage: Stage, o: Obj, t: number): Box {
 }
 const beastBox = (stage: Stage, i: number, t: number): Box => beastBounds(stage.animals[i]!, Math.max(t, (stage.animals[i]!.layer.comes ?? -9) + 1.3), stage.seconds, armsOf(stage));
 
+/** Past the edge of the place: not here yet, or gone. Out in the open nobody runs out of place. */
+export function awayAt(stage: Stage, id: string, t: number): boolean {
+  if (stage.roams) return false;
+  const who = stage.actors.findIndex((a) => a.id === id);
+  const beast = stage.animals.findIndex((a) => a.id === id);
+  if (who < 0 && beast < 0) return false;
+  const x = who >= 0 ? faceOf(stage, who, t)[0] : petAt(stage, beast, t).x;
+  return x < -360 || x > 1440;
+}
+
 function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   const size = shot.size ?? 'medium';
   const on = word(shot.on) || 'lead';
@@ -1189,9 +1199,13 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   let feet = 0;
   let lo = Infinity;
   let hi = -Infinity;
+  const absent = (i: number, t: number) => awayAt(stage, stage.actors[i]!.id, t);
+  // Whoever is still outside, or has left, takes no room in the picture.
+  const staying = who.filter((i) => times.filter((t) => !absent(i, t)).length > times.length * 0.4);
   for (const t of times) {
     for (const i of who) {
       const a = stage.actors[i]!;
+      if (staying.length && (!staying.includes(i) || absent(i, t))) continue;
       const h = headBox(stage, i, t);
       faces = join(faces, h);
       all = join(all, h);
@@ -1261,9 +1275,10 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   const room = zone.bottom - zone.top;
   // People and animals together: heads high and low, so the words go between or below them.
   // Up on a wall or a table there are no feet to stand at the bottom of the picture.
-  const aloft = who.length > 0 && who.every((i) => stage.actors[i]!.shape.being && (bodyBox(stage, i, shot.at + 0.1)[3] < 1440 - 60 * k)); // clear of the floor
+  const there = staying.length ? staying : who;
+  const aloft = there.length > 0 && there.every((i) => stage.actors[i]!.shape.being && (bodyBox(stage, i, shot.at + 0.1)[3] < 1440 - 60 * k)); // clear of the floor
   // Something short (a sock on the floor) fits above the words, feet and all.
-  const short = who.length > 0 && who.every((i) => stage.actors[i]!.shape.being) && (Math.max(feet, all[3]) - all[1]) * want * 0.9 < room;
+  const short = there.length > 0 && there.every((i) => stage.actors[i]!.shape.being) && (Math.max(feet, all[3]) - all[1]) * want * 0.9 < room;
   if (short && size === 'full') all = [all[0], all[1], all[2], Math.max(feet, all[3])];
   if ((size === 'full' || (beasts.length > 0 && who.length > 0)) && !aloft && !short) {
     const top = all[1] - 14 * k;
@@ -1320,7 +1335,7 @@ function clearOf(stage: Stage, shot: Shot, end: number, zone: Zone, f: Framing):
   const heads: Array<{ box: Box; mine: boolean }> = [];
   const t = (shot.at + end) / 2;
   const every = !on || ['both', 'all', 'lead'].includes(on);
-  stage.actors.forEach((a, i) => heads.push({ box: headBox(stage, i, t), mine: every || a.id === on }));
+  stage.actors.forEach((a, i) => awayAt(stage, a.id, t) || heads.push({ box: headBox(stage, i, t), mine: every || a.id === on }));
   stage.animals.forEach((a, i) => {
     const h = beastHead(a, t, stage.seconds, armsOf(stage));
     heads.push({ box: [h.p[0] - h.r, h.p[1] - h.r * 1.5, h.p[0] + h.r, h.p[1] + h.r], mine: on === a.id || on === 'all' });
