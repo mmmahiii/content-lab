@@ -9,6 +9,7 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Iterable
 from datetime import datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -18,6 +19,9 @@ from content_lab_factory.reels import looks
 
 # The last few reels: enough to even out one slow one, few enough to notice a faster app.
 RECENT = 5
+# Drawing became several times faster with the version merged then (PR 145). How long older
+# reels took says nothing about the next one. Move this on when the speed changes that much again.
+FASTER_SINCE = datetime.fromisoformat("2026-12-23T22:42:38+00:00")
 # Used until a kind has finished reels of its own (what December 2026's test reels cost).
 START_COST_GBP = {"text": 0.06, "animation": 0.07, "real": 0.06}
 
@@ -86,31 +90,46 @@ def typical_cost(db: Database, kind: str) -> float:
     return round(median(costs), 3) if costs else START_COST_GBP.get(kind, 0.07)
 
 
-def minutes_each(db: Database, kind: str) -> float | None:
-    """Minutes of waiting per finished reel. Two reels made side by side share their time."""
+def _span(db: Database, row: dict[str, Any]) -> tuple[datetime, datetime] | None:
+    """When work on this reel began and ended, if today's version of the app made it."""
 
-    spans = []
-    for row in _finished(db, kind):
-        events = db.all(
-            "SELECT at, kind, detail FROM events WHERE subject = ? "
-            "AND kind IN ('reel_step', 'made') ORDER BY id",
-            (row["id"],),
-        )
-        starts = [
-            datetime.fromisoformat(e["at"]) - timedelta(seconds=e["detail"]["seconds"])
-            for e in events
-            if e["kind"] == "reel_step"
-        ]
-        ends = [datetime.fromisoformat(e["at"]) for e in events if e["kind"] == "made"]
-        if starts and ends:
-            spans.append((min(starts), max(ends)))
-    if not spans:
+    updated = (row["recipe"] or {}).get("app_updated")
+    if not updated or datetime.fromisoformat(updated) < FASTER_SINCE:
         return None
-    total, reached = timedelta(), datetime.min.replace(tzinfo=spans[0][0].tzinfo)
-    for start, end in sorted(spans):
-        total += max(end - max(start, reached), timedelta())
-        reached = max(reached, end)
-    return round(total.total_seconds() / 60 / len(spans), 1)
+    events = db.all(
+        "SELECT at, kind, detail FROM events WHERE subject = ? "
+        "AND kind IN ('reel_step', 'made') ORDER BY id",
+        (row["id"],),
+    )
+    starts = [
+        datetime.fromisoformat(e["at"]) - timedelta(seconds=e["detail"]["seconds"])
+        for e in events
+        if e["kind"] == "reel_step"
+    ]
+    ends = [datetime.fromisoformat(e["at"]) for e in events if e["kind"] == "made"]
+    return (min(starts), max(ends)) if starts and ends else None
+
+
+def minutes_each(db: Database, kind: str) -> float | None:
+    """Minutes of waiting per finished reel. Reels made side by side, of any kind, share
+    their time, so adding the kinds of a batch together never counts a minute twice."""
+
+    spans = {
+        row["id"]: (span, k)
+        for k in START_COST_GBP
+        for row in _finished(db, k)
+        if (span := _span(db, row))
+    }
+    mine = [span for span, k in spans.values() if k == kind]
+    if not mine:
+        return None
+    moments = sorted({at for span, _ in spans.values() for at in span})
+    total = 0.0
+    for begin, end in pairwise(moments):
+        busy = [k for (start, stop), k in spans.values() if start <= begin and stop >= end]
+        if busy:
+            total += (end - begin).total_seconds() * busy.count(kind) / len(busy)
+    return round(total / 60 / len(mine), 1)
 
 
 def _model(name: str) -> str:

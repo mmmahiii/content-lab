@@ -4,8 +4,10 @@ from content_lab_factory.db import dumps
 from content_lab_factory.reels import history
 from content_lab_factory.studio.npcs import estimate
 
+NEW, OLD = "2026-12-24T09:00:00+00:00", "2026-12-23T12:00:00+00:00"
 
-def _reel(db, reel_id, *, kind="animation", cost=0.05, start=0.0, minutes=10.0, **design):
+
+def _reel(db, reel_id, *, kind="animation", cost=0.05, start=0.0, minutes=10.0, app=NEW, **design):
     """One finished reel that started ``start`` minutes after midnight."""
 
     midnight = datetime.fromisoformat("2026-12-22T00:00:00+00:00")
@@ -13,6 +15,7 @@ def _reel(db, reel_id, *, kind="animation", cost=0.05, start=0.0, minutes=10.0, 
     recipe = {
         "plan_source": "brief",
         "beats": [{"parts": []}, {"parts": []}],
+        "app_updated": app,
         "design": {"rendered": True, "designer": "claude", "kind": kind} | design,
     }
     db.execute(
@@ -66,6 +69,24 @@ def test_reels_made_side_by_side_share_their_time(factory):
     assert history.minutes_each(db, "animation") == 14
 
 
+def test_a_mixed_batch_adds_up_to_the_time_it_took(factory):
+    db = factory.db
+    _reel(db, "REEL_0001", start=0, minutes=6)
+    _reel(db, "REEL_0002", start=0, minutes=4, kind="text")
+    each = {k: history.minutes_each(db, k) for k in ("animation", "text")}
+    assert each == {"animation": 4, "text": 2}
+
+
+def test_reels_made_before_the_app_got_faster_do_not_set_the_time(factory):
+    db = factory.db
+    _reel(db, "REEL_0001", minutes=23, app=OLD, cost=0.09)
+    _reel(db, "REEL_0002", minutes=14, start=60, app=None, cost=0.09)
+    assert history.minutes_each(db, "animation") is None
+    _reel(db, "REEL_0003", minutes=6, start=120, cost=0.09)
+    assert history.minutes_each(db, "animation") == 6
+    assert history.typical_cost(db, "animation") == 0.09  # what they cost still counts
+
+
 def test_template_reels_count_as_text_reels(factory):
     """They finish without the art director, so they record no kind and are never "designed"."""
 
@@ -99,7 +120,9 @@ def test_a_template_reel_names_its_writer_and_its_look(factory):
 
 def test_a_reel_says_what_really_made_it(factory):
     db = factory.db
-    row = _reel(db, "REEL_0001", still_scenes=[], pictures=[], style={"name": "riso lamplit wall"})
+    row = _reel(
+        db, "REEL_0001", app=None, still_scenes=[], pictures=[], style={"name": "riso lamplit wall"}
+    )
     _charge(db, "REEL_0001", "plan_reel", "claude-sonnet-5-5")
     _charge(db, "REEL_0001", "rewrite_script", "claude-haiku-5-5", status="failed")
     _charge(db, "REEL_0001", "design_reel", "claude-haiku-5-5")
