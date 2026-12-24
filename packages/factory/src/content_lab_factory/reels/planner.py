@@ -17,7 +17,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import canvas, storyline, writing
+from content_lab_factory.reels import canvas, ideas, storyline, writing
 from content_lab_factory.reels.spec import TemplateSpec
 from content_lab_factory.sounds import WORDS as _SOUND_WORDS
 from content_lab_factory.spend import SpendBlocked
@@ -137,6 +137,8 @@ class ReelPlan(BaseModel):
     review: SkipJsonSchema[writing.ScriptReview | None] = None
     # Flat lines rewritten after the review passed, for the reel's page.
     line_edits: SkipJsonSchema[list[writing.LineEdit]] = Field(default_factory=list)
+    # The idea picked before the script was written, for the reel's page.
+    idea: SkipJsonSchema[ideas.ChosenIdea | None] = None
     concept: str = Field(description="The reel's idea in one sentence")
     hook: str = Field(description="Opening line, empty for a purely visual opening")
     beats: list[PlannedBeat]
@@ -283,6 +285,64 @@ def _already_made(template: TemplateSpec, ctx: PlanContext) -> list[str]:
         " a different thing going on and a different way of telling it.\n- "
         + "\n- ".join(told[:ALREADY_TOLD])
     ]
+
+
+def _idea_brief(template: TemplateSpec, ctx: PlanContext) -> str:
+    """What someone needs to know to have ideas for this reel, and nothing about writing it."""
+
+    # How the page sounds matters to the writer. Here "rain, pages, keyboard" would only hint at
+    # yet another person at a desk.
+    page = {k: v for k, v in _page_dna(template, ctx).items() if k != "sound_style"}
+    return "\n\n".join(
+        [
+            f"Page:\n{dumps(page)}" if ctx.page else "Page: none yet",
+            *(["How this page's viewers responded before:", *ctx.result_ideas] if ctx.result_ideas else []),
+            *(
+                ["What videos spreading now have in common: " + " | ".join(ctx.feed_lessons[:6])]
+                if ctx.feed_lessons
+                else []
+            ),
+            *_already_made(template, ctx),
+            *_places(template, ctx),
+            *(_brief_lines(ctx.brief) or ["No topic was given: choose one that suits the page."]),
+        ]
+    )
+
+
+def _script_tokens(prompt: str, model: str, *, again: bool = False) -> tuple[int, int]:
+    """What to set aside for writing a script: tokens in, tokens out."""
+
+    out = 4000 if model.startswith("claude-opus") and not again else 5600
+    return max(8000, len(prompt.encode()) // 3 + 2500), out
+
+
+def _choose_idea(
+    template: TemplateSpec,
+    ctx: PlanContext,
+    writer: ClaudeWriter,
+    model: str,
+    cheap: str,
+    subject: str | None,
+) -> ideas.ChosenIdea | None:
+    from .variety import describe
+
+    # The chosen idea adds a little to what the writer reads.
+    script = plan_prompt(template, ctx) + " " * 2000
+    return ideas.choose(
+        writer,
+        _idea_brief(template, ctx),
+        script_tokens=_script_tokens(script, model),
+        told=[idea for p in ctx.previous.values() if (idea := describe(p)["angle"])],
+        banned=[*template.avoid, *_off_limits(ctx)],
+        cheap=cheap,
+        model=model,
+        subject=subject,
+        seed=ctx.seed,
+    )
+
+
+def _off_limits(ctx: PlanContext) -> list[str]:
+    return [str(w) for w in ((ctx.page or {}).get("dna") or {}).get("off_limits") or []]
 
 
 def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
@@ -474,6 +534,14 @@ def plan_reel(
     script_model = "claude-sonnet-5-5" if model == "claude-haiku-5-5" else model
     editor = "claude-haiku-5-5" if model.startswith("claude-") else model
     brief = plan_prompt(template, ctx)
+    # A saved format brings its own idea. A blank canvas needs one worth writing first.
+    idea = (
+        _choose_idea(template, ctx, writer, script_model, editor, subject)
+        if template.freeform
+        else None
+    )
+    if idea:
+        brief += "\n\n" + ideas.lines(idea)
     plan = None
     retried_count = False
     retried_voice = False
@@ -490,6 +558,7 @@ def plan_reel(
             # model. Only the last-chance edit, or a rewrite the reel's 10p cap can't afford,
             # drops to the cheap editor.
             rewrite_model = script_model if attempt == 1 else editor
+            tokens_in, tokens_out = _script_tokens(prompt, model, again=attempt > 0)
             call = {
                 "purpose": "rewrite_script" if attempt else "plan_reel",
                 "system": writing.FREE_RULES if template.freeform else SYSTEM,
@@ -497,9 +566,9 @@ def plan_reel(
                 "output": ReelPlan,
                 "subject": subject,
                 "model": rewrite_model if attempt else script_model,
-                "max_tokens": 4000 if model.startswith("claude-opus") and not attempt else 5600,
+                "max_tokens": tokens_out,
                 "effort": "low",
-                "estimate_input_tokens": max(8000, len(prompt.encode()) // 2 + 2500),
+                "estimate_input_tokens": tokens_in,
             }
             try:
                 plan = writer.structured(**call)
@@ -508,6 +577,7 @@ def plan_reel(
                     raise
                 plan = writer.structured(**(call | {"model": editor}))
             plan.review = None
+            plan.idea = idea
             plan.logic = _logic_for(plan)
             shaped = canvas.fit(template, plan)
             plan = _merge_extra_beats(plan, shaped)
@@ -913,8 +983,7 @@ def police(
                 )
             )
     banned = [w.lower() for w in template.avoid]
-    page_banned = ((ctx.page or {}).get("dna") or {}).get("off_limits") or []
-    banned += [str(w).lower() for w in page_banned]
+    banned += [w.lower() for w in _off_limits(ctx)]
     all_text = " ".join(
         [
             data["hook"],

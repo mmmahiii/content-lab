@@ -177,6 +177,13 @@ def made_with(db: Database, row: dict[str, Any]) -> dict[str, Any] | None:
     elif drafted:
         again = f", then reworked by {' and '.join(rewritten)}" if rewritten else ""
         add("Script", f"Written by {' and '.join(drafted)}{again}")
+    if idea := (row.get("plan") or {}).get("idea"):
+        passed = idea.get("passed_over") or []
+        add("Idea", f"{idea['idea']} (best of {len(passed) + 1})")
+        if passed:
+            add("Ideas passed over", "; ".join(passed[:3]))
+    elif animation and drafted and "idea" in (row.get("plan") or {}):
+        add("Idea", "Straight from the topic, because the ideas step gave nothing usable")
     if edits := (row.get("plan") or {}).get("line_edits"):
         add("Lines improved", "; ".join(f"“{e['line']}” became “{e['instead']}”" for e in edits))
 

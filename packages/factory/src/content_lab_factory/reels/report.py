@@ -15,6 +15,8 @@ T = TypeVar("T")
 # narration and picture work, so subtraction of running totals double counts.
 STAGES = {
     "Script and review": (
+        "reel_ideas",
+        "pick_idea",
         "plan_reel",
         "rewrite_script",
         "sharpen_script",
