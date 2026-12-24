@@ -727,10 +727,13 @@ class ReelLine:
         if browser:
             try:
                 self._bundle.wait()
-                timer.run(
-                    "Rendering", render_text_reel, record["drawn"], folder, video,
-                    ffmpeg=self.config.ffmpeg_bin,
-                )
+                # One heavy drawing job at a time, text reels included.
+                with self._browser:
+                    timing = timer.run(
+                        "Rendering", render_text_reel, record["drawn"], folder, video,
+                        ffmpeg=self.config.ffmpeg_bin,
+                    )
+                record.update(render_ms=timing.get("ms"), drawn_by=timing)
                 # Late enough in the first scene for everything on it to have arrived.
                 record["rendered"] = first_frame_jpeg(
                     video, cover, ffmpeg=self.config.ffmpeg_bin, at=drawn.scenes[0].seconds * 0.8
@@ -2682,6 +2685,7 @@ class ReelLine:
             record.update(
                 rendered=True,
                 render_ms=timing.get("ms"),
+                drawn_by=timing,
                 render_key=key,
                 pictures=sorted(scenes_using_media(design)),
                 still_scenes=art.still_scenes(design) if kind == "animation" else [],

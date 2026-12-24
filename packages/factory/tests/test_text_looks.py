@@ -158,6 +158,8 @@ def test_a_reel_is_drawn_by_the_preview_code_or_flagged(factory, monkeypatch, br
 
     def draw(drawn, folder, out, **_):
         sent.append(drawn)
+        # Never beside another reel's drawing: together each took several times as long.
+        assert factory.line._browser.locked()
         if broken:
             raise DesignedRenderError("no browser today")
         card = builder.card_cut(deck_for("paper"), 0, "Hi")
