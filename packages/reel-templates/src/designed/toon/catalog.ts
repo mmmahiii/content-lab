@@ -5,11 +5,7 @@ import { HAIR } from './Hair';
 import { ALSO, LIBRARY } from './library';
 import { PLACE_ALSO, PLACE_NAMES } from './Places';
 import { ACTIONS, FEELINGS } from './poses';
-import { SKILLS } from './skills';
 import { surfaceOf } from './rehearse';
-
-/** Drawn as a pose, but nobody hands them the tool or the seat for it yet (toon/work.ts). */
-const NOT_YET = new Set(Object.keys(SKILLS).filter((k) => k !== 'stir' && k !== 'chop'));
 
 export function catalogue() {
   return {
@@ -22,7 +18,7 @@ export function catalogue() {
     creatures: Object.fromEntries(Object.entries(CREATURES).map(([name, c]) => [name, { w: Math.round(extentOf(c).w), h: Math.round(extentOf(c).h), ...('floats' in c && c.floats ? { floats: true } : {}) }])),
     creature_also: CREATURE_ALSO,
     creature_actions: BEAST_ACTIONS,
-    actions: ACTIONS.filter((a) => !NOT_YET.has(a)),
+    actions: ACTIONS,
     feelings: Object.keys(FEELINGS),
     hair: HAIR,
     outfits: OUTFITS,

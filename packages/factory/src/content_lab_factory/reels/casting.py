@@ -37,7 +37,7 @@ _WORN = {
 _ON = {
     "glasses": "glasses", "spectacles": "glasses", "sunglasses": "sunglasses", "shades": "sunglasses", "headphones": "headphones",
     "scarf": "scarf", "earrings": "earrings", "backpack": "backpack", "rucksack": "backpack", "medal": "medal", "crown": "crown",
-    "cape": "cape", "helmet": "helmet", "headset": "headset", "headband": "headband", "halo": "halo", "horns": "horns",
+    "cape": "cape", "cloak": "cape", "helmet": "helmet", "headset": "headset", "headband": "headband", "halo": "halo", "horns": "horns",
 }  # fmt: skip
 _BEARDS = {"beard": "beard", "bearded": "beard", "stubble": "stubble", "stubbly": "stubble", "moustache": "moustache", "mustache": "moustache", "goatee": "goatee"}  # fmt: skip
 _BUILDS = {"tall": "slim", "lanky": "slim", "thin": "slim", "skinny": "slim", "slim": "slim", "big": "broad", "muscular": "broad", "burly": "broad", "stocky": "broad", "broad": "broad", "plump": "broad", "chubby": "broad", "large": "broad"}  # fmt: skip
@@ -57,8 +57,16 @@ _JOBS = {
     "runner": ("tank", "headband"), "athlete": ("tank", "headband"), "graduate": ("robe", "graduation-cap"), "santa": ("robe", "santa-hat"),
 }  # fmt: skip
 
+#: Jobs whose "suit" is their own kind of suit.
+_DRESSED = ("superhero", "astronaut", "knight", "ninja")
+
 #: Words that are people, whoever they are.
 PEOPLE = (_YOUNG | _OLD | _SHE | _HE | set(_JOBS)) - {"old", "elderly", "ancient", "retired", "she", "her", "he", "his", "guard"}  # fmt: skip
+
+_DRESSED_IN = "|".join(sorted((set(_WORN) | set(_ON)) - {"shorts", "stripes", "striped", "kit"}, key=len, reverse=True))  # fmt: skip
+_WITH = "|".join(sorted(set(_ON) | set(_BEARDS) | (set(_HAIR) - {"cap", "bald", "shaved", "bob"}) | {"hair"}, key=len, reverse=True))  # fmt: skip
+#: "a woman in a red dress", "a man with a beard": how they look, not where they are or what they hold.
+LOOKS = re.compile(rf"\s(?:(?:in|wearing|and)\s+((?:[\w-]+\s+){{0,3}}?(?:{_DRESSED_IN}))|(?:with|and)\s+((?:[\w-]+\s+){{0,3}}?(?:{_WITH})))(?=\s|[,.;]|$)", re.IGNORECASE)  # fmt: skip
 
 #: Common first names. "ben" standing by the door is somebody, not an object nobody has drawn.
 NAMES = frozenset(
@@ -486,7 +494,21 @@ _SKIN = ["#f6d3b8", "#edbd97", "#dda27a", "#c68a5e", "#a56c43", "#7d4e30", "#5b3
 _EVERYDAY = ["tee", "hoodie", "sweater", "shirt", "jacket", "stripes"]
 
 
-def dress(person: dict[str, Any], also: str = "") -> dict[str, Any]:
+def today(wears: str) -> dict[str, Any]:
+    """What somebody has on in one scene only: "mum in blue pyjamas"."""
+
+    said = re.findall(r"[a-z][a-z-]*", str(wears or "").lower())
+    out: dict[str, Any] = {}
+    for at, w in enumerate(said):
+        if w in _WORN:
+            out["outfit"] = _WORN[w]
+            out["top_color"] = next((COLOURS[c] for c in reversed(said[max(0, at - 2) : at]) if c in COLOURS), _FORMAL.get(_WORN[w]))  # fmt: skip
+        if w in _ON:
+            out["accessory"] = _ON[w]
+    return {k: v for k, v in out.items() if v}
+
+
+def dress(person: dict[str, Any], also: str = "", *, reel_id: str = "") -> dict[str, Any]:
     """The same person with every gap in how they look filled in."""
 
     p = {k: v for k, v in person.items() if v is not None}
@@ -522,8 +544,15 @@ def dress(person: dict[str, Any], also: str = "") -> dict[str, Any]:
         elif w in _HAIR_COLOURS and w in ("blonde", "blond", "ginger"):
             put("hair_color", _HAIR_COLOURS[w])
         if w in _WORN:
+            # A superhero's suit isn't a suit and tie, nor is a diver's or a knight's.
+            put(
+                "outfit",
+                next((_JOBS[j][0] for j in words if j in _DRESSED), None) if w == "suit" else None,
+            )
             put("outfit", _WORN[w])
             put("top_color", near(at, COLOURS))
+        if w in ("cape", "cloak", "tie", "scarf"):
+            put("accent", near(at, COLOURS))
     for w in words:
         if w in _JOBS:
             put("outfit", _JOBS[w][0])
@@ -533,8 +562,8 @@ def dress(person: dict[str, Any], also: str = "") -> dict[str, Any]:
         if str(p.get(field)).lower() in table:
             p[field] = table[str(p[field]).lower()]
 
-    # Nobody said: made up from the name.
-    luck = hashlib.sha1(staging.key(p.get("id")).encode()).digest()
+    # Nobody said: made up from the name, the same all through a reel and new in the next.
+    luck = hashlib.sha1(f"{staging.key(p.get('id'))}{reel_id}".encode()).digest()
     old = p.get("age") == "old"
     if not p.get("hair"):
         styles = _HERS if known & _SHE else [*_HIS, "bald"] if old and known & _HE else _HIS if known & _HE else [*_HERS, *_HIS]  # fmt: skip

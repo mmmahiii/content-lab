@@ -8,7 +8,7 @@
  * at rest and travel with the chest.
  */
 import { mounted, MOUNTS } from './mounts';
-import { lerp, settle, smooth } from './rig';
+import { clamp, lerp, settle, smooth } from './rig';
 import { SKILLS } from './skills';
 
 export interface Pose {
@@ -220,6 +220,8 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
       return { hRx: 88 + 120 * k, hRy: 352 + 3 * s(u * 5), handR: 'point', shR: 6, lean: 12 * k, yaw: 0.75, gx: 0.8, brow: 0.35, hLx: -96, hLy: 520, hip: -6 };
     case 'point-up':
       return { hRx: 128, hRy: 166, oR: 180, kR: 1, handR: 'point', gy: -0.8, pitch: -0.35, brow: 0.6, hip: -8 };
+    case 'raise-hand':
+      return { hRx: 92, hRy: 78 + 5 * s(u * 5), eR: 1, handR: 'open', wR: 5 * s(u * 5), shR: 16, gy: -0.25, brow: 0.7, lean: -5, hip: -6 };
     case 'point-self':
       return { hRx: 14, hRy: 408, handR: 'thumb', wR: -30, front: true, brow: 0.6, tilt: 4 };
     case 'laugh': {
@@ -279,7 +281,14 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
       return { hRx: 60 + 100 * hit - recoil, hRy: 240 - 48 * hit, handR: 'open', air: 34 * s(Math.min(1, u / 0.5) * Math.PI), smile: 1, cheek: 0.5, open: 0.45, round: 0.1, brow: 0.8, yaw: 0.8, turned: 0.6, shR: 14, hLx: -110, hLy: 470, handL: 'fist' };
     }
     case 'hug':
-      return { hLx: 126, hLy: 420, hRx: 148, hRy: 376, handL: 'flat', handR: 'flat', front: true, lean: 20, lid: 1, smile: 1, cheek: 0.6, tilt: 10 + 2 * s(u * 2), pitch: 0.2, yaw: 0.8, turned: 0.8, hip: 5 * s(u * 2) };
+      return { hLx: 116, hLy: 420, hRx: 148, hRy: 376, handL: 'flat', handR: 'flat', front: true, lean: 9, lid: 1, smile: 1, cheek: 0.6, tilt: 10 + 2 * s(u * 2), pitch: 0.2, yaw: 0.8, turned: 0.8, hip: 5 * s(u * 2) };
+    case 'kiss': {
+      // In to the cheek, there for a moment, and back with a smile.
+      const q = smooth(u / 0.4) * (1 - 0.7 * smooth((u - 1.05) / 0.4));
+      return { hLx: 96, hLy: 420, hRx: 146, hRy: 350, handL: 'flat', handR: 'flat', front: true, lean: 10 * q, tilt: 9 * q, yaw: 0.95, turned: 0.8, pitch: 0.05, lid: q, cheek: 0.5, smile: lerp(0.9, 0.1, q), open: 0.16 * q, round: q };
+    }
+    case 'cuddle':
+      return { hLx: 88, hLy: 446, hRx: 140, hRy: 402, handL: 'flat', handR: 'flat', front: true, lean: 5 + s(u * 1.6), tilt: 12 + 1.5 * s(u * 1.6), yaw: 0.5, turned: 0.5, pitch: 0.12, lid: 0.8, cheek: 0.7, smile: 0.9 };
     case 'cheer': {
       const b = Math.abs(s(u * 6));
       return { hLx: -108 - 8 * s(u * 12), hLy: 128, hRx: 112 + 8 * s(u * 12), hRy: 122, handL: 'fist', handR: 'fist', air: 44 * b, drop: 20 * (1 - b), smile: 1, cheek: 0.4, open: 0.7, round: 0.1, teeth: 1, brow: 0.9, curl: -14, pitch: -0.3, aL: 24 * b, aR: 24 * b };
@@ -305,8 +314,12 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
     case 'hands-on-hips':
       return { hLx: -62, hLy: 532, hRx: 66, hRy: 532, handL: 'fist', handR: 'fist', curl: -10, hip: 6, pitch: -0.1 };
     case 'hold-out':
-    case 'give':
       return { hRx: 88 + 92 * k, hRy: 420 - 6 * s(u * 2), handR: 'grip', wR: -60, lean: 12 * k, yaw: 0.65, brow: 0.4 };
+    case 'give': {
+      // Handed over, and the arm comes back.
+      const q = 1 - smooth((u - 1.05) / 0.45);
+      return { hRx: lerp(REST.hRx, 88 + 92 * k, q), hRy: lerp(REST.hRy, 420, q), handR: q > 0.5 ? 'grip' : REST.handR, wR: -60 * q, lean: 12 * k * q, yaw: 0.65, brow: 0.4 };
+    }
     case 'reach':
     case 'pick-up':
     case 'take':
@@ -366,8 +379,11 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
     case 'bow':
       return { lean: 90 * k, curl: 60 * k, pitch: 0.8 * k, hRx: 20, hRy: 440, front: true, handR: 'flat', lid: 0.9, smile: 0.5, hLx: -90 };
     case 'trip': {
-      const q = smooth(u / 0.5);
-      return { spin: 58 * q, air: 20 * s(q * Math.PI), x: 120 * q, hLx: 90, hLy: 180, hRx: 150, hRy: 210, handL: 'open', handR: 'open', wide: 1, brow: 1, open: 0.8, fLy: -80 * q, aL: 40 };
+      // A foot catches, the arms go out, flat on the floor, and then the head comes up.
+      const q = clamp((u - 0.1) / 0.46, 0, 1) ** 1.6;
+      const land = u > 0.56 ? Math.exp(-(u - 0.56) * 8) * Math.abs(s((u - 0.56) * 15)) : 0;
+      const up = smooth((u - 1.05) / 0.4);
+      return { spin: 16 * smooth(u / 0.16) + 68 * q - 5 * land, air: -226 * q + 14 * land, turned: 0.8, yaw: 0.7, tilt: -34 * q - 16 * up, hLx: lerp(96, 58, q), hLy: lerp(250, 158, q), hRx: lerp(160, 88, q), hRy: lerp(230, 168, q), handL: 'open', handR: 'open', wide: 1 - 0.5 * up, brow: 1 - 0.7 * up, open: 0.8 - 0.6 * up, round: 0.8, knit: 0.8 * up, smile: -0.5 * up, fLx: lerp(-90, -14, q), fRx: lerp(30, 14, q), fLy: -90 * s(clamp(u / 0.56, 0, 1) * Math.PI), aL: 40, aR: 40 * q };
     }
     case 'collapse': {
       const q = smooth(u / 0.8);
@@ -395,12 +411,18 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
   }
 }
 
+/** Down on the floor, and whatever was in their hands is not in them any more. */
+export const FALLS = new Set(['trip', 'faint', 'slip', 'collapse', 'fall']);
 /** Moves nobody makes sitting down. */
 export const ON_FEET = new Set(['walk', 'walk-sad', 'march', 'sneak', 'run', 'jump', 'dance', 'cheer', 'celebrate', 'push', 'pull', 'lift', 'kneel', 'float', 'fall', 'trip', 'collapse', 'bow', 'hide', 'handshake', 'high-five', 'hug', ...Object.keys(SKILLS).filter((k) => SKILLS[k]!.up)]);
 export type Posture = 'stand' | 'sit' | 'bed' | 'lie' | 'ride';
 
+/** How far the body drops as it goes over backwards: onto the ground, or onto a mattress. */
+export const FLAT_OUT = -226;
+export const IN_BED = 32;
+
 /** The same acting, sitting on something `high` units off the floor, or in bed. */
-export function settled(f: Frame, how: Posture, high: number, ride?: { kind: string; k: number; u: number; going: boolean; busy: boolean }): Frame {
+export function settled(f: Frame, how: Posture, high: number, ride?: { kind: string; k: number; u: number; going: boolean; busy: boolean }, ground = false): Frame {
   if (how === 'stand') return f;
   if (how === 'ride') return ride && MOUNTS[ride.kind] ? mounted(f, MOUNTS[ride.kind]!, ride.k, ride.u, ride.going, ride.busy) : f;
   if (how === 'sit') {
@@ -408,13 +430,15 @@ export function settled(f: Frame, how: Posture, high: number, ride?: { kind: str
     return { ...f, drop, sat: 1, fLx: 84, fRx: 122, fLy: 0, fRy: 0, aL: 0, aR: 0, turned: Math.max(0.5, Math.min(0.7, f.turned)), hip: 0, air: 0, spin: 0, seat: high === 140, ...(f.hLy > 500 && f.hRy > 500 ? { hLx: 46, hLy: 512, hRx: 88, hRy: 508, front: true } : {}) };
   }
   if (how === 'bed') return { ...f, drop: 0, hip: 0, air: 0, spin: 0, tucked: true, ...(f.hLy > 480 && f.hRy > 480 ? { hLx: 34, hLy: 478, hRx: 82, hRy: 474, handL: 'flat' as const, handR: 'flat' as const, front: true } : {}) };
-  return { ...f, drop: 0, hip: 0, lean: 0, curl: 0, tilt: 4, neck: 0, yaw: 0.45, air: 32, spin: -90, tucked: true, pitch: 0, turned: 0.4, ...(f.hLy > 380 && f.hRy > 380 ? { hLx: -30, hLy: 520, hRx: 50, hRy: 520 } : {}) };
+  // Flat on the grass, one knee up, hands behind the head or on whatever they are doing.
+  if (ground) return { ...f, drop: 0, hip: 0, lean: 0, curl: 0, tilt: 0, neck: 0, yaw: 0.35, air: FLAT_OUT, spin: -90, pitch: 0, turned: 0.5, fLx: -24, fLy: 0, fRx: 96, fRy: -150, aL: 0, aR: 0, ...(f.hLy > 380 && f.hRy > 380 ? { hLx: -96, hLy: 150, hRx: 60, hRy: 500, front: true } : {}) };
+  return { ...f, drop: 0, hip: 0, lean: 0, curl: 0, tilt: 4, neck: 0, yaw: 0.45, air: IN_BED, spin: -90, tucked: true, pitch: 0, turned: 0.4, ...(f.hLy > 380 && f.hRy > 380 ? { hLx: -30, hLy: 520, hRx: 50, hRy: 520 } : {}) };
 }
 
 export const ACTIONS = [
   'idle', 'talk', 'wave', 'walk', 'walk-sad', 'march', 'sneak', 'run', 'jump', 'nod', 'shake-head', 'shrug', 'point', 'point-up',
-  'point-self', 'laugh', 'shock', 'think', 'scratch-head', 'cry', 'dance', 'type', 'write', 'read', 'peer', 'scroll', 'sigh', 'yawn',
-  'stretch', 'facepalm', 'clap', 'handshake', 'high-five', 'hug', 'cheer', 'celebrate', 'sleep', 'drink', 'eat', 'crossed-arms',
+  'raise-hand', 'point-self', 'laugh', 'shock', 'think', 'scratch-head', 'cry', 'dance', 'type', 'write', 'read', 'peer', 'scroll', 'sigh', 'yawn',
+  'stretch', 'facepalm', 'clap', 'handshake', 'high-five', 'hug', 'kiss', 'cuddle', 'cheer', 'celebrate', 'sleep', 'drink', 'eat', 'crossed-arms',
   'hands-on-hips', 'hold-out', 'give', 'reach', 'pick-up', 'take', 'peel', 'press', 'open', 'put-down', 'drop', 'throw', 'catch',
   'carry', 'lift', 'push', 'pull', 'stir', 'chop', 'shake', 'knock', 'look-around', 'look-up', 'look-down', 'look-back', 'whisper',
   'shout', 'hide', 'shiver', 'flex', 'thumbs-up', 'salute', 'pray', 'bow', 'trip', 'collapse', 'sit', 'kneel', 'float', 'fall',

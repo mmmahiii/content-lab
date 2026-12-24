@@ -131,6 +131,12 @@
    "sits": "stand",
    "lit": true
   },
+  "ceiling-lamp": {
+   "w": 210,
+   "h": 170,
+   "sits": "float",
+   "lit": true
+  },
   "desk-lamp": {
    "w": 180,
    "h": 240,
@@ -443,6 +449,11 @@
   "knife": {
    "w": 34,
    "h": 200,
+   "sits": "stand"
+  },
+  "piping-bag": {
+   "w": 110,
+   "h": 230,
    "sits": "stand"
   },
   "spatula": {
@@ -1672,8 +1683,8 @@
    "sits": "stand"
   },
   "remote": {
-   "w": 60,
-   "h": 170,
+   "w": 44,
+   "h": 122,
    "sits": "stand"
   },
   "handcuffs": {
@@ -3213,6 +3224,61 @@
    "w": 440,
    "h": 760,
    "sits": "stand"
+  },
+  "tomato-plant": {
+   "w": 240,
+   "h": 560,
+   "sits": "stand"
+  },
+  "chilli-plant": {
+   "w": 240,
+   "h": 560,
+   "sits": "stand"
+  },
+  "pepper-plant": {
+   "w": 240,
+   "h": 560,
+   "sits": "stand"
+  },
+  "strawberry-plant": {
+   "w": 330,
+   "h": 180,
+   "sits": "stand"
+  },
+  "berry-bush": {
+   "w": 330,
+   "h": 180,
+   "sits": "stand"
+  },
+  "rose-bush": {
+   "w": 330,
+   "h": 180,
+   "sits": "stand"
+  },
+  "apple-tree": {
+   "w": 440,
+   "h": 860,
+   "sits": "stand"
+  },
+  "orange-tree": {
+   "w": 440,
+   "h": 860,
+   "sits": "stand"
+  },
+  "lemon-tree": {
+   "w": 440,
+   "h": 860,
+   "sits": "stand"
+  },
+  "cherry-tree": {
+   "w": 440,
+   "h": 860,
+   "sits": "stand"
+  },
+  "money-tree": {
+   "w": 440,
+   "h": 860,
+   "sits": "stand"
   }
  },
  "also": {
@@ -3224,6 +3290,14 @@
   "takeaway-coffee": "coffee",
   "coffee-mug": "mug",
   "cup": "mug",
+  "tomato-vine": "tomato-plant",
+  "chili-plant": "chilli-plant",
+  "blueberry-bush": "berry-bush",
+  "raspberry-bush": "strawberry-plant",
+  "fruit-tree": "apple-tree",
+  "icing-bag": "piping-bag",
+  "pastry-bag": "piping-bag",
+  "icing": "piping-bag",
   "tea": "tea-cup",
   "teacup": "tea-cup",
   "smartphone": "phone",
@@ -4930,6 +5004,7 @@
   "shrug",
   "point",
   "point-up",
+  "raise-hand",
   "point-self",
   "laugh",
   "shock",
@@ -4950,6 +5025,8 @@
   "handshake",
   "high-five",
   "hug",
+  "kiss",
+  "cuddle",
   "cheer",
   "celebrate",
   "sleep",
@@ -5000,7 +5077,94 @@
   "check-watch",
   "lie",
   "pet",
-  "ride"
+  "ride",
+  "kick",
+  "punch",
+  "twirl",
+  "backflip",
+  "swim",
+  "fly",
+  "crawl",
+  "push-up",
+  "squat",
+  "star-jump",
+  "stomp",
+  "climb",
+  "faint",
+  "slip",
+  "back-away",
+  "dab",
+  "floss",
+  "blow-kiss",
+  "wink",
+  "roll-eyes",
+  "cover-ears",
+  "cover-mouth",
+  "cover-eyes",
+  "beckon",
+  "stop",
+  "wipe-sweat",
+  "count",
+  "tap-foot",
+  "bite-nails",
+  "hold-nose",
+  "listen",
+  "shush",
+  "rub-hands",
+  "rub-belly",
+  "chef-kiss",
+  "air-quotes",
+  "peace",
+  "sneeze",
+  "cough",
+  "hands-on-head",
+  "pull-hair",
+  "bang-head",
+  "juggle",
+  "blow",
+  "skip-rope",
+  "hula",
+  "phone-call",
+  "selfie",
+  "photograph",
+  "film",
+  "sweep",
+  "vacuum",
+  "dig",
+  "paint",
+  "wipe",
+  "spray",
+  "iron",
+  "hammer",
+  "saw",
+  "drill",
+  "fix",
+  "cut",
+  "whisk",
+  "decorate",
+  "spread",
+  "pour",
+  "water",
+  "sprinkle",
+  "knead",
+  "roll-out",
+  "taste",
+  "flip",
+  "brush-teeth",
+  "comb-hair",
+  "shave",
+  "make-up",
+  "dry-hair",
+  "play",
+  "sing",
+  "conduct",
+  "cast",
+  "toast",
+  "swing",
+  "work-out",
+  "fish",
+  "row",
+  "light"
  ],
  "feelings": [
   "neutral",

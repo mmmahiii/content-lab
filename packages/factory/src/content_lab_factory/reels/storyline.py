@@ -15,7 +15,10 @@ from typing import Any
 
 # Reels a viewer may have seen. A killed or failed reel never happened in the storyline.
 SEEN = ("ready", "needs_look", "approved", "posted")
-_LOOK = ("hair", "hair_color", "skin", "top_color", "bottom_color", "accessory", "outfit", "build")
+_LOOK = (
+    "age", "hair", "hair_color", "skin", "beard", "top_color", "bottom_color", "shoe_color",
+    "accessory", "outfit", "build",
+)  # fmt: skip
 
 
 def reels_of(db: Any, storyline_id: str, *, before: str = "") -> list[dict[str, Any]]:

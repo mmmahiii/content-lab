@@ -3,17 +3,19 @@ import type { Thing } from './kit';
 import { EVERYDAY } from './Everyday';
 import { FURNITURE } from './Furniture';
 import { GEAR } from './Gear';
+import { GROWING } from './Growing';
 import { PANTRY } from './Pantry';
 import { THINGS } from './Things';
 import { TOOLS } from './Tools';
 
-export const LIBRARY: Record<string, Thing> = { ...THINGS, ...PANTRY, ...GEAR, ...TOOLS, ...EVERYDAY, ...FURNITURE };
+export const LIBRARY: Record<string, Thing> = { ...THINGS, ...PANTRY, ...GEAR, ...TOOLS, ...EVERYDAY, ...FURNITURE, ...GROWING };
 
 /** Other names for the same drawing. */
 export const ALSO: Record<string, string> = {
   'sticky-note': 'note', 'post-it': 'note', 'post-it-note': 'note', memo: 'note',
   'coffee-cup': 'coffee', 'takeaway-coffee': 'coffee',
   'coffee-mug': 'mug', cup: 'mug',
+  'tomato-vine': 'tomato-plant', 'chili-plant': 'chilli-plant', 'blueberry-bush': 'berry-bush', 'raspberry-bush': 'strawberry-plant', 'fruit-tree': 'apple-tree', 'icing-bag': 'piping-bag', 'pastry-bag': 'piping-bag', icing: 'piping-bag',
   tea: 'tea-cup', teacup: 'tea-cup',
   smartphone: 'phone', mobile: 'phone', 'mobile-phone': 'phone', iphone: 'phone',
   computer: 'laptop',

@@ -18,7 +18,7 @@ import copy
 import re
 from typing import Any
 
-from content_lab_factory.reels import staging
+from content_lab_factory.reels import casting, staging
 
 _QUOTED = re.compile(r"\b(?:says?|saying|reads?|reading|labell?ed)\s*[:=]?\s*([\"'“‘])(.*)[\"'”’]", re.DOTALL)  # fmt: skip
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
@@ -26,12 +26,25 @@ _TIME = re.compile(r"^\s*(?:at\s+)?(\d+(?:\.\d+)?)\s*s?(?:ec(?:onds)?)?\s*[:,\-�
 _ARTICLE = re.compile(r"^(?:an?|the|some|his|her|their|my)\s+", re.IGNORECASE)
 _SIDES = {"left", "right", "centre", "center", "middle", "far-left", "far-right", "far left", "far right"}  # fmt: skip
 _SMALL_WORDS = {"at", "on", "to", "the", "a", "an", "into", "from", "with", "onto", "off", "of"}
+_POSES = {"sitting": "sit", "seated": "sit", "sat": "sit", "lying": "lie", "kneeling": "kneel", "sleeping": "sleep", "asleep": "sleep"}  # fmt: skip
 _SIZES = {"tiny": 0.5, "small": 0.7, "big": 1.35, "large": 1.35, "huge": 1.8, "giant": 2.2}
 
 
 def _plain(text: str) -> str:
     text = " ".join(text.replace("“", '"').replace("”", '"').split()).strip(" ,;.")
     return _ARTICLE.sub("", text)
+
+
+def head(text: str) -> str:
+    """What a description is a description of: "ana: a tired woman, red scarf" is a woman."""
+
+    clause = re.split(r",|\s(?:who|with|in|on|wearing)\s", _plain(text.rpartition(":")[2]))[0]
+    before, of, _ = clause.partition(" of ")
+    return (before if of else clause).strip().split(" ")[-1].lower()
+
+
+def _drawn(name: str) -> bool:
+    return bool(staging.thing_name(name) or staging.creature_name(name))
 
 
 def there(line: Any) -> dict[str, Any] | None:
@@ -62,18 +75,30 @@ def there(line: Any) -> dict[str, Any] | None:
     if m := re.search(r"\bfacing\s+(left|right)\b", text):
         out["facing"] = m[1]
         text = text[: m.start()] + " " + text[m.end() :]
-    if m := re.search(r"\b(?:holding|with|carrying)\s+(.+?)(?=\s+(?:on|in|at|under|beside)\s|$)", text):  # fmt: skip
+    looks = []
+    while (m := casting.LOOKS.search(text)) and not _drawn(head(text[: m.start()])):
+        looks.append(_plain(m[1] or m[2]))
+        text = text[: m.start()] + " " + text[m.end() :]
+    if m := re.search(r"\b(?:holding|with|carrying)\s+(.+?)(?=\s+(?:on|in|at|under|beside|behind|near)\s|$)", text):  # fmt: skip
         out["holding"] = _plain(m[1])
         text = text[: m.start()] + " " + text[m.end() :]
     if m := re.match(r"\s*([\w' -]{1,40}?)\s*[:=]\s*(.+)$", text, re.DOTALL):
         out["id"] = staging.key(m[1])
         text = m[2]
-    if m := re.search(r"\s(on|in|inside|at|against|hanging on|standing on|sitting on)\s+(.+)$", f" {text}"):  # fmt: skip
+    if m := re.search(r"\s((?:(?:standing|stood|sitting|sat|seated|lying|leaning|hanging|perched|waiting|resting|floating)\s+)?(?:on top of|on|inside|in front of|in|at|against|behind|beside|next to|near|under))\s+(.+)$", f" {text}"):  # fmt: skip
         where = _plain(m[2])
+        if m[1].split()[0] in _POSES:
+            out["pose"] = _POSES[m[1].split()[0]]
+        how = re.sub(r"^\w+ing\s+|^(?:stood|sat|seated|perched)\s+", "", m[1]).replace(
+            "on top of", "on"
+        )
+        if how in ("at", "behind", "beside", "next to", "near", "under", "in front of"):
+            out["how"] = {"next to": "beside", "near": "beside", "in front of": "beside"}.get(how, how)  # fmt: skip
         if staging.key(where) in _SIDES:
             out.setdefault("at", where)
+            out.pop("how", None)
             where = ""
-        inside = where and m[1] in ("in", "inside") and not re.match(r"(?:hand|arms|air|front|water)\b", where)  # fmt: skip
+        inside = where and how in ("in", "inside") and not re.match(r"(?:hand|arms|air|front|water)\b", where)  # fmt: skip
         if where:
             out["where"] = f"in {where}" if inside else where
         text = f" {text}"[: m.start()]
@@ -82,9 +107,14 @@ def there(line: Any) -> dict[str, Any] | None:
     if rest and first.lower() in _SIZES:
         out.setdefault("size", _SIZES[first.lower()])
         name = rest
+    if m := re.search(r"\s+(standing|sitting|seated|sat|lying|kneeling|sleeping|asleep|waiting)$", name):  # fmt: skip
+        out.setdefault("pose", _POSES.get(m[1]))
+        name = name[: m.start()]
     if not name:
         return None
     out["name"] = name
+    if looks:
+        out["wears"] = ", ".join(looks)
     out.setdefault("id", staging.key(name))
     return out
 
@@ -123,21 +153,45 @@ def act(line: Any) -> list[dict[str, Any]]:
     if len(words) == 1:
         out["do"] = words[0]
         return [out]
-    # "pick up mug", "looks at the note": the move first, then what it is done to.
-    did = [staging.key(w) for w in words[1:]]
-    ends = range(len(did), 0, -1)
-    n = next(
-        (n for n in ends if (w := "-".join(did[:n])) in _ENDS | _CAME or staging.knows_action(w)),
-        len(did),
-    )
-    out["do"] = "-".join(did[:n])
-    left = [w for w in did[n:] if w not in _SMALL_WORDS]
-    if left and "target" not in out:
-        out["target"] = "-".join(left)
+    out |= _deed([staging.key(w) for w in words[1:]], out.get("target"))
+    if len(words) > 2:
+        out["words"] = "-".join(staging.key(w) for w in words)
     who = [staging.key(w) for w in re.split(r"[+&]", words[0]) if w]
     if len(who) == 2 and "target" not in out:
         return [{**out, "who": who[0], "target": who[1]}, {**out, "who": who[1], "target": who[0]}]
     return [{**out, "who": w} for w in who]
+
+
+def _deed(did: list[str], target: str | None) -> dict[str, Any]:
+    """ "pick up mug", "looks at the note": the move first, then what it is done to."""
+
+    n = next(
+        (
+            n
+            for n in range(len(did), 0, -1)
+            if (w := "-".join(did[:n])) in _ENDS | _CAME or staging.knows_action(w)
+        ),
+        len(did),
+    )
+    left = [w for w in did[n:] if w not in _SMALL_WORDS]
+    aim = target or "-".join(left)
+    return {"do": "-".join(did[:n])} | ({"target": aim} if aim else {})
+
+
+def by_name(a: dict[str, Any], names: list[str]) -> dict[str, Any]:
+    """ "tomato plant grow" is the tomato plant growing, not a tomato that plants something:
+    once everyone's name is known, the longest one a line starts with is who it is about."""
+
+    words = str(a.get("words") or "")
+    who = max((n for n in names if "-" in n and words.startswith(f"{n}-")), key=len, default=None)
+    if not who:
+        return a
+    did = words[len(who) + 1 :].split("-")
+    aim = a.get("target")
+    # Only what came after ">" is still what it is done to.
+    if aim and words.endswith(f"-{staging.key(aim)}"):
+        aim = None
+    return {**{k: v for k, v in a.items() if k != "target"}, "who": who, **_deed(did, aim)}
 
 
 def shot(line: Any, sizes: list[str], moves: list[str], enters: list[str]) -> dict[str, Any] | None:
@@ -204,7 +258,7 @@ def _among(here: dict[str, dict[str, Any]], name: Any) -> str | None:
 
 
 #: Said of whoever is there already, or of nobody.
-_NOBODY_NEW = {
+NOBODY_NEW = {
     "all", "both", "everyone", "everybody", "they", "them", "he", "she", "it", "lead", "other", "others",
     "camera", "viewer", "narrator", "screen", "title", "caption", "captions", "text", "words",
 }  # fmt: skip
@@ -216,7 +270,7 @@ def _turn_up(scene: dict[str, Any]) -> None:
     here = {_named(it): it for it in scene.get("here") or []}
     for a in scene.get("acts") or []:
         who = staging.key(a.get("who"))
-        if who and who not in _NOBODY_NEW and not _among(here, who):
+        if who and who not in NOBODY_NEW and not _among(here, who):
             here[who] = {"id": who}
     scene["here"] = list(here.values())
 

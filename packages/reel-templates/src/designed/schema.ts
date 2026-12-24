@@ -282,8 +282,8 @@ export interface CharacterLayer extends Motion {
   }>;
   expression?: string;
   facing?: 'left' | 'right';
-  /** Set by code: the height of the seat they sit on (figure units), that they are in bed, or what they ride. */
-  perch?: { seat?: number; bed?: boolean; mount?: string; size?: number; side?: number };
+  /** Set by code: the height of the seat they sit on (figure units), that they are in bed, flat out on the ground, or what they ride. */
+  perch?: { seat?: number; bed?: boolean; ground?: boolean; under?: string; mount?: string; size?: number; side?: number; lead?: CharacterLayer };
   /** kid | adult | old */
   age?: string;
   /** none | stubble | beard | moustache | goatee */
