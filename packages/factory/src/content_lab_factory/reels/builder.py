@@ -305,8 +305,8 @@ def _fill(deck: CardDeck, copy: Copy) -> tuple[CardDeck, list[str], list[str]]:
                 scene.extras, bad, poor = looks.fitted_extras(
                     deck.screen, text, given, len(scene.extras)
                 )
-                some = deck.screen == "search" and scene.extras  # fewer suggestions still work
-                if len(scene.extras) < len(deck.scenes[i].extras) and not some:
+                # A search still works with fewer suggestions, or none.
+                if len(scene.extras) < len(deck.scenes[i].extras) and deck.screen != "search":
                     bad = bad or [f"left out: {look['extras'].lower()}"]
                 broken += [f"Scene {i + 1}: {b}." for b in bad]
                 weak += [f"Scene {i + 1}: {p}." for p in poor]
