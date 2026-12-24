@@ -77,14 +77,15 @@ def test_a_mixed_batch_adds_up_to_the_time_it_took(factory):
     assert each == {"animation": 4, "text": 2}
 
 
-def test_reels_made_before_the_app_got_faster_do_not_set_the_time(factory):
+def test_reels_from_before_the_app_got_faster_and_cheaper_do_not_count(factory):
     db = factory.db
     _reel(db, "REEL_0001", minutes=23, app=OLD, cost=0.09)
     _reel(db, "REEL_0002", minutes=14, start=60, app=None, cost=0.09)
     assert history.minutes_each(db, "animation") is None
-    _reel(db, "REEL_0003", minutes=6, start=120, cost=0.09)
+    assert history.typical_cost(db, "animation") == history.START_COST_GBP["animation"]
+    _reel(db, "REEL_0003", minutes=6, start=120, cost=0.04)
     assert history.minutes_each(db, "animation") == 6
-    assert history.typical_cost(db, "animation") == 0.09  # what they cost still counts
+    assert history.typical_cost(db, "animation") == 0.04
 
 
 def test_template_reels_count_as_text_reels(factory):

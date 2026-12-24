@@ -19,11 +19,12 @@ from content_lab_factory.reels import looks
 
 # The last few reels: enough to even out one slow one, few enough to notice a faster app.
 RECENT = 5
-# Drawing became several times faster with the version merged then (PR 145). How long older
-# reels took says nothing about the next one. Move this on when the speed changes that much again.
-FASTER_SINCE = datetime.fromisoformat("2026-12-23T22:42:38+00:00")
-# Used until a kind has finished reels of its own (what December 2026's test reels cost).
-START_COST_GBP = {"text": 0.06, "animation": 0.07, "real": 0.06}
+# The version that draws several times faster, and buys far fewer pictures than early reels did,
+# was merged then (PR 145). What older reels took and cost says nothing about the next one. Move
+# this on when either changes that much again.
+CURRENT_SINCE = datetime.fromisoformat("2026-12-23T22:42:38+00:00")
+# Used until a kind has finished reels of its own (what its first reels on that version cost).
+START_COST_GBP = {"text": 0.01, "animation": 0.05, "real": 0.06}
 
 MODEL_NAMES = {
     "claude-haiku": "Claude Haiku",
@@ -70,15 +71,21 @@ def _kind(design: dict[str, Any]) -> str | None:
     return design.get("kind") if design.get("rendered") else None
 
 
+def _current(recipe: dict[str, Any]) -> bool:
+    updated = recipe.get("app_updated")
+    return bool(updated) and datetime.fromisoformat(updated) >= CURRENT_SINCE
+
+
 def _finished(db: Database, kind: str) -> list[dict[str, Any]]:
-    """The latest paid-for reels of this kind that reached a video, newest first."""
+    """The latest paid-for reels of this kind the current app made a video of, newest first."""
 
     found = []
     for row in db.all(
         "SELECT id, cost_gbp, recipe FROM reels WHERE recipe IS NOT NULL AND cost_gbp > 0 "
         "ORDER BY id DESC LIMIT 100"
     ):
-        if _kind((row["recipe"] or {}).get("design") or {}) == kind:
+        recipe = row["recipe"] or {}
+        if _current(recipe) and _kind(recipe.get("design") or {}) == kind:
             found.append(row)
         if len(found) == RECENT:
             break
@@ -91,11 +98,8 @@ def typical_cost(db: Database, kind: str) -> float:
 
 
 def _span(db: Database, row: dict[str, Any]) -> tuple[datetime, datetime] | None:
-    """When work on this reel began and ended, if today's version of the app made it."""
+    """When work on this reel began and ended."""
 
-    updated = (row["recipe"] or {}).get("app_updated")
-    if not updated or datetime.fromisoformat(updated) < FASTER_SINCE:
-        return None
     events = db.all(
         "SELECT at, kind, detail FROM events WHERE subject = ? "
         "AND kind IN ('reel_step', 'made') ORDER BY id",
