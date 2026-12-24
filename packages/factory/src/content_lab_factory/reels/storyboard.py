@@ -41,6 +41,7 @@ class Person(_Loose):
 
     id: str = Field(description="short name used everywhere else, e.g. 'mum'")
     look: SkipJsonSchema[str | None] = None  # "old, grey bun, mustard cardigan" (casting.py)
+    back: SkipJsonSchema[str | None] = None  # somebody this page drew before (ensemble.py)
     age: str | None = Field(default=None, description="kid | adult | old")
     build: str | None = None
     skin: str | None = Field(default=None, description="hex skin tone")
@@ -323,8 +324,10 @@ def _spread(n: int) -> list[float]:
     )
 
 
-def compile_board(board: dict[str, Any]) -> dict[str, Any]:
-    """The scene document (design.py's ReelDesign shape) a storyboard describes."""
+def compile_board(board: dict[str, Any], *, reel_id: str = "") -> dict[str, Any]:
+    """The scene document (design.py's ReelDesign shape) a storyboard describes.
+
+    ``reel_id`` makes somebody nobody described look different from one reel to the next."""
 
     cast = {}
     for p in board.get("cast") or []:
@@ -334,13 +337,13 @@ def compile_board(board: dict[str, Any]) -> dict[str, Any]:
                 kind = p.pop("species", None)
                 if kind and not p.get("thing") and staging.thing_name(kind):
                     p["thing"] = kind
-            cast[staging.key(p["id"])] = casting.dress(p)
+            cast[staging.key(p["id"])] = casting.dress(p, reel_id=reel_id)
     out = []
     told = [_gather(sc) for sc in board.get("scenes") or [] if isinstance(sc, dict)]
     for name in _strangers(told):
-        cast.setdefault(name, casting.dress({"id": name}))
+        cast.setdefault(name, casting.dress({"id": name}, reel_id=reel_id))
     for i, sc in enumerate(shorthand.carry_over(told)):
-        out.append(_scene(_sort_out(sc, cast), i, cast))
+        out.append(_scene(_sort_out(sc, cast, reel_id), i, cast))
     return {"direction": dict(board.get("direction") or {}), "scenes": out}
 
 
@@ -392,7 +395,9 @@ def _gather(sc: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _sort_out(sc: dict[str, Any], cast: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def _sort_out(
+    sc: dict[str, Any], cast: dict[str, dict[str, Any]], reel_id: str = ""
+) -> dict[str, Any]:
     """The other way round: who in the scene is a person, what is an animal and what a thing."""
 
     lists: dict[str, list[dict[str, Any]]] = {"people": [], "animals": [], "things": []}
@@ -409,7 +414,7 @@ def _sort_out(sc: dict[str, Any], cast: dict[str, dict[str, Any]]) -> dict[str, 
             words in casting.NAMES and not _known(words)
         ):
             who = staging.key(it.get("id") or words)
-            cast[who] = casting.dress({"id": who}, words.replace("-", " "))
+            cast[who] = casting.dress({"id": who}, words.replace("-", " "), reel_id=reel_id)
             lists["people"].append({**it, "id": who})
         else:
             lists["things"].append({**it, "thing": it.get("thing") or name or it.get("id")})

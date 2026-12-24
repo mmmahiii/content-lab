@@ -486,7 +486,7 @@ _SKIN = ["#f6d3b8", "#edbd97", "#dda27a", "#c68a5e", "#a56c43", "#7d4e30", "#5b3
 _EVERYDAY = ["tee", "hoodie", "sweater", "shirt", "jacket", "stripes"]
 
 
-def dress(person: dict[str, Any], also: str = "") -> dict[str, Any]:
+def dress(person: dict[str, Any], also: str = "", *, reel_id: str = "") -> dict[str, Any]:
     """The same person with every gap in how they look filled in."""
 
     p = {k: v for k, v in person.items() if v is not None}
@@ -533,8 +533,8 @@ def dress(person: dict[str, Any], also: str = "") -> dict[str, Any]:
         if str(p.get(field)).lower() in table:
             p[field] = table[str(p[field]).lower()]
 
-    # Nobody said: made up from the name.
-    luck = hashlib.sha1(staging.key(p.get("id")).encode()).digest()
+    # Nobody said: made up from the name, the same all through a reel and new in the next.
+    luck = hashlib.sha1(f"{staging.key(p.get('id'))}{reel_id}".encode()).digest()
     old = p.get("age") == "old"
     if not p.get("hair"):
         styles = _HERS if known & _SHE else [*_HIS, "bald"] if old and known & _HE else _HIS if known & _HE else [*_HERS, *_HIS]  # fmt: skip

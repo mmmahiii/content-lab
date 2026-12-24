@@ -44,6 +44,7 @@ from content_lab_factory.reels import (
     builder,
     canvas,
     delivery,
+    ensemble,
     frame_check,
     history,
     intent,
@@ -1005,6 +1006,21 @@ class ReelLine:
             seed=reel_id,
             previous=history(self.db, own, reel_id),
         )
+
+    def _known_cast(
+        self, ctx: PlanContext, page: dict[str, Any] | None, reel_id: str, kind: str
+    ) -> dict[str, dict[str, Any]]:
+        """Who this page has drawn before, for a drawn reel that may want one of them back."""
+
+        if kind != "animation" or not page:
+            return {}
+        story = ctx.brief.get("storyline")
+        before = (
+            [r["id"] for r in storyline.reels_of(self.db, str(story.get("id")), before=reel_id)]
+            if isinstance(story, dict)
+            else []
+        )
+        return ensemble.known(self.db, page["id"], before)
 
     def _returning(self, ctx: PlanContext, reel_id: str) -> str:
         return storyline.drawn_before(self.db, self.config.files_dir, ctx.brief, reel_id)
@@ -2383,6 +2399,7 @@ class ReelLine:
                 | {
                     "ideas": ctx.ideas(),
                     "returning": self._returning(ctx, reel_id),
+                    "known_cast": self._known_cast(ctx, page, reel_id, kind),
                     "drawing_feedback": intent.feedback(plan.intention, result),
                 },
                 scenes=scenes,
@@ -2526,6 +2543,7 @@ class ReelLine:
                 | {
                     "ideas": ctx.ideas(),
                     "returning": self._returning(ctx, reel_id),
+                    "known_cast": self._known_cast(ctx, page, reel_id, kind),
                 }
                 | ({"drawing_feedback": feedback} if feedback else {}),
                 scenes=scenes,
@@ -2662,6 +2680,8 @@ class ReelLine:
                 record["style"] = self._keep_style(
                     design["direction"]["style"], made["asked"], looks, page, record["designer"]
                 )
+            if kind == "animation" and page and record["designer"] != "built-in":
+                ensemble.remember(self.db, page["id"], reel_id, design)
             (folder / "design.json").write_text(
                 json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
             )

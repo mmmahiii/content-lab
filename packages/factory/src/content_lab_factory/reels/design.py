@@ -33,7 +33,14 @@ from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import colour, propmaker, staging, storyboard, styles
+from content_lab_factory.reels import (
+    colour,
+    ensemble,
+    propmaker,
+    staging,
+    storyboard,
+    styles,
+)
 from content_lab_factory.reels.subject_icons import ICONS, fallback
 from content_lab_factory.spend import SpendBlocked
 
@@ -1053,6 +1060,7 @@ def board_prompt(
         _point(script),
         str(script.get("drawing_feedback") or ""),
         str(script.get("returning") or ""),
+        ensemble.brief(script.get("known_cast") or {}),
         f"Opening: {script.get('first_frame', '')}. Reaction wanted: {script.get('reaction', '')}",
         (
             "Optional starting ideas, freely ignore or adapt:\n- look: "
@@ -1252,7 +1260,10 @@ def design_reel(
                 if kind == "animation":
                     special = propmaker.described(document.get("draw") or [])
                     look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
-                    document = storyboard.compile_board(document)
+                    came_back = ensemble.bring_back(document, script.get("known_cast") or {})
+                    if came_back:
+                        seed["back"] = ", ".join(came_back)
+                    document = storyboard.compile_board(document, reel_id=reel_id)
                     propmaker.furnish(document, special=special, shelf=props or propmaker.Shelf(), writer=writer, reel_id=reel_id, look=look)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
                 return _themed(document, seed), provider, seed

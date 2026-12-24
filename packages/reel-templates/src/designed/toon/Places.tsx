@@ -227,6 +227,10 @@ class Set_ {
     });
     return <><rect x={x} y={y} width={w} height={h} fill={snow ? '#dfe8f5' : '#4a5a78'} opacity={snow ? 0.22 : 0.34} />{drops}</>;
   }
+  /** At dawn and dusk the sky has its own low sun, and one is enough. */
+  highSun(): boolean {
+    return !['night', 'dawn', 'dusk'].includes(this.time ?? '');
+  }
   openSky(day: string, horizon = 1200): N {
     // Blue first, then the reel's own colour: a cream sky at noon reads as no sky at all.
     const c = this.time || lum(day) < 0.45 ? day : blend(day, '#9ed6fb', 0.62);
@@ -456,7 +460,7 @@ const PLACES: Record<string, Place> = {
   park: { indoor: false, draw: (s) => {
     const g = s.land('#7cc26a');
     return { planes: [
-      plane(0.25, s.openSky(s.col(0, '#a9dcff'), 1400), s.time === 'night' ? null : s.put('sun', 880, 520, 0.8, { shadow: false })),
+      plane(0.25, s.openSky(s.col(0, '#a9dcff'), 1400), s.highSun() ? s.put('sun', 880, 520, 0.8, { shadow: false }) : null),
       plane(0.5, s.hills(1180, 170, blend(g, '#cfe8f2', 0.35), 4)),
       plane(0.72, s.hills(1330, 130, blend(g, '#ffffff', 0.12), 14), s.put('tree', 330, 1330, 0.62, { colors: [blend(s.calm(2, '#4fa65a', 0.7), g, 0.4)] }), s.put('tree', 700, 1310, 0.5, { colors: [blend(s.calm(2, '#4fa65a', 0.7), g, 0.4)], seed: 3 })),
       plane(0.94, s.ground(g, 1420), <path key="path" d="M260 2300C420 1800 640 1660 800 1420H920C800 1700 760 1840 760 2300Z" fill={s.k.lit('#e8d3a8')} />, s.put('tree', 60, 1500, 1.12, { colors: [s.calm(2, '#4fa65a', 0.7)] }), s.put('bench', 860, 1500, 0.94), s.put('bush', 1060, 1470, 0.86, { colors: ['#5cb85c', '#ff7aa8'] })),
@@ -483,7 +487,7 @@ const PLACES: Record<string, Place> = {
     plane(0.94, s.ground('#4f6b55', 1420), s.put('tent', 270, 1490, 1, { on: 1, colors: [s.col(2, '#ff8f3f')] }), s.put('campfire', 820, 1530, 0.8)),
   ] }) },
   beach: { indoor: false, draw: (s) => ({ planes: [
-    plane(0.2, s.openSky(s.col(0, '#8fd3ff'), 1000), s.night() ? null : s.put('sun', 760, 620, 0.9, { shadow: false })),
+    plane(0.2, s.openSky(s.col(0, '#8fd3ff'), 1000), s.highSun() ? s.put('sun', 760, 620, 0.9, { shadow: false }) : null),
     plane(0.4, <rect key="sea" x={-400} y={980} width={1880} height={520} fill={s.k.lit(s.land('#3fa9d8'))} />, [0, 1, 2, 3, 4].map((i) => <path key={i} d={`M${-420 + ((s.t * 26 * s.speed + i * 60) % 120)} ${1030 + i * 74}q30 -16 60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0t60 0`} stroke="#fff" strokeWidth={5 + i} fill="none" opacity={0.35} />), s.put('boat', 250, 1040, 0.4, { shadow: false })),
     plane(0.9, <path key="foam" d={`M-400 ${1400 + 16 * Math.sin(s.t * 1.1)}Q100 ${1350 + 20 * Math.sin(s.t * 1.1 + 1)} 560 ${1410 + 14 * Math.sin(s.t * 1.1 + 2)}T1480 ${1390 + 16 * Math.sin(s.t * 1.1)}V2300H-400Z`} fill="#fff" opacity={0.8} />, <path key="sand" d="M-400 1440Q100 1396 560 1450T1480 1430V2300H-400Z" fill={s.k.lit(s.calm(2, '#f6dba6', 0.75))} />, s.put('palm', 960, 1500, 1.16), <g key="u">{s.put('umbrella', 200, 1530, 1.1, { colors: [s.col(2, '#ff5a5f')] })}</g>, <ellipse key="t" cx={260} cy={1556} rx={170} ry={24} fill={s.k.lit(s.col(3, '#3fa7a0'))} />),
   ] }) },
