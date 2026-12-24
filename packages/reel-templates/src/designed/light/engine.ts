@@ -75,13 +75,13 @@ void main(){
   float lam = max((dot(n, key) + wrap) / (1.0 + wrap), 0.0) / ((key.z + wrap) / (1.0 + wrap));
   float under = 0.5 - 0.5 * n.y; // faces the floor: the room's own light is weaker there
   float seen = mix(1.0, lam, mix(0.72, 0.8, k2.w)) - 0.16 * under * (1.0 - n.z);
-  // Shadows were worked out at half size: take the nearest neighbour that lies as far back as this.
+  // Shadows were worked out at half size: smooth their grain over the neighbours that lie as far back as this.
   vec2 spot = uv * vec2(textureSize(thrown, 0)) - 0.5; vec2 low = floor(spot); vec2 part = spot - low;
   vec2 gone = vec2(0.0); float sum = 1e-5;
-  for (int i = 0; i < 4; i++) {
-    vec2 o = vec2(float(i & 1), float(i >> 1));
+  for (int i = 0; i < 16; i++) {
+    vec2 o = vec2(float(i & 3), float(i >> 2)) - 1.0;
     vec4 s = texelFetch(thrown, clamp(ivec2(low + o), ivec2(0), textureSize(thrown, 0) - 1), 0);
-    vec2 w2 = mix(1.0 - part, part, o); float w = (w2.x * w2.y + 0.01) / (1.0 + 0.6 * abs(s.b - h));
+    vec2 w2 = max(1.0 - abs(o - part) / 2.4, 0.0); float w = (w2.x * w2.y + 0.002) / (1.0 + 0.6 * abs(s.b - h));
     gone += s.rg * w; sum += w;
   }
   float hid = gone.x / sum; float near = gone.y / sum;
@@ -106,7 +106,8 @@ void main(){
 const THROWN_FS = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o; uniform sampler2D form; uniform float from;
 const vec2 px = vec2(1.0 / ${W}.0, 1.0 / ${H}.0);
-float noise(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+// Sixteen even steps that repeat every four pixels, so smoothing over four leaves no grain.
+float noise(vec2 p){ ivec2 q = ivec2(p) & 3; int v = q.x ^ q.y; return (float(((v & 1) << 3) | ((q.y & 1) << 2) | (v & 2) | (q.y >> 1)) + 0.5) / 16.0; }
 void main(){
   float h = texture(form, uv).z;
   float jitter = noise(gl_FragCoord.xy);
