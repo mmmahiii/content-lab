@@ -356,6 +356,13 @@ def test_small_words_are_made_right_for_their_look():
     assert looks.diary_faults(["7am"])
 
 
+def test_long_choices_that_shorten_to_the_same_words_are_refused():
+    ends = [f"spend the rest of your life living near {c}" for c in ("London", "Chicago")]
+    assert looks.fitted_extras("versus", "x", ends, 2)[1]
+    kept, broken, weak = looks.fitted_extras("search", "x", ends, 2)
+    assert len(kept) == 1 and not broken and len(weak) == 2
+
+
 def test_a_receipt_adds_up_unless_its_total_is_a_joke():
     deck = deck_for("receipt")
     deck.scenes[-1].extras = ["£50.00"]

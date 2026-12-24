@@ -96,6 +96,11 @@ def fitted_extras(
     words = [w for w in words if w]
     if screen == "search":
         words = [_ending(line, w) for w in words]
+    if any(len(w) > EXTRA_LENGTH for w in words[:wanted]):
+        weak.append("an extra is too long: at most 40 characters")
+    # Shortened first, so two that only differ at the end can't slip through as the same words.
+    words = [_whole_words(w) for w in words]
+    if screen == "search":
         words = [w for i, w in enumerate(words) if w.casefold() not in _folded(words[:i])]
         if len(words) < wanted:
             weak.append(f"give {wanted} suggestions, all different")
@@ -113,9 +118,7 @@ def fitted_extras(
             words[0] = state.capitalize()
         else:
             broken.append("the first extra must be exactly On or Off")
-    if any(len(w) > EXTRA_LENGTH for w in words[:wanted]):
-        weak.append("an extra is too long: at most 40 characters")
-    return [_whole_words(w) for w in words[:wanted]], broken, weak
+    return words[:wanted], broken, weak
 
 
 def _money(price: str) -> tuple[str, float] | None:
