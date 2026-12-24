@@ -31,6 +31,8 @@ export const jobOf = (stage: Stage, who: number, a: Act): Job | undefined => sta
 const slug = (s: string | undefined) => (s ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-');
 /** Moves that leave the hands alone: whatever is in them stays there. */
 const QUIET = new Set(['idle', 'walk', 'walk-sad', 'run', 'sneak', 'march', 'talk', 'nod', 'shake-head', 'look-around', 'look-up', 'look-down', 'look-back', 'laugh', 'shout', 'sigh', 'peer', 'ride', 'sit', 'shock', 'whisper', 'back-away', 'roll-eyes', 'tap-foot', 'wink']);
+/** Moves that pass on whatever somebody had their hands on last. */
+const HANDS_ON = new Set(['throw', 'put-down', 'drop', 'give']);
 /** The front hand is free until then: nothing was picked up, held out or put to work. */
 const unit = (stage: Stage, who: number) => { const a = stage.actors[who]!; return (a.layer.h / 820) * a.shape.tall; };
 const sinceOf = (layer: CharacterLayer, t: number) => Math.max(0, t - Math.max(0, layer.delay ?? 0));
@@ -216,14 +218,19 @@ export function playSkill(stage: Stage, who: number, a: Act, t: number, until: n
       // Stirring the cup they are holding: it goes to the other hand for as long as it takes.
       has.segs.push({ t, kind: 'held', from: [0, 0], to: [0, 0], dur: 0, by: who, off: true }, { t: until, kind: 'held', from: [0, 0], to: [0, 0], dur: 0, by: who });
       has.segs.sort((p, q) => p.t - q.t);
-    } else if (has) stow(has, t);
+    } else if (has) stow(stage, has, t);
     const from = a.at <= 0.05 ? -1 : t;
     tool.segs.push({ t: from, kind: 'held', from: [0, 0], to: [0, 0], dur: 0, by: who });
-    if (/-kit$/.test(tool.id)) tool.changes.push({ t: from, what: 'alpha', to: 1, over: 0.01 });
-    if (has && has === target) stow(tool, until);
+    // Back out of the pocket, if that is where it was.
+    if (/-kit$/.test(tool.id) || tool.changes.some((c) => c.what === 'alpha' && c.to === 0 && c.t <= from)) tool.changes.push({ t: from, what: 'alpha', to: 1, over: 0.01 });
+    if (has && has === target) stow(stage, tool, until);
   }
-  // Put away once the job is done, if what comes next needs the hand.
-  if (tool && after && /-kit$/.test(tool.id) && !(has && has === target) && !QUIET.has(after.action) && !suits(after.action, kindOf(tool.layer))) stow(tool, until);
+  // Put away once the job is done, if what comes next needs the hand. A tool the scene put there
+  // itself is only let go for another thing: chop the garlic, then throw the garlic, not the knife.
+  if (tool && after && !(has && has === target) && !QUIET.has(after.action) && !suits(after.action, kindOf(tool.layer))) {
+    const worked = target && target !== tool && !staysPut(target) && target.being === undefined;
+    if (/-kit$/.test(tool.id) || (worked && HANDS_ON.has(after.action) && after.target && ![tool, target].includes(find(stage, after.target, who).obj))) stow(stage, tool, until);
+  }
   const job: Job = { t, until, tool, target, who: named.who !== undefined && named.who !== who && named.who >= 0 ? named.who : undefined, animal: named.animal };
   stage.jobs.set(jobKey(who, a), job);
   if (target) consequences(stage, who, a.action, target, t, until);
@@ -234,8 +241,14 @@ function lastSeg(o: StageObject, t: number) {
   for (const s of o.segs) if (s.t <= t + 1e-6) out = s;
   return out;
 }
-/** Into a pocket, out of the picture: small, then gone. */
-export function stow(o: StageObject, t: number): void {
+/** Back where it was lying, or into a pocket, out of the picture: small, then gone. */
+export function stow(stage: Stage, o: StageObject, t: number): void {
+  const home = o.segs[0]!;
+  if (!/-kit$/.test(o.id) && home.kind === 'rest' && lastSeg(o, t).kind === 'held') {
+    const m = markOf(stage, o, t);
+    o.segs.push({ ...home, t, kind: 'glide', from: [m.x, m.y], to: home.to, dur: 0.2 });
+    return;
+  }
   o.changes.push({ t, what: 'alpha', to: 0, over: 0.12 });
   o.segs.push({ t: t + 0.13, kind: 'rest', from: [-900, 0], to: [-900, 0], dur: 0 });
 }

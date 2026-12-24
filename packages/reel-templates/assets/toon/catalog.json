@@ -3279,9 +3279,593 @@
    "w": 440,
    "h": 860,
    "sits": "stand"
+  },
+  "chandelier": {
+   "w": 420,
+   "h": 300,
+   "sits": "stand",
+   "lit": true
+  },
+  "disco-ball": {
+   "w": 220,
+   "h": 260,
+   "sits": "stand",
+   "lit": true
+  },
+  "altar": {
+   "w": 520,
+   "h": 330,
+   "sits": "stand"
+  },
+  "organ": {
+   "w": 620,
+   "h": 720,
+   "sits": "stand"
+  },
+  "statue": {
+   "w": 260,
+   "h": 640,
+   "sits": "stand"
+  },
+  "pillar": {
+   "w": 170,
+   "h": 900,
+   "sits": "stand"
+  },
+  "fireplace": {
+   "w": 540,
+   "h": 560,
+   "sits": "stand",
+   "lit": true
+  },
+  "suit-of-armour": {
+   "w": 260,
+   "h": 780,
+   "sits": "stand"
+  },
+  "coffin": {
+   "w": 520,
+   "h": 170,
+   "sits": "stand"
+  },
+  "spinning-wheel": {
+   "w": 320,
+   "h": 330,
+   "sits": "stand"
+  },
+  "cannon": {
+   "w": 440,
+   "h": 240,
+   "sits": "stand"
+  },
+  "crystal": {
+   "w": 240,
+   "h": 280,
+   "sits": "stand",
+   "lit": true
+  },
+  "icicles": {
+   "w": 460,
+   "h": 220,
+   "sits": "wall"
+  },
+  "anvil": {
+   "w": 260,
+   "h": 190,
+   "sits": "stand"
+  },
+  "furnace": {
+   "w": 340,
+   "h": 480,
+   "sits": "stand",
+   "lit": true
+  },
+  "cage": {
+   "w": 420,
+   "h": 520,
+   "sits": "stand"
+  },
+  "gavel": {
+   "w": 240,
+   "h": 150,
+   "sits": "stand"
+  },
+  "cash-machine": {
+   "w": 270,
+   "h": 520,
+   "sits": "stand",
+   "lit": true
+  },
+  "vending-machine": {
+   "w": 360,
+   "h": 640,
+   "sits": "stand",
+   "lit": true
+  },
+  "photocopier": {
+   "w": 340,
+   "h": 380,
+   "sits": "stand"
+  },
+  "water-cooler": {
+   "w": 170,
+   "h": 520,
+   "sits": "stand"
+  },
+  "conveyor-belt": {
+   "w": 760,
+   "h": 230,
+   "sits": "stand"
+  },
+  "robot-arm": {
+   "w": 360,
+   "h": 560,
+   "sits": "stand"
+  },
+  "pipes": {
+   "w": 620,
+   "h": 340,
+   "sits": "wall"
+  },
+  "control-panel": {
+   "w": 620,
+   "h": 380,
+   "sits": "stand",
+   "lit": true
+  },
+  "server-rack": {
+   "w": 260,
+   "h": 720,
+   "sits": "stand",
+   "lit": true
+  },
+  "x-ray-machine": {
+   "w": 620,
+   "h": 430,
+   "sits": "stand",
+   "lit": true
+  },
+  "locker": {
+   "w": 200,
+   "h": 620,
+   "sits": "stand"
+  },
+  "mannequin": {
+   "w": 220,
+   "h": 700,
+   "sits": "stand"
+  },
+  "drip": {
+   "w": 140,
+   "h": 660,
+   "sits": "stand"
+  },
+  "stretcher": {
+   "w": 620,
+   "h": 300,
+   "sits": "stand"
+  },
+  "bunsen-burner": {
+   "w": 110,
+   "h": 230,
+   "sits": "stand",
+   "lit": true
+  },
+  "skeleton": {
+   "w": 280,
+   "h": 780,
+   "sits": "stand"
+  },
+  "medical-cross": {
+   "w": 150,
+   "h": 150,
+   "sits": "wall",
+   "lit": true
+  },
+  "ships-wheel": {
+   "w": 330,
+   "h": 420,
+   "sits": "stand"
+  },
+  "life-ring": {
+   "w": 190,
+   "h": 190,
+   "sits": "wall"
+  },
+  "buoy": {
+   "w": 200,
+   "h": 330,
+   "sits": "stand",
+   "lit": true
+  },
+  "mast": {
+   "w": 620,
+   "h": 1100,
+   "sits": "stand"
+  },
+  "railing": {
+   "w": 900,
+   "h": 240,
+   "sits": "stand"
+  },
+  "oil-rig": {
+   "w": 640,
+   "h": 620,
+   "sits": "stand"
+  },
+  "coral": {
+   "w": 300,
+   "h": 300,
+   "sits": "stand"
+  },
+  "seaweed": {
+   "w": 220,
+   "h": 380,
+   "sits": "stand"
+  },
+  "ferris-wheel": {
+   "w": 820,
+   "h": 960,
+   "sits": "stand"
+  },
+  "carousel": {
+   "w": 660,
+   "h": 640,
+   "sits": "stand"
+  },
+  "roller-coaster": {
+   "w": 1000,
+   "h": 620,
+   "sits": "stand"
+  },
+  "jukebox": {
+   "w": 320,
+   "h": 540,
+   "sits": "stand",
+   "lit": true
+  },
+  "arcade-machine": {
+   "w": 300,
+   "h": 720,
+   "sits": "stand",
+   "lit": true
+  },
+  "slot-machine": {
+   "w": 320,
+   "h": 560,
+   "sits": "stand",
+   "lit": true
+  },
+  "roulette-wheel": {
+   "w": 360,
+   "h": 180,
+   "sits": "stand"
+  },
+  "pool-table": {
+   "w": 760,
+   "h": 300,
+   "sits": "stand"
+  },
+  "dartboard": {
+   "w": 230,
+   "h": 230,
+   "sits": "wall"
+  },
+  "boxing-ring": {
+   "w": 960,
+   "h": 520,
+   "sits": "stand"
+  },
+  "scoreboard": {
+   "w": 560,
+   "h": 330,
+   "sits": "wall",
+   "lit": true
+  },
+  "floodlight": {
+   "w": 260,
+   "h": 1000,
+   "sits": "stand",
+   "lit": true
+  },
+  "spotlight": {
+   "w": 220,
+   "h": 520,
+   "sits": "stand",
+   "lit": true
+  },
+  "trapeze": {
+   "w": 300,
+   "h": 620,
+   "sits": "float"
+  },
+  "film-reel": {
+   "w": 230,
+   "h": 230,
+   "sits": "stand"
+  },
+  "velvet-rope": {
+   "w": 560,
+   "h": 300,
+   "sits": "stand"
+  },
+  "turnstile": {
+   "w": 320,
+   "h": 330,
+   "sits": "stand"
+  },
+  "pyramid": {
+   "w": 980,
+   "h": 640,
+   "sits": "stand"
+  },
+  "sphinx": {
+   "w": 760,
+   "h": 460,
+   "sits": "stand"
+  },
+  "igloo": {
+   "w": 560,
+   "h": 330,
+   "sits": "stand"
+  },
+  "totem-pole": {
+   "w": 230,
+   "h": 780,
+   "sits": "stand"
+  },
+  "fountain": {
+   "w": 520,
+   "h": 460,
+   "sits": "stand"
+  },
+  "well": {
+   "w": 330,
+   "h": 480,
+   "sits": "stand"
+  },
+  "scarecrow": {
+   "w": 420,
+   "h": 660,
+   "sits": "stand"
+  },
+  "hay-bale": {
+   "w": 330,
+   "h": 220,
+   "sits": "stand"
+  },
+  "signpost": {
+   "w": 380,
+   "h": 560,
+   "sits": "stand"
+  },
+  "phone-box": {
+   "w": 260,
+   "h": 760,
+   "sits": "stand"
+  },
+  "garden-parasol": {
+   "w": 520,
+   "h": 640,
+   "sits": "stand"
+  },
+  "deckchair": {
+   "w": 330,
+   "h": 330,
+   "sits": "stand"
+  },
+  "sandcastle": {
+   "w": 330,
+   "h": 240,
+   "sits": "stand"
+  },
+  "waterfall": {
+   "w": 620,
+   "h": 900,
+   "sits": "stand"
+  },
+  "geyser": {
+   "w": 300,
+   "h": 640,
+   "sits": "stand"
+  },
+  "saguaro": {
+   "w": 320,
+   "h": 620,
+   "sits": "stand"
+  },
+  "airship": {
+   "w": 760,
+   "h": 420,
+   "sits": "float"
+  },
+  "alien": {
+   "w": 260,
+   "h": 560,
+   "sits": "stand"
+  },
+  "ship": {
+   "w": 980,
+   "h": 620,
+   "sits": "stand"
+  },
+  "sailing-ship": {
+   "w": 900,
+   "h": 960,
+   "sits": "stand"
+  },
+  "crane": {
+   "w": 900,
+   "h": 1060,
+   "sits": "stand"
+  },
+  "diving-board": {
+   "w": 420,
+   "h": 640,
+   "sits": "stand"
+  },
+  "climbing-frame": {
+   "w": 560,
+   "h": 480,
+   "sits": "stand"
+  },
+  "kennel": {
+   "w": 360,
+   "h": 330,
+   "sits": "stand"
+  },
+  "potters-wheel": {
+   "w": 280,
+   "h": 330,
+   "sits": "stand"
+  },
+  "escalator": {
+   "w": 620,
+   "h": 640,
+   "sits": "stand"
+  },
+  "departure-board": {
+   "w": 620,
+   "h": 330,
+   "sits": "wall",
+   "lit": true
+  },
+  "baggage-carousel": {
+   "w": 820,
+   "h": 250,
+   "sits": "stand"
+  },
+  "grandfather-clock": {
+   "w": 210,
+   "h": 760,
+   "sits": "stand"
+  },
+  "microphone-stand": {
+   "w": 180,
+   "h": 620,
+   "sits": "stand"
   }
  },
  "also": {
+  "ferry": "ship",
+  "cruise-ship": "ship",
+  "liner": "ship",
+  "ocean-liner": "ship",
+  "cargo-ship": "ship",
+  "steamship": "ship",
+  "steamer": "ship",
+  "tanker": "ship",
+  "trawler": "ship",
+  "titanic": "ship",
+  "pirate-ship": "sailing-ship",
+  "galleon": "sailing-ship",
+  "viking-ship": "sailing-ship",
+  "tall-ship": "sailing-ship",
+  "schooner": "sailing-ship",
+  "longship": "sailing-ship",
+  "crystal-chandelier": "chandelier",
+  "candelabra": "chandelier",
+  "mirror-ball": "disco-ball",
+  "glitter-ball": "disco-ball",
+  "pipe-organ": "organ",
+  "church-organ": "organ",
+  "column": "pillar",
+  "sculpture": "statue",
+  "monument": "statue",
+  "bust": "statue",
+  "hearth": "fireplace",
+  "log-fire": "fireplace",
+  "armour": "suit-of-armour",
+  "armor": "suit-of-armour",
+  "suit-of-armor": "suit-of-armour",
+  "casket": "coffin",
+  "stalactite": "icicles",
+  "stalactites": "icicles",
+  "icicle": "icicles",
+  "crystals": "crystal",
+  "forge": "furnace",
+  "kiln": "furnace",
+  "bars": "cage",
+  "prison-bars": "cage",
+  "judges-gavel": "gavel",
+  "atm": "cash-machine",
+  "cashpoint": "cash-machine",
+  "ticket-machine": "vending-machine",
+  "copier": "photocopier",
+  "water-dispenser": "water-cooler",
+  "conveyor": "conveyor-belt",
+  "assembly-line": "conveyor-belt",
+  "pipe": "pipes",
+  "console": "control-panel",
+  "controls": "control-panel",
+  "dashboard": "control-panel",
+  "cockpit": "control-panel",
+  "server": "server-rack",
+  "servers": "server-rack",
+  "scanner": "x-ray-machine",
+  "lockers": "locker",
+  "shop-dummy": "mannequin",
+  "iv-drip": "drip",
+  "hospital-trolley": "stretcher",
+  "gurney": "stretcher",
+  "pharmacy-cross": "medical-cross",
+  "green-cross": "medical-cross",
+  "first-aid-cross": "medical-cross",
+  "bones": "skeleton",
+  "ship-wheel": "ships-wheel",
+  "helm": "ships-wheel",
+  "lifebuoy": "life-ring",
+  "life-belt": "life-ring",
+  "rubber-ring": "life-ring",
+  "sail": "mast",
+  "sails": "mast",
+  "rail": "railing",
+  "railings": "railing",
+  "banister": "railing",
+  "kelp": "seaweed",
+  "big-wheel": "ferris-wheel",
+  "merry-go-round": "carousel",
+  "rollercoaster": "roller-coaster",
+  "arcade-game": "arcade-machine",
+  "arcade-cabinet": "arcade-machine",
+  "pinball-machine": "arcade-machine",
+  "fruit-machine": "slot-machine",
+  "roulette": "roulette-wheel",
+  "snooker-table": "pool-table",
+  "billiard-table": "pool-table",
+  "darts": "dartboard",
+  "stage-light": "spotlight",
+  "floodlights": "floodlight",
+  "rope-barrier": "velvet-rope",
+  "ticket-barrier": "turnstile",
+  "pyramids": "pyramid",
+  "totem": "totem-pole",
+  "haystack": "hay-bale",
+  "hay": "hay-bale",
+  "straw-bale": "hay-bale",
+  "telephone-box": "phone-box",
+  "phone-booth": "phone-box",
+  "parasol": "garden-parasol",
+  "beach-umbrella": "garden-parasol",
+  "sun-umbrella": "garden-parasol",
+  "deck-chair": "deckchair",
+  "sun-lounger": "deckchair",
+  "falls": "waterfall",
+  "desert-cactus": "saguaro",
+  "zeppelin": "airship",
+  "blimp": "airship",
+  "martian": "alien",
+  "tower-crane": "crane",
+  "dog-house": "kennel",
+  "doghouse": "kennel",
+  "monkey-bars": "climbing-frame",
+  "moving-stairs": "escalator",
+  "arrivals-board": "departure-board",
+  "luggage-carousel": "baggage-carousel",
+  "longcase-clock": "grandfather-clock",
+  "mic-stand": "microphone-stand",
+  "lamppost": "street-light",
+  "street-lamp": "street-light",
   "sticky-note": "note",
   "post-it": "note",
   "post-it-note": "note",
@@ -3482,7 +4066,6 @@
   "food-bowl": "pet-bowl",
   "aquarium": "fishbowl",
   "fish-tank": "fishbowl",
-  "cage": "birdcage",
   "milk-carton": "milk",
   "carton": "milk",
   "smoothie": "juice",
@@ -3625,7 +4208,6 @@
   "thought-bubble": "speech-bubble",
   "speech-balloon": "speech-bubble",
   "rosette": "ribbon",
-  "dartboard": "target",
   "bullseye": "target",
   "lightning-bolt": "lightning",
   "towel": "cloth",
@@ -3754,7 +4336,6 @@
   "aeroplane": "plane",
   "airplane": "plane",
   "spaceship": "rocket",
-  "ship": "boat",
   "skyscraper": "building",
   "tower": "building",
   "office": "building",
@@ -4171,7 +4752,6 @@
   "polytunnel": "greenhouse",
   "garden-gate": "gate",
   "barrier": "gate",
-  "turnstile": "gate",
   "wall-of-bricks": "brick-wall",
   "lawn-mower": "lawnmower",
   "mower": "lawnmower",
@@ -4216,7 +4796,6 @@
   "teardrop": "raindrop",
   "tear": "raindrop",
   "drop-of-water": "raindrop",
-  "drip": "raindrop",
   "flames": "flame",
   "bonfire-flame": "flame",
   "tidal-wave": "wave",
@@ -4253,7 +4832,6 @@
   "spare-tyre": "tyre",
   "tyres": "tyre",
   "car-tyre": "tyre",
-  "ships-wheel": "steering-wheel",
   "gear": "gears",
   "cog": "gears",
   "cogs": "gears",
@@ -4281,7 +4859,6 @@
   "gemstone": "diamond",
   "jewel": "diamond",
   "jewels": "diamond",
-  "crystal": "diamond",
   "ruby": "diamond",
   "emerald": "diamond",
   "sapphire": "diamond",
@@ -4358,6 +4935,7 @@
   "hospital",
   "gym",
   "stage",
+  "somewhere",
   "studio",
   "room",
   "workshop",
@@ -4386,6 +4964,11 @@
   "club"
  ],
  "place_also": {
+  "coffee-house": "cafe",
+  "coffee-shop": "cafe",
+  "tea-room": "cafe",
+  "call-centre": "office",
+  "penthouse": "living-room",
   "lounge": "living-room",
   "livingroom": "living-room",
   "sofa": "living-room",
@@ -4412,7 +4995,6 @@
   "theatre": "stage",
   "theater": "stage",
   "comedy": "stage",
-  "bar": "club",
   "nightclub": "club",
   "disco": "club",
   "party": "living-room",
@@ -4434,7 +5016,6 @@
   "roof": "rooftop",
   "balcony": "rooftop",
   "woods": "forest",
-  "jungle": "forest",
   "campsite": "camp",
   "camping": "camp",
   "seaside": "beach",
@@ -4444,15 +5025,20 @@
   "hills": "mountain",
   "summit": "mountain",
   "winter": "snow",
-  "ocean": "underwater",
-  "sea": "underwater",
+  "ocean-floor": "underwater",
+  "seabed": "underwater",
+  "under-the-sea": "underwater",
+  "bottom-of-the-sea": "underwater",
+  "bottom-of-the-ocean": "underwater",
+  "deep-sea": "underwater",
+  "reef": "underwater",
+  "coral-reef": "underwater",
+  "sea-floor": "underwater",
   "moon": "space",
   "planet": "space",
   "yard": "garden",
   "backyard": "garden",
-  "shed": "workshop",
-  "warehouse": "garage",
-  "basement": "garage"
+  "shed": "workshop"
  },
  "creatures": {
   "cat": {

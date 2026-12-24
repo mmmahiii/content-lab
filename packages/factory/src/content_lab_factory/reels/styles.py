@@ -23,18 +23,31 @@ from pydantic import BaseModel, ConfigDict, Field
 LINES = ["none", "fine", "clean", "bold", "brush", "sketch"]
 FILLS = ["flat", "gradient", "watercolour", "hatch", "halftone", "paper", "chalk", "riso"]
 LIGHTS = ["flat", "soft", "glow", "noir", "golden"]
-BODIES = ["natural", "chibi", "lanky", "chunky"]
-FACES = ["dots", "big", "simple"]
+COLOURS = ["natural", "limited", "mono", "lines"]
+BODIES = ["natural", "chibi", "lanky", "chunky", "noodle", "tall"]
+FACES = ["dots", "big", "simple", "ovals", "dashes", "googly"]
 CORNERS = ["natural", "sharp", "round"]
 STEPS = ["smooth", "twos", "threes"]
 CHOICES = {
-    "line": LINES, "fill": FILLS, "light": LIGHTS, "body": BODIES, "face": FACES,
+    "line": LINES, "fill": FILLS, "colours": COLOURS, "light": LIGHTS, "body": BODIES, "face": FACES,
     "corners": CORNERS, "steps": STEPS,
 }  # fmt: skip
 _DEFAULTS = {
-    "line": "clean", "fill": "flat", "light": "flat", "body": "natural", "face": "dots",
+    "line": "clean", "fill": "flat", "colours": "natural", "light": "flat", "body": "natural", "face": "dots",
     "corners": "natural", "steps": "smooth",
 }  # fmt: skip
+# What the art director is told about the choices whose names don't say enough.
+_MEANS = (
+    "colours: natural = things keep their own colours; limited = the whole reel printed in only "
+    "your six palette colours; mono = one colour from dark to light plus ONE strong accent, the "
+    "most vivid in your palette; lines = a line drawing on bare paper, palette[0] the paper, ink "
+    "the pen (light ink on dark paper is chalk or a blueprint) and one accent. body: chibi = big "
+    "heads, lanky and tall = small heads on long bodies, chunky = wide, noodle = 1930s rubber "
+    "limbs. face: dots = full eyes, big = bigger ones, simple = dot eyes, ovals = 1930s ovals, "
+    "dashes = two strokes, googly = newspaper comic. Colours, body and face change a look the most."
+)
+#: The choices people notice first, side by side.
+LOUDEST = ("colours", "body", "face", "fill", "line")
 # How the look is heard (reels/ambience.py): background and effects follow it.
 SOUNDS = ["natural", "warm", "hushed", "punchy", "sparse"]
 MAX_SAVED = 60
@@ -52,6 +65,7 @@ class DStyle(BaseModel):
     line: str | None = None
     ink: str | None = Field(default=None, description="outline colour, hex")
     fill: str | None = None
+    colours: str | None = None
     light: str | None = None
     body: str | None = None
     face: str | None = None
@@ -107,7 +121,7 @@ _STARTERS: list[tuple[str, dict[str, Any]]] = [
             "name": "inked midnight engraving",
             "look": "A gothic graphic novel: brushy ink, scratched shading, near-black nights and"
             " one cold accent.",
-            "line": "brush", "ink": "#07080c", "fill": "hatch", "light": "noir",
+            "line": "brush", "ink": "#07080c", "fill": "hatch", "colours": "mono", "light": "noir",
             "body": "lanky", "face": "simple", "corners": "sharp", "steps": "threes",
             "palette": ["#1a1f2b", "#37415a", "#8fa3bf", "#e9edf2", "#d9b23c", "#7b1e28"],
         },
@@ -118,7 +132,7 @@ _STARTERS: list[tuple[str, dict[str, Any]]] = [
             "name": "cut-paper love notes",
             "look": "Layered coloured paper: no outlines, soft shadows between the pieces, blush"
             " tones and gentle movement.",
-            "line": "none", "ink": "#4a2c34", "fill": "paper", "light": "soft",
+            "line": "none", "ink": "#4a2c34", "fill": "paper", "colours": "limited", "light": "soft",
             "body": "natural", "face": "simple", "corners": "round", "steps": "twos",
             "palette": ["#fbe9e4", "#f1b8ae", "#c9505c", "#4a2c34", "#8a9a86", "#f4cf86"],
         },
@@ -184,9 +198,11 @@ def improvised(key: str) -> dict[str, Any]:
 
 
 def _heard(style: dict[str, Any]) -> dict[str, Any]:
-    """Looks saved before looks had a sound get the one they are drawn like."""
+    """Looks saved before looks had a sound get the one they are drawn like, and any drawing
+    choice added since they were saved is the plain one."""
 
-    return {**style, "sound": style.get("sound") or sound_of({**_DEFAULTS, **style})}
+    style = {**_DEFAULTS, **{k: v for k, v in style.items() if v is not None}}
+    return {**style, "sound": style.get("sound") or sound_of(style)}
 
 
 def saved(db: Any) -> list[dict[str, Any]]:
@@ -253,13 +269,14 @@ def brief(
     home_look: dict[str, Any] | None,
     chosen: dict[str, Any] | None,
     others: list[dict[str, Any]],
+    recent: list[dict[str, Any]] | None = None,
 ) -> str:
     """What the art director is told about how this reel should be drawn."""
 
     options = "; ".join(f"{k}: {'/'.join(v)}" for k, v in CHOICES.items())
     head = (
         "VISUAL STYLE. Fill direction.style: how everything is DRAWN. The renderer applies it to "
-        f"the characters, places and drawings ({options}; ink = outline colour). Your palette, "
+        f"the characters, places and drawings ({options}; ink = outline colour). {_MEANS} Your palette, "
         "fonts, texture, atmosphere and own SVGs must belong to the same look. A style never "
         "decides what happens, how many scenes there are or where things go. "
         f"direction.style.sound = how the look is heard, no music: {'/'.join(SOUNDS)}."
@@ -272,15 +289,22 @@ def brief(
     if home_look:
         text = (
             f"{head}\nThis page's home look: {_describe(home_look)}.\nMake this reel's own version"
-            " of it: shift the colours, light, fill or line towards what THIS story is about and "
-            "feels like, while a follower still recognises the page. If the content clearly calls "
-            "for something else (a joke in a serious page, another era, a dream, a horror bit), "
-            "leave it: set leaves_home true and design a new look with its own name."
+            " of it: change the colours, bodies, faces, fill or line towards what THIS story is about"
+            " and feels like, and keep one or two things a follower recognises the page by. If the "
+            "content calls for something else (a joke in a serious page, another era, a dream, a "
+            "horror bit), leave it: set leaves_home true and design a new look with its own name."
         )
     else:
         text = (
             f"{head}\nThis page has no home look yet. Invent one that suits what the page is about "
             "and could carry its next fifty reels, then give this reel its version of it."
+        )
+    if drawn := [r for r in recent or [] if any(r.get(k) for k in CHOICES)][:3]:
+        text += (
+            "\nThis page's last reels were drawn like this: "
+            + " | ".join(", ".join(f"{k} {r[k]}" for k in LOUDEST if r.get(k)) for r in drawn)
+            + ". Next to them this one should look like another illustrator's work: at least two of "
+            "those choices differ from the newest."
         )
     if others:
         text += " Other saved looks you may use instead: " + " | ".join(
@@ -295,13 +319,34 @@ def settle(
     home_look: dict[str, Any] | None = None,
     chosen: dict[str, Any] | None = None,
     key: str = "",
+    recent: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The style a reel is drawn in. A style the person chose keeps its drawing choices."""
 
     if chosen:
-        return clean({**(asked or {}), **{k: chosen[k] for k in (*CHOICES, "name", "look", "ink")}, "sound": chosen.get("sound")})
+        return clean(
+            {
+                **(asked or {}),
+                **{k: chosen[k] for k in (*CHOICES, "name", "look", "ink")},
+                "sound": chosen.get("sound"),
+            }
+        )
     leaving = bool((asked or {}).get("leaves_home"))
     base = home_look if home_look and not leaving else None
     if not asked and not base:
         return improvised(key)
-    return clean(asked, base)
+    return _unlike(clean(asked, base), recent or [], key)
+
+
+def _unlike(style: dict[str, Any], recent: list[dict[str, Any]], key: str) -> dict[str, Any]:
+    """Never the same drawing twice in a row: people and faces are drawn another way when the
+    designer handed in the last reel's look again."""
+
+    last = recent[0] if recent else {}
+    if not all(last.get(k) for k in LOUDEST) or sum(style[k] != last[k] for k in LOUDEST) >= 2:
+        return style
+    rng = random.Random(int(hashlib.sha256(f"unlike{key}".encode()).hexdigest(), 16))
+    out = dict(style)
+    for choice in ("body", "face"):
+        out[choice] = rng.choice([v for v in CHOICES[choice] if v != last[choice]])
+    return out

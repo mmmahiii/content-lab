@@ -8,7 +8,9 @@ import { sky } from './Furniture';
 import { blend, down, inkOf, Kit, up, type Ink } from './kit';
 import { thingFor } from './library';
 import { DAYLIGHT, inks, lit, lum, type Light } from './rig';
-import type { Background, VisualStyle } from '../schema';
+import { anywhere } from './Anywhere';
+import { leaning } from '../colours';
+import type { Background, MadePlace, VisualStyle } from '../schema';
 
 type N = React.ReactNode;
 export const GROUND = 1440; // where the wall meets the floor; people stand a step in front of it
@@ -34,7 +36,7 @@ interface Put {
 }
 
 /** Everything a place needs to draw itself. */
-class Set_ {
+export class Shell {
   readonly k: Kit;
   readonly soft: Ink;
   constructor(readonly t: number, readonly c: string[], readonly time: string | undefined, readonly light: Light, ink: Ink, readonly keep: number[][] | undefined, readonly seed: number, readonly speed: number, readonly lamps = 1, readonly taken: ReadonlySet<string> = new Set(), readonly mine: number[][] = [], readonly mirrored = false, readonly outside?: 'rain' | 'snow') {
@@ -62,7 +64,7 @@ class Set_ {
   }
   /** What grows outside stays green (or gold, or sand) whatever the palette, warmed or cooled by it. */
   land(usual: string, i = 1) {
-    return blend(this.col(i, usual), usual, 0.78);
+    return this.c[i] ? leaning(usual, this.c[i]) : usual;
   }
   r(n: number) {
     return this.k.r(n);
@@ -231,9 +233,9 @@ class Set_ {
   highSun(): boolean {
     return !['night', 'dawn', 'dusk'].includes(this.time ?? '');
   }
-  openSky(day: string, horizon = 1200): N {
+  openSky(day: string, horizon = 1200, asked = false): N {
     // Blue first, then the reel's own colour: a cream sky at noon reads as no sky at all.
-    const c = this.time || lum(day) < 0.45 ? day : blend(day, '#9ed6fb', 0.62);
+    const c = asked || !this.highSun() || lum(day) < 0.45 ? day : blend(day, '#86cbfa', 0.66);
     return sky(this.k, -400, -300, 1880, horizon + 300, this.time, c);
   }
   hills(y: number, h: number, color: string, salt: number): N {
@@ -272,7 +274,7 @@ class Set_ {
   }
 }
 
-type Draw = (s: Set_) => { planes: Plane[]; near?: Plane[] };
+type Draw = (s: Shell) => { planes: Plane[]; near?: Plane[] };
 interface Place {
   indoor: boolean;
   /** Usual time of day when none is given. */
@@ -284,8 +286,8 @@ interface Place {
 
 const plane = (depth: number, ...node: N[]): Plane => ({ depth, node: <>{node.map((n, i) => <React.Fragment key={i}>{n}</React.Fragment>)}</> });
 /** Something out of focus right by the camera, cut by the edge of the frame. */
-const near = (s: Set_, name: string, x: number, y: number, size: number, o: Put = {}): Plane => ({ depth: 1.32, node: <g opacity={0.97}>{s.put(name, x, y, size, { shadow: false, ...o })}<g opacity={0.34} /></g> });
-const pick = <X,>(s: Set_, salt: number, list: X[]): X => list[Math.floor(s.r(salt) * list.length)]!;
+const near = (s: Shell, name: string, x: number, y: number, size: number, o: Put = {}): Plane => ({ depth: 1.32, node: <g opacity={0.97}>{s.put(name, x, y, size, { shadow: false, ...o })}<g opacity={0.34} /></g> });
+const pick = <X,>(s: Shell, salt: number, list: X[]): X => list[Math.floor(s.r(salt) * list.length)]!;
 
 const PLACES: Record<string, Place> = {
   kitchen: { indoor: true, lamp: '#ffd9a0', draw: (s) => {
@@ -392,6 +394,8 @@ const PLACES: Record<string, Place> = {
       plane(1, [-1, 1].map((d) => <polygon key={d} points={`${540 + d * 430},-100 ${540 + d * 380},-100 ${540 - d * 60 + sw * d},${GROUND + 180} ${540 + d * 250 + sw * d},${GROUND + 180}`} fill="#fff4cf" opacity={0.15} />), <ellipse key="e" cx={540} cy={GROUND + 150} rx={400} ry={70} fill="#fff4cf" opacity={0.3} />),
     ], near: [{ depth: 1.3, node: <>{Array.from({ length: 9 }, (_, i) => <g key={i}><circle cx={-20 + i * 140} cy={1930 + 18 * s.r(i)} r={62} fill="#100b1f" /><rect x={-90 + i * 140} y={1970} width={140} height={200} rx={50} fill="#100b1f" /></g>)}</> }] };
   } },
+  // Any place nobody drew beforehand: `made` says what it is made of (Anywhere.tsx).
+  somewhere: { indoor: false, draw: (s) => anywhere(s, {}) },
   studio: { indoor: true, draw: (s) => {
     const c = s.col(0, '#ff8f5a');
     return { planes: [plane(0.7, <rect key="a" x={-400} y={-300} width={1880} height={2600} fill={lit(c, s.light)} />, s.k.glow(540, 760, 980, up(c, 0.6), 0.6), <rect key="f" x={-400} y={GROUND + 10} width={1880} height={900} fill="#120a30" opacity={0.08} />, <ellipse key="s" cx={540} cy={GROUND + 150} rx={520} ry={80} fill="#120a30" opacity={0.08} />)] };
@@ -526,8 +530,9 @@ const PLACES: Record<string, Place> = {
   ] }) },
   outdoors: { indoor: false, draw: (s) => ({ planes: [plane(0.25, s.openSky(s.col(0, '#a9dcff'), 1400)), plane(0.55, s.hills(1240, 150, blend(s.land('#8fce7a'), '#ffffff', 0.25), 4)), plane(0.93, s.ground(s.land('#8fce7a'), 1410))] }) },
   underwater: { indoor: false, draw: (s) => ({ planes: [
-    plane(0.3, <rect key="w" x={-400} y={-300} width={1880} height={2600} fill={s.k.lit(s.col(0, '#1f7fa8'))} />, <path key="s" d="M200 -300L-100 1700H200L420 -300ZM620 -300L560 1700H860L800 -300Z" fill="#dff6ff" opacity={0.12} />, s.hills(1500, 260, '#17627f', 5)),
-    plane(0.93, s.ground(s.calm(2, '#e8cf9a', 0.7), 1450), [100, 220, 860, 980].map((x, i) => <path key={x} d={`M${x} 1480C${x - 50 + 22 * Math.sin(s.t + i)} 1340 ${x + 50 + 22 * Math.sin(s.t + i + 1)} 1240 ${x + 26 * Math.sin(s.t + i)} ${1060 + 60 * (i % 2)}`} stroke={['#3fae7a', '#ff7aa8'][i % 2]} strokeWidth={30} fill="none" strokeLinecap="round" />), s.put('rocks', 720, 1500, 0.8)),
+    plane(0.3, <rect key="w" x={-400} y={-300} width={1880} height={2600} fill={s.k.lit(s.land('#2b93c4'))} />, <path key="deep" d="M-400 900Q540 760 1480 900V2300H-400Z" fill={s.k.lit(s.land('#1d6f9c'))} opacity={0.55} />, [0, 1, 2].map((i) => <path key={i} d={`M${120 + i * 330 + 40 * Math.sin(s.t * 0.5 + i)} -300L${-160 + i * 380} 1700H${120 + i * 380}L${300 + i * 330 + 40 * Math.sin(s.t * 0.5 + i)} -300Z`} fill="#dff6ff" opacity={0.13} />), s.hills(1500, 260, s.land('#175c84'), 5)),
+    plane(0.55, s.put('seaweed', 300, 1430, 1.5, { shadow: false, colors: ['#2a7f78'] }), s.put('coral', 830, 1430, 1.1, { shadow: false, colors: ['#8a5fb0'] })),
+    plane(0.93, s.ground(s.land('#e8cf9a'), 1450), s.put('seaweed', 110, 1500, 1.25, { shadow: false }), s.put('coral', 960, 1500, 1.15, { shadow: false, colors: [s.col(2, '#ff7f7a')] }), s.put('seaweed', 800, 1496, 0.8, { shadow: false, seed: 4, colors: ['#5fbf7a'] }), s.put('rocks', 690, 1506, 0.8)),
   ], near: [{ depth: 1.2, node: <>{Array.from({ length: 14 }, (_, i) => <circle key={i} cx={s.r(i) * 1080 + 16 * Math.sin(s.t * 2 + i)} cy={2000 - ((s.t * (120 + 120 * s.r(i + 9)) + s.r(i + 30) * 2000) % 2100)} r={8 + 16 * s.r(i + 3)} fill="#eaffff" opacity={0.4} stroke="#fff" strokeWidth={3} />)}</> }] }) },
   space: { indoor: false, time: 'night', draw: (s) => ({ planes: [
     plane(0.15, <rect key="b" x={-400} y={-300} width={1880} height={2600} fill={s.k.lit(down(s.col(0, '#1a1440'), 0.1))} />, s.k.glow(260, 560, 620, s.col(2, '#7b5cff'), 0.35), Array.from({ length: 80 }, (_, i) => <circle key={i} cx={-200 + s.r(i) * 1500} cy={-100 + s.r(i + 99) * 1600} r={1.6 + 3 * s.r(i + 200)} fill="#fff" opacity={0.4 + 0.5 * Math.abs(Math.sin(s.t + i))} />)),
@@ -542,7 +547,8 @@ const PLACES: Record<string, Place> = {
 
 /** Other words for the same places. */
 export const PLACE_ALSO: Record<string, string> = {
-  lounge: 'living-room', livingroom: 'living-room', sofa: 'living-room', home: 'living-room', house: 'living-room', flat: 'living-room', apartment: 'living-room', toilet: 'bathroom', shower: 'bathroom', corridor: 'hallway', hall: 'hallway', stairs: 'hallway', porch: 'doorstep', 'front-door': 'doorstep', doorway: 'hallway', store: 'shop', boutique: 'shop', grocery: 'supermarket', school: 'classroom', lecture: 'classroom', clinic: 'hospital', doctor: 'hospital', ward: 'hospital', theatre: 'stage', theater: 'stage', comedy: 'stage', bar: 'club', nightclub: 'club', disco: 'club', party: 'living-room', diner: 'restaurant', meeting: 'boardroom', desk: 'office', studio: 'studio', backdrop: 'studio', plain: 'studio', train: 'bus', tube: 'bus', metro: 'bus', taxi: 'car', driving: 'car', city: 'street', town: 'street', road: 'street', pavement: 'street', roof: 'rooftop', balcony: 'rooftop', woods: 'forest', jungle: 'forest', campsite: 'camp', camping: 'camp', seaside: 'beach', island: 'beach', countryside: 'field', meadow: 'field', hills: 'mountain', summit: 'mountain', winter: 'snow', ocean: 'underwater', sea: 'underwater', moon: 'space', planet: 'space', yard: 'garden', backyard: 'garden', shed: 'workshop', warehouse: 'garage', basement: 'garage',
+  'coffee-house': 'cafe', 'coffee-shop': 'cafe', 'tea-room': 'cafe', 'call-centre': 'office', penthouse: 'living-room',
+  lounge: 'living-room', livingroom: 'living-room', sofa: 'living-room', home: 'living-room', house: 'living-room', flat: 'living-room', apartment: 'living-room', toilet: 'bathroom', shower: 'bathroom', corridor: 'hallway', hall: 'hallway', stairs: 'hallway', porch: 'doorstep', 'front-door': 'doorstep', doorway: 'hallway', store: 'shop', boutique: 'shop', grocery: 'supermarket', school: 'classroom', lecture: 'classroom', clinic: 'hospital', doctor: 'hospital', ward: 'hospital', theatre: 'stage', theater: 'stage', comedy: 'stage', nightclub: 'club', disco: 'club', party: 'living-room', diner: 'restaurant', meeting: 'boardroom', desk: 'office', studio: 'studio', backdrop: 'studio', plain: 'studio', train: 'bus', tube: 'bus', metro: 'bus', taxi: 'car', driving: 'car', city: 'street', town: 'street', road: 'street', pavement: 'street', roof: 'rooftop', balcony: 'rooftop', woods: 'forest', campsite: 'camp', camping: 'camp', seaside: 'beach', island: 'beach', countryside: 'field', meadow: 'field', hills: 'mountain', summit: 'mountain', winter: 'snow', 'ocean-floor': 'underwater', seabed: 'underwater', 'under-the-sea': 'underwater', 'bottom-of-the-sea': 'underwater', 'bottom-of-the-ocean': 'underwater', 'deep-sea': 'underwater', reef: 'underwater', 'coral-reef': 'underwater', 'sea-floor': 'underwater', moon: 'space', planet: 'space', yard: 'garden', backyard: 'garden', shed: 'workshop',
 };
 
 export const PLACE_NAMES = Object.keys(PLACES);
@@ -553,11 +559,11 @@ export const placeFor = (name: string | undefined): string | undefined => {
 };
 
 /** Under a roof, where rain and snow are only seen through a window. */
-export const roofed = (world: string | undefined): boolean => Boolean(PLACES[placeFor(world) ?? '']?.indoor);
+export const roofed = (world: string | undefined, made?: MadePlace): boolean => Boolean(placeFor(world) === 'somewhere' ? made?.indoor : PLACES[placeFor(world) ?? '']?.indoor);
 
 /** The light a place throws on people standing in it. */
-export function lightIn(name: string, time: string | undefined): Light {
-  const p = PLACES[name];
+export function lightIn(name: string, time: string | undefined, made?: MadePlace): Light {
+  const p = name === 'somewhere' && made ? { indoor: !!made.indoor, time: undefined, lamp: made.lamp } : PLACES[name];
   const hour = time ?? p?.time;
   // Out there the sun is hard and clean: suits stay white, skin stays skin.
   if (name === 'space') return { from: -1, ambient: '#3a3f86', amount: 0.09, rim: '#cfe0ff' };
@@ -576,12 +582,13 @@ const hash = (s: string) => {
 /** How far a medium boils a place down to the reel's few inks. The people keep all their colours, so they stand out. */
 const PRINTED: Record<string, number> = { riso: 0.86, hatch: 0.75, chalk: 0.62, halftone: 0.55, paper: 0.36, watercolour: 0.32, gradient: 0.3 };
 
-export function drawPlace(name: string, o: { t: number; colors: string[]; palette?: string[]; lead?: string; time?: string; style: VisualStyle; keep?: number[][]; seed: string; speed?: number; lamps?: number; decor?: Background['decor']; taken?: ReadonlySet<string>; mine?: number[][]; mirrored?: boolean; outside?: 'rain' | 'snow' }): DrawnPlace {
-  const p = PLACES[name] ?? PLACES.room!;
+export function drawPlace(name: string, o: { t: number; colors: string[]; palette?: string[]; lead?: string; time?: string; style: VisualStyle; keep?: number[][]; seed: string; speed?: number; lamps?: number; decor?: Background['decor']; taken?: ReadonlySet<string>; mine?: number[][]; mirrored?: boolean; outside?: 'rain' | 'snow'; made?: MadePlace }): DrawnPlace {
+  const made = name === 'somewhere' ? o.made ?? {} : undefined;
+  const p: Place = made ? { indoor: !!made.indoor, lamp: made.lamp, draw: (s) => anywhere(s, made) } : PLACES[name] ?? PLACES.room!;
   const time = o.time && o.time !== 'day' ? o.time : o.time === 'day' ? undefined : p.time;
-  const hour = lightIn(name, o.time ?? p.time);
+  const hour = lightIn(name, o.time ?? p.time, made);
   const light: Light = { ...hour, grade: { ramp: inks(o.style.palette ?? o.palette ?? o.colors, o.lead), k: PRINTED[o.style.fill ?? ''] ?? 0.26 } };
-  const set = new Set_(o.t, o.colors, time, light, inkOf(o.style), o.keep, hash(o.seed + name), o.speed ?? 1, o.lamps ?? 1, o.taken, o.mine, o.mirrored, o.outside);
+  const set = new Shell(o.t, o.colors, time, light, inkOf(o.style), o.keep, hash(o.seed + name), o.speed ?? 1, o.lamps ?? 1, o.taken, o.mine, o.mirrored, o.outside);
   const out = p.draw(set);
   const own = (o.decor ?? []).map((d, i): Plane => ({
     depth: d.depth ?? 0.96,

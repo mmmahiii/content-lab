@@ -6,6 +6,7 @@
 import React, { useMemo } from 'react';
 import { combine, enter, exit, lifecycle, toStyle } from '../motion';
 import type { CharacterLayer } from '../schema';
+import { PLAIN_EYES } from './PlainEye';
 import { BODIES, lineWeight, useVisualStyle } from '../Style';
 import { aliveBounds, aliveOf } from './alive';
 import { BeingBody } from './Being';
@@ -36,7 +37,7 @@ export function shapeOf(layer: CharacterLayer, body: string | undefined): Shape 
     girth: (0.3 + 0.7 * b.girth) * (broad ? 1.2 : slim ? 0.84 : 1),
     shoulder: (0.55 + 0.45 * b.girth) * (broad ? 1.16 : slim ? 0.9 : 1) * (kid ? 0.9 : 1),
     belly: broad ? 0.5 : 0,
-    tall: kid ? 0.72 : 1,
+    tall: (kid ? 0.72 : 1) * (b.tall ?? 1),
   };
 }
 
@@ -82,7 +83,7 @@ export const ActorView: React.FC<{
   const sway = clamp(((oldHead[0] - b.head[0]) + (old.moment.moved - f.moment.moved) * flip * 0.5) * 1.1, -34, 34) + 2.5 * Math.sin(since * 1.4 + index);
 
   const L: Light = { ...light, from: (light.from * flip) as -1 | 1 };
-  const ink = layer.line_color ?? drawn.ink ?? '#1b1b1b';
+  const ink = (drawn.pen ? drawn.ink : layer.line_color ?? drawn.ink) ?? '#1b1b1b';
   const inks: Inks = {
     edge: (fill) => (lw >= 1.4 ? ink : mix(shade(fill, 0.34), ink, 0.55)),
     w: lw === 0 ? 0 : 1.2 + 3.1 * lw,
@@ -554,7 +555,9 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
   // Features ride round the head as it turns: across with yaw, up and down with pitch.
   const fx = (x: number, deep = 0) => x * (1 - 0.13 * Math.abs(yaw)) + yaw * (25 + deep);
   const fy = (y: number, deep = 0) => y + pitch * (18 + deep);
-  const skull = `M-79 -10 C-82 -68 -46 -92 0 -92 C46 -92 82 -68 79 -10 C${78 + yaw * 2} 34 ${46 + yaw * 9} 87 ${4 + yaw * 11} 87 C${-42 + yaw * 9} 87 ${-78 + yaw * 2} 36 -79 -10Z`;
+  // The chin goes down with a wide open mouth, or the mouth would hang out of the face.
+  const chin = 87 + 24 * clamp((f.open - 0.35) / 0.65, 0, 1) + Math.max(0, pitch) * 10 * f.open;
+  const skull = `M-79 -10 C-82 -68 -46 -92 0 -92 C46 -92 82 -68 79 -10 C${78 + yaw * 2} 34 ${46 + yaw * 9} ${chin} ${4 + yaw * 11} ${chin} C${-42 + yaw * 9} ${chin} ${-78 + yaw * 2} 36 -79 -10Z`;
   const dark = shade(c.skin);
   const line = inks.edge(c.skin);
   const lines = bare && lum(c.skin) < 0.16 ? '#fff6e6' : mix(shade(c.skin, 0.4), '#1b1420', 0.72);
@@ -599,6 +602,32 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
     }
     const gx = f.gx * w * 0.42;
     const gy = f.gy * 7;
+    if (face === 'dashes') return <path key={`eye${s}`} d={pathOf('M', x + gx, eyeY + gy - 9 * open, 'v', 18 * open)} stroke={lines} strokeWidth={7.5 * fw} fill="none" strokeLinecap="round" />;
+    if (face === 'ovals') {
+      // The old cartoon eye: one tall black oval with a slice of light out of it.
+      const [rx, ry] = [10.5 * near, 23 * Math.max(0.2, open)];
+      const [ex, ey] = [x + gx * 0.7, eyeY - 4 + gy * 0.8];
+      return (
+        <g key={`eye${s}`}>
+          <ellipse cx={ex} cy={ey} rx={rx} ry={ry} fill={lines} />
+          {open > 0.5 ? <path d={pathOf('M', ex + 1, ey - ry * 0.1, 'L', ex + rx * 0.35, ey - ry * 1.02, 'L', ex + rx * 1.1, ey - ry * 0.5, 'Z')} fill={c.skin} /> : null}
+        </g>
+      );
+    }
+    if (face === 'googly') {
+      const r = 25 * near;
+      const gid = `${id}g${s}`;
+      return (
+        <g key={`eye${s}`}>
+          <clipPath id={gid}><rect x={x - r - 4} y={eyeY - 6 - r + 2 * r * (1 - Math.min(1, open)) * 0.8} width={2 * r + 8} height={2 * r + 8} /></clipPath>
+          <circle cx={x - s * 5} cy={eyeY - 6} r={r} fill={dark} stroke={lines} strokeWidth={4 * fw} />
+          <g clipPath={`url(#${gid})`}>
+            <circle cx={x - s * 5} cy={eyeY - 6} r={r} fill="#ffffff" stroke={lines} strokeWidth={4 * fw} />
+            <circle cx={x - s * 5 + f.gx * 13} cy={eyeY - 6 + f.gy * 12} r={7 * (1 - 0.2 * f.wide)} fill="#140d12" />
+          </g>
+        </g>
+      );
+    }
     if (simple) {
       return (
         <g key={`eye${s}`}>
@@ -646,6 +675,9 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
     const x = fx(0, 12);
     const y = fy(16, 10);
     const d = yaw >= 0 ? 1 : -1;
+    if (face === 'dashes') return <path d={pathOf('M', x, y - 22, 'L', x + d * 13, y + 6, 'L', x - d * 1, y + 8)} stroke={lines} strokeWidth={5 * fw} fill="none" strokeLinecap="round" strokeLinejoin="round" />;
+    if (face === 'ovals') return <ellipse cx={x} cy={y + 2} rx={9} ry={7} fill={lines} />;
+    if (face === 'googly') return <path d={pathOf('M', x - 4, y - 6, 'C', x + d * 24, y - 10, x + d * 26, y + 14, x - 4, y + 10)} fill={c.skin} stroke={line} strokeWidth={Math.max(4, inks.w)} strokeLinecap="round" />;
     const kind = Math.floor(q(4) * 3);
     if (kind === 0) return <path d={pathOf('M', x - d * 2, y - 13, 'Q', x + d * 15, y + 2, x + d * 7, y + 8, 'Q', x, y + 12, x - d * 8, y + 7)} stroke={shade(c.skin, 0.34)} strokeWidth={5.4 * fw} fill="none" strokeLinecap="round" strokeLinejoin="round" />;
     if (kind === 1) return <g><ellipse cx={x} cy={y + 3} rx={12} ry={9} fill={shade(c.skin, 0.16)} /><ellipse cx={x - L.from * -3} cy={y - 0.5} rx={5} ry={3} fill={tintUp(c.skin, 0.35)} /></g>;
@@ -663,12 +695,12 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
       return (
         <g>
           <path d={pathOf('M', x - w, corner + smirk, 'Q', x, curve, x + w, corner - smirk)} stroke={lines} strokeWidth={6 * fw} fill="none" strokeLinecap="round" />
-          {f.smile > 0.45 ? <path d={pathOf('M', x + w + 5, corner - smirk - 6, 'q', 5, 6, 1, 12)} stroke={dark} strokeWidth={4} fill="none" strokeLinecap="round" /> : null}
+          {f.smile > 0.45 && !(face && PLAIN_EYES.has(face)) ? <path d={pathOf('M', x + w + 5, corner - smirk - 6, 'q', 5, 6, 1, 12)} stroke={dark} strokeWidth={4} opacity={0.6} fill="none" strokeLinecap="round" /> : null}
         </g>
       );
     }
     const top = y - 5 * f.open - 2 + f.smile * 5;
-    const low = y + 5 + 38 * f.open + f.smile * 5;
+    const low = bare ? y + 5 + 38 * f.open + f.smile * 5 : Math.min(chin - 10, y + 5 + 38 * f.open + f.smile * 5);
     const d = pathOf('M', x - w, corner, 'Q', x, top - 3 * f.round, x + w, corner, 'C', x + w * 1.02, lerp(corner, low, 0.75), x + w * 0.55, low, x, low, 'C', x - w * 0.55, low, x - w * 1.02, lerp(corner, low, 0.75), x - w, corner, 'Z');
     const mid = `${id}m`;
     return (

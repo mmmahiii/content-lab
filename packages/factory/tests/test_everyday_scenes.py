@@ -120,3 +120,13 @@ def test_in_something_is_a_place_unless_it_is_worn() -> None:
     assert shorthand.there("letter in coat")["where"] == "in coat"
     both = shorthand.there("sam in pyjamas in bed")
     assert (both["wears"], both["where"], both["name"]) == ("pyjamas", "in bed", "sam")
+
+
+def test_a_fish_with_something_to_do_is_an_animal_and_one_on_a_plate_is_dinner() -> None:
+    def kinds(here: list[str], acts: list[str]) -> dict[str, str]:
+        scene = final([{"beat": 0, "place": "garden", "here": here, "acts": acts}])[0]
+        return {la["id"]: la["kind"] for la in scene["layers"] if la.get("id")}
+
+    assert kinds(["fish @right", "sam @left"], ["1 fish laugh"])["fish"] == "animal"
+    assert kinds(["robot @right", "sam @left"], ["1 robot wave"])["robot"] == "animal"
+    assert kinds(["fish on plate on table", "sam @left"], ["1 sam eat > fish"])["fish"] == "object"
