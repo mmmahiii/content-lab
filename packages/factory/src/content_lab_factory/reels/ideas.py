@@ -123,6 +123,20 @@ def _usable(ideas: list[Idea], told: list[str], banned: list[str]) -> list[Idea]
     return kept
 
 
+def _beaten(winner: Idea, ideas: list[Idea]) -> list[Idea]:
+    """The ideas that lost: everything but the rough version the winner grew out of."""
+
+    def words(text: str) -> set[str]:
+        return set(re.findall(r"\w{4,}", text.lower()))
+
+    ours = words(winner.idea)
+    return [
+        i
+        for i in ideas
+        if len(ours & words(i.idea)) < 0.4 * max(1, min(len(ours), len(words(i.idea))))
+    ]
+
+
 def choose(
     writer: Any,
     brief: str,
@@ -189,7 +203,7 @@ def choose(
         )
         if not _usable([pick.winner], told, banned):
             return None
-        others = _usable([*pick.yours, *pool], [pick.winner.idea], banned)
+        others = _beaten(pick.winner, _usable([*pick.yours, *pool], [], banned))
         return ChosenIdea(
             **pick.winner.model_dump(),
             keeps_going=pick.keeps_going,

@@ -133,6 +133,22 @@ def test_off_limits_and_already_told_ideas_never_reach_the_choice():
     assert "keyboard clicks" in writer.call("plan_reel")["prompt"]
 
 
+def test_the_winners_own_rough_version_is_not_listed_as_beaten():
+    """From the paid test on 2026-12-24: the winner was listed among the ideas it beat."""
+
+    rough = _idea(
+        "The founder sends the first product to their own mother, who returns it with a"
+        " handwritten note listing three problems, and the founder frames the note."
+    )
+    winner = _idea(
+        "A founder mails the first finished product to their own mother, the only first customer"
+        " they trust, and she returns it with a handwritten list of three problems; the founder"
+        " frames the list and hangs it over the desk."
+    )
+    other = _idea("The first customer is a stranger who pays in coins counted out slowly.")
+    assert ideas._beaten(winner, [rough, other]) == [other]
+
+
 def test_a_saved_format_keeps_its_own_idea():
     writer = Writer()
     ideas_asked = writer.write(template=BLANK.model_copy(update={"freeform": False}))
