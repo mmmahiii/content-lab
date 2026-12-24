@@ -103,6 +103,7 @@ def test_a_wrong_claim_is_rewritten_once_and_the_new_line_is_looked_up_too():
         "find_facts", "check_facts", "fix_facts", "find_facts", "check_facts",
     ]  # fmt: skip
     assert writer.calls[2]["model"] == "claude-sonnet-5-5"
+    assert SAID in writer.calls[2]["prompt"] and "kidney beans" not in writer.calls[2]["prompt"]
 
 
 @pytest.mark.parametrize(

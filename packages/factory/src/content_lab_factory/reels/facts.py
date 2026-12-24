@@ -473,6 +473,7 @@ def settle(
         with contextlib.suppress(Exception):
             if subject and writer.spend.reel_left_gbp(subject) < FINISHING_GBP + FIX_GBP:
                 model = cheap
+            read = "\n".join(p for parts in sources.values() for p in parts)
             prompt = dumps(
                 {
                     "topic": topic,
@@ -488,7 +489,10 @@ def settle(
                         }
                         for i, f in enumerate(problems, start=1)
                     ],
-                    "sources": sources,
+                    # Only what bears on the problems: the strong model is paid by the word.
+                    "sources": list(
+                        dict.fromkeys(q for f in problems for q in passages(f.claim, read, 4))
+                    ),
                 }
             )
             answer = _ask(
