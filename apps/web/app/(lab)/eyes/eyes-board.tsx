@@ -317,7 +317,7 @@ function AddShots({ onAdded }: { onAdded: () => void }) {
     >
       <div className="flex flex-wrap items-center gap-4">
         <ClipboardPaste className="h-6 w-6 shrink-0 text-accent" aria-hidden />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 grow basis-56">
           <h2 className="font-bold">Paste a reel screenshot</h2>
           <p className="text-sm text-fg-muted">
             Press Ctrl+V (or ⌘V) anywhere on this page, drop screenshots here, or choose them. Best

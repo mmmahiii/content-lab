@@ -410,12 +410,14 @@ export function BatchBuilder() {
                 ))}
               </div>
               <div className="mt-2 flex items-center gap-3 text-xs text-fg-subtle">
-                <Chip
-                  on={kinds.has('text') && kinds.has('animation')}
-                  onClick={() => setKinds(new Set(['text', 'animation']))}
-                >
-                  <Shuffle className="h-3 w-3" /> Both
-                </Chip>
+                <div className="shrink-0">
+                  <Chip
+                    on={kinds.has('text') && kinds.has('animation')}
+                    onClick={() => setKinds(new Set(['text', 'animation']))}
+                  >
+                    <Shuffle className="h-3 w-3" /> Both
+                  </Chip>
+                </div>
                 <span>
                   {npc ? `${npc.name} can make both about the same topic. ` : ''}
                   Real-life video isn&apos;t built yet.

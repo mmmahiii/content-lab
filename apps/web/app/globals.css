@@ -241,6 +241,19 @@
       display: inline-flex;
       align-items: center;
     }
+    /* In a sentence, padding gives the tap room, so the lines of text stay together. */
+    :is(p :is(a, button), :is(a, button).underline):not(
+      .flex,
+      .inline-flex,
+      .grid,
+      .block,
+      .hidden
+    ) {
+      display: inline;
+      min-width: 0;
+      min-height: 0;
+      padding-block: 0.75rem;
+    }
     :is(input, select, textarea) {
       font-size: 16px;
     }
