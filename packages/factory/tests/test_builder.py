@@ -94,7 +94,7 @@ def test_saved_batch_is_versioned_silent_and_respects_fixed_text(
         assert "Your turn." in args["prompt"]
         assert args["subject"] == rid
         return builder.Copy(
-            subject="fireflies", subject_visuals=["fireflies"],
+            premise="p", subject="fireflies", subject_visuals=["fireflies"],
             lines=["Why do fireflies flash?", "variable"], caption="Light", comment="More?"
         )
 
@@ -124,7 +124,7 @@ def test_quiz_names_the_answer_even_when_writer_only_gives_a_clue(factory, deck,
     def respond(**args):
         return args["output"](
             lines=["Which planet has the fastest winds?", "Its winds can top 1,000 mph."],
-            answer="Neptune",
+            answer="Neptune", premise="p",
             subject="planet winds", subject_visuals=["planet"],
             caption="Test your space knowledge",
             comment="Did you guess?",
@@ -145,7 +145,7 @@ def test_single_scene_batch_from_saved_layout(client, deck, factory, monkeypatch
     def write(**kwargs):
         assert kwargs["purpose"] == "template_copy"
         return builder.Copy(
-            subject="stars", subject_visuals=["stars"],
+            premise="p", subject="stars", subject_visuals=["stars"],
             lines=[f"Sky {kwargs['subject']}"], caption="Stars", comment="Why?",
         )
 

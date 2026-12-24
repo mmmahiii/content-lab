@@ -8,7 +8,7 @@ import json
 from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel, ConfigDict, Field
 
-from content_lab_factory.providers.llm import ClaudeWriter
+from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
 from content_lab_factory.reels import looks, storyline
 from content_lab_factory.reels.planner import PlanContext, PlannedBeat, PlannedShot, ReelPlan
 from content_lab_factory.reels.spec import (
@@ -39,6 +39,11 @@ class Revision(BaseModel):
 
 class Copy(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    # Comes first so the story is settled before any line is written.
+    premise: str = Field(
+        description="One sentence, never shown: who this is, what is going on and how the last "
+        "line changes it"
+    )
     subject: str = Field(min_length=1, max_length=48)
     subject_visuals: list[str] = Field(min_length=1)
     lines: list[str] = Field(min_length=1, max_length=10)
@@ -228,8 +233,91 @@ def write_copy(writer: ClaudeWriter, deck: CardDeck, ctx: PlanContext) -> ReelPl
 def _word_limit(scene: CardScene, screen: str) -> int:
     """How many words fit this scene: what the look can show, and what its time allows."""
 
-    spare = scene.seconds - (1.2 if screen in ("texts", "notes", "terminal", "search") else 0.6)
-    return max(3, min(looks.screens()[screen]["words"], round(spare * looks.WORDS_A_SECOND) + 2))
+    # Typed looks spend part of the scene typing. A line that needs longer gets longer.
+    typed = screen in ("texts", "notes", "terminal", "search")
+    spare = scene.seconds - (1.2 if typed else 0.6)
+    fits = max(6 if typed else 3, round(spare * looks.WORDS_A_SECOND) + 2)
+    return min(looks.screens()[screen]["words"], fits)
+
+
+SYSTEM = (
+    "Write one short text reel about required_topic. It is drawn as the screen described, so the "
+    "words must read like the real thing, not like a caption about it. Follow the screen's voice "
+    "and craft closely, unless direction, which is the owner's own wish, asks for something else. "
+    "Settle premise first: one particular person, thing or moment, and the turn at the end. Then "
+    "write exactly one line per scene in order, within that scene's max_words and 105 "
+    "characters. Every line belongs to that one premise. The first shows the topic and alone "
+    "makes a stranger want the second. No line repeats, explains or sums up another. The last "
+    "line earns the wait. Someone watching once with the sound off must get it. A real object, "
+    "habit or moment beats a general truth. "
+    "Star *one key word or short phrase* in up to half of the lines; no other markup. "
+    "A scene's act is what happens to its line: rethink means they type an honest first go, "
+    "delete it and send this line instead (the extra is that first go, and the gap between "
+    "the two is the point); heart and haha are how the other person reacts; strike is a "
+    "line they cross out; tick is a job they tick off. "
+    "When a scene asks for extras, give exactly how_many, each a complete phrase of at most 40 "
+    "characters; a scene that doesn't ask gets an empty list. "
+    "Follow each kind and permanent label. Copy fixed text exactly. "
+    "Write for the page's own audience and never touch what is off limits. ideas are "
+    "optional sparks, never wording or topics to copy. "
+    "In a quiz, explicitly name the answer on the reveal card before the detail. "
+    "Choose a DIFFERENT underlying event, object, fact and answer from every "
+    "previous reel. Never just rephrase a previous idea. No invented facts, fake "
+    "quotes, hashtags or emoji. subject is a short label that doesn't spoil a quiz. Give a post "
+    "caption and a separate short pinned question without labels."
+)
+MAX_TOKENS = 1600
+
+
+def _fill(deck: CardDeck, copy: Copy) -> tuple[CardDeck, list[str], list[str]]:
+    """Put the writer's words in the design. Returns the filled deck, what makes it unusable
+    and what is only worth another go."""
+
+    if len(copy.lines) != len(deck.scenes):
+        return deck, [f"Give exactly {len(deck.scenes)} lines, one per scene."], []
+    look = looks.screens()[deck.screen]
+    extras = copy.extras if isinstance(copy, LookCopy) else []
+    answer = copy.answer.strip() if isinstance(copy, QuizCopy) else ""
+    drawn = deck.model_copy(deep=True)
+    broken: list[str] = []
+    weak: list[str] = []
+    for i, (scene, line) in enumerate(zip(drawn.scenes, copy.lines, strict=True)):
+        if not scene.fixed:
+            starred = line.strip()
+            if starred.count("*") % 2:
+                starred = looks.bare(starred)
+            text = looks.bare(starred)
+            limit = _word_limit(deck.scenes[i], deck.screen)
+            if len(text.split()) > limit + 3:
+                weak.append(f"Scene {i + 1} is too long: at most {limit} words.")
+            if answer and scene.kind == "reveal":
+                if answer.casefold() not in text.casefold():
+                    combined = f"{answer.rstrip('.')}! {text}"
+                    starred = text = combined if len(combined) <= 105 else answer
+                answer = ""
+            if not 1 <= len(text) <= 105:
+                broken.append(f"Scene {i + 1} must have 1 to 105 characters.")
+                continue
+            # Keep the starred version for drawing, unless there is no room for the stars.
+            scene.text = starred if len(starred) <= 105 else text
+            if scene.extras:
+                given = extras[i] if i < len(extras) else []
+                scene.extras, bad, poor = looks.fitted_extras(
+                    deck.screen, text, given, len(scene.extras)
+                )
+                some = deck.screen == "search" and scene.extras  # fewer suggestions still work
+                if len(scene.extras) < len(deck.scenes[i].extras) and not some:
+                    bad = bad or [f"left out: {look['extras'].lower()}"]
+                broken += [f"Scene {i + 1}: {b}." for b in bad]
+                weak += [f"Scene {i + 1}: {p}." for p in poor]
+    said = [looks.bare(s.text).casefold() for s in drawn.scenes]
+    if len(set(said)) < len(said):
+        weak.append("Two scenes have the same line.")
+    if deck.screen == "receipt":
+        looks.add_up(drawn.scenes)
+    if deck.screen == "diary" and not broken:
+        weak += looks.diary_faults([s.extras[0] for s in drawn.scenes if s.extras])
+    return drawn, broken, weak
 
 
 def compose(
@@ -245,14 +333,19 @@ def compose(
             "direction": deck.direction,
             # The sample is a visual aid. Including it verbatim can pull the writer
             # back to the example topic instead of the owner's one-line brief.
-            "screen": {"what": look["hint"], "voice": look["voice"], "heading": deck.title},
+            "screen": {
+                "what": look["hint"],
+                "voice": look["voice"],
+                "craft": look["craft"],
+                "heading": deck.title,
+            },
             "scenes": [
                 s.model_dump(exclude={"layout"} if s.fixed else {"layout", "text", "extras"})
                 | ({} if s.fixed else {"max_words": _word_limit(s, deck.screen)})
                 | ({"side": s.side} if deck.screen == "texts" else {})
                 | (
                     {"extras": {"what": look["extras"], "how_many": len(s.extras)}}
-                    if look["extras_max"] and not s.fixed
+                    if s.extras and look["extras_max"] and not s.fixed
                     else {}
                 )
                 for s in deck.scenes
@@ -271,82 +364,70 @@ def compose(
     # Bound the only paid operation even if the owner has raised the global reel limit.
     # The words are the whole reel here, so they get the same writer as other scripts.
     model = "claude-sonnet-5-5" if writer.model == "claude-haiku-5-5" else writer.model
-    inputs = len(prompt.encode()) + 2000
-    limit = min(0.10 - writer.spend.spent_on(ctx.seed), writer.spend.reel_left_gbp(ctx.seed))
-    cost = writer.estimate_gbp(input_tokens=inputs, output_tokens=1400, model=model)
-    if cost > limit and model != writer.model:
-        model = writer.model
-        cost = writer.estimate_gbp(input_tokens=inputs, output_tokens=1400, model=model)
-    if cost > limit:
-        raise SpendBlocked("Writing this reel would exceed its budget.", reason="reel_cap")
     quiz = not look["extras_max"] and any(s.kind == "question" for s in deck.scenes) and any(
         s.kind == "reveal" and not s.fixed for s in deck.scenes
     )
-    copy = writer.structured(
-        purpose="template_copy",
-        subject=ctx.seed,
-        model=model,
-        system=(
-            "Give a short subject label without spoiling a quiz. Show the topic in the first two seconds and the point by the end on mute. "
-            "Write one short reel on the topic, in the voice given for its screen: the words must "
-            "read like the real thing, not like a caption about it. Give exactly one line per "
-            "scene in order, within that scene's max_words. The first line alone must make a "
-            "stranger want the second. Be specific: a real object, habit or moment beats a "
-            "general truth, and the last line earns the wait. "
-            "Star *one key word or short phrase* in up to half of the lines; no other markup. "
-            "A scene's act is what happens to its line: rethink means they type an honest first go, "
-            "delete it and send this line instead (the extra is that first go, and the gap between "
-            "the two is the point); heart and haha are how the other person reacts; strike is a "
-            "line they cross out; tick is a job they tick off. "
-            "When a scene asks for extras, give exactly how_many, each under 40 characters. "
-            "Follow each kind and permanent label. Copy fixed text exactly. Write fresh lines "
-            "directly about required_topic, at most 105 characters each. Aim for three words per "
-            "second. Start with a concrete curiosity, pay it off with a surprising detail. "
-            "Write for the page's own audience and never touch what is off limits. ideas are "
-            "optional sparks, never wording or topics to copy. "
-            "In a quiz, explicitly name the answer on the reveal card before the detail. "
-            "Choose a DIFFERENT underlying event, object, fact and answer from every "
-            "previous reel. Never just rephrase a previous idea. No invented facts, fake "
-            "quotes, hashtags or emoji. Give a post caption and a separate short pinned question without labels."
-        ),
-        prompt=prompt,
-        output=QuizCopy if quiz else LookCopy if look["extras_max"] else Copy,
-        max_tokens=1400,
-        estimate_input_tokens=inputs,
-        effort="low",
-    )
-    if len(copy.lines) != len(deck.scenes):
-        raise ValueError("The writer missed a scene. Please try the reel again.")
-    answer = copy.answer.strip() if isinstance(copy, QuizCopy) else ""
-    extras = copy.extras if isinstance(copy, LookCopy) else []
-    drawn = deck.model_copy(deep=True)
-    beats = []
-    for i, (scene, line) in enumerate(zip(deck.scenes, copy.lines, strict=True)):
-        starred = scene.text if scene.fixed else line.strip()
-        text = looks.bare(starred)
-        if not scene.fixed and scene.extras:
-            given = [e.strip()[:44] for e in (extras[i] if i < len(extras) else []) if e.strip()]
-            if len(given) < len(scene.extras):
-                raise ValueError(f"The writer left out: {look['extras'].lower()}.")
-            drawn.scenes[i].extras = given[: len(scene.extras)]
-        if answer and scene.kind == "reveal" and not scene.fixed:
-            if answer.casefold() not in text.casefold():
-                combined = f"{answer.rstrip('.')}! {text}"
-                text = combined if len(combined) <= 105 else answer
-            answer = ""
-        if not 1 <= len(text) <= 105:
-            raise ValueError("The writer returned an empty or oversized line.")
-        # Keep the starred version for drawing, unless the line was changed or has no room.
-        keep = looks.bare(starred) == text and len(starred) <= 105
-        drawn.scenes[i].text = starred if keep else text
-        drawn.scenes[i].seconds = round(
-            max(scene.seconds, looks.reading_seconds(drawn.scenes[i], deck.screen)), 1
+    output = QuizCopy if quiz else LookCopy if look["extras_max"] else Copy
+
+    def ask(request: str) -> Copy:
+        inputs = len(request.encode()) + 2000
+        limit = min(
+            0.10 - writer.spend.spent_on(ctx.seed), writer.spend.reel_left_gbp(ctx.seed)
         )
+        for name in dict.fromkeys((model, writer.model)):
+            cost = writer.estimate_gbp(input_tokens=inputs, output_tokens=MAX_TOKENS, model=name)
+            if cost <= limit:
+                break
+        else:
+            raise SpendBlocked("Writing this reel would exceed its budget.", reason="reel_cap")
+        return writer.structured(
+            purpose="template_copy",
+            subject=ctx.seed,
+            model=name,
+            system=SYSTEM,
+            prompt=request,
+            output=output,
+            max_tokens=MAX_TOKENS,
+            estimate_input_tokens=inputs,
+            effort="low",
+        )
+
+    copy = ask(prompt)
+    plan, drawn, broken, weak = _planned(deck, ctx, copy)
+    if broken or weak:
+        # One more go, told exactly what was wrong. A usable first go is kept if this fails.
+        again = json.dumps(
+            json.loads(prompt)
+            | {"last_try": copy.model_dump(), "fix_these_and_keep_what_works": broken + weak},
+            ensure_ascii=False,
+        )
+        try:
+            second = _planned(deck, ctx, ask(again))
+        except (SpendBlocked, WriterUnavailable):
+            second = None
+        if second and (len(second[2]), len(second[3])) <= (len(broken), len(weak)):
+            plan, drawn, broken, weak = second
+    if broken or plan is None:
+        raise ValueError(f"The words didn't fit this design. {broken[0]}")
+    return plan, drawn
+
+
+def _planned(
+    deck: CardDeck, ctx: PlanContext, copy: Copy
+) -> tuple[ReelPlan | None, CardDeck, list[str], list[str]]:
+    """The reel these words make, what makes it unusable and what is only worth another go."""
+
+    drawn, broken, weak = _fill(deck, copy)
+    if broken:
+        return None, drawn, broken, weak
+    beats = []
+    for scene in drawn.scenes:
+        scene.seconds = round(max(scene.seconds, looks.reading_seconds(scene, deck.screen)), 1)
         beats.append(
             PlannedBeat(
                 role=scene.kind,
-                text=text,
-                seconds=drawn.scenes[i].seconds,
+                text=looks.bare(scene.text),
+                seconds=scene.seconds,
                 shot=PlannedShot(
                     setting=scene.layout,
                     setting_tags=[],
@@ -359,7 +440,7 @@ def compose(
         )
     hook = beats[0].text
     if not deck.scenes[0].fixed and hook.casefold() in {h.casefold() for h in ctx.recent_hooks}:
-        raise ValueError("The writer repeated a recent opening. Try a different angle.")
+        broken.append("The opening repeats a recent reel. Try a different angle.")
     plan = ReelPlan(
         subject=copy.subject,
         subject_visuals=copy.subject_visuals,
@@ -378,8 +459,8 @@ def compose(
     variable = {i for i, scene in enumerate(deck.scenes) if not scene.fixed}
     reason = duplicate(plan.model_dump(), ctx.previous, variable)
     if reason:
-        raise ValueError(reason)
-    return plan, drawn
+        broken.append(reason)
+    return plan, drawn, broken, weak
 
 
 def card_cut(deck: CardDeck, index: int, text: str) -> Cut:
