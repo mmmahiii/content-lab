@@ -226,7 +226,7 @@ export const StageView: React.FC<{
   const lamps = lampsAt(stage, t);
   const colors = bg.colors?.length ? bg.colors : palette;
   const star = stage.actors[0]?.layer;
-  const how = { t, palette, lead: star ? star.colors?.[0] ?? star.top_color : undefined, colors, time: bg.time, style, keep: undefined, seed: `s${bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine, outside: (['rain', 'snow'] as const).find((w) => scene.atmosphere?.some((a) => a.kind === w)) };
+  const how = { t, palette, lead: star ? star.colors?.[0] ?? star.top_color : undefined, colors, time: bg.time, style, keep: undefined, made: bg.made, seed: `s${bg.made?.name ?? bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine, outside: (['rain', 'snow'] as const).find((w) => scene.atmosphere?.some((a) => a.kind === w)) };
   const place = name ? drawPlace(name, how) : null;
   let twin: ReturnType<typeof drawPlace> | undefined;
   const mirror = () => (twin ??= drawPlace(name!, { ...how, mine: [], mirrored: true }));
@@ -339,7 +339,7 @@ export const StageView: React.FC<{
             {place ? <Planes planes={place.planes} cam={cam} again={stage.roams ? () => mirror().planes : undefined} /> : <AbsoluteFill className={styleId} style={{ transformOrigin: '0 0', transform: `translate(${far.x.toFixed(2)}px, ${far.y.toFixed(2)}px) scale(${far.z.toFixed(4)})` }}>{backdrop}</AbsoluteFill>}
           </Drawn>
           {/* The closer the shot, the more the place falls back behind the people. */}
-          {place && cam.z > 1.25 ? <AbsoluteFill style={{ background: light.ambient && light.amount ? mix('#1c1a3a', light.ambient, 0.3) : '#fff8ec', opacity: clamp((cam.z - 1.25) * 0.13, 0, 0.3) }} /> : null}
+          {place && cam.z > 1.25 ? <AbsoluteFill style={{ background: style.colours && style.colours !== 'natural' && style.palette?.[0] ? style.palette[0] : light.ambient && light.amount ? mix('#1c1a3a', light.ambient, 0.3) : '#fff8ec', opacity: clamp((cam.z - 1.25) * 0.13, 0, 0.3) }} /> : null}
           <Drawn style={marks} t={t} part="piece">
             <div style={world}>{each(behind, 0)}</div>
             {desk ? <Planes planes={[desk]} cam={cam} /> : null}

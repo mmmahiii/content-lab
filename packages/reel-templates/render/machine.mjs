@@ -14,13 +14,14 @@ export const isRealChip = (name) => Boolean(name) && !PRETEND.test(name);
  * Measured, frames a second on two reels:
  * - 4 cores, no hyper-threading, processor: 19-second reel in 48 s (2 tabs), 42 s (3), 40 s (4).
  * - 4 cores / 8 threads, 8 GB, processor: 8.6 and 6.6 with 4 tabs, 7.0 and 5.1 with 6.
- * - The same laptop, Intel graphics: 10.4 and 9.2 with 3 tabs, 10.2 and 10.0 with 4, 9.5 and 8.0
- *   with 6, with a third of the processor left free.
+ * - The same laptop, Intel graphics, in use: 48 s for 240 frames with 2 tabs, 50 and 54 s with 3,
+ *   50 and 57 s with 4. The chip is the limit, so more tabs only take memory: 2 left 350 MB free
+ *   at the lowest, 4 left 100 to 280 MB.
  */
 export function tabs(chip, cores = availableParallelism(), wanted = Number(process.env.CONTENT_LAB_BROWSER_TABS)) {
   if (Number.isInteger(wanted) && wanted > 0) return wanted;
   if (cores <= 2) return 1;
-  if (chip) return Math.min(4, Math.max(2, Math.round(cores / 2)));
+  if (chip) return Math.min(4, Math.max(2, Math.round(cores / 4)));
   return cores <= 4 ? Math.max(2, Math.round(cores * 0.75)) : Math.min(8, Math.max(3, Math.round(cores / 2)));
 }
 

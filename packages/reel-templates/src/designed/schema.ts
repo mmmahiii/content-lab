@@ -488,6 +488,24 @@ export interface Shot {
 
 export type Layer = ObjectLayer | CaptionsLayer | WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
 
+/** A place put together from what the script says it is made of. */
+export interface MadePlace {
+  name?: string;
+  indoor?: boolean;
+  /** plain | stripes | panels | dots | boards | brick | tiles | stone | metal | cave | curtain | canvas | glass | ice | flesh */
+  wall?: string;
+  wall_color?: string;
+  /** none | square | arched | stained | round | slit | bars */
+  windows?: string;
+  ground?: string;
+  ground_color?: string;
+  sky?: string;
+  lamp?: string;
+  /** Far off, nearest first: hills, sea, city, or any drawn thing. */
+  beyond?: string[];
+  set?: Array<{ thing: string; at?: string | number; on?: string; size?: number; many?: number; says?: string; colors?: string[] }>;
+}
+
 export interface Background {
   /** media | gradient | solid | pattern | world | split | grid */
   kind: string;
@@ -500,6 +518,8 @@ export interface Background {
   /** world (code-drawn animated scene): city | waves | stars | mountains | sunburst | blobs | synthwave |
    * tunnel | bokeh | road | rain-window | clouds | forest | desert | underwater | space | liquid | geometric | fire | snowfield */
   world?: string;
+  /** world "somewhere": what the place is made of (toon/Anywhere.tsx). */
+  made?: MadePlace;
   /** Boxes [x, y, w, h] where words sit: a drawn place leaves its wall decor (windows, clocks, signs, boards) out of them. */
   keep_clear?: number[][];
   /** Drawn places: day | dawn | dusk | night. Windows and skies follow it. */
@@ -569,15 +589,19 @@ export interface VisualStyle {
   fill?: string;
   /** flat | soft | glow | noir | golden */
   light?: string;
-  /** natural | chibi | lanky | chunky */
+  /** natural | limited (all mixed from the palette) | mono (one colour and an accent) | lines (line drawing) */
+  colours?: string;
+  /** natural | chibi | lanky | chunky | noodle | tall */
   body?: string;
-  /** dots | big | simple */
+  /** dots | big | simple | ovals | dashes | googly */
   face?: string;
   /** natural | sharp | round */
   corners?: string;
   /** smooth | twos | threes */
   steps?: string;
   palette?: string[];
+  /** What a line drawing's black is exchanged for (colours.ts). */
+  pen?: string;
 }
 
 export interface Direction {

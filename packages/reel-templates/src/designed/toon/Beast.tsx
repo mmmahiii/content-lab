@@ -9,6 +9,8 @@ import { clamp, joint, lerp, limbLine, mix, pathOf, shade, tintUp, tube, turn, t
 import { blend, down, oval, up, type Kit } from './kit';
 import type { BeastPose, Bird, Creature, Face, Four } from './creatures';
 import { Oddity } from './Oddities';
+import { PLAIN_EYES, PlainEye } from './PlainEye';
+import { useVisualStyle } from '../Style';
 
 const TAU = Math.PI * 2;
 const sin = Math.sin;
@@ -498,6 +500,7 @@ export const BeastHead: React.FC<{ k: Kit; face: Face; at: Pt; f: BeastPose; col
   const fy = (y: number, deep = 0) => y + nod * (8 + deep);
   const skull = skullPath(face.skull);
   const panda = coat === 'panda';
+  const eyes = useVisualStyle().face;
   const lines = { stroke: ink, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
   // Blinks now and then, never all together.
   const blink = (since + 1.1 + seed * 0.61) % 3.7;
@@ -555,6 +558,11 @@ export const BeastHead: React.FC<{ k: Kit; face: Face; at: Pt; f: BeastPose; col
     if (open < 0.3) return <path key={`eye${s}`} d={f.smile > 0.6 && f.lid < 0.9 ? pathOf('M', x - w, y + 6, 'Q', x, y - 14, x + w, y + 6) : pathOf('M', x - w, y, 'Q', x, y + 12, x + w, y)} {...lines} strokeWidth={lw * 1.6} />;
     const gx = f.gx * w * 0.24;
     const gy = f.gy * 5;
+    if (eyes && PLAIN_EYES.has(eyes)) {
+      // The reel's own way of drawing eyes, the same for the animals as for the people.
+      const around = panda || coat === 'mask' ? dark : base;
+      return <g key={`eye${s}`} data-ink>{panda ? <ellipse cx={x + s * 5} cy={y + 6} rx={w * 2} ry={w * 2.3} fill={k.lit(dark)} transform={`rotate(${s * 24} ${x} ${y})`} /> : null}<PlainEye look={eyes} x={x} y={y} r={e.r * 0.86} s={s} open={open} gx={f.gx} gy={f.gy} ink={lumOf(around) < 0.22 ? '#fff6e6' : ink} skin={k.lit(around)} w={lw} /></g>;
+    }
     const shape = pathOf('M', x - w, y + 1, 'C', x - w * 0.8, y - h * 1.32, x + w * 0.8, y - h * 1.32, x + w, y + 1, 'C', x + w * 0.76, y + h * (1.24 - cheek), x - w * 0.76, y + h * (1.24 - cheek), x - w, y + 1, 'Z');
     const dot = e.r < 21 && lumOf(e.iris) < 0.3;
     return (

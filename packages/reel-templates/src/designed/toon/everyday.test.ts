@@ -125,7 +125,35 @@ describe('where people are', () => {
   });
 });
 
+describe('a ship', () => {
+  it('is out at sea when people stand on the headland, and not behind the lighthouse', () => {
+    const headland = { seconds: 4, background: { kind: 'world', world: 'somewhere', made: { ground: 'grass', beyond: ['sea'], set: [{ thing: 'lighthouse', at: 'right' }] } }, layers: [person('ada', 320, [{ at: 1, action: 'wave', target: 'ship' }]), thing('ship', 860)] } as unknown as Scene;
+    const stage = setStage(headland, undefined);
+    const ship = markOf(stage, it_(stage, 'ship'), 2);
+    expect(ship.y).toBeLessThan(1440);
+    expect(Math.abs(ship.x - 860)).toBeGreaterThan(150);
+    expect(Math.abs(ship.x - 320)).toBeGreaterThan(150);
+  });
+});
+
 describe('out of the hand', () => {
+  it('goes what was worked on, not the tool the scene put there', () => {
+    const stage = stageOf([thing('counter', 540), thing('garlic', 480, 'counter'), thing('knife', 600, 'counter'), thing('pan', 760, 'counter'), person('ada', 300, [{ at: 0, action: 'chop', target: 'garlic' }, { at: 1.6, action: 'throw', target: 'pan' }])]);
+    const lay = markOf(stage, it_(stage, 'knife'), -5);
+    expect(kindOf(heldBy(stage, 0, 1)!.layer)).toBe('knife');
+    const [knife, garlic, pan] = ['knife', 'garlic', 'pan'].map((id) => markOf(stage, it_(stage, id), 3.5));
+    expect(Math.abs(garlic!.x - pan!.x)).toBeLessThan(120);
+    expect(Math.hypot(knife!.x - lay.x, knife!.y - lay.y)).toBeLessThan(5);
+    expect(knife!.alpha).toBe(1);
+  });
+
+  it('and back into it, to be seen again', () => {
+    const stage = stageOf([thing('counter', 540), thing('bowl', 480, 'counter'), thing('whisk', 300, 'hand of ada'), thing('paintbrush', 700, 'counter'), person('ada', 300, [{ at: 0, action: 'whisk', target: 'bowl' }, { at: 1.3, action: 'paint' }, { at: 2.6, action: 'whisk', target: 'bowl' }])]);
+    expect(kindOf(heldBy(stage, 0, 2)!.layer)).toBe('paintbrush');
+    expect(kindOf(heldBy(stage, 0, 3.4)!.layer)).toBe('whisk');
+    expect(markOf(stage, it_(stage, 'whisk'), 3.4).alpha).toBe(1);
+  });
+
   it('goes the sandwich, in the beak of whoever took it', () => {
     const bird = { kind: 'animal', id: 'bird', species: 'bird', x: 760, y: 1500, actions: [{ at: 1.2, action: 'take', target: 'sandwich' }] } as unknown as AnimalLayer;
     const stage = stageOf([person('sam', 330, [{ at: 0, action: 'eat', target: 'sandwich' }, { at: 1.9, action: 'shock' }]), thing('sandwich', 330, 'hand of sam'), bird], 'park', 4);

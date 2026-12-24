@@ -11,6 +11,7 @@ from content_lab_factory.reels import ensemble, storyboard
 
 MUM = {"id": "mum", "look": "old, silver bun, green cardigan, glasses"}
 SOCK = {"id": "sock", "thing": "sock", "colors": ["#e4572e"]}
+HERO = {"id": "hero", "look": "superhero with a red cape"}
 REX = {"id": "rex", "species": "dog", "color": "#222222", "accent": "#eeeeee"}
 
 
@@ -50,11 +51,12 @@ def page(factory):
 def test_they_come_back_exactly_as_they_were(page) -> None:
     db, reel = page
     reel("R1")
-    first = drawn([MUM, SOCK, REX], {}, "R1")
-    assert sorted(ensemble.remember(db, "P", "R1", first)) == ["mum", "rex", "sock"]
+    first = drawn([MUM, SOCK, REX, HERO], {}, "R1")
+    assert sorted(ensemble.remember(db, "P", "R1", first)) == ["hero", "mum", "rex", "sock"]
     known = ensemble.known(db, "P")
-    again = drawn([{"id": n, "back": n} for n in ("mum", "sock", "rex")], known, "R2")
+    again = drawn([{"id": n, "back": n} for n in ("mum", "sock", "rex", "hero")], known, "R2")
     assert looks(again) == looks(first)
+    assert looks(again)["hero"]["accent"] == looks(first)["hero"]["accent"]  # the cape stays red
     assert looks(again)["mum"]["hair"] == "bun" and looks(again)["sock"]["thing"] == "sock"
 
 

@@ -61,12 +61,12 @@ export const Hand: React.FC<{ at: [number, number]; angle: number; kind: HandSha
           <path d={p.thumb} strokeWidth={finger + 1 + lw * 2} fill="none" />
         </g>
       ) : null}
-      {p.fingers ? <path d={p.fingers} stroke={skin} strokeWidth={finger} fill="none" /> : null}
+      {p.fingers ? <path data-shape="" d={p.fingers} stroke={skin} strokeWidth={finger} fill="none" /> : null}
       <path d={p.palm} fill={skin} />
       <path d="M-15 -4 C-19 8 -19 20 -14 27 C-10 30 -6 31 -3 31 C-10 20 -9 8 -5 -4Z" fill={dark} opacity={0.35} />
       {p.lines ? <path d={p.lines} stroke={dark} strokeWidth={2.6} fill="none" /> : null}
       <path data-shade d={p.thumb} stroke={dark} strokeWidth={finger + 3.4} fill="none" opacity={0.5} />
-      <path d={p.thumb} stroke={skin} strokeWidth={finger + 0.6} fill="none" />
+      <path data-shape="" d={p.thumb} stroke={skin} strokeWidth={finger + 0.6} fill="none" />
     </g>
   );
 };

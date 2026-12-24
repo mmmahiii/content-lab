@@ -71,15 +71,18 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
   }
 }
 
-/* NPC characters: gentle idle motion (disabled by reduced-motion above). */
+/* NPC characters: gentle idle motion (disabled by reduced-motion above). They move a few pixels
+   over seconds, so about ten small steps a second look smooth. Moving on
+   every screen refresh redraws the 3D floor each time, which took most of a processor core. */
 @layer utilities {
   .npc-breathe {
-    animation: npc-breathe 3.2s ease-in-out infinite;
+    animation: npc-breathe 3.2s steps(16) infinite;
     transform-origin: 50% 100%;
   }
   .npc-think {
@@ -87,7 +90,7 @@
     transform-origin: 50% 100%;
   }
   .npc-halo {
-    animation: npc-halo 2.6s ease-in-out infinite;
+    animation: npc-halo 2.6s steps(13) infinite;
   }
   @keyframes npc-breathe {
     0%,
@@ -164,7 +167,7 @@
     animation-delay: var(--hex-delay, 0ms);
   }
   .hex-prism.is-making-live .hex-top {
-    animation: hex-pulse 1.6s ease-in-out infinite;
+    animation: hex-pulse 1.6s steps(8) infinite;
   }
   @media (prefers-reduced-motion: reduce) {
     .hex-prism,

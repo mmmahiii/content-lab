@@ -42,7 +42,7 @@ CREATURES: dict[str, dict[str, Any]] = _CATALOG.get("creatures") or {
 _CREATURE_ALSO: dict[str, str] = _CATALOG.get("creature_also") or {}
 CREATURE_ACTIONS: list[str] = _CATALOG.get("creature_actions") or ["idle", "walk", "sit", "sleep"]
 PLACES: list[str] = _CATALOG.get("places") or ["kitchen", "bedroom", "office", "street", "room"]
-_PLACE_ALSO: dict[str, str] = _CATALOG.get("place_also") or {}
+PLACE_ALSO: dict[str, str] = _CATALOG.get("place_also") or {}
 ACTIONS: list[str] = _CATALOG.get("actions") or ["idle", "talk", "walk"]
 FEELINGS: list[str] = _CATALOG.get("feelings") or ["neutral", "happy", "sad"]
 HAIR: list[str] = _CATALOG.get("hair") or ["short", "long", "bun"]
@@ -65,7 +65,7 @@ def key(name: Any) -> str:
 def thing_name(name: Any) -> str | None:
     """The library's name for a thing, whatever it was called ("yellow sticky notes")."""
 
-    k = key(name)
+    k = re.sub(r"['’]", "", key(name))
     while k:
         for form in (k, re.sub(r"s$", "", k), re.sub(r"es$", "", k)):
             if form in THINGS:
@@ -95,7 +95,7 @@ def creature_name(name: Any) -> str | None:
 # must never quietly become standing still.
 _DOES = {
     "idle": "stand wait pose breathe pause stay relax rest be still freeze",
-    "talk": "speak say tell explain present narrate chat reply answer argue ask announce greet mutter mumble demonstrate teach recite lecture",
+    "talk": "speak say tell explain narrate chat reply answer argue ask announce greet mutter mumble demonstrate teach recite lecture",
     "wave": "hello goodbye hi bye hail fan waft",
     "walk": "go enter leave exit approach arrive follow stroll pace return move wander step cross",
     "walk-sad": "trudge shuffle limp plod mope",
@@ -224,7 +224,66 @@ _DOES = {
     "light": "ignite",
     "ride": "drive cycle pedal steer sail skate surf ski park reverse",
 }
-_ALSO_DOES = {w: act for act, words in _DOES.items() for w in words.split() if act in ACTIONS}
+# ... and the rest of what people are said to do, so it is at least acted out.
+_NEARLY = {
+    "pray": "apologise apologize beg plead wish hope thank worship",
+    "clap": "congratulate praise compliment",
+    "hug": "comfort soothe calm cling console reassure",
+    "cuddle": "huddle",
+    "shout": "howl honk protest preach proclaim scare warn holler complain rant",
+    "talk": "introduce invite persuade pretend guess-aloud lead-tour confess admit promise whine",
+    "hold-out": "present reveal handover connect-with",
+    "sigh": "groan moan grumble pout",
+    "cry": "mourn grieve whimper",
+    "wave": "signal flail flap gesticulate shoo flag-down gesture",
+    "point": "direct guide usher wag",
+    "shrug": "hesitate guess",
+    "hide": "shelter shield take-cover disappear vanish",
+    "shiver": "shudder squirm wriggle wobble judder",
+    "shock": "grimace wince explode blink discover spot",
+    "wink": "tease-with",
+    "laugh": "tease",
+    "crossed-arms": "guard cross-arms cross-his-arms cross-her-arms cross-their-arms arms-crossed arms-folded folded-arms fold-his-arms fold-her-arms fold-their-arms",
+    "look-up": "admire marvel",
+    "lie": "lounge",
+    "sleep": "snooze",
+    "stretch": "wake wake-up yawn-and-stretch rise get-up get-out-of-bed",
+    "sit": "slouch-in",
+    "kneel": "stoop",
+    "walk": "barge circle join wade tour drift trace queue line-up",
+    "march": "stride strut",
+    "walk-sad": "stagger",
+    "run": "scramble zip zoom flee-from",
+    "jump": "pounce soar",
+    "dance": "boogie sway rock",
+    "back-away": "avoid dodge-from surrender",
+    "press": "operate start seal connect fold clench steam",
+    "pick-up": "fetch load scoop sort rearrange separate",
+    "reach": "rummage",
+    "put-down": "lower attach balance install bolt-on screw-in mount",
+    "drop": "dump fumble",
+    "open": "unbox unfold unroll",
+    "knead": "knit sew weave tie wrap twist curl untangle massage pinch rub scrunch",
+    "pour": "empty drain",
+    "stir": "dip prepare",
+    "shake": "sift",
+    "pull": "tow wind struggle",
+    "push": "mow strain wheel wrestle",
+    "lift": "weigh rescue",
+    "punch": "tackle whack",
+    "knock": "slam pop",
+    "kick": "splash",
+    "cut": "prune",
+    "catch": "trap",
+    "scratch-head": "scratch",
+    "wipe": "scrape sharpen",
+    "blow": "smoke",
+    "rub-hands": "warm",
+    "write": "doodle",
+    "work-out": "practise practice",
+    "make-up": "wear",
+}
+_ALSO_DOES = {w: act for table in (_NEARLY, _DOES) for act, words in table.items() for w in words.split() if act in ACTIONS}  # fmt: skip
 _BEAST_DOES = {
     "push": "knock shove nudge",
     "paw": "swipe bat press point open type tap dig",
@@ -299,7 +358,7 @@ def verb_forms(word: str) -> list[str]:
 
 def place_name(name: Any) -> str | None:
     k = key(name)
-    return k if k in PLACES else _PLACE_ALSO.get(k)
+    return k if k in PLACES else PLACE_ALSO.get(k)
 
 
 # ---- reading a written action ------------------------------------------------------------
@@ -723,7 +782,12 @@ def wanted(spec: dict[str, Any]) -> dict[str, Any]:
     action = str(spec.get("action") or spec.get("picture") or "").lower()
     happens = events(action)
     beasts = creature_events(action)
-    place = named_place(str(spec.get("setting") or "")) or named_place(action)
+    from content_lab_factory.reels import places
+
+    setting = str(spec.get("setting") or "")
+    # "A courtroom": nobody has drawn one, but it can be put together.
+    somewhere = places.of_setting(setting)
+    place = None if somewhere else named_place(setting) or named_place(action)
     return {
         "events": happens,
         "creatures": beasts,
@@ -732,6 +796,7 @@ def wanted(spec: dict[str, Any]) -> dict[str, Any]:
         "two": any(name in CONTACT for _, name, _ in happens),
         "time": time_of_day(text),
         "place": place,
+        "somewhere": somewhere,
     }
 
 
@@ -878,7 +943,22 @@ def _meet(lead: dict[str, Any], other: dict[str, Any]) -> None:
             la.pop(timed, None)
 
 
-def add_thing(layers: list[dict[str, Any]], name: str, near: float = 760.0) -> dict[str, Any]:
+_UNDER_THE_SKY = {"doorstep", "street", "alley", "rooftop", "park", "garden", "forest", "camp", "beach", "field", "mountain", "snow", "playground", "farm", "outdoors", "underwater", "space"}  # fmt: skip
+
+
+def outside(bg: Any) -> bool:
+    """Under the sky, where nobody has a table to put things on."""
+
+    if not isinstance(bg, dict):
+        return False
+    if isinstance(bg.get("made"), dict):
+        return not bg["made"].get("indoor")
+    return place_name(bg.get("world")) in _UNDER_THE_SKY
+
+
+def add_thing(
+    layers: list[dict[str, Any]], name: str, near: float = 760.0, *, table: bool = True
+) -> dict[str, Any]:
     """Put a thing into a scene somewhere it makes sense: small things on something."""
 
     spec = THINGS.get(name) or {}
@@ -889,7 +969,7 @@ def add_thing(layers: list[dict[str, Any]], name: str, near: float = 760.0) -> d
     elif spec.get("sits") == "float":
         layer["place"] = "air"
     elif small and not spec.get("holds"):
-        table = next(
+        under = next(
             (
                 la
                 for la in layers
@@ -899,15 +979,23 @@ def add_thing(layers: list[dict[str, Any]], name: str, near: float = 760.0) -> d
             ),
             None,
         ) or next((la for la in layers if la.get("being") and (THINGS.get(thing_name(la["being"]) or "") or {}).get("holds")), None)  # fmt: skip
-        if table is None:
-            table = {"kind": "object", "id": "table", "thing": "table", "x": near, "place": "floor"}
-            layers.insert(0, table)
-        layer["place"] = str(table.get("id") or "table")
-        layer["x"] = _num(table.get("x"), near)
+        if under is None and not table:
+            # Nobody has a table out on the headland: it stands on the ground.
+            layer["place"] = "floor"
+            layers.insert(0, layer)
+            return layer
+        if under is None:
+            under = {"kind": "object", "id": "table", "thing": "table", "x": near, "place": "floor"}
+            layers.insert(0, under)
+        layer["place"] = str(under.get("id") or "table")
+        layer["x"] = _num(under.get("x"), near)
     else:
         layer["place"] = "floor"
     layers.insert(0, layer)
     return layer
+
+
+_AFLOAT = {"boat", "ship", "sailing-ship", "canoe"}
 
 
 def _same(a: str | None, b: str) -> bool:
@@ -915,12 +1003,17 @@ def _same(a: str | None, b: str) -> bool:
 
     if not a:
         return False
+    if a in _AFLOAT and b in _AFLOAT:
+        return True  # the script's ship is the designer's boat
     # ... and a pizza box brings the pizza.
     mine, theirs = a.split("-"), b.split("-")
     return a == b or mine[-1] in theirs or theirs[-1] in mine
 
 
 def _has_thing(scene: dict[str, Any], name: str) -> bool:
+    made = (scene.get("background") or {}).get("made") or {}
+    if any(_same(thing_name(t.get("thing")), name) for t in made.get("set") or []):
+        return True  # part of the place itself
     for la in scene.get("layers") or []:
         if not isinstance(la, dict):
             continue
@@ -962,9 +1055,9 @@ def stage(
             bg["world"] = place_name(bg["world"])
             if not want["time"] and last and bg.get("time") not in TIMES:
                 # The same room stays at the same hour until the script says otherwise.
-                want["time"] = last[1] if last[0] == (want["place"] or bg["world"]) else None
+                want["time"] = last[1] if last[0] == (want["place"] or _place_of(bg)) else None
             _set_place(bg, want, notes, beat)
-            last = (bg["world"], bg["time"]) if bg.get("time") else None
+            last = (_place_of(bg), bg["time"]) if bg.get("time") else None
         _bring_animals(sc, want["creatures"], spec, notes, beat)
         people = _figures(sc)
         if not people:
@@ -1001,7 +1094,7 @@ def show_subject(
     if beasts:
         _bring_animals(sc, {beasts[0]: []}, spec, notes, 0)
     elif not _has_thing(sc, things[0]) and isinstance(sc.get("layers"), list):
-        shown = add_thing(sc["layers"], things[0])
+        shown = add_thing(sc["layers"], things[0], table=not outside(sc.get("background")))
         shown["size"] = 1.5
         notes.append(f"scene 0: drew the {things[0]} the reel is about")
     return True
@@ -1019,7 +1112,7 @@ def _things_for(sc: dict[str, Any], things: list[str], notes: list[str], beat: i
     absent = [t for t in things if not _has_thing(sc, t)][:4]
     at = 760.0 if _num(cast[0].get("x"), 210) < 420 else 320.0
     for t in absent:
-        add_thing(sc["layers"], t, at)
+        add_thing(sc["layers"], t, at, table=not outside(bg))
     if absent:
         notes.append(f"scene {beat}: drew the {', '.join(absent)} the script names")
 
@@ -1178,10 +1271,21 @@ def _together(
     _meet(lead, other)
 
 
+def _place_of(bg: dict[str, Any]) -> str:
+    return str((bg.get("made") or {}).get("name") or bg.get("world"))
+
+
 def _set_place(bg: dict[str, Any], want: dict[str, Any], notes: list[str], beat: int) -> None:
-    if want["place"] and want["place"] != bg["world"]:
+    # A place the art director put together says more than the one word we recognised in it
+    # ("car park" is not a park).
+    if want["place"] and want["place"] != bg["world"] and not bg.get("made"):
         notes.append(f"scene {beat}: moved from the {bg['world']} to the {want['place']}")
         bg["world"] = want["place"]
+    elif want.get("somewhere") and not bg.get("made"):
+        from content_lab_factory.reels import places
+
+        notes.append(f"scene {beat}: moved from the {bg['world']} to the {want['somewhere']}")
+        bg.update(world=places.NAME, made=places.police(places.made(want["somewhere"])))
     time = want["time"] or (bg.get("time") if bg.get("time") in TIMES else None)
     if time:
         bg["time"] = time

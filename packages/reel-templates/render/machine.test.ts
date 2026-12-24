@@ -39,7 +39,7 @@ describe('drawing on this computer', () => {
   });
 
   it('uses the tabs that measured fastest', () => {
-    expect(tabs('Intel', 8, NaN)).toBe(4);
+    expect(tabs('Intel', 8, NaN)).toBe(2);
     expect(tabs('', 8, NaN)).toBe(4);
     expect(tabs('', 4, NaN)).toBe(3);
     expect(tabs('', 2, NaN)).toBe(1);

@@ -3,10 +3,11 @@
  * turns them into line weights, filters, light and body shapes that every drawn thing shares.
  * Words are never filtered, so they stay sharp in every style.
  */
-import React, { createContext, useContext, useId, useLayoutEffect, useRef } from 'react';
+import React, { createContext, useContext, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { AbsoluteFill } from 'remotion';
 import { drawnBounds, FULL } from './bounds';
-import { grainImage, HATCH, mediumGrain, WASH, type Grain } from './grain';
+import { recolour, treatment } from './colours';
+import { grainImage, HALFTONE, HATCH, risoDots, mediumGrain, WASH, type Grain } from './grain';
 import type { VisualStyle } from './schema';
 
 const PLAIN: VisualStyle = {};
@@ -17,14 +18,17 @@ export const useVisualStyle = () => useContext(StyleContext);
 const LINE_WEIGHT: Record<string, number> = { none: 0, fine: 0.5, clean: 1, bold: 1.7, brush: 1.5, sketch: 0.8 };
 /** Outline drawn round the furniture and buildings of a place, in px (plain places have none). */
 const PLACE_LINE: Record<string, number> = { fine: 2.5, bold: 8, brush: 7, sketch: 4 };
-export const lineWeight = (s: VisualStyle) => LINE_WEIGHT[s.line ?? 'clean'] ?? 1;
+/** A line drawing without its lines would be blank paper. */
+export const lineWeight = (s: VisualStyle) => (s.colours === 'lines' && s.line === 'none' ? 1 : LINE_WEIGHT[s.line ?? 'clean'] ?? 1);
 
-/** How people are built: head size, limb and body thickness. */
-export const BODIES: Record<string, { head: number; girth: number }> = {
+/** How people are built: head size, limb and body thickness, and how high they stand. */
+export const BODIES: Record<string, { head: number; girth: number; tall?: number }> = {
   natural: { head: 1, girth: 1 },
-  chibi: { head: 1.42, girth: 1.12 },
-  lanky: { head: 0.86, girth: 0.74 },
-  chunky: { head: 1.12, girth: 1.32 },
+  chibi: { head: 1.66, girth: 1.16, tall: 0.84 },
+  lanky: { head: 0.76, girth: 0.5, tall: 1.05 },
+  chunky: { head: 0.98, girth: 1.72 },
+  noodle: { head: 1.16, girth: 0.12, tall: 0.97 },
+  tall: { head: 0.62, girth: 0.84, tall: 1.08 },
 };
 
 /** Drawings can move on twos or threes (12 or 8 drawings a second), like hand animation. */
@@ -98,6 +102,10 @@ export const Drawn: React.FC<{ style: VisualStyle; t: number; part: 'place' | 'f
   const amount = wobble(style);
   const cast = part === 'piece' ? shadows(style) : [];
   const live = amount > 0 || cast.length > 0;
+  const treat = useMemo(() => treatment(style), [style]);
+  useLayoutEffect(() => {
+    if (treat && drawing.current) recolour(drawing.current, treat, part, style.colours === 'lines');
+  });
   useLayoutEffect(() => {
     if (!live || part === 'place' || !drawing.current || !filter.current) return;
     const box = drawnBounds(drawing.current);
@@ -157,20 +165,19 @@ const FILL_GRAIN: Record<string, Grain> = {
 /** Everything a style needs drawn before a reel's first frame. */
 export const grainOf = (style: VisualStyle): Grain[] => {
   const grain = FILL_GRAIN[style.fill ?? ''];
-  return [...(grain ? [grain] : []), ...(style.fill === 'hatch' ? [HATCH] : []), ...(style.fill === 'watercolour' ? [WASH] : [])];
+  const marks: Record<string, Grain> = { hatch: HATCH, halftone: HALFTONE, watercolour: WASH, riso: risoDots(style.ink) };
+  return [grain, marks[style.fill ?? '']].filter((g): g is Grain => Boolean(g));
 };
 
 /** The marks a medium leaves over the drawing (hatching, dots, paper fibre) and its light. */
 export const Medium: React.FC<{ style: VisualStyle }> = ({ style }) => {
   const over: React.CSSProperties[] = [];
-  // Shading gathers low and at the sides, where a hand would put it, and leaves the words' area.
-  const low = 'linear-gradient(180deg, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.45) 45%, #000 100%)';
   switch (style.fill) {
     case 'hatch':
       over.push({ backgroundImage: grainImage(HATCH) });
       break;
     case 'halftone':
-      over.push({ backgroundImage: 'radial-gradient(rgba(0,0,0,0.55) 30%, transparent 34%)', backgroundSize: '18px 18px', opacity: 0.5, maskImage: low });
+      over.push({ backgroundImage: grainImage(HALFTONE) });
       break;
     case 'gradient':
       over.push({ backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.2) 0%, transparent 40%, rgba(0,0,0,0.42) 100%)', mixBlendMode: 'soft-light' });
@@ -183,7 +190,7 @@ export const Medium: React.FC<{ style: VisualStyle }> = ({ style }) => {
       over.push({ backgroundImage: grainImage(FILL_GRAIN.chalk!), mixBlendMode: 'overlay', opacity: 0.6 });
       break;
     case 'riso':
-      over.push({ backgroundImage: `radial-gradient(${style.ink ?? '#1d2233'} 26%, transparent 30%)`, backgroundSize: '14px 14px', transform: 'rotate(15deg) scale(1.5)', opacity: 0.13, maskImage: 'linear-gradient(15deg, transparent 30%, #000 62%)' });
+      over.push({ backgroundImage: grainImage(risoDots(style.ink)) });
       over.push({ backgroundImage: grainImage(FILL_GRAIN.riso!), mixBlendMode: 'soft-light', opacity: 0.95 });
       break;
   }

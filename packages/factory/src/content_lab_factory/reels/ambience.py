@@ -155,6 +155,23 @@ def _named(story: str) -> tuple[str, float] | None:
     return min(found)[1:] if found else None
 
 
+def _made_air(made: dict[str, Any], hour: str) -> tuple[str, float] | None:
+    """What a place nobody drew beforehand sounds like, from what it is made of."""
+
+    far, ground = made.get("beyond") or [], made.get("ground")
+    if "crowd" in far:
+        return ("crowd", -11.0)
+    if "sea" in far or ground in ("water", "deck"):
+        return ("waves", -14.0 if made.get("indoor") else -10.0)
+    if made.get("indoor"):
+        return ("clock", -17.0) if hour == "night" else None
+    if ground in ("sand", "snow", "ice", "rock", "cloud") or {"mountains", "cliffs", "dunes"} & set(far):  # fmt: skip
+        return ("wind", -12.0)
+    if ground in ("road", "concrete") or "city" in far:
+        return ("city", -11.0)
+    return ("night", -12.0) if hour in ("dusk", "night") else ("birds", -11.0)
+
+
 def scene_air(
     scene: dict[str, Any],
     *,
@@ -170,7 +187,8 @@ def scene_air(
     bg = scene.get("background") or {}
     world = str(bg.get("world") or "") if bg.get("kind") == "world" else ""
     hour = str(bg.get("time") or staging.time_of_day(story) or "")
-    inside = world in INDOORS
+    made = bg.get("made") or {}
+    inside = world in INDOORS or bool(made.get("indoor"))
     hushed = (style or {}).get("sound") == "hushed"
     outside_source = True  # does the sound come from beyond the walls?
 
@@ -184,7 +202,10 @@ def scene_air(
             if kind in _DRAWN_AIR and (kind == "rain" or not inside):
                 pick = _DRAWN_AIR[kind]
                 break
-    if pick is None and world in _ROOM_AIR:
+    if pick is None and made:
+        pick = _made_air(made, hour)
+        outside_source = bool(pick) and pick[0] not in ("crowd", "clock")
+    elif pick is None and world in _ROOM_AIR:
         pick = _ROOM_AIR[world].get(hour)
         if pick and pick[0] == "clock":
             outside_source = False

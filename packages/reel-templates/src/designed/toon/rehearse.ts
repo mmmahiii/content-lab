@@ -69,12 +69,42 @@ export const SEATS = new Set(['sofa', 'armchair', 'chair', 'office-chair', 'stoo
 /** What people stand and work at. */
 const WORKTOPS = new Set(['table', 'round-table', 'desk', 'counter', 'cooker', 'nightstand', 'drawers', 'washing-machine', 'market-stall']);
 
+/** Where the parts of a place put together from words go (Anywhere.tsx). */
+export const SET_SPOTS: Record<string, number> = { 'far-left': 40, left: 220, centre: 540, center: 540, middle: 540, right: 860, 'far-right': 1040 };
+/** What floats, and how far out it is when the scene is on dry land with the sea behind it. */
+const AFLOAT = new Set(['boat', 'ship', 'sailing-ship', 'submarine', 'canoe', 'buoy', 'oil-rig', 'iceberg', 'whale']);
+const seaBehind = (scene: Scene): number | undefined => {
+  const { world, made } = scene.background;
+  if (world === 'beach') return 1290;
+  return made && !made.indoor && made.beyond?.includes('sea') && !['water', 'deck', 'ice'].includes(made.ground ?? '') ? 1376 : undefined;
+};
+
 /** Put every object somewhere it could really be. */
 export function dress(scene: Scene, props: Prop[], feet: number): void {
   const front = scene.background.front && scene.background.front !== 'none' ? scene.background.front_y : undefined;
   const lead = scene.layers.find((l): l is CharacterLayer => l.kind === 'character');
   const tall = lead ? lead.h / 820 : 1;
   const done = new Set<Prop>();
+  const sea = seaBehind(scene);
+  if (sea !== undefined) {
+    // Seen from the beach, the headland or the harbour wall, a ship is out at sea.
+    for (const p of props) {
+      if (p.being !== undefined || p.ridden || p.fixed || !AFLOAT.has(nameOf(p.layer.thing) ?? '')) continue;
+      if (scene.layers.some((q) => q.kind === 'character' && (findProp(props, q.place) === p || (q.actions ?? []).some((a) => findProp(props, a.target) === p && !['wave', 'point', 'look-up', 'look-down', 'peer', 'shout', 'talk', 'photograph', 'cheer', 'idle'].includes(a.action))))) continue;
+      // In a gap, not behind the lighthouse or somebody's back.
+      const taken = [
+        ...props.filter((q) => q !== p && !q.hand).map((q) => q.layer.x),
+        ...scene.layers.filter((q): q is CharacterLayer => q.kind === 'character').map((q) => q.x + q.w / 2),
+        ...(scene.background.made?.set ?? []).map((q) => (typeof q.at === 'number' ? q.at : SET_SPOTS[key(q.at)])).filter((x): x is number => x !== undefined),
+      ];
+      const asked = Number.isFinite(p.layer.x) && p.layer.x ? p.layer.x : 540;
+      const room = (x: number) => Math.min(260, ...taken.map((q) => Math.abs(q - x)));
+      p.layer.x = [asked, 160, 300, 430, 540, 660, 780, 920].reduce((best, x) => (room(x) > room(best) + 40 ? x : best), asked);
+      p.layer.y = sea;
+      p.k *= Math.min(0.62, 470 / (p.thing.w * p.k));
+      p.fixed = true;
+    }
+  }
   // Stirred, iced, chopped: whoever does it stands up to it, sees over the top of it and keeps
   // their hands below their chin. So what it stands on comes no higher than their waist.
   const people = scene.layers.filter((l): l is CharacterLayer => l.kind === 'character' && !l.being);
