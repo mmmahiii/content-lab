@@ -278,3 +278,42 @@ def test_a_fish_is_dinner_unless_it_is_swimming() -> None:
     # The table it lies on comes with it.
     assert kinds("kitchen", where="table") == ["object", "object"]
     assert kinds("underwater") == ["animal"]
+
+
+def _opening(acts: list[dict[str, Any]], shots: list[dict[str, Any]] | None, **more: Any) -> Any:
+    ada = {"id": "ada", "hair": "afro", "top_color": "#59c3c3"}
+    scene = {"beat": 0, "place": "kitchen", "people": [{"id": "ada", "at": "left"}],
+             "things": [{"id": "toast", "thing": "toast", "where": "table", "at": "right"},
+                        {"id": "table", "thing": "table", "where": "floor", "at": "right"}],
+             "acts": acts, "shots": shots or [], **more}  # fmt: skip
+    after = {**scene, "beat": 1}
+    scenes, _ = film(
+        [ada], [scene, after], [beat("looks at the toast", "kitchen")] * 2
+    )  # fmt: skip
+    return scenes
+
+
+def test_a_reel_opens_close_and_moves_on_quickly() -> None:
+    acts = [{"at": 0, "who": "ada", "do": "read", "target": "toast"}]
+    first, second = _opening(acts, [{"at": 0, "size": "wide", "on": "ada"}, {"at": 2.6, "size": "close", "on": "ada"}])  # fmt: skip
+    assert first["opening"] and "opening" not in second
+    assert first["shots"][0]["size"] == "medium" and first["shots"][1]["at"] <= 1.6
+    assert first["cuts"] == [q["at"] for q in first["shots"][1:]]
+    # Only the opening: later scenes may take their time to show the place.
+    assert second["shots"][0]["size"] == "wide" and second["shots"][1]["at"] == 2.6
+
+
+def test_an_opening_that_needs_the_whole_body_keeps_it() -> None:
+    first, _ = _opening([{"at": 0, "who": "ada", "do": "dance"}], [{"at": 0, "size": "full", "on": "ada"}])  # fmt: skip
+    assert first["shots"][0]["size"] == "full"
+
+
+def test_an_opening_starts_with_the_doing_not_the_waiting() -> None:
+    idle = {"at": 0, "who": "ada", "do": "idle"}
+    first, second = _opening([idle, {"at": 1, "who": "ada", "do": "pick-up", "target": "toast"}], None)  # fmt: skip
+    starts = [layers(s, "character")[0]["actions"][0] for s in (first, second)]
+    assert (starts[0]["action"], starts[0]["at"]) == ("pick-up", 0)
+    assert starts[1]["action"] == "idle"
+    # A reaction still waits for the words that cause it.
+    first, _ = _opening([idle, {"at": 1, "who": "ada", "do": "shock"}], None)
+    assert layers(first, "character")[0]["actions"][0]["action"] == "idle"
