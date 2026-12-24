@@ -2,8 +2,8 @@
 
 The level is picked before a reel is made and only used once, when the finished design is drawn
 as a movie. The idea, script, scenes, movement, voice, words, sounds and timing are settled
-before that and never hear about it. Every level is drawn by this computer from the same design,
-so none costs more than another: what grows is the time drawing takes.
+before that and never hear about it. All but the last are drawn by this computer from the same
+design, so none of those costs more than another: what grows is the time drawing takes.
 
 packages/reel-templates/src/designed/light/quality.ts holds what each level looks like.
 """
@@ -37,14 +37,16 @@ LEVELS: dict[str, dict[str, Any]] = {
     },
 }
 
-# Not built. Google's Gemini Omni 1.2 Flash redraws a finished video for about $0.07 a second at
-# 720p (ai.google.dev pricing, checked 2026-12-24), so an 18-second reel is about £1: ten times
-# the per-reel limit, and it may change what is drawn. Shown so the price can be compared.
-FILMED = {
-    "id": "filmed",
+# Filmed by a video model instead of drawn (reels/film.py). The only level that costs more: about
+# $0.07 a second of film. Two real reels (17 and 18 s) come to 18 and 22 s of film, about £1.00 and
+# £1.20, until filmed reels have been made to go by.
+FILMED = "filmed"
+FILM_TYPICAL_GBP = 1.10
+LEVELS[FILMED] = {
     "name": "AI-filmed 3D",
-    "look": "An AI video model redraws the reel like a cinema cartoon. It may change details.",
-    "typical_gbp": 1.0,
+    "look": "An AI video model films each scene like a cinema cartoon. Faces, small movements and"
+    " props can differ a little from the drawing.",
+    "extra_minutes": 5,  # not timed yet: a few minutes of filming, three scenes at a time
 }
 
 

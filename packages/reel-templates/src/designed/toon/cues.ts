@@ -160,3 +160,17 @@ export function cuesOf(scene: Scene, body?: string): Cue[] {
 }
 
 export const cuesFor = (props: Pick<DesignedReelProps, 'scenes' | 'direction'>): Cue[][] => props.scenes.map((s) => cuesOf(s, props.direction.style?.body));
+
+export interface FilmShot {
+  /** Seconds into the scene, and how the camera gets there: cut, glide, snap or whip. */
+  at: number;
+  enter: string;
+}
+
+/** The camera's shots in each scene that has a place or people in it, for filming it, or null
+ * for scenes made only of words and graphics, which are always drawn. */
+export function shotsFor(props: DesignedReelProps): Array<FilmShot[] | null> {
+  return props.scenes.map((scene: Scene) =>
+    isStaged(scene) ? setStage(scene, props.direction.style?.body).shots.map((s, i) => ({ at: i ? s.at : 0, enter: s.enter ?? 'cut' })) : null,
+  );
+}

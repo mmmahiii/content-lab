@@ -30,6 +30,7 @@ STAGES = {
     "Sound": ("hear_scenes",),
     "Design": ("design_reel", "draw_props", "intention_check"),
     "Preview": (),
+    "Filming": ("film_reel",),
     "Rendering": (),
     "Video checks": ("check_frames",),
     "Packaging": (),

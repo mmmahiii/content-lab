@@ -21,13 +21,14 @@ const { send, data } = vi.hoisted(() => ({
     qualities: [
       { id: 'standard', name: 'Standard', minutes_each: 13 as number | null, extra_minutes: 0 },
       { id: '3d', name: '3D look', minutes_each: 15, extra_minutes: 2 },
-      { id: 'filmed', name: 'AI-filmed 3D', minutes_each: null, extra_minutes: 0 },
+      { id: 'filmed', name: 'AI-filmed 3D', minutes_each: 18, extra_minutes: 5 },
     ].map((q) => ({
       ...q,
       look: '',
-      typical_gbp: q.id === 'filmed' ? 1 : 0.07,
-      extra_gbp: q.id === 'filmed' ? 0.93 : 0,
-      status: q.id === 'filmed' ? 'not built' : 'built',
+      typical_gbp: q.id === 'filmed' ? 1.17 : 0.07,
+      extra_gbp: q.id === 'filmed' ? 1.1 : 0,
+      most_extra_gbp: q.id === 'filmed' ? 2 : 0,
+      status: 'built',
     })),
     templates: [
       { id: 'quote', name: 'Quote', kind: 'text', beats: 1 },
@@ -184,8 +185,7 @@ it('shows what each animation quality costs and sends only the level you pick', 
   setup();
   const level = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
   expect(level('Standard').checked).toBe(true);
-  expect(level('AI-filmed 3D').disabled).toBe(true);
-  expect(screen.getByText('About 1 a reel')).toBeTruthy();
+  expect(screen.getByText('About 1.17 a reel')).toBeTruthy();
   expect(screen.getByText('Animation quality: Standard')).toBeTruthy();
   fireEvent.click(level('3D look'));
   expect(screen.getByText('Animation quality: 3D look')).toBeTruthy();
@@ -196,6 +196,16 @@ it('shows what each animation quality costs and sends only the level you pick', 
   const body = { ...base, kinds: ['text', 'animation'], quality: '3d' };
   expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
   await new Promise((r) => setTimeout(r, 0));
+});
+
+it('puts the price of filming on the button before anything is made', () => {
+  setup();
+  fireEvent.click(screen.getByRole('radio', { name: 'AI-filmed 3D' }));
+  // Two of the five are animations, so two are filmed.
+  expect(screen.getByText(/plus up to 2 of filming for each animation/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /^Make 5 videos for about 2\.\d+$/ }));
+  const body = { ...base, kinds: ['text', 'animation'], quality: 'filmed' };
+  expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
 });
 
 it('sends no animation quality for text reels', () => {

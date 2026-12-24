@@ -248,11 +248,24 @@ def test_animation_quality_changes_nothing_else_in_the_order(client, factory):
     drawn, text = briefs(quality="3d")
     assert drawn["kind"] == "animation" and drawn["quality"] == "3d"
     assert "quality" not in text
-    for usual in (briefs(), briefs(quality="filmed")):
+    for usual in (briefs(), briefs(quality="cinema")):
         assert usual[0].keys() == drawn.keys() - {"quality"}
     levels = client.get("/studio/kinds").json()["qualities"]
     assert levels[0]["id"] == "standard"
     assert all(x["typical_gbp"] > 0 for x in levels)
+
+
+def test_filming_that_this_month_cannot_pay_for_is_refused_up_front(client, factory):
+    pip = client.get("/npcs").json()["npcs"][2]
+    order = {"page_id": pip["pages"][0]["id"], "count": 4, "topic": "villain origin stories"}
+    order |= {"kinds": ["animation"], "quality": "filmed"}
+    factory.spend.set_cap(2)
+    refused = client.post("/studio/batch", json=order)
+    assert refused.status_code == 409 and "Make fewer" in refused.json()["detail"]
+    factory.spend.set_cap(100)
+    made = client.post("/studio/batch", json=order).json()
+    assert made["estimate_gbp"]["typical_gbp"] > 4
+    assert factory.db.get_setting(f"reel_brief:{made['reel_ids'][0]}")["quality"] == "filmed"
 
 
 def test_cartoon_scenes_keep_the_figure_and_learn_counts_own_topic(client, factory):

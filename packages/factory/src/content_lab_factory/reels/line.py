@@ -38,6 +38,7 @@ from content_lab_factory.eyes import EyesStore
 from content_lab_factory.pilot.pages import MIX, page_niche
 from content_lab_factory.providers import gemini
 from content_lab_factory.providers import voice as voice_provider
+from content_lab_factory.providers.film import Filmer, build_filmer
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
 from content_lab_factory.reels import (
@@ -45,6 +46,7 @@ from content_lab_factory.reels import (
     canvas,
     delivery,
     ensemble,
+    film,
     frame_check,
     history,
     intent,
@@ -82,6 +84,7 @@ from content_lab_factory.render.designed import (
     render_designed,
     scenes_using_media,
     stage_cues,
+    stage_shots,
 )
 from content_lab_factory.render.designed import available as render_available
 from content_lab_factory.render.edit import Cut, prepare, render_cut_frame, render_reel
@@ -207,6 +210,7 @@ class ReelLine:
         self.maker = maker
         self.writer = writer
         self.templates = templates
+        self.filmer: Filmer | None = None  # built from the config's key when first needed
         self.shelf = SoundShelf(bank, resolver, ffmpeg=config.ffmpeg_bin)
         self._pool = ThreadPoolExecutor(max_workers=BATCH_WORKERS, thread_name_prefix="reel-line")
         self._planning = threading.Lock()
@@ -651,6 +655,9 @@ class ReelLine:
                         self._set(reel_id, qa={"frames": frame_report})
                 attempts.append([f.as_dict() for f in problems])
                 if not problems or attempt:
+                    break
+                if design_record.get("film"):
+                    # Doing it again would film it, and pay for it, again. Mahi looks at it first.
                     break
                 issues = {f.check for f in problems}
                 if issues == {"frames"}:
@@ -2709,14 +2716,24 @@ class ReelLine:
             # One heavy drawing job at a time. Other reels can plan, fetch, mix
             # and check their finished movies meanwhile.
             self._bundle.wait()
+            filmed, at = None, level
+            if level == quality.FILMED:
+                filmed = self._film(props, scenes, plates, reel_id, timer, record)
+                # The film's look is closest to 3D: scenes of words alone, and all of a reel
+                # that couldn't be filmed, are drawn that way.
+                at = "3d"
             with self._browser:
-                timing, drawn_at = self._draw(props, plates, video, sound, level, reel_id, timer)
+                timing, drawn_at = self._draw(
+                    props | (filmed or {}), plates, video, sound, at, reel_id, timer
+                )
             if level != quality.STANDARD:
                 record["quality"] = level
-                if drawn_at != level:
-                    record["quality_failed"] = True
+                as_asked = drawn_at == at if level != quality.FILMED else filmed is not None
+                if not as_asked:
+                    record.update(quality_failed=True, drawn_at=drawn_at)
                 for kept_preview in previews or []:
-                    kept_preview.finer = drawn_at == level
+                    # A film is a new picture, so what was read off the drawing is read again.
+                    kept_preview.finer = drawn_at == at and filmed is None
             for used in ("plates", "plates-2"):
                 shutil.rmtree(folder / used, ignore_errors=True)
             self._keep_scored_sound(reel_id, base_sound)
@@ -2735,6 +2752,41 @@ class ReelLine:
             )
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
         return record
+
+    def _film(
+        self,
+        props: dict[str, Any],
+        scenes: list[dict[str, Any]],
+        plates: Path,
+        reel_id: str,
+        timer: StepTimer,
+        record: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Have the finished design filmed; None when it can't be, and the reel is drawn."""
+
+        def draw(shown: dict[str, Any], frames: list[int], out: Path) -> list[Path]:
+            with self._browser:
+                return draw_frames(shown, plates, frames, out, size=(720, 1280))
+
+        studio = film.Studio(
+            self.filmer or build_filmer(self.config),
+            self.maker.provider,
+            self.maker.spend,
+            ffmpeg=self.config.ffmpeg_bin,
+        )
+        try:
+            shots = stage_shots(props, plates)
+            if not shots:
+                raise film.FilmError("the scenes' camera moves could not be worked out")
+            made = timer.run(
+                "Filming", studio.film, props, scenes, shots, plates, reel_id, draw
+            )
+        except (film.FilmError, SpendBlocked, DesignedRenderError) as exc:
+            self.db.log_event(reel_id, "film_failed", {"error": str(exc)[:600]})
+            record["film_failed"] = str(exc)[:300]
+            return None
+        record["film"] = made["record"]
+        return {"filmed": made["filmed"]}
 
     def _draw(
         self,

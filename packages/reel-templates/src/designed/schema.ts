@@ -629,4 +629,9 @@ export type DesignedReelProps = {
   scenes: Scene[];
   /** How finely it is drawn (light/quality.ts). Never changes what is drawn. */
   quality?: string;
+  /** One film per scene (a file in the job folder), or null where the scene is drawn. The film
+   * takes the place of the drawing; the words stay exactly as they are, over it. */
+  filmed?: Array<string | null>;
+  /** The drawing alone, with nothing written over it: storyboard pictures for the film. */
+  bare?: boolean;
 };

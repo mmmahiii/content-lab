@@ -7,6 +7,8 @@ import pytest
 from content_lab_factory.reels import frame_check, history, line, quality
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
 from content_lab_factory.render import designed
+from content_lab_factory.spend import FILM_CAP_GBP
+from content_lab_factory.studio.npcs import estimate
 
 LIGHT = Path(__file__).parents[2] / "reel-templates/src/designed/light/quality.ts"
 
@@ -15,7 +17,7 @@ LIGHT = Path(__file__).parents[2] / "reel-templates/src/designed/light/quality.t
 def make(factory, monkeypatch):
     """The real line with the browser and designer replaced; says what each was handed."""
 
-    def run(level: str = "", *, broken: bool = False) -> dict:
+    def run(level: str = "", *, broken: bool = False, problems: tuple = ()) -> dict:
         did: dict = {"asked": [], "drawn": [], "previewed": [], "checked": []}
 
         def design(**kw):
@@ -51,7 +53,7 @@ def make(factory, monkeypatch):
 
         def inspect(*a, **kw):
             did["checked"].append(kw["preview"].finer)
-            return [], {}
+            return list(problems), {}
 
         monkeypatch.setattr(line.frame_check, "inspect", inspect)
         context = factory.line._context
@@ -102,19 +104,88 @@ def test_a_computer_that_cannot_draw_a_level_still_makes_the_reel(factory, make)
 
 def test_every_level_says_its_price_and_time_before_anything_is_made(factory) -> None:
     levels = {x["id"]: x for x in history.levels(factory.db)}
-    assert list(levels) == [*quality.LEVELS, "filmed"]
-    own = [x for x in levels.values() if x["status"] == "built"]
-    assert {x["extra_gbp"] for x in own} == {0.0}
-    assert levels["filmed"]["status"] == "not built"
-    assert levels["filmed"]["typical_gbp"] > factory.spend.reel_cap_gbp
+    assert list(levels) == list(quality.LEVELS)
+    filmed = levels.pop("filmed")
+    assert {x["extra_gbp"] for x in levels.values()} == {0.0}
+    assert filmed["typical_gbp"] > 10 * levels["standard"]["typical_gbp"]
+    assert filmed["most_extra_gbp"] == FILM_CAP_GBP > filmed["extra_gbp"]
 
 
 def test_an_unknown_level_is_the_standard_one() -> None:
     assert quality.known("3d") == "3d"
-    assert quality.known("filmed") == quality.known(None) == quality.known(["3d"]) == "standard"
+    assert quality.known("cinema") == quality.known(None) == quality.known(["3d"]) == "standard"
 
 
 def test_the_drawing_side_knows_every_level() -> None:
     text = LIGHT.read_text(encoding="utf-8")
-    for level in quality.LEVELS.keys() - {quality.STANDARD}:
+    for level in quality.LEVELS.keys() - {quality.STANDARD, quality.FILMED}:
         assert f"  {level}: {{" in text or f"  '{level}': {{" in text
+
+
+@pytest.fixture
+def filming(factory, monkeypatch):
+    """Filming replaced: hands back clips, or the problem given."""
+
+    def run(problem: Exception | None = None) -> None:
+        def shoot(self, *a, **kw):
+            if problem:
+                raise problem
+            record = {"scenes": 1, "seconds": 4, "cost_gbp": 1.0}
+            return {"filmed": ["film-0.mp4"], "record": record}
+
+        monkeypatch.setattr(line.film.Studio, "film", shoot)
+        monkeypatch.setattr(line, "stage_shots", lambda *a: [[{"at": 0, "enter": "cut"}]])
+
+    return run
+
+
+def test_a_filmed_reel_shows_the_clips_and_is_looked_at_again(factory, make, filming) -> None:
+    filming()
+    did = make("filmed")
+    [drawn] = did["drawn"]
+    [checked] = did["previewed"]
+    assert drawn == checked | {"quality": "3d", "filmed": ["film-0.mp4"]}
+    assert "film" not in str(did["asked"]) and "quality" not in did["told"].brief
+    assert "quality_failed" not in did["design"]
+    # The film is a new picture: what was read off the drawing doesn't vouch for it.
+    assert did["checked"] == [False]
+    lines = {x["label"]: x["value"] for x in history.made_with(factory.db, did["row"])["lines"]}
+    assert lines["Drawing quality"] == "AI-filmed 3D"
+    assert lines["Filmed by AI"] == "1 scenes, 4 seconds"
+
+
+def test_a_reel_that_cannot_be_filmed_is_still_made(factory, make, filming) -> None:
+    filming(line.film.FilmError("declined"))
+    did = make("filmed")
+    [drawn] = did["drawn"]
+    assert drawn["quality"] == "3d" and "filmed" not in drawn
+    assert did["design"]["film_failed"] == "declined"
+    lines = {x["label"]: x["value"] for x in history.made_with(factory.db, did["row"])["lines"]}
+    assert lines["Drawing quality"] == "3D look, because the AI film could not be made"
+
+
+def test_a_film_is_never_paid_for_twice(make, filming) -> None:
+    filming()
+    did = make("filmed", problems=(line.Finding("frame", "blocker", "a blank picture"),))
+    assert len(did["drawn"]) == len(did["checked"]) == 1
+
+
+def test_a_batch_says_what_filming_it_costs(factory) -> None:
+    drawn = estimate(factory.db, factory.templates, [(None, 2)], 0.10)
+    filmed = estimate(factory.db, factory.templates, [(None, 2)], 0.10, "filmed")
+    extra = 2 * quality.FILM_TYPICAL_GBP
+    assert filmed["typical_gbp"] == pytest.approx(drawn["typical_gbp"] + extra)
+    assert filmed["most_gbp"] == pytest.approx(0.20 + 2 * FILM_CAP_GBP)
+
+
+def test_a_film_does_not_change_what_a_drawn_reel_is_said_to_cost(factory, monkeypatch) -> None:
+    def row(gbp: float, **design) -> dict:
+        return {"id": "R", "cost_gbp": gbp, "recipe": {"design": {"kind": "animation"} | design}}
+
+    film = {"cost_gbp": 0.95}
+    rows = [row(1.0, quality="filmed", film=film), row(0.05), row(0.06), row(0.07)]
+    monkeypatch.setattr(factory.db, "all", lambda *a: rows)
+    monkeypatch.setattr(history, "_current", lambda recipe: True)
+    monkeypatch.setattr(history, "_kind", lambda design: "animation")
+    assert history.typical_cost(factory.db, "animation") == 0.06
+    assert history.film_extra(factory.db) == 0.95

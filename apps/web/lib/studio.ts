@@ -263,9 +263,11 @@ export interface QualityLevel {
   /** What a whole reel usually costs at this level, and how much of that is the level's own. */
   typical_gbp: number;
   extra_gbp: number;
+  /** The most this level can add to one reel, on top of the usual limit. */
+  most_extra_gbp: number;
   minutes_each: number | null;
   extra_minutes: number;
-  status: 'built' | 'not built';
+  status: 'built';
 }
 
 export interface KindsResponse {

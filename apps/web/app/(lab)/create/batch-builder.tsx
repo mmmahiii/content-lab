@@ -225,8 +225,7 @@ export function BatchBuilder() {
   const textCount = count - animationCount;
   const typicalCost = (id: CreationKind) => kindInfo.find((k) => k.id === id)?.typical_gbp ?? 0.06;
   const qualityCost = animationCount * (quality?.extra_gbp ?? 0);
-  const typical =
-    animationCount * typicalCost('animation') + textCount * typicalCost('text') + qualityCost;
+  const typicalDrawn = animationCount * typicalCost('animation') + textCount * typicalCost('text');
   // Null until every kind in this batch has a finished reel to go by.
   const minutesFor = (id: CreationKind, n: number) => {
     const each = kindInfo.find((k) => k.id === id)?.minutes_each;
@@ -240,6 +239,8 @@ export function BatchBuilder() {
   const minutes =
     animationMinutes === null || textMinutes === null ? null : animationMinutes + textMinutes;
   const cap = kindsData.data?.reel_cap_gbp ?? 0.1;
+  const typical = Math.min(typicalDrawn, count * cap) + qualityCost;
+  const most = count * cap + animationCount * (quality?.most_extra_gbp ?? 0);
   const spend = kindsData.data?.spend;
   const left = spend ? Math.max(0, spend.cap_gbp - spend.spent_gbp) : null;
 
@@ -685,7 +686,11 @@ export function BatchBuilder() {
                       count === 1 ? 'this one' : `a batch of ${count}`
                     } takes roughly ${duration(minutes)}.`
                   : 'Each reel takes several minutes on your computer.'}{' '}
-                Each reel is hard-limited to {pence(cap)}.
+                Each reel is hard-limited to {pence(cap)}
+                {quality?.most_extra_gbp && animationCount
+                  ? `, plus up to ${gbp(quality.most_extra_gbp)} of filming for each animation`
+                  : ''}
+                .
               </p>
             </Step>
 
@@ -767,7 +772,7 @@ export function BatchBuilder() {
               <div className="rounded-2xl border border-line p-3 text-sm">
                 <div className="flex justify-between">
                   <span className="text-fg-muted">Typical cost</span>
-                  <b className="tabular-nums">{pence(Math.min(typical, count * cap))}</b>
+                  <b className="tabular-nums">{pence(typical)}</b>
                 </div>
                 {!textOnly && quality ? (
                   <div className="flex justify-between gap-3 text-xs text-fg-subtle">
@@ -779,7 +784,7 @@ export function BatchBuilder() {
                 ) : null}
                 <div className="flex justify-between text-xs text-fg-subtle">
                   <span>Never more than</span>
-                  <span className="tabular-nums">{pence(count * cap)}</span>
+                  <span className="tabular-nums">{pence(most)}</span>
                 </div>
                 {left !== null ? (
                   <div className="mt-1 flex justify-between text-xs text-fg-subtle">
@@ -806,6 +811,7 @@ export function BatchBuilder() {
                   <Clapperboard className="h-5 w-5" />
                 )}
                 Make {count} videos
+                {qualityCost ? ` for about ${gbp(typical)}` : ''}
               </Button>
               {!topic.trim() ? (
                 <p className="text-center text-xs text-fg-subtle">Add a topic to start.</p>
@@ -902,68 +908,67 @@ function QualityPicker({
     <fieldset className="mt-4">
       <legend className="text-sm font-medium">Animation quality</legend>
       <p className="mb-2 mt-1 text-xs text-fg-subtle">
-        Only how it&apos;s drawn. The story, script, voice, scenes and timing are the same at every
+        Only how it looks. The story, script, voice, words, scenes and timing are the same at every
         level.
       </p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-        {levels.map((q) => {
-          const built = q.status === 'built';
-          return (
-            <label
-              key={q.id}
-              className={cn(
-                'relative flex flex-col overflow-hidden rounded-xl border text-left',
-                'focus-within:ring-2 focus-within:ring-white/60',
-                !built
-                  ? 'cursor-not-allowed border-dashed border-line'
-                  : value === q.id
-                    ? 'cursor-pointer border-fg bg-white/8 ring-2 ring-white/30'
-                    : 'cursor-pointer border-line hover:border-line-strong',
-              )}
-            >
-              <input
-                type="radio"
-                name="animation-quality"
-                className="sr-only"
-                value={q.id}
-                aria-label={q.name}
-                checked={value === q.id}
-                disabled={!built}
-                onChange={() => onPick(q.id)}
-              />
-              {built ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={`/animation-quality/${q.id}.jpg`}
-                  alt={`The same scene drawn at ${q.name}`}
-                  className="aspect-[4/5] w-full object-cover"
-                />
-              ) : (
-                <span className="flex aspect-[4/5] w-full items-center justify-center bg-white/5 text-xs text-fg-subtle">
-                  Not built
-                </span>
-              )}
-              <span className="flex flex-1 flex-col p-2.5">
-                <span className="text-sm font-semibold">{q.name}</span>
-                <span className="mt-0.5 text-[11px] leading-snug text-fg-muted">{q.look}</span>
-                <span className="mt-auto pt-2 text-xs font-semibold tabular-nums">
-                  {q.id === 'standard'
-                    ? `About ${pence(q.typical_gbp)} a reel`
-                    : q.extra_gbp
-                      ? `About ${gbp(q.typical_gbp)} a reel`
-                      : 'No extra cost'}
-                </span>
-                <span className="text-[11px] text-fg-subtle">
-                  {!built
-                    ? 'Over your limit for one reel'
-                    : q.extra_minutes
-                      ? `About ${duration(q.extra_minutes)} longer each`
-                      : 'The quickest'}
-                </span>
+        {levels.map((q) => (
+          <label
+            key={q.id}
+            className={cn(
+              'relative flex cursor-pointer flex-col overflow-hidden rounded-xl border text-left',
+              'focus-within:ring-2 focus-within:ring-white/60',
+              value === q.id
+                ? 'border-fg bg-white/8 ring-2 ring-white/30'
+                : 'border-line hover:border-line-strong',
+            )}
+          >
+            <input
+              type="radio"
+              name="animation-quality"
+              className="sr-only"
+              value={q.id}
+              aria-label={q.name}
+              checked={value === q.id}
+              onChange={() => onPick(q.id)}
+            />
+            {q.extra_gbp ? (
+              // No picture until a real one has been filmed: a made-up one would promise too much.
+              <span className="flex aspect-[4/5] w-full flex-col items-center justify-center gap-1 bg-white/5 text-xs text-fg-subtle">
+                <Clapperboard className="h-5 w-5" />
+                No sample yet
               </span>
-            </label>
-          );
-        })}
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/animation-quality/${q.id}.jpg`}
+                alt={`The same scene drawn at ${q.name}`}
+                className="aspect-[4/5] w-full object-cover"
+              />
+            )}
+            <span className="flex flex-1 flex-col p-2.5">
+              <span className="text-sm font-semibold">{q.name}</span>
+              <span className="mt-0.5 text-[11px] leading-snug text-fg-muted">{q.look}</span>
+              <span
+                className={cn(
+                  'mt-auto pt-2 text-xs font-semibold tabular-nums',
+                  q.extra_gbp && 'text-accent',
+                )}
+              >
+                {q.id === 'standard'
+                  ? `About ${pence(q.typical_gbp)} a reel`
+                  : q.extra_gbp
+                    ? `About ${gbp(q.typical_gbp)} a reel`
+                    : 'No extra cost'}
+              </span>
+              <span className="text-[11px] text-fg-subtle">
+                {q.extra_minutes
+                  ? `About ${duration(q.extra_minutes)} longer each`
+                  : 'The quickest'}
+              </span>
+            </span>
+          </label>
+        ))}
       </div>
     </fieldset>
   );

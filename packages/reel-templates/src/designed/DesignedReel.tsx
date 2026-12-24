@@ -9,7 +9,7 @@ import { inPlace, isStaged, StageView } from './toon/Stage';
 /** The designed reel composition: renders an art director's scene document frame by frame. */
 import { roofed } from './toon/Places';
 import React, { useEffect, useState } from 'react';
-import { AbsoluteFill, continueRender, delayRender, Sequence, useCurrentFrame, type CalculateMetadataFunction } from 'remotion';
+import { AbsoluteFill, continueRender, delayRender, OffthreadVideo, Sequence, useCurrentFrame, type CalculateMetadataFunction } from 'remotion';
 import { loadFonts } from './fonts';
 import { CRT_EDGES, drawGrain, FILM_GRAIN, fogBank } from './grain';
 import { backOut, clamp01, easeInOut, easeOut, lifecycle, rng } from './motion';
@@ -342,6 +342,11 @@ const PLAIN = {};
  * caption beside the next one. */
 const OWN_SHEET: React.CSSProperties = { willChange: 'transform' };
 
+/** The scene as the video model filmed it. It films in whole seconds, so there is always enough. */
+const Film: React.FC<{ src: string }> = ({ src }) => (
+  <OffthreadVideo src={src} muted style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover' }} />
+);
+
 const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProps }> = ({ scene, index, props }) => {
   const frame = useCurrentFrame();
   const t = frame / props.fps;
@@ -352,7 +357,8 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
   const drawnAt = artTime(t, style);
   const trans = index > 0 ? transitionStyle(scene.transition, t / TRANSITION_S, index) : null;
   const seed = `s${index}`;
-  const glass = scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !inPlace(l));
+  const film = props.filmed?.[index];
+  const glass = props.bare ? [] : scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !inPlace(l));
   // Words that blend into the scene can't have a sheet of their own.
   const ownSheet = finish && !glass.some(([l]) => 'blend' in l && l.blend);
   return (
@@ -360,6 +366,7 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
     <StyleContext.Provider value={style}>
       <AbsoluteFill style={{ overflow: 'hidden', ...trans }}>
         <StyleDefs id={styleId} style={style} />
+        {film ? <Film src={`${props.assetBase}/${film}`} /> : (
         <StageView
           scene={scene}
           index={index}
@@ -372,6 +379,7 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
           ))}
           other={(layer, i) => <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />}
         />
+        )}
         <AbsoluteFill style={ownSheet ? OWN_SHEET : undefined}>
           {glass.map(([layer, i]) => (
             <LayerView key={`g${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
@@ -537,8 +545,8 @@ export const DesignedReel: React.FC<DesignedReelProps> = (props) => {
           </Sequence>
         );
       })}
-      <Texture kind={props.direction.texture} frame={frame} />
-      <Furniture
+      {props.bare ? null : <Texture kind={props.direction.texture} frame={frame} />}
+      {props.bare ? null : <Furniture
         kind={props.direction.furniture}
         progress={frame / Math.max(1, props.durationInFrames)}
         palette={props.direction.palette}
@@ -546,8 +554,8 @@ export const DesignedReel: React.FC<DesignedReelProps> = (props) => {
         frame={frame}
         scene={current}
         scenes={props.scenes.length}
-      />
-      {subjectLabel && frame < 2 * props.fps && (
+      />}
+      {subjectLabel && !props.bare && frame < 2 * props.fps && (
         <div style={{
           position: 'absolute', left: 80, top: 150, background: '#151515',
           borderRadius: 24, padding: '12px 26px', color: 'white',

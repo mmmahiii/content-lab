@@ -29,9 +29,10 @@ export function tabs(chip, cores = availableParallelism(), wanted = Number(proce
  * Why this movie can't be drawn here at the quality asked for, or ''. The higher ones light every
  * frame: on the laptop's chip "best" took about twice the standard time, on its processor about
  * seven times more again, about half an hour a reel. `slow` says somebody is happy to wait.
+ * A filmed reel is mostly finished video, so any computer can put it together.
  */
 export const tooSlow = (job, chip) =>
-  job.props?.quality && !job.stills && !chip && !job.slow ? `The "${job.props.quality}" quality needs a graphics chip, and this browser is drawing without one` : '';
+  job.props?.quality && !job.props.filmed && !job.stills && !chip && !job.slow ? `The "${job.props.quality}" quality needs a graphics chip, and this browser is drawing without one` : '';
 
 /** The graphics renderer a browser is really using, or '' when it can't say. */
 async function chipName(browser) {

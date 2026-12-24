@@ -21,8 +21,10 @@ from typing import Any
 
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.pilot.pages import KITCHEN_DNA, MIX, PageError, PageStore
-from content_lab_factory.reels.history import typical_cost
+from content_lab_factory.reels.history import film_extra, typical_cost
+from content_lab_factory.reels.quality import FILMED
 from content_lab_factory.reels.templates import TemplateStore
+from content_lab_factory.spend import FILM_CAP_GBP
 from content_lab_factory.studio.formats import KINDS, template_kind
 
 SCHEMA = """
@@ -631,8 +633,17 @@ class NpcStore:
                 "count": len(mixed),
                 "templates": used,
                 "themes": themes,
-                "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp),
+                "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality),
             }
+        if quality == FILMED and animations:
+            price = estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality)
+            left = self.spend.status().remaining_gbp - self.spend.reserved_gbp()
+            if price["typical_gbp"] > left:
+                raise NpcError(
+                    f"AI-filmed 3D would cost about £{price['typical_gbp']:.2f} for this batch, and"
+                    f" £{max(left, 0):.2f} of this month's money is left. Make fewer, or pick"
+                    " another quality."
+                )
         queued: list[str] = []
         supports_brief = "brief" in inspect.signature(self.line.queue).parameters
         offset = 0
@@ -672,7 +683,7 @@ class NpcStore:
             "templates": used,
             "themes": themes,
             "angles": all_angles[: min(len(all_angles), 20)],
-            "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp),
+            "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality),
             "brief_supported": supports_brief,
         }
 
@@ -919,7 +930,11 @@ def split_count(count: int, template_ids: list[str], scores: dict[str, float] | 
 
 
 def estimate(
-    db: Database, templates: TemplateStore, plan: list[tuple[str | None, int]], cap_gbp: float = 0.10
+    db: Database,
+    templates: TemplateStore,
+    plan: list[tuple[str | None, int]],
+    cap_gbp: float = 0.10,
+    quality: str = "",
 ) -> dict[str, float]:
     typical = 0.0
     each = {kind: typical_cost(db, kind) for kind in KINDS}
@@ -928,7 +943,13 @@ def estimate(
         kind = template_kind(db, row) if row else "animation"
         typical += each[kind] * n
     count = sum(n for _, n in plan)
-    return {"typical_gbp": round(min(typical, count * cap_gbp), 2), "most_gbp": round(count * cap_gbp, 2)}
+    films = sum(n for template_id, n in plan if not template_id) if quality == FILMED else 0
+    return {
+        "typical_gbp": round(
+            min(typical, count * cap_gbp) + (films * film_extra(db) if films else 0), 2
+        ),
+        "most_gbp": round(count * cap_gbp + films * FILM_CAP_GBP, 2),
+    }
 
 
 def _split(text: str) -> list[str]:
