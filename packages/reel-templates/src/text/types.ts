@@ -74,6 +74,8 @@ export interface ScreenInfo {
   title: string;
   words: number;
   voice: string;
+  /** How to shape the story in this look (read by the writer only). */
+  craft: string;
   /** Lettering that suits the look, for giving each reel in a batch its own. */
   fonts: string[];
 }

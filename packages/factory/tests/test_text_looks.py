@@ -29,6 +29,13 @@ def deck_for(screen: str) -> CardDeck:
     )
 
 
+def fitting(screen: str, scene: int, count: int) -> list[str]:
+    """Small words of the kind each look asks for."""
+
+    first = {"diary": f"{8 + scene}:00", "reviews": "4", "switches": "Off"}.get(screen, "extra 0")
+    return [first, *(f"extra {n}" for n in range(1, count))][:count]
+
+
 def answer(deck: CardDeck, lines: list[str] | None = None, extras=None):
     """A writer that fills every scene, and records what it was asked."""
 
@@ -37,6 +44,7 @@ def answer(deck: CardDeck, lines: list[str] | None = None, extras=None):
     def respond(**args):
         asked.append(args)
         fields = {
+            "premise": "A kettle and its owner",
             "subject": "kettles",
             "subject_visuals": ["kettle"],
             "lines": lines or [f"Line *{i}* about kettles" for i in range(len(deck.scenes))],
@@ -49,7 +57,7 @@ def answer(deck: CardDeck, lines: list[str] | None = None, extras=None):
             fields["extras"] = (
                 extras
                 if extras is not None
-                else [[f"extra {n}" for n in range(len(s.extras))] for s in deck.scenes]
+                else [fitting(deck.screen, i, len(s.extras)) for i, s in enumerate(deck.scenes)]
             )
         return args["output"](**fields)
 
@@ -158,6 +166,8 @@ def test_a_reel_is_drawn_by_the_preview_code_or_flagged(factory, monkeypatch, br
 
     def draw(drawn, folder, out, **_):
         sent.append(drawn)
+        # Never beside another reel's drawing: together each took several times as long.
+        assert factory.line._browser.locked()
         if broken:
             raise DesignedRenderError("no browser today")
         card = builder.card_cut(deck_for("paper"), 0, "Hi")
@@ -268,7 +278,7 @@ def test_group_chat_tells_the_writer_who_is_speaking(factory):
     def structured(**kw):
         sent.update(json.loads(kw["prompt"]))
         return builder.LookCopy(
-            subject="Dinner", subject_visuals=["phone"], lines=[f"line number {i}" for i in range(6)],
+            premise="p", subject="Dinner", subject_visuals=["phone"], lines=[f"line number {i}" for i in range(6)],
             caption="c", comment="q", extras=[[] for _ in range(6)],
         )
 
@@ -276,3 +286,103 @@ def test_group_chat_tells_the_writer_who_is_speaking(factory):
     _, drawn = builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
     assert [s["label"] for s in sent["scenes"]] == ["Priya", "Tom", "Priya", "Marcus", "", "Priya"]
     assert [s.label for s in drawn.scenes] == [s.label for s in deck.scenes]
+
+
+def tries(monkeypatch, factory, deck, *goes):
+    """A writer that answers with each (lines, extras) in turn."""
+
+    asked: list[dict] = []
+
+    def respond(**args):
+        lines, extras = goes[min(len(asked), len(goes) - 1)]
+        return answer(deck, lines, extras)[0](**args) if not asked.append(args) else None
+
+    monkeypatch.setattr(factory.writer, "structured", respond)
+    return asked
+
+
+SEARCHES = ["how long does wood glue take to dry", "how to sand a shelf", "can a shelf be haunted"]
+
+
+def test_search_suggestions_are_only_the_ending_and_never_cut_inside_a_word(factory, monkeypatch):
+    deck = deck_for("search")
+    extras = [
+        ["how long does wood glue take to dry overnight", "on carpet", "On Carpet", "if it is raining"],
+        ["quietly", "without waking anyone else in the whole building up", "at 2am"],
+        ["yes", "or just crooked"],
+    ]
+    asked = tries(monkeypatch, factory, deck, (SEARCHES, extras))
+    _, drawn = builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    assert drawn.scenes[0].extras == ["overnight", "on carpet", "if it is raining"]
+    assert drawn.scenes[1].extras[1] == "without waking anyone else in the whole"
+    # Only the overlong one was worth asking about again.
+    assert json.loads(asked[1]["prompt"])["fix_these_and_keep_what_works"] == [
+        "Scene 2: an extra is too long: at most 40 characters."
+    ]
+
+
+def test_words_that_do_not_fit_get_one_better_go(factory, monkeypatch):
+    deck = deck_for("versus")
+    lines = ["Keep one", "Now this", "Last one"]
+    good = [["Tea", "Coffee"], ["Bath", "Shower"], ["Cats", "Dogs"]]
+    asked = tries(monkeypatch, factory, deck, (lines, [["Tea", "tea"], *good[1:]]), (lines, good))
+    _, drawn = builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    assert drawn.scenes[0].extras == good[0]
+    assert len(asked) == 2
+
+    asked = tries(monkeypatch, factory, deck, (lines, [["Tea", "tea"], *good[1:]]))
+    with pytest.raises(ValueError, match="different"):
+        builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    assert len(asked) == 2  # never a third
+
+
+def test_a_usable_first_go_is_kept_when_there_is_no_money_for_another(factory, monkeypatch):
+    deck = deck_for("notes")
+    lines = ["things i said", "one two three", "one two three", "four", "five"]
+    asked = tries(monkeypatch, factory, deck, (lines, None))
+    monkeypatch.setattr(
+        type(factory.spend), "spent_on", lambda self, reel: 0.1 if asked else 0.0
+    )
+    _, drawn = builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    assert [s.text for s in drawn.scenes] == lines
+    assert len(asked) == 1
+
+
+def test_small_words_are_made_right_for_their_look():
+    assert looks.fitted_extras("reviews", "x", ["5 stars", "Dave"], 2) == (["5", "Dave"], [], [])
+    assert looks.fitted_extras("switches", "x", ["OFF"], 1) == (["Off"], [], [])
+    assert looks.fitted_extras("switches", "x", ["sometimes"], 1)[1]
+    assert looks.fitted_extras("reviews", "x", ["terrible"], 1)[1]
+    assert not looks.diary_faults(["7:00", "14:05", "23:50", "0:20"])
+    assert looks.diary_faults(["7:00", "6:30"])
+    assert looks.diary_faults(["7am"])
+
+
+def test_long_choices_that_shorten_to_the_same_words_are_refused():
+    ends = [f"spend the rest of your life living near {c}" for c in ("London", "Chicago")]
+    assert looks.fitted_extras("versus", "x", ends, 2)[1]
+    kept, broken, weak = looks.fitted_extras("search", "x", ends, 2)
+    assert len(kept) == 1 and not broken and len(weak) == 2
+
+
+def test_a_receipt_adds_up_unless_its_total_is_a_joke():
+    deck = deck_for("receipt")
+    deck.scenes[-1].extras = ["£50.00"]
+    looks.add_up(deck.scenes)
+    assert deck.scenes[-1].extras == ["£37.00"]
+    deck.scenes[-1].extras = ["my dignity"]
+    looks.add_up(deck.scenes)
+    assert deck.scenes[-1].extras == ["my dignity"]
+
+
+@pytest.mark.parametrize("screen", list(looks.screens()))
+def test_the_writer_is_told_how_each_look_works(factory, monkeypatch, screen):
+    deck = deck_for(screen)
+    respond, asked = answer(deck)
+    monkeypatch.setattr(factory.writer, "structured", respond)
+    builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    assert len(asked) == 1
+    sent = json.loads(asked[0]["prompt"])
+    assert sent["screen"]["craft"] == looks.screens()[screen]["craft"]
+    # A scene is only asked for small words when its design has some.
+    assert [("extras" in s) for s in sent["scenes"]] == [bool(s.extras) for s in deck.scenes]

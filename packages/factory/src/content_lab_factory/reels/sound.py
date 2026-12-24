@@ -550,6 +550,24 @@ def _fit_bed(x: np.ndarray, n: int, offset: int) -> np.ndarray:
     return np.tile(x, (reps, 1))[offset : offset + n]
 
 
+EDGE_FADE = 0.01  # just enough that the reel's first and last sample don't click
+
+
+def _joined(x: np.ndarray, seg: np.ndarray, offset: int) -> np.ndarray:
+    """A bed that runs the whole reel, its last moment melting into what comes right before its
+    first, so the restart can't be heard."""
+
+    k = min(int(0.6 * SR), len(seg) // 3)
+    if len(x) == 0 or k < 2:
+        return seg
+    before = x[np.arange(offset - k, offset) % len(x)]
+    up = np.sqrt(np.linspace(0, 1, k))[:, None]
+    down = np.sqrt(np.linspace(1, 0, k))[:, None]
+    seg = seg.copy()
+    seg[-k:] = seg[-k:] * down + before * up
+    return seg
+
+
 def _db(v: float) -> float:
     return 10 ** (v / 20)
 
@@ -631,9 +649,15 @@ def mix(
         if lay.end is not None:
             length = max(int((lay.end - lay.start) * SR), 1)
             length = min(length, n - start)
-            seg = _fit_bed(x, length, int(rng.integers(0, max(len(x) - 1, 1))))
-            fi = min(int(lay.fade_in * SR), length // 2)
-            fo = min(int(lay.fade_out * SR), length // 2)
+            offset = int(rng.integers(0, max(len(x) - 1, 1)))
+            seg = _fit_bed(x, length, offset)
+            # The reel plays round and round: air that is there at the very start or the very
+            # end doesn't swell up out of nothing or die away, which tells people it's over.
+            opens, closes = start == 0, start + length >= n - int(0.05 * SR)
+            if opens and closes:
+                seg = _joined(x, seg, offset)
+            fi = min(int((EDGE_FADE if opens else lay.fade_in) * SR), length // 2)
+            fo = min(int((EDGE_FADE if closes else lay.fade_out) * SR), length // 2)
             env = np.ones(length)
             if fi:
                 env[:fi] = np.linspace(0, 1, fi) ** 1.5

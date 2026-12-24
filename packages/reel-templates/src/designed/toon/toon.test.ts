@@ -189,4 +189,39 @@ describe('sounds', () => {
     expect(Math.max(...steps)).toBeLessThan(5);
     expect(cuesOf(scene([person('jo', 540, [{ at: 0, action: 'talk' }])]))).toEqual([]);
   });
+
+  it('looks at whoever is here, not at the spot somebody left or has not reached yet', () => {
+    const middle = (stage: Stage, t: number) => {
+      const c = cameraAt(stage, t);
+      return { left: c.c[0] - c.s[0] / c.z, right: c.c[0] + (1080 - c.s[0]) / c.z };
+    };
+    const late = stageOf([person('ben', 760, [{ at: 0, action: 'idle' }]), person('mum', -500, [{ at: 0, action: 'idle' }, { at: 2, action: 'walk', to: 320 }])], 'kitchen', 4);
+    const before = middle(late, 0.8);
+    expect(before.left).toBeLessThan(700);
+    expect(before.right).toBeGreaterThan(820);
+    expect(before.right - before.left).toBeLessThan(900); // on Ben, not backed away to fit someone who isn't here
+    const gone = stageOf([person('ben', 540, [{ at: 0, action: 'walk', to: 1580 }]), person('mum', 320, [{ at: 0, action: 'idle' }])], 'kitchen', 5);
+    const after = middle(gone, 4.8);
+    expect(after.left).toBeLessThan(280);
+    expect(after.right).toBeGreaterThan(360);
+  });
+});
+
+describe('how a reel opens', () => {
+  const acts: CharacterLayer['actions'] = [{ at: 0, action: 'talk' }];
+  it('never starts on a small figure, and cuts away soon', () => {
+    for (const world of ['office', 'park', 'kitchen', 'cafe', 'gym', 'street', 'classroom', 'beach']) {
+      for (const seconds of [2.4, 3.1, 4, 5.5]) {
+        const stage = setStage({ ...scene([person('ada', 330, acts)], world, seconds), opening: true }, undefined);
+        expect(['medium', 'close'], `${world} ${seconds}`).toContain(stage.shots[0]!.size);
+        expect(stage.shots[1]!.at, `${world} ${seconds}`).toBeLessThanOrEqual(1.85);
+        stage.shots.slice(1).forEach((s, i) => expect(s.at - stage.shots[i]!.at).toBeGreaterThan(0.7));
+      }
+    }
+  });
+
+  it('leaves later scenes free to show the whole place', () => {
+    const sizes = ['office', 'park', 'kitchen', 'cafe', 'gym', 'street', 'classroom', 'beach'].map((w) => stageOf([person('ada', 330, acts)], w).shots[0]!.size);
+    expect(sizes.some((s) => s === 'wide' || s === 'full')).toBe(true);
+  });
 });

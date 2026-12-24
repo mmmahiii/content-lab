@@ -629,8 +629,10 @@ def _sharpen(
         if subject and writer.spend.reel_left_gbp(subject) < FINISHING_GBP + 0.01:
             return plan
         shaped = canvas.fit(template, plan)
-        # The lines a viewer gets: a scene with only `text` has no cuts until it is cleaned.
-        prompt = writing.sharpen_prompt(police(plan, shaped, ctx)[0], shaped, ctx)
+        # The lines a viewer gets: a scene with only `text` has no cuts until it is cleaned,
+        # and cleaning changes dashes, so edits are made to the same version they quote.
+        clean, _ = police(plan, shaped, ctx)
+        prompt = writing.sharpen_prompt(clean, shaped, ctx)
         answer = writer.structured(
             purpose="sharpen_script",
             system=writing.SHARPEN,
@@ -642,7 +644,7 @@ def _sharpen(
             effort="low",
             estimate_input_tokens=len(prompt.encode()) // 3 + 700,
         )
-        edited = writing.apply_edits(plan, answer.edits)
+        edited = writing.apply_edits(clean, answer.edits)
         if edited is None:
             return plan
         edited.review = None

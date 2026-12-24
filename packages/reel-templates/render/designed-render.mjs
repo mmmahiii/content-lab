@@ -17,6 +17,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openBrowser, tabs } from './machine.mjs';
@@ -147,13 +148,13 @@ async function main() {
     const drawing = { ...common, jpegQuality: 92, licenseKey: process.env.REMOTION_LICENSE_KEY?.trim() || null };
     const composition = await renderer.selectComposition({ ...common, id: job.composition || 'DesignedReel' });
     if (job.stills) {
-      const waiting = [...job.stills];
-      const artist = async () => {
-        for (let still = waiting.shift(); still; still = waiting.shift()) {
-          await renderer.renderStill({ ...drawing, composition, frame: still.frame, output: still.out, imageFormat: 'jpeg' });
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(tabs(chip), waiting.length) }, artist));
+      // One at a time. A second tab taking its picture puts this one in the background, and a tab
+      // in the background is sometimes photographed half painted: 4 of 24 jobs drew a sock with
+      // no legs, which the checks then called a blank picture. None did in 24 jobs like this,
+      // and they took no longer.
+      for (const still of job.stills) {
+        await renderer.renderStill({ ...drawing, composition, frame: still.frame, output: still.out, imageFormat: 'jpeg' });
+      }
       return;
     }
     let last = 0;
@@ -178,6 +179,9 @@ async function main() {
     });
   };
 
+  // Kept with the reel, to tell a slow drawing from a busy computer afterwards.
+  const freeMb = Math.round(os.freemem() / 1048576);
+  let redrawn = '';
   let opened;
   try {
     opened = await openBrowser(renderer, browser);
@@ -186,7 +190,8 @@ async function main() {
     } catch (error) {
       if (!opened.chip) throw error;
       // The graphics driver may have given up part way. The processor draws the same picture.
-      process.stderr.write(`Drawing again without ${opened.chip}: ${String(error).slice(0, 250)}\n`);
+      redrawn = String(error).slice(0, 250);
+      process.stderr.write(`Drawing again without ${opened.chip}: ${redrawn}\n`);
       await opened.browser.close({ silent: true }).catch(() => undefined);
       opened = await openBrowser(renderer, browser, { chip: false });
       await draw(opened);
@@ -195,7 +200,7 @@ async function main() {
     server.close();
     await opened?.browser.close({ silent: true }).catch(() => undefined);
   }
-  const result = { ok: true, out: job.out, ms: Date.now() - started, chip: opened.chip };
+  const result = { ok: true, out: job.out, ms: Date.now() - started, chip: opened.chip, freeMb, redrawn };
   if (job.result) writeFileSync(job.result, JSON.stringify(result));
   // Done: helpers the renderer leaves idling kept this open for another 7 s on the laptop.
   process.stdout.write(`${JSON.stringify(result)}\n`, () => process.exit(0));

@@ -275,11 +275,15 @@ export interface CharacterLayer extends Motion {
     to?: number;
     /** pick-up, peel, press, point, give...: the `id` of an object (or person) in the scene. */
     target?: string;
+    /** Set by code: how far up they end up, how far over it to stand on top (px), and running on the spot. */
+    rise?: number;
+    shift?: number;
+    still?: boolean;
   }>;
   expression?: string;
   facing?: 'left' | 'right';
-  /** Set by code: the height of the seat they sit on (figure units), or that they are in bed. */
-  perch?: { seat?: number; bed?: boolean };
+  /** Set by code: the height of the seat they sit on (figure units), that they are in bed, or what they ride. */
+  perch?: { seat?: number; bed?: boolean; mount?: string; size?: number; side?: number };
   /** kid | adult | old */
   age?: string;
   /** none | stubble | beard | moustache | goatee */
@@ -300,6 +304,22 @@ export interface CharacterLayer extends Motion {
   /** tee | hoodie | dress | suit | apron | jacket | stripes */
   outfit?: string;
   build?: 'slim' | 'regular' | 'broad';
+  /** A thing that is somebody (toon/alive.ts): which drawing is the body, or its own `markup` in an `mw` x `mh` box. */
+  being?: string;
+  markup?: string;
+  mw?: number;
+  mh?: number;
+  /** Where the face goes on it: x, y and width inside that box, and the colour it is drawn on. */
+  face_at?: number[];
+  under?: string;
+  limbs?: 'all' | 'arms' | 'none';
+  size?: number;
+  colors?: string[];
+  says?: string;
+  /** Set by code: there are people in the scene too, so it stays nearer its real size. */
+  among?: boolean;
+  /** Where it stands: the id of a thing, 'wall', 'front' or the floor. */
+  place?: string;
   blush?: boolean;
   shadow?: boolean;
 }
@@ -410,6 +430,8 @@ export interface AnimalLayer extends Motion {
   accent?: string;
   /** In its mouth or its arms from the start: any drawn thing. */
   prop?: string;
+  /** Not there until then: it comes down from above onto its place (a spider on its thread). */
+  comes?: number;
   facing?: 'left' | 'right';
   /** How open its mouth is on each frame while it talks (filled by code from the voice track). */
   voice?: number[];
@@ -431,6 +453,9 @@ export interface ObjectLayer extends Motion {
   place?: string;
   /** Its own drawing (SVG inside a w x h box) for a thing the library has not got. */
   markup?: string;
+  /** With `markup`: the x, y, w, h where `says` is written, and whether it hangs or floats. */
+  words_at?: number[];
+  sits?: 'wall' | 'float';
   w?: number;
   h?: number;
   /** 1 = its natural size next to the people in the scene. */
@@ -525,6 +550,8 @@ export interface Scene {
   camera?: string;
   /** Camera set-ups for a drawn scene, in order. Words stay on the glass, outside them. */
   shots?: Shot[];
+  /** The reel starts here: the first shot is close enough to read at a glance, and short. */
+  opening?: boolean;
   /** Edit points (seconds into the scene): the frame punches in, then back out, like a jump cut. */
   cuts?: number[];
   /** Optional overlay tint over everything in this scene. */

@@ -4,14 +4,16 @@
  * anything that has to meet a hand (objects, the camera).
  */
 import type { CharacterLayer } from '../schema';
-import { ACTIONS, between, framed, ON_FEET, PACE, REST, settled, type Frame, type HandShape, type Posture } from './poses';
+import { bonesAlive, type Alive } from './alive';
+import { MOUNTS } from './mounts';
+import { ACTIONS, AFTER, between, framed, ON_FEET, PACE, REST, settled, type Frame, type HandShape, type Posture } from './poses';
 import { angleOf, clamp, joint, lerp, settle, smooth, turn, type Pt } from './rig';
 
 export type Act = NonNullable<CharacterLayer['actions']>[number];
 
 /** Actions whose hand goes out to a thing in the scene. */
 /** Doing these, the voice we hear is theirs. */
-export const SAYING = new Set(['talk', 'shout', 'whisper', 'speak']);
+export const SAYING = new Set(['talk', 'shout', 'whisper', 'speak', 'sing']);
 export const REACHING = new Set(['reach', 'pick-up', 'take', 'peel', 'press', 'open', 'point', 'put-down', 'give', 'knock', 'pet']);
 const CUT_IN = 0.3; // a scene opens with its first move already under way
 
@@ -28,6 +30,8 @@ export interface Moment {
   moved: number;
   flip: number;
   walking: boolean;
+  /** px off the ground: on a ladder, on a table. */
+  up: number;
   posture: Posture;
   prevPosture: Posture;
 }
@@ -40,17 +44,20 @@ export function sorted(layer: CharacterLayer): Act[] {
 /** Sitting down lasts until something gets them on their feet; so does being in bed. */
 function postureOf(layer: CharacterLayer, a: Act, was: Posture | undefined): Posture {
   if (ON_FEET.has(a.action)) return 'stand';
+  if (a.action === 'ride' || was === 'ride') return layer.perch?.mount ? 'ride' : 'stand';
   if (layer.perch?.bed && was !== 'stand') return a.action === 'sleep' || a.action === 'lie' ? 'lie' : 'bed';
   if (a.action === 'sit' || was === 'sit') return 'sit';
   return 'stand';
 }
 
 const sizeOf = (layer: CharacterLayer) => layer.h / 820;
+/** Figure units a second over the ground doing this; nothing if it is done on the spot. */
+export const paceOf = (layer: CharacterLayer, action: string): number | undefined => (action === 'ride' ? MOUNTS[layer.perch?.mount ?? '']?.pace : PACE[action]);
 
 /** Where a walk to `to` (frame px, the feet) ends, seen from `from`. */
-function stroll(a: Act, scale: number, from: number, dur: number, way: number): { dist: number; dir: number; pace: number; time: number } | null {
-  const pace = PACE[a.action];
-  if (!pace) return null;
+function stroll(layer: CharacterLayer, a: Act, scale: number, from: number, dur: number, way: number): { dist: number; dir: number; pace: number; time: number } | null {
+  const pace = paceOf(layer, a.action);
+  if (!pace || a.still) return null;
   // Nobody wanders out of the picture by accident: without a mark to walk to, they stop in frame.
   const to = a.to ?? clamp(from + way * pace * scale * dur, Math.min(from, 150), Math.max(from, 930));
   const dist = Math.abs(to - from);
@@ -68,6 +75,7 @@ export function momentOf(layer: CharacterLayer, since: number, sceneSeconds: num
   const home = layer.x + layer.w / 2;
   let flip = layer.facing === 'left' ? -1 : 1;
   let moved = 0;
+  let high = 0; // how far up the last move left them
   let out: Moment | undefined;
   for (let i = 0; i < list.length; i++) {
     const a = list[i]!;
@@ -79,27 +87,42 @@ export function momentOf(layer: CharacterLayer, since: number, sceneSeconds: num
     const posture = postureOf(layer, a, out?.posture);
     if (a.facing) flip = a.facing === 'left' ? -1 : 1;
     if (posture === 'lie') flip = layer.facing === 'left' ? -1 : 1; // the pillow decides
-    const way = stroll(a, scale, home + moved, dur, flip);
-    let walking = false;
+    const back = a.action === 'back-away';
+    const way = stroll(layer, a, scale, home + moved, dur, back ? -flip : flip);
+    let walking = !!a.still;
     if (way) {
-      flip = way.dir;
+      flip = back ? -way.dir : way.dir;
       walking = u < way.time;
       moved += way.dir * Math.min(way.dist, way.pace * u);
     }
+    let up = 0;
+    if (a.rise) {
+      // Hand over hand up it, then a step across onto the top.
+      const time = Math.min(dur * 0.9, Math.max(0.5, a.rise / (420 * scale)));
+      up = a.rise * clamp(u / time, 0, 1);
+      walking = u < time;
+      if (a.shift) moved += a.shift * smooth((u / time - 0.7) / 0.3);
+    } else if (high > 0) {
+      const down = way || ['jump', 'fall', 'slip', 'trip'].includes(a.action);
+      up = down ? high * (1 - clamp(u / 0.34, 0, 1) ** 2) : high;
+    }
+    high = up;
     const last = out;
-    out = { posture, prevPosture: last?.posture ?? 'stand', cur: a, prev: last?.cur, u, dur, before: last?.u ?? 0, beforeDur: last?.dur ?? 0, moved, flip, walking };
+    out = { up, posture, prevPosture: last?.posture ?? 'stand', cur: a, prev: last?.cur, u, dur, before: last?.u ?? 0, beforeDur: last?.dur ?? 0, moved, flip, walking };
     if (a.action === 'hug') out.moved += flip * 60 * scale * smooth(u / 0.35);
   }
   return out!;
 }
 
 /** The pose of one action, standing still once a walk has arrived. */
-function poseOf(a: Act, feeling: string | undefined, u: number, dur: number, going: boolean, how: Posture, high: number): Frame {
+function poseOf(layer: CharacterLayer, a: Act, u: number, dur: number, going: boolean, how: Posture, high: number): Frame {
   const known = ACTIONS.includes(a.action) ? a.action : 'idle';
-  const action = PACE[known] && !going ? 'idle' : known;
-  const f = framed(action, a.expression ?? feeling, u, dur);
+  const done = (PACE[known] || a.rise) && !going;
+  const action = done ? AFTER[known] ?? 'idle' : known;
+  const f = framed(action, a.expression ?? layer.expression, done && known === 'crawl' ? 0.253 : u, dur);
   f.x = 0;
-  return settled(f, how, high);
+  const busy = !['ride', 'idle', 'nod', 'shake-head', 'look-around', 'look-up', 'look-down', 'look-back', 'laugh', 'sleep', 'talk', 'shout'].includes(action);
+  return settled(f, how, high, layer.perch?.mount ? { kind: layer.perch.mount, k: layer.perch.size ?? 1, u, going: going && action === 'ride' && !!paceOf(layer, 'ride'), busy } : undefined);
 }
 
 export interface Aim {
@@ -125,13 +148,13 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
     const m = momentOf(layer, t, sceneSeconds);
     const first = !m.prev;
     const high = layer.perch?.seat ?? 0;
-    const now = poseOf(m.cur, layer.expression, m.u + (first ? CUT_IN : 0), m.dur, m.walking || m.u < 0.02, m.posture, high || 140);
+    const now = poseOf(layer, m.cur, m.u + (first ? CUT_IN : 0), m.dur, m.walking || m.u < 0.02, m.posture, high || 140);
     if (m.prev === undefined) return now;
     const k = settle(m.u, m.cur.action === 'shock' || m.cur.action === 'jump' ? 1.9 : 1.15);
     if (m.u > 0.75) return now;
     const list = sorted(layer);
     const second = list.indexOf(m.prev) === 0;
-    const was = poseOf(m.prev, layer.expression, m.before + m.u + (second ? CUT_IN : 0), m.beforeDur, PACE[m.prev.action] !== undefined, m.prevPosture, high || 140);
+    const was = poseOf(layer, m.prev, m.before + m.u + (second ? CUT_IN : 0), m.beforeDur, PACE[m.prev.action] !== undefined || !!m.prev.rise, m.prevPosture, high || 140);
     const f = between(was, now, k);
     // Anticipation: a small dip the other way before the move goes.
     f.drop += 11 * Math.sin(clamp(m.u / 0.2, 0, 1) * Math.PI);
@@ -205,17 +228,28 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
     const far = clamp((Math.hypot(aim.to[0] - 60, aim.to[1] - 345) - 190) / 120, 0, 1);
     f.lean += aim.k * far * clamp(aim.to[0] - 60, -90, 90) * 0.7;
     f.drop += aim.k * clamp((aim.to[1] - 590) * 0.55, 0, 150);
-    f.hRx = lerp(f.hRx, aim.to[0], aim.k);
-    f.hRy = lerp(f.hRy, aim.to[1], aim.k);
+    if (layer.being) {
+      // Its shoulders are not where a person's are: the skeleton sends the hand there itself.
+      f.toR = [aim.to[0], aim.to[1], aim.k];
+      if (aim.left) f.toL = [aim.left[0], aim.left[1], aim.k];
+      else if (aim.free) f.toL = [aim.free[0], aim.free[1], aim.kf ?? 0];
+    } else {
+      f.hRx = lerp(f.hRx, aim.to[0], aim.k);
+      f.hRy = lerp(f.hRy, aim.to[1], aim.k);
+    }
     if (aim.left) {
-      f.hLx = lerp(f.hLx, aim.left[0], aim.k);
-      f.hLy = lerp(f.hLy, aim.left[1], aim.k);
+      if (!layer.being) {
+        f.hLx = lerp(f.hLx, aim.left[0], aim.k);
+        f.hLy = lerp(f.hLy, aim.left[1], aim.k);
+      }
       f.front = f.front || aim.k > 0.5;
       if (aim.k > 0.5) f.handL = 'grip';
     }
     if (aim.free) {
-      f.hLx = lerp(f.hLx, aim.free[0], aim.kf ?? 0);
-      f.hLy = lerp(f.hLy, aim.free[1], aim.kf ?? 0);
+      if (!layer.being) {
+        f.hLx = lerp(f.hLx, aim.free[0], aim.kf ?? 0);
+        f.hLy = lerp(f.hLy, aim.free[1], aim.kf ?? 0);
+      }
       f.front = f.front || (aim.kf ?? 0) > 0.3;
       f.lean += (aim.kf ?? 0) * clamp(aim.free[0] - 40, 0, 90) * 0.5;
     }
@@ -228,6 +262,13 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
   }
   if (aim?.hand && aim.k > 0.4) f.handR = aim.hand;
   if (holding) f.handR = 'grip';
+  if (layer.being && layer.limbs && layer.limbs !== 'all' && f.moment.walking) {
+    // Nothing to walk on: it gets there in hops.
+    const hop = Math.abs(Math.sin(f.moment.u * 8.4));
+    f.air += 46 * hop;
+    f.squash += 0.1 * hop - 0.07;
+    f.tilt += 5 * Math.sin(f.moment.u * 8.4);
+  }
   return f;
 }
 
@@ -240,6 +281,8 @@ export interface Shape {
   belly: number;
   /** Overall height against a grown-up. */
   tall: number;
+  /** Not a person but a living thing: its drawing is the body. */
+  being?: Alive;
 }
 
 export interface Bones {
@@ -264,6 +307,7 @@ function arm(s: Pt, to: Pt, side: -1 | 1, turned: number, want: number): { j: Pt
 }
 
 export function bonesOf(f: Frame, m: Shape): Bones {
+  if (m.being) return bonesAlive(f, m, m.being);
   const t = clamp(f.turned, 0, 1);
   const pelvis: Pt = [f.hip, 534 + f.drop];
   const chest: Pt = [f.hip * 0.35 + f.lean, 345 + f.drop + f.curl];
@@ -302,13 +346,13 @@ export function palmOf(b: Bones, f: Frame): { at: Pt; angle: number } {
 export function onScreen(layer: CharacterLayer, f: Frame & { moment: Moment }, p: Pt, tall = 1): Pt {
   const k = sizeOf(layer) * tall;
   const spun = turn([p[0], p[1] - f.air], [0, 520 - f.air], f.spin);
-  return [layer.x + layer.w / 2 + f.moment.moved + spun[0] * k * f.moment.flip, layer.y + 800 * sizeOf(layer) + (spun[1] - 800) * k];
+  return [layer.x + layer.w / 2 + f.moment.moved + spun[0] * k * f.moment.flip, layer.y + 800 * sizeOf(layer) - f.moment.up + (spun[1] - 800) * k];
 }
 
 /** The other way round: a point in the frame, in the figure's units. */
 export function inFigure(layer: CharacterLayer, m: Moment, p: Pt, tall = 1): Pt {
   const k = sizeOf(layer) * tall;
-  return [((p[0] - layer.x - layer.w / 2 - m.moved) / k) * m.flip, (p[1] - layer.y - 800 * sizeOf(layer)) / k + 800];
+  return [((p[0] - layer.x - layer.w / 2 - m.moved) / k) * m.flip, (p[1] - layer.y - 800 * sizeOf(layer) + m.up) / k + 800];
 }
 
 export { REST };

@@ -389,18 +389,24 @@ function BackupPanel() {
   }
   return (
     <Section title="Local backups" hint="Last seven days">
-      <p className="text-sm">
-        Your reels, pictures, pages and settings are copied once a day while the app is open. Your
-        saved keys are never in a backup. The copies stay on this laptop, so they don&apos;t help if
-        the laptop itself is lost.
-      </p>
-      <Button disabled={busy} onClick={() => run()}>
-        Back up now
-      </Button>
-      <p role="status">{busy ? 'Working…' : message || error}</p>
+      <div className="space-y-3 py-3">
+        <p className="text-sm text-fg-muted">
+          Your reels, pictures, pages and settings are copied once a day while the app is open. Your
+          saved keys are never in a backup. The copies stay on this laptop, so they don&apos;t help
+          if the laptop itself is lost.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button disabled={busy} onClick={() => run()}>
+            Back up now
+          </Button>
+          <p role="status" className="text-sm">
+            {busy ? 'Working…' : message || error}
+          </p>
+        </div>
+      </div>
       {data?.map((n) => (
-        <div key={n} className="flex flex-wrap items-center justify-between gap-2 py-1">
-          <time>
+        <div key={n} className="flex flex-wrap items-center justify-between gap-2 py-3">
+          <time className="text-sm">
             {n
               .slice(0, 19)
               .replace('_', ' ')

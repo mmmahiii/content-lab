@@ -49,6 +49,7 @@ from content_lab_factory.reels import (
     intent,
     looks,
     patterns,
+    propmaker,
     qa,
     storyline,
     styles,
@@ -726,10 +727,13 @@ class ReelLine:
         if browser:
             try:
                 self._bundle.wait()
-                timer.run(
-                    "Rendering", render_text_reel, record["drawn"], folder, video,
-                    ffmpeg=self.config.ffmpeg_bin,
-                )
+                # One heavy drawing job at a time, text reels included.
+                with self._browser:
+                    timing = timer.run(
+                        "Rendering", render_text_reel, record["drawn"], folder, video,
+                        ffmpeg=self.config.ffmpeg_bin,
+                    )
+                record.update(render_ms=timing.get("ms"), drawn_by=timing)
                 # Late enough in the first scene for everything on it to have arrived.
                 record["rendered"] = first_frame_jpeg(
                     video, cover, ffmpeg=self.config.ffmpeg_bin, at=drawn.scenes[0].seconds * 0.8
@@ -2367,7 +2371,12 @@ class ReelLine:
         if not result:
             return design, notes, designer, seed
         record["intention_check"] = result
-        if result["lands"] != 0 or self.maker.spend.reel_left_gbp(reel_id) < 0.01:
+        # A near miss from the cheap designer is worth another go too: it costs a third of a
+        # penny. The strong one's near miss is not swapped for the cheap one's second try.
+        cheap = seed.get("model") == art.CHEAP_DESIGNER
+        if result["lands"] > (1 if cheap else 0):
+            return design, notes, designer, seed
+        if self.maker.spend.reel_left_gbp(reel_id) < 0.01:
             return design, notes, designer, seed
         try:
             raw, designer2, seed2 = timer.run(
@@ -2386,6 +2395,7 @@ class ReelLine:
                 page=page,
                 budget=self.maker.spend.reel_left_gbp(reel_id),
                 looks=looks,
+                props=propmaker.Shelf(self.db),
             )
             if seed2.pop("fallback", None):
                 # The designer fell back to the built-in look (budget or provider): the
@@ -2402,6 +2412,9 @@ class ReelLine:
             return design, notes, designer, seed
         again = intent.check(self.writer, plan.intention, design2, said, subject=reel_id)
         record["intention_redesign"] = again or {"lands": None}
+        if result["lands"] and (not again or again["lands"] <= result["lands"]):
+            record["intention_redesign"] = {**(again or {}), "kept": "the first design"}
+            return design, notes, designer, seed
         return design2, [*notes2, "Redrawn so the point is visible"], designer2, seed2
 
     def _designed(
@@ -2525,6 +2538,7 @@ class ReelLine:
                 page=page,
                 budget=self.maker.spend.reel_left_gbp(reel_id),
                 looks=looks,
+                props=propmaker.Shelf(self.db),
             )
             weaker = seed.pop("fallback", None)
             design, notes = timer.run(
@@ -2671,6 +2685,7 @@ class ReelLine:
             record.update(
                 rendered=True,
                 render_ms=timing.get("ms"),
+                drawn_by=timing,
                 render_key=key,
                 pictures=sorted(scenes_using_media(design)),
                 still_scenes=art.still_scenes(design) if kind == "animation" else [],

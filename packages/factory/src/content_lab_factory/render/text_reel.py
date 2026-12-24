@@ -72,7 +72,7 @@ def render_text_reel(
         )
     if deck.get("sounds"):
         _lift(out, ffmpeg)
-    return {"ms": result.get("ms")}
+    return {k: result.get(k) for k in ("ms", "chip", "freeMb", "redrawn")}
 
 
 def _lift(video: Path, ffmpeg: str) -> None:

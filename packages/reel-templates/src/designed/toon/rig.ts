@@ -52,11 +52,44 @@ export interface Light {
   amount?: number;
   /** A bright edge on the lit side (a lamp at night, a low sun). */
   rim?: string;
+  /** The inks a place is printed in, dark to light, and how much of it is only those. */
+  grade?: { ramp: [string, string, string]; k: number };
 }
 export const DAYLIGHT: Light = { from: -1 };
 export const LightContext = createContext<Light>(DAYLIGHT);
 export const useLight = () => useContext(LightContext);
-export const lit = (c: string, l: Light) => (l.ambient && l.amount ? mix(c, l.ambient, l.amount) : c);
+export function lit(c: string, l: Light): string {
+  const seen = l.ambient && l.amount ? mix(c, l.ambient, l.amount) : c;
+  if (!l.grade) return seen;
+  const [dark, middle, light] = l.grade.ramp;
+  const [at, half] = [lum(seen), lum(middle)];
+  return mix(seen, at < half ? mix(dark, middle, at / half) : mix(middle, light, (at - half) / (1 - half)), l.grade.k);
+}
+const hueOf = (c: string): [number, number] => {
+  const [r, g, b] = rgb(c).map((v) => v / 255) as [number, number, number];
+  const [hi, lo] = [Math.max(r, g, b), Math.min(r, g, b)];
+  const d = hi - lo;
+  if (d < 0.02) return [0, 0];
+  const h = hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, hi ? d / hi : 0];
+};
+/** How far apart two colours are round the wheel, 0..1; greys are never far from anything. */
+const apart = (a: string, b: string) => {
+  const [[x, p], [y, q]] = [hueOf(a), hueOf(b)];
+  const d = Math.abs(x - y) % 360;
+  return ((d > 180 ? 360 - d : d) / 180) * Math.min(1, 2 * p, 2 * q);
+};
+/** Three inks out of a reel's colours for its places: dark, a middle that isn't the lead's own colour, and paper. */
+export function inks(palette: string[], lead?: string): [string, string, string] {
+  const by = [...palette].sort((a, b) => lum(a) - lum(b));
+  const [first, last] = [by[0] ?? '#1c1a2b', by[by.length - 1] ?? '#fff6e6'];
+  const dark = lum(first) > 0.25 ? mix(first, '#14121f', 0.7) : first;
+  const paper = lum(last) < 0.72 ? mix(last, '#fff8ea', 0.65) : last;
+  const middles = by.filter((c) => lum(c) > 0.16 && lum(c) < 0.72);
+  const score = (c: string) => hueOf(c)[1] * 0.6 - Math.abs(lum(c) - 0.42) + (lead ? apart(c, lead) * 1.6 : 0);
+  const middle = middles.sort((a, b) => score(b) - score(a))[0] ?? mix(dark, paper, 0.45);
+  return [dark, middle, paper];
+}
 
 // ---- limbs -------------------------------------------------------------------------------
 

@@ -5,7 +5,7 @@
  */
 import type { Scene, Shot } from '../schema';
 import { momentOf, sorted } from './acting';
-import { reachOf, type Stage } from './director';
+import { awayAt, hostOf, reachOf, type Stage } from './director';
 import { BEAST_PACE } from './creatures';
 import { PACE } from './poses';
 
@@ -20,6 +20,8 @@ const BEAST_WHOLE = new Set(['jump', 'pounce', 'hop', 'dance', 'cheer', 'roll', 
 const BEAST_TOUCH = new Set(['paw', 'push', 'eat', 'drink', 'peck']);
 const MAX_HOLD = 2.3;
 const MIN_HOLD = 0.75;
+/** How long the very first picture of a reel may hold. */
+const OPENING_HOLD = 1.6;
 
 interface Beat {
   at: number;
@@ -49,7 +51,7 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
     // Nobody here: a look round the place, or at the thing that matters.
     const star = stage.objects.find((o) => o.thing.w * o.k < 700)?.id ?? 'place';
     const out: Shot[] = [{ at: 0, size: stage.objects.length ? 'full' : 'wide', on: star, move: 'push' }];
-    for (let t = MAX_HOLD, i = 0; t < D - MIN_HOLD; t += MAX_HOLD - 0.3, i++) out.push({ at: t, size: ['medium', 'wide', 'close'][i % 3], on: star, move: i % 2 ? 'drift' : 'push' });
+    for (let t = scene.opening ? OPENING_HOLD - 0.4 : MAX_HOLD, i = 0; t < D - MIN_HOLD; t += MAX_HOLD - 0.3, i++) out.push({ at: t, size: ['medium', 'wide', 'close'][i % 3], on: star, move: i % 2 ? 'drift' : 'push' });
     return out;
   }
   stage.actors.forEach((a, who) => {
@@ -89,12 +91,15 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
         return;
       }
       if (people && act.action === 'talk') beats.push({ at, shot: { size: i % 2 ? 'close' : 'medium', on: a.id, move: 'drift' }, weight: 3 + bias });
+      // Back to whoever is speaking, whatever the picture has been looking at.
+      else if (act.action === 'talk' && at > 0.35) beats.push({ at, shot: { size: 'medium', on: a.id, move: 'push' }, weight: 3.5 + bias });
       else if (act.action === 'point' && reach?.id) beats.push({ at: at + 0.35, shot: { size: 'medium', on: reach.id, move: 'push' }, weight: 3 + bias });
     });
   });
   stage.animals.forEach((a, n) => {
     // With people about they share the picture; alone, the animal is the star.
     const bias = n === 0 && !stage.actors.length ? 0 : -0.5;
+    if (a.layer.comes) beats.push({ at: a.layer.comes + 0.22, shot: { size: 'medium', on: a.id, move: 'drift' }, weight: 5.5 });
     a.acts.forEach((act, i) => {
       const at = Math.max(0, act.at);
       const felt = act.expression !== undefined && FELT.has(act.expression) && act.expression !== a.acts[i - 1]?.expression;
@@ -105,11 +110,13 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
     });
   });
   stage.objects.forEach((o) => (o.layer.moves ?? []).forEach((m) => {
+    // Somebody new turns up: they and whatever they turn up on.
+    if (['land', 'arrive'].includes(m.do)) beats.push({ at: Math.max(0, m.at - 0.12), shot: { size: 'full', on: stage.actors[hostOf(o, m.at + 0.02) ?? -1]?.id ?? (stage.actors.length ? everyone : o.id), move: 'drift' }, weight: 5 });
     if (['fall', 'fly', 'drive', 'slide', 'roll', 'open', 'on', 'off', 'appear'].includes(m.do)) beats.push({ at: Math.max(0, m.at - 0.15), shot: { size: m.do === 'drive' ? 'wide' : o.thing.w * o.k < 420 && ['open', 'on', 'off', 'appear', 'shake'].includes(m.do) ? 'medium' : 'full', on: o.id, move: 'drift' }, weight: 3 });
   }));
   // Pushed off, dropped, knocked over: follow it down and look at what is left.
   stage.objects.forEach((o) => o.segs.forEach((s) => {
-    if (s.kind !== 'fall' || s.t < 0.3 || s.to[1] - s.from[1] < 170) return;
+    if (s.kind !== 'fall' || s.enters || s.t < 0.3 || s.to[1] - s.from[1] < 170) return;
     beats.push({ at: s.t + 0.05, shot: { size: 'full', on: o.id, move: 'drift' }, weight: 6 });
   }));
 
@@ -120,7 +127,9 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
   // Two of them busy at once: the first picture holds both, or half of it is missed.
   const early = (crowd || stirs) && new Set(first.map((b) => b.shot.on)).size > 1 ? { at: 0, weight: 9, shot: { size: 'full', on: everyone, move: 'push' } } : first[0];
   const opening: Array<Omit<Shot, 'at'>> = crowd ? [{ size: 'full', on: everyone, move: 'push' }, { size: 'medium', on: everyone, move: 'drift' }] : [{ size: 'medium', on: lead, move: 'push' }, { size: 'full', on: lead, move: 'push' }, { size: 'wide', on: lead, move: 'push' }, { size: 'full', on: lead, move: 'drift' }];
-  const out: Shot[] = [{ at: 0, ...(early?.shot ?? (scene.camera === 'close-up' ? { size: 'close', on: lead, move: 'push' } : opening[seed % opening.length]!)) }];
+  // A reel never starts on a small figure in a big room.
+  const start = scene.opening ? opening.filter((o) => o.size === 'medium') : opening;
+  const out: Shot[] = [{ at: 0, ...(early?.shot ?? (scene.camera === 'close-up' ? { size: 'close', on: lead, move: 'push' } : start[seed % start.length]!)) }];
   if (out[0]!.enter) delete out[0]!.enter;
   // Strongest beats first; anything too near a shot already there gives way.
   const placed: Array<Beat> = [];
@@ -154,6 +163,17 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
   };
   for (const b of [...placed, { at: D, shot: { size: 'any' }, weight: 0 }]) {
     let last = out[out.length - 1]!.at;
+    if (scene.opening && out.length === 1 && b.at > OPENING_HOLD + 0.2 && D > OPENING_HOLD + 0.6) {
+      last = OPENING_HOLD;
+      add(last, { size: 'any' });
+      // Too close behind it to be a cut of its own.
+      if (b.at < D && b.at - last < MIN_HOLD) {
+        out.pop();
+        last = 0;
+        add(OPENING_HOLD, b.shot);
+        continue;
+      }
+    }
     while (b.at - last > MAX_HOLD + 0.35) {
       const gap = b.at - last;
       last += gap > MAX_HOLD * 2 ? MAX_HOLD : gap / 2;
@@ -163,7 +183,7 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
   }
   // A fall is over in half a second: whatever shot it happens in has to show it.
   stage.objects.forEach((o) => o.segs.forEach((s) => {
-    if (s.kind !== 'fall' || s.to[1] - s.from[1] < 170) return;
+    if (s.kind !== 'fall' || s.enters || s.to[1] - s.from[1] < 170) return;
     const during = out.filter((q, i) => q.at < s.t + 0.45 && (out[i + 1]?.at ?? D) > s.t + 0.1);
     for (const q of during) if (q.on !== o.id && q.size !== 'wide') Object.assign(q, { size: 'full', on: 'all' });
   }));
@@ -173,5 +193,24 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
     const roomy = out.find((s) => s.size === 'medium' || s.size === 'full') ?? out[0]!;
     Object.assign(roomy, { size: 'full', on: everyone });
   }
+  return out;
+}
+
+/** Nobody films the spot where somebody used to be: once they have gone, look at who is left. */
+export function stayWith(stage: Stage, shots: Shot[]): Shot[] {
+  const everybody = [...stage.actors, ...stage.animals].map((a) => a.id);
+  const out: Shot[] = [];
+  shots.forEach((shot, i) => {
+    const end = shots[i + 1]?.at ?? stage.seconds;
+    const on = !shot.on || shot.on === 'lead' ? everybody[0] : shot.on;
+    if (!on || !everybody.includes(on) || !awayAt(stage, on, end - 0.05)) return void out.push(shot);
+    let gone = end - 0.05;
+    while (gone > shot.at && awayAt(stage, on, gone - 0.1)) gone -= 0.1;
+    const left = everybody.filter((id) => !awayAt(stage, id, (Math.max(gone, shot.at) + end) / 2));
+    const rest: Shot = left.length === 1 ? { at: shot.at, size: 'medium', on: left[0], move: 'push' } : { at: shot.at, size: left.length ? 'full' : 'wide', on: left.length ? (stage.animals.length ? 'all' : 'both') : 'place', move: 'push' };
+    if (gone <= shot.at + 0.3) return void out.push({ ...rest, ...(shot.enter ? { enter: shot.enter } : {}) });
+    out.push(shot);
+    if (end - gone > 0.5) out.push({ ...rest, at: gone });
+  });
   return out;
 }

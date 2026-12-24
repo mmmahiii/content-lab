@@ -7,7 +7,9 @@
  * Figure units: 820 tall, feet on y 800, facing +x. Hand points are given for a body standing
  * at rest and travel with the chest.
  */
+import { mounted, MOUNTS } from './mounts';
 import { lerp, settle, smooth } from './rig';
+import { SKILLS } from './skills';
 
 export interface Pose {
   x: number; // the whole body along the ground
@@ -42,9 +44,13 @@ export interface Pose {
   teeth: number;
   gx: number; gy: number; // where the eyes look, -1..1
   spin: number; // the whole figure, degrees
+  twirl: number; // turned about its own upright, degrees
+  wink: number; // one eye shut
+  puff: number; // cheeks full of air
   squash: number;
+  sat: number; // 0 on its feet .. 1 sitting
 }
-export type HandShape = 'relax' | 'open' | 'fist' | 'point' | 'grip' | 'flat' | 'thumb' | 'pinch';
+export type HandShape = 'relax' | 'open' | 'fist' | 'point' | 'grip' | 'flat' | 'thumb' | 'pinch' | 'two' | 'three' | 'four';
 export interface Frame extends Pose {
   handL: HandShape;
   handR: HandShape;
@@ -57,6 +63,9 @@ export interface Frame extends Pose {
   /** Legs under a blanket. */
   tucked?: boolean;
   zzz?: boolean;
+  /** Living things only: where a hand really has to be (figure units), and how firmly. */
+  toR?: [number, number, number];
+  toL?: [number, number, number];
 }
 
 export const REST: Frame = {
@@ -65,7 +74,7 @@ export const REST: Frame = {
   fLx: -34, fLy: 0, aL: 0, fRx: 40, fRy: 0, aR: 0,
   tilt: 0, yaw: 0.35, pitch: 0, neck: 0,
   lid: 0.17, wide: 0, cheek: 0, brow: 0, knit: 0, smile: 0.25, open: 0, round: 0.3, teeth: 0.3,
-  gx: 0.2, gy: 0, spin: 0, squash: 0, handL: 'relax', handR: 'relax',
+  gx: 0.2, gy: 0, spin: 0, twirl: 0, wink: 0, puff: 0, squash: 0, sat: 0, handL: 'relax', handR: 'relax',
 };
 
 /** What a feeling does to the whole person: the face, and how they carry themselves. */
@@ -134,7 +143,9 @@ const arms = (degrees: number, len = 188) => {
 };
 
 /** px a second along the ground, matched to the stride so feet don't skate. */
-export const PACE: Record<string, number> = { walk: 190, run: 520, sneak: 80, 'walk-sad': 110, march: 200 };
+export const PACE: Record<string, number> = { walk: 190, run: 520, sneak: 80, 'walk-sad': 110, march: 200, swim: 210, fly: 460, crawl: 120, 'back-away': 120 };
+/** What they do once there: the moves that don't end in standing about. */
+export const AFTER: Record<string, string> = { swim: 'swim', fly: 'fly', crawl: 'crawl' };
 /** Strides a second: each foot comes down once in every one. */
 export const STEPS: Record<string, number> = { walk: 1.12, run: 2.15, sneak: 0.62, 'walk-sad': 0.82, march: 1.25 };
 
@@ -323,10 +334,6 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
       return { hLx: 150, hLy: 380, hRx: 172, hRy: 402, handL: 'flat', handR: 'flat', wL: -70, wR: -70, front: true, lean: 62 + 4 * s(u * 5), drop: 26, turned: 1, yaw: 0.9, fLx: -118, aL: 24, fRx: 20, knit: -0.9, teeth: 1, open: 0.15, sweat: true };
     case 'pull':
       return { hLx: 116, hLy: 420, hRx: 150, hRy: 420, handL: 'grip', handR: 'grip', front: true, lean: -46 + 5 * s(u * 5), drop: 30, turned: 0.9, yaw: 0.9, fRx: 96, aR: -14, fLx: -30, knit: -0.9, teeth: 1, open: 0.15, sweat: true };
-    case 'stir':
-      return { hRx: 128 + 24 * c(u * 5.5), hRy: 436 + 9 * s(u * 5.5), handR: 'grip', wR: 40, hLx: -84, pitch: 0.4, gx: 0.6, gy: 0.7, lean: 10, hip: 4 * s(u * 5.5), smile: 0.4, tilt: 3 * s(u * 2.7) };
-    case 'chop':
-      return { hRx: 132, hRy: 452 - 34 * beat(u, 3.4), handR: 'grip', wR: 50, hLx: 66, hLy: 462, handL: 'fist', front: true, pitch: 0.55, gx: 0.6, gy: 0.8, lean: 14, turned: 0.45 };
     case 'shake':
       // A pan, a box, a bottle: both weight and wrist.
       return { hRx: 130 + 18 * s(u * 17), hRy: 432 + 10 * c(u * 17), handR: 'grip', wR: 20 * s(u * 17), lean: 10, shR: 6, hip: 3 * s(u * 17), pitch: 0.3, gx: 0.6, gy: 0.5, smile: 0.4 };
@@ -379,22 +386,26 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
       return { lid: 1, smile: 0.35, hLx: -112, hLy: 480, hRx: 116, hRy: 480, handL: 'pinch', handR: 'pinch', wL: 100, wR: -100, curl: -8 + 4 * s(u * 1.4), air: 8 + 6 * s(u * 1.4) };
     case 'check-watch':
       return { hLx: 48, hLy: 412, handL: 'fist', front: true, hRx: 84, hRy: 452, eR: 3, handR: 'relax', pitch: 0.45, gx: 0.3, gy: 0.8, knit: -0.3 };
+    case 'ride':
+      return { smile: 0.6, cheek: 0.2, brow: 0.2, gx: 0.5, yaw: 0.6 };
     case 'idle':
-    default:
       return { hip: 5 * s(u * 0.9), tilt: 1.5 * s(u * 0.8) };
+    default:
+      return SKILLS[action]?.pose(u, dur) ?? act('idle', u);
   }
 }
 
 /** Moves nobody makes sitting down. */
-export const ON_FEET = new Set(['walk', 'walk-sad', 'march', 'sneak', 'run', 'jump', 'dance', 'cheer', 'celebrate', 'push', 'pull', 'lift', 'kneel', 'float', 'fall', 'trip', 'collapse', 'bow', 'hide', 'handshake', 'high-five', 'hug']);
-export type Posture = 'stand' | 'sit' | 'bed' | 'lie';
+export const ON_FEET = new Set(['walk', 'walk-sad', 'march', 'sneak', 'run', 'jump', 'dance', 'cheer', 'celebrate', 'push', 'pull', 'lift', 'kneel', 'float', 'fall', 'trip', 'collapse', 'bow', 'hide', 'handshake', 'high-five', 'hug', ...Object.keys(SKILLS).filter((k) => SKILLS[k]!.up)]);
+export type Posture = 'stand' | 'sit' | 'bed' | 'lie' | 'ride';
 
 /** The same acting, sitting on something `high` units off the floor, or in bed. */
-export function settled(f: Frame, how: Posture, high: number): Frame {
+export function settled(f: Frame, how: Posture, high: number, ride?: { kind: string; k: number; u: number; going: boolean; busy: boolean }): Frame {
   if (how === 'stand') return f;
+  if (how === 'ride') return ride && MOUNTS[ride.kind] ? mounted(f, MOUNTS[ride.kind]!, ride.k, ride.u, ride.going, ride.busy) : f;
   if (how === 'sit') {
     const drop = 258 - high;
-    return { ...f, drop, fLx: 84, fRx: 122, fLy: 0, fRy: 0, aL: 0, aR: 0, turned: Math.max(0.5, Math.min(0.7, f.turned)), hip: 0, air: 0, spin: 0, seat: high === 140, ...(f.hLy > 500 && f.hRy > 500 ? { hLx: 46, hLy: 512, hRx: 88, hRy: 508, front: true } : {}) };
+    return { ...f, drop, sat: 1, fLx: 84, fRx: 122, fLy: 0, fRy: 0, aL: 0, aR: 0, turned: Math.max(0.5, Math.min(0.7, f.turned)), hip: 0, air: 0, spin: 0, seat: high === 140, ...(f.hLy > 500 && f.hRy > 500 ? { hLx: 46, hLy: 512, hRx: 88, hRy: 508, front: true } : {}) };
   }
   if (how === 'bed') return { ...f, drop: 0, hip: 0, air: 0, spin: 0, tucked: true, ...(f.hLy > 480 && f.hRy > 480 ? { hLx: 34, hLy: 478, hRx: 82, hRy: 474, handL: 'flat' as const, handR: 'flat' as const, front: true } : {}) };
   return { ...f, drop: 0, hip: 0, lean: 0, curl: 0, tilt: 4, neck: 0, yaw: 0.45, air: 32, spin: -90, tucked: true, pitch: 0, turned: 0.4, ...(f.hLy > 380 && f.hRy > 380 ? { hLx: -30, hLy: 520, hRx: 50, hRy: 520 } : {}) };
@@ -407,7 +418,8 @@ export const ACTIONS = [
   'hands-on-hips', 'hold-out', 'give', 'reach', 'pick-up', 'take', 'peel', 'press', 'open', 'put-down', 'drop', 'throw', 'catch',
   'carry', 'lift', 'push', 'pull', 'stir', 'chop', 'shake', 'knock', 'look-around', 'look-up', 'look-down', 'look-back', 'whisper',
   'shout', 'hide', 'shiver', 'flex', 'thumbs-up', 'salute', 'pray', 'bow', 'trip', 'collapse', 'sit', 'kneel', 'float', 'fall',
-  'meditate', 'check-watch', 'lie', 'pet',
+  'meditate', 'check-watch', 'lie', 'pet', 'ride',
+  ...Object.keys(SKILLS).filter((k) => k !== 'stir' && k !== 'chop'),
 ];
 
 const KEYS = Object.keys(REST).filter((k) => typeof REST[k as keyof Frame] === 'number') as Array<keyof Pose>;
