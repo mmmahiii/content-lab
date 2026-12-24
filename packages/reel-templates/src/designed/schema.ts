@@ -275,11 +275,15 @@ export interface CharacterLayer extends Motion {
     to?: number;
     /** pick-up, peel, press, point, give...: the `id` of an object (or person) in the scene. */
     target?: string;
+    /** What it is done with, when the scene says so: the `id` of an object. */
+    tool?: string;
     /** Set by code: how far up they end up, how far over it to stand on top (px), and running on the spot. */
     rise?: number;
     shift?: number;
     still?: boolean;
   }>;
+  /** What happens to them by itself: steam, burn, question, idea, dizzy, hearts... (toon/Happen.tsx). */
+  fx?: Array<{ at: number; do: string; seconds?: number }>;
   expression?: string;
   facing?: 'left' | 'right';
   /** Set by code: the height of the seat they sit on (figure units), that they are in bed, flat out on the ground, or what they ride. */
@@ -316,6 +320,9 @@ export interface CharacterLayer extends Motion {
   size?: number;
   colors?: string[];
   says?: string;
+  /** A thirsty plant: how far it hangs (0 to 1), and the second from which it stands up again. */
+  sag?: number;
+  perks?: number;
   /** Set by code: there are people in the scene too, so it stays nearer its real size. */
   among?: boolean;
   /** Where it stands: the id of a thing, 'wall', 'front' or the floor. */
@@ -435,6 +442,7 @@ export interface AnimalLayer extends Motion {
   facing?: 'left' | 'right';
   /** How open its mouth is on each frame while it talks (filled by code from the voice track). */
   voice?: number[];
+  fx?: Array<{ at: number; do: string; seconds?: number }>;
   /** Any of BEAST_ACTIONS; `target` is a thing, a person or another animal, `to` a place to go. */
   actions?: Array<{ at: number; action: string; expression?: string; facing?: 'left' | 'right'; to?: number; target?: string }>;
 }
@@ -465,11 +473,16 @@ export interface ObjectLayer extends Motion {
   colors?: string[];
   /** What is written on it. */
   says?: string;
+  /** A thirsty plant: how far it hangs (0 to 1), and the second from which it stands up again. */
+  sag?: number;
+  perks?: number;
+  /** One of the cast, carried in somebody's hand: what it feels and says while it is. */
+  acts?: CharacterLayer['actions'];
   /** Lit, open or switched on from the start. */
   on?: boolean;
   flip?: boolean;
   rotate?: number;
-  /** Things it does by itself: on | off | open | close | slide | fly | fall | shake | bounce | spin | grow | shrink | vanish | appear | drive */
+  /** Things it does by itself: on | off | open | close | slide | fly | fall | shake | bounce | spin | grow | shrink | vanish | appear | drive, or any of toon/Happen.tsx: spark, smoke, burn, leak... */
   moves?: Array<{ at: number; do: string; x?: number; y?: number; seconds?: number }>;
 }
 

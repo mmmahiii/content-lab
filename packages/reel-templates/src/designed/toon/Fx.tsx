@@ -77,6 +77,19 @@ function draw(d: Doing): React.ReactNode {
       return <g>{stream(u, 22, 0.55).map(({ i, turn, q }) => <circle key={i} cx={tip[0] + (rnd(i + turn * 5) - 0.5) * 70 * k * q} cy={lerp(tip[1] + 14 * k, end, q * q)} r={3.7 * k} fill={kind === 'salt' ? '#fff' : ['#7cc75a', '#fff6d8', '#5fae44'][i % 3]} stroke={ink} strokeWidth={0.9 * lw * k} />)}</g>;
     }
     case 'spray':
+      if (kind === 'fire-extinguisher') {
+        // Foam: a thick white cloud that piles up on whatever it hits.
+        const far = work ? Math.max(120 * k, Math.abs(work[0] - tip[0]) * 0.86) : 260 * k;
+        const drop = work ? work[1] - tip[1] : 60 * k;
+        const wide = Math.max(120 * k, d.wide ?? 190 * k);
+        const pile = work ? Math.min(1, u / 1.2) : 0;
+        return (
+          <g>
+            {pile > 0 ? Array.from({ length: 13 }, (_, i) => <circle key={`p${i}`} cx={work![0] + (((i * 0.382) % 1) - 0.5) * 0.9 * wide} cy={work![1] + (0.34 - 0.5 * rnd(i + 21)) * wide * 0.7} r={(0.1 + 0.11 * rnd(i + 9)) * wide * smooth(pile * 1.6 - i * 0.05)} fill={i % 3 ? '#ffffff' : '#e6f1f6'} />) : null}
+            {stream(u, 26, 0.42).map(({ i, turn, q }) => { const a = rnd(i + turn * 7) - 0.5; return <circle key={i} cx={tip[0] + flip * far * q} cy={tip[1] + drop * q + a * 120 * k * q} r={(7 + 30 * q) * k} fill={i % 4 ? '#ffffff' : '#dcebf2'} opacity={0.95 - 0.35 * q} />; })}
+          </g>
+        );
+      }
       return <g>{[0, 1, 2].map((n) => { const v = u * 2 - n * 0.16; const q = v - Math.floor(v); if (v < 0 || q > 0.8) return null; return Array.from({ length: 9 }, (_, i) => { const a = (rnd(i + n * 13) - 0.5) * 0.9; const far = (40 + 170 * (q / 0.8)) * k * (0.6 + 0.5 * rnd(i + 40)); return <circle key={`${n}${i}`} cx={tip[0] + flip * c(a) * far} cy={tip[1] + s(a) * far + 26 * k * q * q} r={(3 + 5 * rnd(i)) * k} fill="#dff4ff" opacity={0.9 * (1 - q / 0.8)} />; }); })}</g>;
     case 'sweep':
     case 'vacuum':

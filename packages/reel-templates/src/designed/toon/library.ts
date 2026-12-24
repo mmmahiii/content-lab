@@ -6,14 +6,15 @@ import { GEAR } from './Gear';
 import { GROWING } from './Growing';
 import { LANDMARKS, LANDMARKS_ALSO } from './Landmarks';
 import { PANTRY } from './Pantry';
+import { POTTED, POTTED_ALSO } from './Potted';
 import { THINGS } from './Things';
 import { TOOLS } from './Tools';
 
-export const LIBRARY: Record<string, Thing> = { ...THINGS, ...PANTRY, ...GEAR, ...TOOLS, ...EVERYDAY, ...FURNITURE, ...GROWING, ...LANDMARKS };
+export const LIBRARY: Record<string, Thing> = { ...THINGS, ...PANTRY, ...GEAR, ...TOOLS, ...EVERYDAY, ...FURNITURE, ...GROWING, ...POTTED, ...LANDMARKS };
 
 /** Other names for the same drawing. */
 export const ALSO: Record<string, string> = {
-  ...LANDMARKS_ALSO,
+  ...LANDMARKS_ALSO, ...POTTED_ALSO,
   'sticky-note': 'note', 'post-it': 'note', 'post-it-note': 'note', memo: 'note',
   'coffee-cup': 'coffee', 'takeaway-coffee': 'coffee',
   'coffee-mug': 'mug', cup: 'mug',
@@ -47,9 +48,10 @@ export const ALSO: Record<string, string> = {
   recipe: 'clipboard', checklist: 'clipboard', list: 'clipboard', 'to-do-list': 'clipboard',
   diploma: 'certificate',
   'sale-sign': 'sign', 'stop-sign': 'sign', 'road-sign': 'sign', 'street-sign': 'sign', 'for-sale-sign': 'sign', 'warning-sign': 'sign', 'wooden-sign': 'sign', 'neon-sign': 'sign',
-  board: 'whiteboard', blackboard: 'whiteboard', chalkboard: 'whiteboard',
+  board: 'whiteboard', chalkboard: 'blackboard', 'chalk-board': 'blackboard', 'black-board': 'blackboard',
+  blueprints: 'blueprint', schematic: 'blueprint', 'floor-plan': 'blueprint', bollards: 'bollard', basin: 'washbasin', 'wash-basin': 'washbasin', 'hanging-rope': 'climbing-rope',
   brush: 'paintbrush',
-  card: 'credit-card', 'bank-card': 'credit-card',
+  card: 'score-card', 'review-card': 'score-card', 'rating-card': 'score-card', 'star-card': 'score-card', 'cue-card': 'score-card', scorecard: 'score-card', 'score-board': 'score-card', flashcard: 'score-card', 'flash-card': 'score-card', placard: 'score-card', 'name-card': 'score-card', 'index-card': 'score-card', 'greeting-card': 'score-card', 'birthday-card': 'score-card', postcard: 'photo', 'business-card': 'score-card', 'debit-card': 'credit-card', 'membership-card': 'credit-card', 'loyalty-card': 'credit-card', 'gift-card': 'credit-card', 'bank-card': 'credit-card',
   money: 'cash', notes: 'cash', banknotes: 'cash', wad: 'cash',
   change: 'coins',
   penny: 'coin', pound: 'coin',

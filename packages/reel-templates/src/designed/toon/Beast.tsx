@@ -40,7 +40,8 @@ export const Beast: React.FC<BeastView> = (v) => {
 
 /** A dyed coat: the usual colours moved to the colour asked for, pale parts still pale. */
 export function coloursOf(usual: readonly [string, string, string, string], coat?: string, accent?: string): [string, string, string, string] {
-  if (!coat) return [usual[0], accent ?? usual[1], usual[2], usual[3]];
+  // An accent by itself is for what they have on: nobody asks for a rat with an orange chin.
+  if (!coat) return [...usual];
   return [coat, accent ?? blend(usual[1], up(coat, 0.7), 0.25), blend(shade(coat, 0.42), usual[2], 0.2), usual[3]];
 }
 

@@ -166,6 +166,8 @@ MADE_OF: dict[str, str] = {
     "golf course": "outdoors, grass, trees beyond, hills, golf @right, flag",
     "skate park": "outdoors, concrete, city beyond, skateboard @right, stairs @left, bin",
     "ski slope": "outdoors, snow, pines beyond, mountains, flag @right, skis @left",
+    "flower market": "outdoors, cobbles ground, houses beyond, flower stall @right, daffodils @left, roses @far-left",
+    "garden centre": "indoors, glass walls, trees beyond, concrete floor, flower stall @right, monstera @left, bamboo @far-left, watering can",
     "christmas market": "outdoors, snow, houses beyond, market stall @right, christmas tree @left, gift",
     "cloud": "outdoors, cloud, clouds beyond",
     "sky": "outdoors, cloud, clouds beyond",
@@ -205,7 +207,7 @@ _SAME = {
     "patisserie": "bakery", "salon": "hairdresser", "hair salon": "hairdresser", "barber": "hairdresser", "barbershop": "hairdresser", "chemist": "pharmacy", "movie theatre": "cinema", 
     "art gallery": "gallery", "pool": "swimming pool", "changing room": "locker room", "big top": "circus", "cabin": "ship cabin", "cockpit": "control room", "rocket": "spaceship", "spacecraft": "spaceship",
     "space station": "spaceship", "data centre": "server room", "elevator": "lift", "cavern": "cave", "coal mine": "mine", "inside a whale": "whale", "belly": "stomach", "lair": "dragon's lair",
-    "train": "train carriage", "station": "train station", "platform": "train station", "polytunnel": "greenhouse", "stables": "stable", "launderette": "laundry", "laundromat": "laundry",
+    "train": "train carriage", "station": "train station", "platform": "train station", "polytunnel": "greenhouse", "plant shop": "garden centre", "garden center": "garden centre", "plant nursery": "garden centre", "plant market": "flower market", "flower stall": "flower market", "stables": "stable", "launderette": "laundry", "laundromat": "laundry",
     "news studio": "newsroom", "ocean": "sea", "open sea": "sea", "at sea": "sea", "harbor": "harbour", "port": "harbour", "dock": "harbour", "docks": "harbour", "marina": "harbour", "jetty": "pier",
     "boat": "ship deck", "ship": "ship deck", "pirate ship": "ship deck", "yacht": "ship deck", "clifftop": "cliff", "cliff top": "cliff", "cliff edge": "cliff", "riverbank": "river", "stream": "river",
     "pond": "lake", "marsh": "swamp", "bog": "swamp", "sahara": "desert", "wild west": "canyon", "egypt": "pyramid", "pyramids": "pyramid", "north pole": "arctic", "south pole": "arctic", "antarctica": "arctic",
@@ -215,7 +217,7 @@ _SAME = {
 }  # fmt: skip
 #: Things whose name, given as the place, means standing in front of them.
 _OUTSIDE = {"castle", "church", "lighthouse", "windmill", "tree", "pine", "palm", "traffic-light", "bus-stop", "house", "building", "market-stall", "shed", "tent", "bridge", "barn", "rocket", "mast", "oil-rig", "ferris-wheel", "carousel", "roller-coaster", "floodlight", "pyramid", "sphinx", "totem-pole", "phone-box", "waterfall", "geyser", "crane", "igloo", "fountain", "well", "volcano", "mountain", "hot-air-balloon", "airship"}  # fmt: skip
-_ROOMY = re.compile(r"\b(?:room|hall|shop|store|salon|studio|station|house|office|centre|center|bar|parlou?r|den|chamber|lounge|bunker|inside|indoors?|clinic|school|academy|booth|corridor|suite)\b")  # fmt: skip
+_ROOMY = re.compile(r"\b(?:room|hall|shop|store|salon|studio|station|house|office|centre|center|bar|parlou?r|den|chamber|lounge|bunker|inside|indoors?|clinic|school|academy|booth|corridor|suite|club|nightclub|disco|flat|apartment|cabin|cottage|hut|attic|basement|cellar|garage|vault|tent|theatre|cinema|museum|gallery|church|chapel|cell|kitchen|bathroom|bedroom|toilet|loo|lift|elevator)\b")  # fmt: skip
 
 
 def _flat(name: Any) -> str:
@@ -239,9 +241,13 @@ def where(raw: Any) -> tuple[str | None, dict[str, Any] | None]:
     name, _, told = str(raw or "").partition(":")
     if not name.strip():
         return None, None
-    if told.strip() and (put := made(raw)) and {"wall", "ground", "beyond", "set"} & set(put):
-        return None, put
     flat = _flat(name)
+    if told.strip() and (put := made(raw)) and {"wall", "ground", "beyond", "set"} & set(put):
+        own = staging.place_name(flat)
+        if own and own != NAME and not {"wall", "ground", "beyond"} & set(put):
+            # "beach: sunset, deckchair @left" is our own beach with a deckchair on it.
+            return own, {"undrawn": put["set"] + put.get("undrawn", [])}
+        return None, put
     if own := staging.place_name(flat):
         return own, None
     if recipe(flat, exactly=True):
@@ -299,6 +305,8 @@ def made(line: Any) -> dict[str, Any] | None:
     name, colon, told = text.partition(":")
     if not name.strip():
         return None
+    # What the director leaves out of a cave is what caves have.
+    usual = made(name) if colon and told.strip() and recipe(name) else None
     if not colon:
         told = recipe(name) or ""
     out: dict[str, Any] = {"name": _flat(name)[:60]}
@@ -308,7 +316,7 @@ def made(line: Any) -> dict[str, Any] | None:
     inside: bool | None = None
     for part in (p.strip() for p in re.split(r"[,;]", told)):
         low = part.lower()
-        if not low:
+        if not low or _MOOD.fullmatch(low):
             continue
         tint = m[0] if (m := re.search(r"#[0-9a-f]{6}\b", low)) else _tint(low)
         if re.fullmatch(r"(?:indoors?|inside|interior)", low):
@@ -318,6 +326,8 @@ def made(line: Any) -> dict[str, Any] | None:
         elif re.search(r"\bwalls?\b", low) and not re.search(r"\b(?:on|brick) (?:the )?wall\b|\bbeyond\b", low):  # fmt: skip
             out["wall"] = _word(low, WALLS, _WALL_WORDS) or "plain"
             out |= {"wall_color": tint} if tint else {}
+        elif m := re.fullmatch(r"(?:(.+?)\s+)?(?:glow|glowing|light|lighting|lit)", low):
+            out |= {"lamp": tint or _GLOWS.get((m[1] or "").split(" ")[-1])} if tint or m[1] else {}  # fmt: skip
         elif re.search(r"\b(?:windows?|portholes?)\b", low) and "@" not in low:
             out["windows"] = _window(low)
         elif m := re.search(r"\b(?:floor|ground|deck|underfoot)\b", low):
@@ -332,11 +342,20 @@ def made(line: Any) -> dict[str, Any] | None:
             out |= {"ground_color": tint} if tint else {}
         elif low in BEYOND:
             beyond.append(low)
+        elif low in ("bats", "a bat", "flying bats") and "cave" in _flat(name):
+            continue  # not the sort you hit a ball with
         elif item := _item(shorthand.there(part)):
             (things if staging.thing_name(item["thing"]) else others).append(item)
     if inside is None:
-        inside = "wall" in out or bool(_ROOMY.search(_flat(name)))
+        inside = "wall" in out or bool(_ROOMY.search(_flat(name))) or bool(usual and usual["indoor"] and "ground" not in out and not beyond)  # fmt: skip
     out["indoor"] = inside
+    if usual and usual["indoor"] == inside:
+        if "wall" not in out:
+            out |= {k: usual[k] for k in ("wall", "wall_color") if k in usual}
+        if "ground" not in out:
+            out |= {k: usual[k] for k in ("ground", "ground_color") if k in usual}
+        out |= {k: usual[k] for k in ("windows", "sky") if k in usual and k not in out}
+        beyond = beyond or list(usual.get("beyond") or [])
     if not told and not things and (own := staging.thing_name(name)):
         # Nobody said, but the place is itself something we can draw: a windmill, a wardrobe.
         big = own in _OUTSIDE
@@ -349,6 +368,19 @@ def made(line: Any) -> dict[str, Any] | None:
     if others:
         out["undrawn"] = others[:3]
     return out
+
+
+#: How a place feels, which is nothing that stands in it.
+_MOOD = re.compile(
+    r"(?:(?:very|a bit|slightly|quite|and|dimly|softly|brightly)\s+)*(?:dark|dim|gloomy|bright|cosy|cozy|warm|cold|chilly|empty|quiet|busy|crowded|messy|"
+    r"tidy|clean|dirty|dusty|damp|spooky|creepy|eerie|moody|romantic|festive|modern|old|ancient|tiny|small|huge|big|grand|posh|shabby|rundown|"
+    r"abandoned|foggy|misty|smoky|lit|night|day|dawn|dusk|sunny|sunset|evening|morning|rainy|stormy|snowing|raining|minimal|minimalist|rustic)+"
+)
+_GLOWS = {
+    "lava": "#ff6a2b", "fire": "#ff8a3c", "torch": "#ffab4f", "candle": "#ffc36b", "neon": "#ff4fd8", "moon": "#a9c4ff",
+    "toxic": "#9dff5a", "magic": "#b07bff", "crystal": "#8de8ff", "screen": "#8fb8ff", "blue": "#7fb0ff", "warm": "#ffc36b",
+    "lamp": "#ffd38a", "sun": "#ffdc8a", "golden": "#ffcf6b", "monitor": "#8fb8ff", "disco": "#e36bff",
+}  # fmt: skip
 
 
 def _window(low: str) -> str:

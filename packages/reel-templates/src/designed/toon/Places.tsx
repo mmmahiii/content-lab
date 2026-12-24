@@ -6,7 +6,7 @@
 import React from 'react';
 import { sky } from './Furniture';
 import { blend, down, inkOf, Kit, up, type Ink } from './kit';
-import { thingFor } from './library';
+import { nameOf, thingFor } from './library';
 import { DAYLIGHT, inks, lit, lum, type Light } from './rig';
 import { anywhere } from './Anywhere';
 import { leaning } from '../colours';
@@ -19,6 +19,9 @@ export interface Plane {
   /** 1 moves with the people; less is further away, more is nearer the camera. */
   depth: number;
   node: N;
+  /** Only looked past from a distance, in the left (-1) or right (1) corner of the frame: gone
+   *  once the camera has moved in on somebody. */
+  corner?: -1 | 1;
 }
 export interface DrawnPlace {
   planes: Plane[];
@@ -289,6 +292,73 @@ const plane = (depth: number, ...node: N[]): Plane => ({ depth, node: <>{node.ma
 const near = (s: Shell, name: string, x: number, y: number, size: number, o: Put = {}): Plane => ({ depth: 1.32, node: <g opacity={0.97}>{s.put(name, x, y, size, { shadow: false, ...o })}<g opacity={0.34} /></g> });
 const pick = <X,>(s: Shell, salt: number, list: X[]): X => list[Math.floor(s.r(salt) * list.length)]!;
 
+/** One thing by the camera: its name, how large, how far down its foot is, and what stands on it. */
+type Close = [name: string, size: number, foot: number, on?: Array<[name: string, dx: number, size: number]>, color?: string];
+/**
+ * What the camera looks past: the corner of the table, the back of somebody's chair, a plant.
+ * Seen in wide and full shots, where there would only be floor; in a close-up it is out of the picture.
+ */
+export const CLOSE_BY: Record<string, Close[]> = {
+  kitchen: [['table', 1.5, 2330, [['bowl', -60, 1.5], ['apple', -100, 1.1], ['banana', -30, 1.2]]], ['chair', 1.5, 2380], ['table', 1.5, 2330, [['mug', -110, 1.5], ['books', 60, 1.3]]]],
+  bedroom: [['bed', 1.35, 2330, undefined, '#6f86c9'], ['laundry-basket', 1.8, 2130], ['nightstand', 1.7, 2240, [['lamp', 0, 1.5]]]],
+  'living-room': [['table', 1.5, 2330, [['mug', -120, 1.5], ['remote', 0, 1.3], ['popcorn', 110, 1.4]]], ['armchair', 1.6, 2380], ['plant', 1.8, 2280], ['table', 1.5, 2330, [['vase', -40, 1.4], ['books', -160, 1.3]]]],
+  office: [['office-chair', 1.45, 2420], ['desk', 1.4, 2300, [['monitor', 0, 1.3], ['mug', -220, 1.4]]], ['plant', 1.55, 2300], ['desk', 1.4, 2300, [['books', -120, 1.4], ['desk-lamp', 90, 1.4]]]],
+  boardroom: [['office-chair', 1.45, 2420], ['office-chair', 1.5, 2440], ['plant', 1.55, 2300], ['water-cooler', 1.5, 2480]],
+  cafe: [['round-table', 1.7, 2370, [['coffee', -90, 1.4], ['croissant', 70, 1.4]]], ['chair', 1.5, 2400], ['round-table', 1.7, 2370, [['cake', 0, 1.2]]]],
+  restaurant: [['round-table', 1.7, 2370, [['candle', -20, 1.4], ['wine-glass', -150, 1.4]]], ['chair', 1.5, 2400], ['round-table', 1.7, 2370, [['wine-bottle', 0, 1.2], ['wine-glass', 130, 1.4]]]],
+  classroom: [['desk', 1.4, 2300, [['globe', -60, 1.3], ['books', -230, 1.4]]], ['chair', 1.5, 2400], ['desk', 1.4, 2300, [['apple', 40, 1.5], ['notebook', -120, 1.3]]], ['backpack', 1.9, 2130]],
+  bathroom: [['laundry-basket', 1.8, 2130], ['stool', 1.8, 2330, [['cloth', 0, 1.6]]], ['bin', 1.7, 2160]],
+  hallway: [['coat-rack', 1.4, 2560], ['plant', 1.55, 2300], ['boots', 1.8, 2010], ['suitcase', 1.7, 2160]],
+  doorstep: [['bush', 1.9, 2130], ['gnome', 1.7, 2170], ['post-box', 1.5, 2360], ['bicycle', 1.5, 2230]],
+  shop: [['counter', 1.3, 2330, [['shopping-bag', -120, 1.4], ['gift', 60, 1.3]]], ['coat-rack', 1.4, 2560], ['trolley', 1.5, 2230]],
+  library: [['table', 1.5, 2330, [['books', -80, 1.6], ['desk-lamp', 90, 1.4]]], ['chair', 1.5, 2400], ['trolley', 1.5, 2230], ['armchair', 1.6, 2380]],
+  hospital: [['chair', 1.5, 2400], ['drip', 1.4, 2500], ['wheelchair', 1.7, 2260]],
+  gym: [['kettlebell', 2.1, 2030], ['bench', 1.4, 2140], ['dumbbell', 2, 1980], ['ball', 2.6, 2060]],
+  room: [['armchair', 1.6, 2380], ['plant', 1.55, 2300], ['table', 1.5, 2330, [['mug', -90, 1.5]]]],
+  workshop: [['desk', 1.4, 2300, [['hammer', -160, 1.4], ['paint-bucket', 40, 1.4]]], ['crate', 1.8, 2140], ['stool', 1.8, 2330], ['barrel', 1.6, 2210]],
+  garage: [['tyre', 2, 2110], ['crate', 1.8, 2140], ['toolbox', 1.8, 2090], ['barrel', 1.6, 2210]],
+  studio: [['video-camera', 1.8, 2360], ['ring-light', 1.4, 2470], ['speaker', 1.9, 2150], ['stool', 1.8, 2330]],
+  airport: [['suitcase', 1.9, 2190], ['backpack', 1.8, 2130], ['bench', 1.5, 2230], ['velvet-rope', 1.5, 2230]],
+  alley: [['bin', 1.9, 2170], ['crate', 1.8, 2140], ['tyre', 1.9, 2110], ['barrel', 1.6, 2210]],
+  rooftop: [['plant', 1.8, 2280], ['deckchair', 1.6, 2230], ['crate', 1.8, 2140], ['railing', 1.3, 2130]],
+  street: [['bollard', 1.9, 2170], ['bicycle', 1.6, 2230], ['traffic-cone', 1.8, 2130], ['post-box', 1.5, 2360]],
+  camp: [['log', 2, 2060], ['bush', 1.9, 2130], ['backpack', 1.8, 2130], ['lantern', 1.8, 2110]],
+  beach: [['sandcastle', 1.4, 2130], ['rocks', 1.9, 2060], ['deckchair', 1.6, 2230], ['bucket', 1.9, 2070]],
+  mountain: [['rocks', 2.2, 2080], ['pine', 1.3, 2560], ['bush', 1.9, 2130]],
+  playground: [['ball', 2.4, 2050], ['bush', 1.9, 2130], ['scooter', 1.4, 2280]],
+  farm: [['hay-bale', 1.8, 2140], ['fence', 1.5, 2160], ['wheelbarrow', 1.6, 2110], ['bucket', 1.9, 2070]],
+  market: [['crate', 1.8, 2160, [['apple', -90, 1.3], ['orange', 20, 1.3], ['lemon', 110, 1.3]]], ['crate', 1.8, 2160, [['cheese', -40, 1.3], ['bread', 60, 1.2]]], ['barrel', 1.6, 2210]],
+  space: [['rocks', 2.1, 2070], ['crystal', 1.4, 2170]],
+  club: [['speaker', 2.2, 2230], ['round-table', 1.7, 2370, [['cocktail', -60, 1.4], ['cocktail', 90, 1.4]]]],
+};
+/** In a place put together from words: another of the benches or barrels it is full of. */
+const FURNITURE: Record<string, [number, number]> = { bench: [1.5, 2230], chair: [1.5, 2400], stool: [1.8, 2330], table: [1.5, 2330], 'round-table': [1.7, 2370], desk: [1.4, 2300], armchair: [1.6, 2380], crate: [1.8, 2140], barrel: [1.6, 2210], 'velvet-rope': [1.5, 2230], podium: [1.3, 2330], candle: [2, 2060], lantern: [1.8, 2110], rocks: [2, 2070], crystal: [1.4, 2170], plant: [1.55, 2300], bush: [1.8, 2130], cactus: [1.7, 2230], pumpkin: [1.9, 2110], gravestone: [1.6, 2190], 'treasure-chest': [1.7, 2140], trolley: [1.5, 2230], suitcase: [1.8, 2170], books: [2, 2060], speaker: [1.9, 2150], coffin: [1.5, 2060], cauldron: [1.7, 2130], anvil: [1.7, 2110], tyre: [1.9, 2110], 'hay-bale': [1.6, 2140] };
+const alsoClose = (made: MadePlace): Close[] => (made.set ?? []).flatMap((it): Close[] => {
+  const name = nameOf(it.thing) ?? '';
+  const f = FURNITURE[name];
+  return f && it.at !== 'wall' && it.on === undefined ? [[name, f[0], f[1]]] : [];
+});
+/** Two of them, one in each bottom corner, darker than the room: they are between it and us. */
+function closeBy(all: Close[] | undefined, s: Shell): Plane[] {
+  if (!all?.length) return [];
+  const first = Math.floor(s.r(71) * all.length);
+  const left = s.r(72) > 0.5;
+  return [0, 1].flatMap((i): Plane[] => {
+    const [thing, size, low, on, color] = all[(first + i) % all.length]!;
+    const foot = low - 200;
+    if (i && (all.length < 2 || s.r(73) < 0.35)) return [];
+    const drawn = thingFor(thing);
+    if (!drawn) return [];
+    const side = left === !i ? -1 : 1;
+    const wide = drawn.w * size;
+    // Cut by the edge of the frame, more of it the wider it is.
+    const x = side < 0 ? 50 - Math.max(0, wide / 2 - 190) : 1030 + Math.max(0, wide / 2 - 190);
+    const top = foot - drawn.h * size * (['table', 'round-table', 'desk', 'counter', 'nightstand', 'stool', 'crate'].includes(thing) ? 0.985 : 1);
+    if (s.mine.some(([mx, my, mw, mh]) => my! + mh! > 1500 && (side < 0 ? mx! < 330 : mx! + mw! > 750))) return [];
+    return [{ depth: 1.32, corner: side, node: <>{s.put(thing, x, foot, size, { shadow: false, flip: side > 0, colors: color ? [s.calm(1, color)] : undefined, seed: i })}{(on ?? []).map(([n, dx, k], j) => <React.Fragment key={j}>{s.put(n, x - side * Math.max(0, wide / 2 - 190) * 0.86 - side * (dx < 0 ? -dx : dx) * 0.9, top, k, { shadow: false, seed: j })}</React.Fragment>)}</> }];
+  });
+}
+
 const PLACES: Record<string, Place> = {
   kitchen: { indoor: true, lamp: '#ffd9a0', draw: (s) => {
     const cab = s.calm(0, '#5f9ea0', 0.3);
@@ -334,7 +404,7 @@ const PLACES: Record<string, Place> = {
     const wall = s.col(0, '#7a4a3a');
     return { planes: [
       plane(0.86, s.wall(wall, pick(s, 2, ['brick', 'boards'])), s.window([[660, 420, 360, 470], [60, 420, 360, 470]], {}), s.floor(s.calm(3, '#8a5f42', 0.6), 'boards')),
-      plane(0.92, s.hang('whiteboard', 270, 800, 0.86, { colors: ['#2f3b35', '#fff6e0'], says: 'coffee tea cake' }), s.hang('shelf', 270, 1010, 0.9), [120, 420, 720, 1000].map((x, i) => <g key={x}>{s.k.s(`M${x} -300V${230 + 50 * (i % 2)}`, '#24222b', 5)}{s.k.glow(x, 262 + 50 * (i % 2), 150, '#ffd98a', 0.55)}{s.k.p(`M${x - 40} ${270 + 50 * (i % 2)}Q${x} ${190 + 50 * (i % 2)} ${x + 40} ${270 + 50 * (i % 2)}Z`, '#33313c')}</g>), s.put('counter', 260, undefined, 1.2, { colors: [s.calm(1, '#4f7f7a', 0.4), '#e8d3a8'] }), s.put('till', 90, 1046, 0.7), s.put('cake', 330, 1046, 0.7), s.put('coffee', 470, 1046, 0.8, { on: 1 }), s.put('round-table', 880, 1490, 0.92, { colors: ['#a9743f'] }), s.put('tea-cup', 860, 1184, 0.8, { on: 1 })),
+      plane(0.92, s.hang('blackboard', 270, 800, 0.8, { colors: ['#2f3b35', '#8a5a3b'], says: 'coffee tea cake' }), s.hang('shelf', 270, 1010, 0.9), [120, 420, 720, 1000].map((x, i) => <g key={x}>{s.k.s(`M${x} -300V${230 + 50 * (i % 2)}`, '#24222b', 5)}{s.k.glow(x, 262 + 50 * (i % 2), 150, '#ffd98a', 0.55)}{s.k.p(`M${x - 40} ${270 + 50 * (i % 2)}Q${x} ${190 + 50 * (i % 2)} ${x + 40} ${270 + 50 * (i % 2)}Z`, '#33313c')}</g>), s.put('counter', 260, undefined, 1.2, { colors: [s.calm(1, '#4f7f7a', 0.4), '#e8d3a8'] }), s.put('till', 90, 1046, 0.7), s.put('cake', 330, 1046, 0.7), s.put('coffee', 470, 1046, 0.8, { on: 1 }), s.put('round-table', 880, 1490, 0.92, { colors: ['#a9743f'] }), s.put('tea-cup', 860, 1184, 0.8, { on: 1 })),
     ] };
   } },
   restaurant: { indoor: true, time: 'night', lamp: '#ffc27a', draw: (s) => ({ planes: [
@@ -582,7 +652,7 @@ const hash = (s: string) => {
 /** How far a medium boils a place down to the reel's few inks. The people keep all their colours, so they stand out. */
 const PRINTED: Record<string, number> = { riso: 0.86, hatch: 0.75, chalk: 0.62, halftone: 0.55, paper: 0.36, watercolour: 0.32, gradient: 0.3 };
 
-export function drawPlace(name: string, o: { t: number; colors: string[]; palette?: string[]; lead?: string; time?: string; style: VisualStyle; keep?: number[][]; seed: string; speed?: number; lamps?: number; decor?: Background['decor']; taken?: ReadonlySet<string>; mine?: number[][]; mirrored?: boolean; outside?: 'rain' | 'snow'; made?: MadePlace }): DrawnPlace {
+export function drawPlace(name: string, o: { t: number; colors: string[]; palette?: string[]; lead?: string; time?: string; style: VisualStyle; keep?: number[][]; seed: string; speed?: number; lamps?: number; decor?: Background['decor']; taken?: ReadonlySet<string>; mine?: number[][]; mirrored?: boolean; outside?: 'rain' | 'snow'; made?: MadePlace; bare?: boolean }): DrawnPlace {
   const made = name === 'somewhere' ? o.made ?? {} : undefined;
   const p: Place = made ? { indoor: !!made.indoor, lamp: made.lamp, draw: (s) => anywhere(s, made) } : PLACES[name] ?? PLACES.room!;
   const time = o.time && o.time !== 'day' ? o.time : o.time === 'day' ? undefined : p.time;
@@ -590,10 +660,12 @@ export function drawPlace(name: string, o: { t: number; colors: string[]; palett
   const light: Light = { ...hour, grade: { ramp: inks(o.style.palette ?? o.palette ?? o.colors, o.lead), k: PRINTED[o.style.fill ?? ''] ?? 0.26 } };
   const set = new Shell(o.t, o.colors, time, light, inkOf(o.style), o.keep, hash(o.seed + name), o.speed ?? 1, o.lamps ?? 1, o.taken, o.mine, o.mirrored, o.outside);
   const out = p.draw(set);
+  const shade: Light = { ...light, ambient: light.ambient && light.amount ? blend('#1b1238', light.ambient, 0.3) : '#1b1238', amount: Math.max(0.3, (light.amount ?? 0) + 0.14), rim: undefined };
+  const inFront = out.near?.length || o.bare ? out.near ?? [] : closeBy(made ? alsoClose(made) : CLOSE_BY[name], new Shell(o.t, o.colors, time, shade, inkOf(o.style), undefined, hash(o.seed + name), o.speed ?? 1, o.lamps ?? 1, o.taken, o.mine, o.mirrored, o.outside));
   const own = (o.decor ?? []).map((d, i): Plane => ({
     depth: d.depth ?? 0.96,
     node: <React.Fragment key={i}>{set.put(d.thing, d.x, d.y ?? GROUND + 30, d.size ?? 1, { colors: d.colors, says: d.says, on: d.on === false ? 0 : d.on ? 1 : thingFor(d.thing)?.lit ? 1 : 0, flip: d.flip, seed: i })}</React.Fragment>,
   }));
   const back = own.filter((d) => d.depth <= 1).sort((a, b) => a.depth - b.depth);
-  return { planes: [...out.planes, ...back], near: [...own.filter((d) => d.depth > 1), ...(out.near ?? [])], light: hour };
+  return { planes: [...out.planes, ...back], near: [...own.filter((d) => d.depth > 1), ...inFront], light: hour };
 }

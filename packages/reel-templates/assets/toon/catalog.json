@@ -220,6 +220,11 @@
    "h": 380,
    "sits": "wall"
   },
+  "score-card": {
+   "w": 190,
+   "h": 200,
+   "sits": "stand"
+  },
   "sign": {
    "w": 220,
    "h": 330,
@@ -1192,6 +1197,32 @@
    "w": 130,
    "h": 150,
    "sits": "stand"
+  },
+  "blackboard": {
+   "w": 560,
+   "h": 380,
+   "sits": "wall"
+  },
+  "blueprint": {
+   "w": 480,
+   "h": 330,
+   "sits": "wall"
+  },
+  "bollard": {
+   "w": 96,
+   "h": 190,
+   "sits": "stand"
+  },
+  "washbasin": {
+   "w": 320,
+   "h": 470,
+   "sits": "stand"
+  },
+  "climbing-rope": {
+   "w": 90,
+   "h": 760,
+   "sits": "float",
+   "holds": true
   },
   "violin": {
    "w": 130,
@@ -3192,7 +3223,8 @@
   "hospital-bed": {
    "w": 820,
    "h": 420,
-   "sits": "stand"
+   "sits": "stand",
+   "holds": true
   },
   "treadmill": {
    "w": 520,
@@ -3279,6 +3311,107 @@
    "w": 440,
    "h": 860,
    "sits": "stand"
+  },
+  "fern": {
+   "w": 400,
+   "h": 470,
+   "sits": "stand"
+  },
+  "tulips": {
+   "w": 260,
+   "h": 440,
+   "sits": "stand"
+  },
+  "orchid": {
+   "w": 260,
+   "h": 470,
+   "sits": "stand"
+  },
+  "sunflower": {
+   "w": 260,
+   "h": 520,
+   "sits": "stand"
+  },
+  "daisies": {
+   "w": 260,
+   "h": 400,
+   "sits": "stand"
+  },
+  "roses": {
+   "w": 260,
+   "h": 430,
+   "sits": "stand"
+  },
+  "daffodils": {
+   "w": 260,
+   "h": 420,
+   "sits": "stand"
+  },
+  "lavender": {
+   "w": 260,
+   "h": 420,
+   "sits": "stand"
+  },
+  "succulent": {
+   "w": 210,
+   "h": 240,
+   "sits": "stand"
+  },
+  "aloe": {
+   "w": 220,
+   "h": 330,
+   "sits": "stand"
+  },
+  "snake-plant": {
+   "w": 230,
+   "h": 470,
+   "sits": "stand"
+  },
+  "spider-plant": {
+   "w": 340,
+   "h": 390,
+   "sits": "stand"
+  },
+  "monstera": {
+   "w": 460,
+   "h": 480,
+   "sits": "stand"
+  },
+  "ivy": {
+   "w": 260,
+   "h": 300,
+   "sits": "stand"
+  },
+  "basil": {
+   "w": 260,
+   "h": 330,
+   "sits": "stand"
+  },
+  "bonsai": {
+   "w": 300,
+   "h": 330,
+   "sits": "stand"
+  },
+  "venus-flytrap": {
+   "w": 260,
+   "h": 330,
+   "sits": "stand"
+  },
+  "bamboo": {
+   "w": 230,
+   "h": 470,
+   "sits": "stand"
+  },
+  "money-plant": {
+   "w": 280,
+   "h": 430,
+   "sits": "stand"
+  },
+  "flower-stall": {
+   "w": 700,
+   "h": 720,
+   "sits": "stand",
+   "holds": true
   },
   "chandelier": {
    "w": 420,
@@ -3806,6 +3939,9 @@
   "lockers": "locker",
   "shop-dummy": "mannequin",
   "iv-drip": "drip",
+  "drip-stand": "drip",
+  "iv-stand": "drip",
+  "iv": "drip",
   "hospital-trolley": "stretcher",
   "gurney": "stretcher",
   "pharmacy-cross": "medical-cross",
@@ -3866,6 +4002,76 @@
   "mic-stand": "microphone-stand",
   "lamppost": "street-light",
   "street-lamp": "street-light",
+  "bouquet-of-roses": "bouquet",
+  "bunch-of-roses": "bouquet",
+  "bunch-of-flowers": "bouquet",
+  "bunch-of-tulips": "bouquet",
+  "bouquet-of-flowers": "bouquet",
+  "bouquet-of-tulips": "bouquet",
+  "flower-shop-stall": "flower-stall",
+  "plant-stall": "flower-stall",
+  "florist-stall": "flower-stall",
+  "flower-cart": "flower-stall",
+  "flower-stand": "flower-stall",
+  "tulip": "tulips",
+  "pot-of-tulips": "tulips",
+  "orchids": "orchid",
+  "sunflowers": "sunflower",
+  "daisy": "daisies",
+  "chamomile": "daisies",
+  "rose-bush": "roses",
+  "potted-rose": "roses",
+  "daffodil": "daffodils",
+  "narcissus": "daffodils",
+  "boston-fern": "fern",
+  "bracken": "fern",
+  "areca-palm": "fern",
+  "succulents": "succulent",
+  "echeveria": "succulent",
+  "jade-plant": "succulent",
+  "aloe-vera": "aloe",
+  "agave": "aloe",
+  "yucca": "aloe",
+  "sansevieria": "snake-plant",
+  "mother-in-laws-tongue": "snake-plant",
+  "swiss-cheese-plant": "monstera",
+  "cheese-plant": "monstera",
+  "rubber-plant": "monstera",
+  "philodendron": "monstera",
+  "peace-lily": "monstera",
+  "pothos": "ivy",
+  "devils-ivy": "ivy",
+  "trailing-plant": "ivy",
+  "hanging-plant": "ivy",
+  "vine": "ivy",
+  "herbs": "basil",
+  "herb": "basil",
+  "mint": "basil",
+  "parsley": "basil",
+  "coriander": "basil",
+  "herb-pot": "basil",
+  "basil-plant": "basil",
+  "bonsai-tree": "bonsai",
+  "flytrap": "venus-flytrap",
+  "fly-trap": "venus-flytrap",
+  "carnivorous-plant": "venus-flytrap",
+  "lucky-bamboo": "bamboo",
+  "money-tree": "money-plant",
+  "hyacinth": "lavender",
+  "hyacinths": "lavender",
+  "bluebells": "lavender",
+  "lily": "daffodils",
+  "lilies": "daffodils",
+  "geranium": "roses",
+  "geraniums": "roses",
+  "chrysanthemum": "daisies",
+  "marigold": "daisies",
+  "marigolds": "daisies",
+  "spiderplant": "spider-plant",
+  "potted-plant": "plant",
+  "pot-plant": "plant",
+  "plant-in-a-pot": "plant",
+  "potted-cactus": "cactus",
   "sticky-note": "note",
   "post-it": "note",
   "post-it-note": "note",
@@ -3942,10 +4148,37 @@
   "wooden-sign": "sign",
   "neon-sign": "sign",
   "board": "whiteboard",
-  "blackboard": "whiteboard",
-  "chalkboard": "whiteboard",
+  "chalkboard": "blackboard",
+  "chalk-board": "blackboard",
+  "black-board": "blackboard",
+  "blueprints": "blueprint",
+  "schematic": "blueprint",
+  "floor-plan": "blueprint",
+  "bollards": "bollard",
+  "basin": "washbasin",
+  "wash-basin": "washbasin",
+  "hanging-rope": "climbing-rope",
   "brush": "paintbrush",
-  "card": "credit-card",
+  "card": "score-card",
+  "review-card": "score-card",
+  "rating-card": "score-card",
+  "star-card": "score-card",
+  "cue-card": "score-card",
+  "scorecard": "score-card",
+  "score-board": "score-card",
+  "flashcard": "score-card",
+  "flash-card": "score-card",
+  "placard": "score-card",
+  "name-card": "score-card",
+  "index-card": "score-card",
+  "greeting-card": "score-card",
+  "birthday-card": "score-card",
+  "postcard": "photo",
+  "business-card": "score-card",
+  "debit-card": "credit-card",
+  "membership-card": "credit-card",
+  "loyalty-card": "credit-card",
+  "gift-card": "credit-card",
   "bank-card": "credit-card",
   "money": "cash",
   "notes": "cash",
@@ -4312,7 +4545,6 @@
   "front-door": "door",
   "house-plant": "plant",
   "houseplant": "plant",
-  "pot-plant": "plant",
   "palm-tree": "palm",
   "pine-tree": "pine",
   "hedge": "bush",

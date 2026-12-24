@@ -450,14 +450,19 @@ def test_animals_keep_known_actions_and_stay_in_frame() -> None:
             "x": 2000,
             "y": 1500,
             "w": 400,
-            "actions": [{"at": 0, "action": "wag"}, {"at": 1, "action": "moonwalk"}],
+            "actions": [
+                {"at": 0, "action": "wag"},
+                {"at": 1, "action": "moonwalk"},
+                {"at": 2, "action": "gribble"},
+            ],
         },
         3,
         ["#000"],
         0,
     )
     assert pet and pet["species"] == "dog" and pet["x"] + pet["w"] / 2 <= 1080
-    assert [a["action"] for a in pet["actions"]] == ["wag"]
+    # What only people have a drawing for becomes the nearest thing a dog does.
+    assert [a["action"] for a in pet["actions"]] == ["wag", "dance"]
 
 
 def test_narrated_facts_may_be_shown_and_close_ups_need_a_figure() -> None:

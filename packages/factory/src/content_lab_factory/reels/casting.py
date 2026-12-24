@@ -24,6 +24,8 @@ _HAIR = {
     "quiff": "quiff", "messy": "messy", "scruffy": "messy", "wavy": "wavy", "pixie": "pixie", "mohawk": "mohawk",
     "beanie": "beanie", "hijab": "hijab", "headscarf": "hijab", "dreadlocks": "locs", "locs": "locs", "dreads": "locs",
     "buzz": "buzz", "shaved": "buzz", "crewcut": "buzz", "parting": "side-part", "cap": "cap",
+    "flat-cap": "cap", "baseball-cap": "cap", "woolly-hat": "beanie", "bobble-hat": "beanie", "turban": "hijab", "cornrows": "braids",
+    "mullet": "messy", "dreadlocked": "locs", "balding": "bald",
 }  # fmt: skip
 _WORN = {
     "t-shirt": "tee", "tshirt": "tee", "tee": "tee", "hoodie": "hoodie", "jumper": "sweater", "sweater": "sweater",
@@ -32,12 +34,26 @@ _WORN = {
     "pajamas": "pyjamas", "overalls": "overalls", "dungarees": "overalls", "shirt": "shirt", "blouse": "shirt",
     "robe": "robe", "gown": "gown", "uniform": "uniform", "scrubs": "scrubs", "tuxedo": "tuxedo", "turtleneck": "turtleneck",
     "vest": "vest", "armour": "armour", "armor": "armour", "spacesuit": "spacesuit", "shorts": "shorts", "stripes": "stripes",
-    "striped": "stripes", "hi-vis": "hi-vis", "hi-viz": "hi-vis", "kit": "football-kit",
+    "striped": "stripes", "hi-vis": "hi-vis", "hi-viz": "hi-vis", "kit": "football-kit", "jersey": "football-kit",
+    "lab-coat": "lab-coat", "chef-whites": "chef", "tank-top": "tank", "crop-top": "crop", "polo": "shirt", "waistcoat": "vest",
+    "tracksuit": "hoodie", "onesie": "pyjamas", "nightie": "gown", "kimono": "robe", "bathrobe": "robe", "dressing-gown": "robe",
+    "hospital-gown": "robe", "toga": "robe", "sari": "gown", "wedding-dress": "gown", "ballgown": "gown", "sundress": "dress",
+    "tutu": "dress", "kilt": "skirt", "boiler-suit": "overalls", "space-suit": "spacesuit", "ninja-suit": "ninja",
+    "fleece": "sweater", "knitwear": "sweater", "parka": "coat", "anorak": "coat", "mac": "coat", "poncho": "coat",
+    "leotard": "tank", "swimsuit": "tank", "trunks": "shorts",
 }  # fmt: skip
 _ON = {
     "glasses": "glasses", "spectacles": "glasses", "sunglasses": "sunglasses", "shades": "sunglasses", "headphones": "headphones",
     "scarf": "scarf", "earrings": "earrings", "backpack": "backpack", "rucksack": "backpack", "medal": "medal", "crown": "crown",
     "cape": "cape", "cloak": "cape", "helmet": "helmet", "headset": "headset", "headband": "headband", "halo": "halo", "horns": "horns",
+    "monocle": "glasses", "goggles": "glasses", "necklace": "medal", "chef-hat": "chef-hat", "paper-hat": "chef-hat",
+    "party-hat": "party-hat", "birthday-hat": "party-hat", "cowboy-hat": "cowboy-hat", "stetson": "cowboy-hat",
+    "hard-hat": "hard-hat", "straw-hat": "sun-hat", "sun-hat": "sun-hat", "sunhat": "sun-hat", "hat": "sun-hat",
+    "santa-hat": "santa-hat", "christmas-hat": "santa-hat", "witch-hat": "witch-hat", "wizard-hat": "wizard-hat",
+    "pirate-hat": "pirate-hat", "top-hat": "top-hat", "bowler-hat": "top-hat", "bowler": "top-hat", "fedora": "detective-hat",
+    "trilby": "detective-hat", "deerstalker": "detective-hat", "mortarboard": "graduation-cap",
+    "graduation-cap": "graduation-cap", "cat-ears": "cat-ears", "flower-crown": "flower-crown", "tiara": "crown",
+    "eye-mask": "eye-mask", "sleep-mask": "eye-mask", "sweatband": "headband",
 }  # fmt: skip
 _BEARDS = {"beard": "beard", "bearded": "beard", "stubble": "stubble", "stubbly": "stubble", "moustache": "moustache", "mustache": "moustache", "goatee": "goatee"}  # fmt: skip
 _BUILDS = {"tall": "slim", "lanky": "slim", "thin": "slim", "skinny": "slim", "slim": "slim", "big": "broad", "muscular": "broad", "burly": "broad", "stocky": "broad", "broad": "broad", "plump": "broad", "chubby": "broad", "large": "broad"}  # fmt: skip
@@ -54,19 +70,39 @@ _JOBS = {
     "businessman": ("suit", None), "businesswoman": ("suit", None), "investor": ("suit", None), "lawyer": ("suit", None),
     "banker": ("suit", None), "politician": ("suit", None), "postman": ("uniform", None), "policeman": ("uniform", None),
     "guard": ("uniform", None), "soldier": ("uniform", None), "pilot": ("uniform", None), "footballer": ("football-kit", None),
+    "firefighter": ("hi-vis", "helmet"), "fireman": ("hi-vis", "helmet"), "firewoman": ("hi-vis", "helmet"), "paramedic": ("hi-vis", None),
+    "policewoman": ("uniform", None), "cop": ("uniform", None), "sailor": ("stripes", None), "captain": ("uniform", None),
+    "gardener": ("overalls", "sun-hat"), "painter": ("overalls", None), "butcher": ("apron", None), "fisherman": ("coat", "sun-hat"),
+    "bouncer": ("suit", "sunglasses"), "spy": ("suit", "sunglasses"), "thief": ("stripes", "eye-mask"), "burglar": ("stripes", "eye-mask"),
+    "robber": ("stripes", "eye-mask"), "prisoner": ("stripes", None), "monk": ("robe", None), "priest": ("robe", None), "vicar": ("robe", None),
+    "magician": ("tuxedo", "top-hat"), "prince": ("robe", "crown"), "princess": ("gown", "crown"), "ballerina": ("dress", None),
+    "gamer": ("hoodie", "headset"), "cyclist": ("tank", "helmet"), "electrician": ("overalls", "hard-hat"), "engineer": ("hi-vis", "hard-hat"),
+    "carpenter": ("overalls", None), "receptionist": ("shirt", "headset"), "miner": ("overalls", "hard-hat"), "sheriff": ("vest", "cowboy-hat"),
+    "tailor": ("vest", "glasses"), "librarian": ("sweater", "glasses"), "professor": ("jacket", "glasses"), "explorer": ("shirt", "sun-hat"),
+    "zookeeper": ("uniform", "sun-hat"), "angel": ("robe", "halo"), "devil": ("suit", "horns"),
     "runner": ("tank", "headband"), "athlete": ("tank", "headband"), "graduate": ("robe", "graduation-cap"), "santa": ("robe", "santa-hat"),
 }  # fmt: skip
 
 #: Jobs whose "suit" is their own kind of suit.
 _DRESSED = ("superhero", "astronaut", "knight", "ninja")
 
+#: Somebody too, with nothing special to wear.
+_OTHERS = {
+    "guest", "visitor", "villager", "tourist", "passenger", "traveller", "reporter", "journalist", "influencer",
+    "hacker", "developer", "designer", "president", "mayor", "assistant", "landlord", "tenant", "flatmate",
+    "housemate", "roommate", "maid", "butler", "janitor", "courier", "patient", "bartender", "cousin", "twin",
+    "parent", "employee", "employer", "candidate", "recruiter", "client", "freelancer", "trader", "accountant",
+    "referee", "goalkeeper", "swimmer", "hiker", "climber", "hunter", "blacksmith", "gladiator", "archer", "jester",
+    "hero", "villain", "officer", "volunteer", "beginner", "genius", "shopper", "seller", "salesman", "saleswoman",
+    "lifeguard", "owner", "winner", "loser",
+}  # fmt: skip
 #: Words that are people, whoever they are.
-PEOPLE = (_YOUNG | _OLD | _SHE | _HE | set(_JOBS)) - {"old", "elderly", "ancient", "retired", "she", "her", "he", "his", "guard"}  # fmt: skip
+PEOPLE = (_YOUNG | _OLD | _SHE | _HE | set(_JOBS) | _OTHERS) - {"old", "elderly", "ancient", "retired", "she", "her", "he", "his", "guard"}  # fmt: skip
 
 _DRESSED_IN = "|".join(sorted((set(_WORN) | set(_ON)) - {"shorts", "stripes", "striped", "kit"}, key=len, reverse=True))  # fmt: skip
 _WITH = "|".join(sorted(set(_ON) | set(_BEARDS) | (set(_HAIR) - {"cap", "bald", "shaved", "bob"}) | {"hair"}, key=len, reverse=True))  # fmt: skip
 #: "a woman in a red dress", "a man with a beard": how they look, not where they are or what they hold.
-LOOKS = re.compile(rf"\s(?:(?:in|wearing|and)\s+((?:[\w-]+\s+){{0,3}}?(?:{_DRESSED_IN}))|(?:with|and)\s+((?:[\w-]+\s+){{0,3}}?(?:{_WITH})))(?=\s|[,.;]|$)", re.IGNORECASE)  # fmt: skip
+LOOKS = re.compile(rf"\s(?:(?:in|wearing|and)\s+((?:[\w-]+\s+){{0,3}}?(?:{_DRESSED_IN})(?:e?s)?)|(?:with|and)\s+((?:[\w-]+\s+){{0,3}}?(?:{_WITH})))(?=\s|[,.;]|$)", re.IGNORECASE)  # fmt: skip
 
 #: Common first names. "ben" standing by the door is somebody, not an object nobody has drawn.
 NAMES = frozenset(
@@ -472,6 +508,36 @@ COLOURS = {
 }  # fmt: skip
 _HAIR_COLOURS = {"blonde": "#e6c25f", "blond": "#e6c25f", "ginger": "#c9622c", "red": "#b8482a", "grey": "#c3c2cc", "gray": "#c3c2cc", "silver": "#d5d5de", "white": "#eceaf0", "black": "#1d1a20", "brown": "#5a3a28", "dark": "#2b1d14", "auburn": "#7e3b22"}  # fmt: skip
 
+#: Two words that are one garment or one hat; "a lab coat" is no overcoat, "a dressing gown" no ball gown.
+_PAIRS = re.compile(
+    r"\b(" + "|".join(sorted({w.replace("-", " ") for w in (_WORN | _ON | _HAIR) if "-" in w}, key=len, reverse=True)) + r")(?:e?s)?\b"
+)  # fmt: skip
+_LEGWEAR = {
+    "trousers",
+    "jeans",
+    "pants",
+    "leggings",
+    "joggers",
+    "chinos",
+    "tights",
+    "bottoms",
+    "slacks",
+}
+_FOOTWEAR = {"shoes", "trainers", "sneakers", "boots", "wellies", "heels", "slippers", "sandals", "socks", "loafers", "crocs"}  # fmt: skip
+_DENIM = {"jeans": "#4a6a9a", "denim": "#4a6a9a", "leather": "#2c2a30", "tweed": "#8a7354", "khaki": "#a2905f", "camel": "#c19a62", "tartan": "#a83a3a"}  # fmt: skip
+#: How light or dark somebody's skin is said to be, as places on `_SKIN`.
+_SKIN_SAID = {
+    "pale": 0, "white": 0, "fair": 0, "porcelain": 0, "light": 1, "rosy": 0, "freckled": 0, "pink": 0, "medium": 2, "olive": 2,
+    "tan": 2, "tanned": 2, "golden": 2, "bronze": 3, "tawny": 3, "brown": 4, "dark": 5, "deep": 5, "black": 5, "ebony": 6,
+}  # fmt: skip
+_FROM = {
+    "white": [0, 1], "asian": [1, 2], "chinese": [1, 2], "japanese": [1, 1], "korean": [1, 1], "latino": [2, 3], "latina": [2, 3],
+    "hispanic": [2, 3], "mexican": [2, 3], "mediterranean": [2, 2], "arab": [2, 3], "turkish": [1, 2], "indian": [3, 4],
+    "pakistani": [2, 4], "bangladeshi": [3, 4], "sikh": [3, 4], "caribbean": [4, 5], "jamaican": [4, 6], "african": [5, 6],
+    "nigerian": [5, 6], "ghanaian": [5, 6], "somali": [4, 5], "black": [4, 6], "brown": [3, 4],
+}  # fmt: skip
+_SOMEBODY = _YOUNG | _SHE | _HE | set(_JOBS) | {"person", "teenager", "teen", "adult", "couple", "friend", "founder", "student", "teacher"}  # fmt: skip
+
 _HERS = ["bun", "bob", "long", "wavy", "ponytail", "braids", "curly", "pixie"]
 _HIS = ["short", "quiff", "side-part", "buzz", "curly", "messy", "afro"]
 _NATURAL = ["#1d1a20", "#2b1d14", "#5a3a28", "#7e3b22", "#c9622c", "#d9b25a"]
@@ -494,17 +560,82 @@ _SKIN = ["#f6d3b8", "#edbd97", "#dda27a", "#c68a5e", "#a56c43", "#7d4e30", "#5b3
 _EVERYDAY = ["tee", "hoodie", "sweater", "shirt", "jacket", "stripes"]
 
 
+def _words(text: str) -> list[str]:
+    text = _PAIRS.sub(lambda m: m[1].replace(" ", "-"), text.lower().replace("crew cut", "crewcut"))
+    return [_one_of(w) for w in re.findall(r"[a-z][a-z-]*|,", text)]
+
+
+def _one_of(word: str) -> str:
+    """ "Three men in hard hats": each of them has one on."""
+
+    if word in _WORN or word in _ON or not word.endswith("s"):
+        return word
+    return next((w for w in (word[:-1], word[:-2]) if w in _WORN or w in _ON), word)
+
+
+def _just_before(said: list[str], at: int) -> list[str]:
+    """The two words before word `at`, nearest first, but not across a comma: in "pink hair, lab
+    coat" the coat isn't pink."""
+
+    out: list[str] = []
+    for w in reversed(said[max(0, at - 2) : at]):
+        if w in (",", "and", "with"):
+            break
+        out.append(w)
+    return out
+
+
+def _colour(said: list[str], at: int) -> str | None:
+    """The colour of what word `at` names: "bright red trousers", or just "jeans"."""
+
+    table = _DENIM | COLOURS
+    return next((table[w] for w in _just_before(said, at) if w in table), None) or _DENIM.get(said[at])  # fmt: skip
+
+
+def _skin(text: str, luck: int) -> str | None:
+    """ "brown skin", "a dark-skinned man", "skin: pale", "a black woman": as it was said."""
+
+    tones = "|".join(_SKIN_SAID)
+    m = re.search(rf"\b((?:(?:{tones})[ -]+)+)(?:skin|skinned|complexion)\b", text) or re.search(
+        rf"\b(?:skin|complexion)\b\W*((?:(?:{tones})\b[ -]*)+)", text
+    )
+    if m:
+        said = re.findall(r"[a-z]+", m[1])
+        at = _SKIN_SAID[said[-1]]
+        if len(said) > 1:  # "dark brown", "light brown"
+            at += {"light": -1, "pale": -1, "fair": -1, "dark": 1, "deep": 1}.get(said[0], 0)
+        return _SKIN[max(0, min(len(_SKIN) - 1, at))]
+    if m := re.search(
+        r"(?:^|,)\s*(?:very )?(pale|tanned|freckled|freckles|dark-skinned)\s*(?:,|$)", text
+    ):
+        return _SKIN[_SKIN_SAID.get(m[1], 0)]
+    who = "|".join(sorted(_SOMEBODY, key=len, reverse=True))
+    m = re.search(
+        rf"\b({'|'.join(_FROM)})\s+(?:british |american |old |young |middle-aged )?(?:{who})\b",
+        text,
+    )
+    word = m[1] if m else next((w for w in re.findall(r"[a-z]+", text) if w in _FROM and w not in ("white", "black", "brown")), None)  # fmt: skip
+    if not word:
+        return None
+    light, dark = _FROM[word]
+    return _SKIN[light + luck % (dark - light + 1)]
+
+
 def today(wears: str) -> dict[str, Any]:
     """What somebody has on in one scene only: "mum in blue pyjamas"."""
 
-    said = re.findall(r"[a-z][a-z-]*", str(wears or "").lower())
+    said = _words(str(wears or ""))
     out: dict[str, Any] = {}
     for at, w in enumerate(said):
         if w in _WORN:
             out["outfit"] = _WORN[w]
-            out["top_color"] = next((COLOURS[c] for c in reversed(said[max(0, at - 2) : at]) if c in COLOURS), _FORMAL.get(_WORN[w]))  # fmt: skip
+            out["top_color"] = _colour(said, at) or _FORMAL.get(_WORN[w])
         if w in _ON:
             out["accessory"] = _ON[w]
+        if w in _LEGWEAR and (c := _colour(said, at)):
+            out["bottom_color"] = c
+        if w in _FOOTWEAR and (c := _colour(said, at)):
+            out["shoe_color"] = c
     return {k: v for k, v in out.items() if v}
 
 
@@ -515,13 +646,14 @@ def dress(person: dict[str, Any], also: str = "", *, reel_id: str = "") -> dict[
     if p.get("thing") or p.get("svg") or p.get("species"):
         return p
     told = " ".join(str(p.pop("look", "") or "").lower().split())
-    said = re.findall(r"[a-z][a-z-]*", f"{told} {also}".lower().replace("crew cut", "crewcut"))
+    text = f"{told} {also}".lower()
+    said = _words(text)
     words = [*said, *staging.key(p.get("id")).split("-")]
     known = set(words)
 
     def near(at: int, table: dict[str, str]) -> str | None:
         """The colour said just before word `at` ("a long grey bun")."""
-        return next((table[w] for w in reversed(said[max(0, at - 2) : at]) if w in table), None)
+        return next((table[w] for w in _just_before(said, at) if w in table), None)
 
     def put(field: str, value: Any) -> None:
         if value and not p.get(field):
@@ -539,8 +671,21 @@ def dress(person: dict[str, Any], also: str = "", *, reel_id: str = "") -> dict[
         if w in _BEARDS:
             put("hair_color", near(at, _HAIR_COLOURS))
         if w in _HAIR or w in ("hair", "haired") or w.endswith("-haired"):
-            put("hair_color", near(at, _HAIR_COLOURS) or _HAIR_COLOURS.get(w.split("-")[0]))
-            put("hair", _HAIR.get(w) or next((h for h in said[max(0, at - 2) : at] if h in ("long", "short")), None))  # fmt: skip
+            if w in (
+                "cap",
+                "flat-cap",
+                "baseball-cap",
+                "beanie",
+                "woolly-hat",
+                "bobble-hat",
+                "hijab",
+                "headscarf",
+                "turban",
+            ):
+                put("accent", near(at, COLOURS))
+            else:
+                put("hair_color", near(at, COLOURS | _HAIR_COLOURS) or _HAIR_COLOURS.get(w.split("-")[0]))  # fmt: skip
+            put("hair", _HAIR.get(w) or next((h for h in _just_before(said, at) if h in ("long", "short")), None))  # fmt: skip
         elif w in _HAIR_COLOURS and w in ("blonde", "blond", "ginger"):
             put("hair_color", _HAIR_COLOURS[w])
         if w in _WORN:
@@ -550,8 +695,23 @@ def dress(person: dict[str, Any], also: str = "", *, reel_id: str = "") -> dict[
                 next((_JOBS[j][0] for j in words if j in _DRESSED), None) if w == "suit" else None,
             )
             put("outfit", _WORN[w])
-            put("top_color", near(at, COLOURS))
-        if w in ("cape", "cloak", "tie", "scarf"):
+            put("top_color", _colour(said, at))
+        if w in _LEGWEAR:
+            put("bottom_color", _colour(said, at))
+        if w in _FOOTWEAR:
+            put("shoe_color", _colour(said, at))
+        if w in (
+            "cape",
+            "cloak",
+            "tie",
+            "scarf",
+            "backpack",
+            "rucksack",
+            "headphones",
+            "bow",
+            "party-hat",
+            "headband",
+        ):
             put("accent", near(at, COLOURS))
     for w in words:
         if w in _JOBS:
@@ -564,21 +724,23 @@ def dress(person: dict[str, Any], also: str = "", *, reel_id: str = "") -> dict[
 
     # Nobody said: made up from the name, the same all through a reel and new in the next.
     luck = hashlib.sha1(f"{staging.key(p.get('id'))}{reel_id}".encode()).digest()
+    put("skin", _skin(text, luck[2]))
     old = p.get("age") == "old"
     if not p.get("hair"):
         styles = _HERS if known & _SHE else [*_HIS, "bald"] if old and known & _HE else _HIS if known & _HE else [*_HERS, *_HIS]  # fmt: skip
         if old and known & _SHE:
             styles = ["bun", "bob", "curly", "pixie"]
         p["hair"] = styles[luck[0] % len(styles)]
-    fair = {"#d9b25a", "#c9622c", "#e6c25f"} & {p.get("hair_color")}
+    fair = {"#d9b25a", "#c9622c", "#e6c25f", "#b8482a"} & {p.get("hair_color")}
     put("skin", _SKIN[luck[2] % (3 if fair else len(_SKIN))])
     # Dark skin mostly comes with dark hair.
-    shades = _GREY if old else _NATURAL[: 6 if p["skin"] in _SKIN[:3] else 3]
+    far = set(said) & (set(_FROM) - {"white", "black", "brown", "mediterranean"})
+    shades = _GREY if old else _NATURAL[: 2 if far else 6 if p["skin"] in _SKIN[:3] else 3]
     put("hair_color", shades[luck[1] % len(shades)])
     put("outfit", "sweater" if old else _EVERYDAY[luck[3] % len(_EVERYDAY)])
     part = next((_SUITS_THE_PART[w] for w in words if w in _SUITS_THE_PART), None)
     put("top_color", part or _FORMAL.get(p["outfit"]) or _TOPS[luck[5] % len(_TOPS)])
-    if p["outfit"] in ("suit", "tuxedo", "uniform", "scrubs"):
+    if p["outfit"] in ("suit", "tuxedo", "uniform", "scrubs") or known & {"tracksuit", "onesie"}:
         put("bottom_color", p["top_color"])
     put("bottom_color", _TROUSERS[luck[6] % len(_TROUSERS)])
     if old and luck[4] % 3:

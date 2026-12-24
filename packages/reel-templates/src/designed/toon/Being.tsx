@@ -4,10 +4,10 @@ import React from 'react';
 import type { CharacterLayer, VisualStyle } from '../schema';
 import type { Bones, Shape } from './acting';
 import { Head, Shoe, type Colours, type Inks } from './Actor';
-import { placed, stanceOf, type Alive } from './alive';
+import { bonesAlive, placed, stanceOf, type Alive } from './alive';
 import { headgear } from './Costumes';
 import { Hand } from './Hand';
-import { inkOf, Kit } from './kit';
+import { inkOf, Kit, sagging } from './kit';
 import type { Frame } from './poses';
 import { angleOf, clamp, limbLine, lit, lum, mix, shade, tube, turn, type Light, type Pt } from './rig';
 
@@ -20,6 +20,22 @@ const hats = (layer: CharacterLayer, c: Colours, inks: Inks): React.ReactNode =>
   if (name === 'party-hat') return <><path d="M-44 -86 L4 -196 L50 -86 Q4 -72 -44 -86Z" fill={c.accent} stroke={inks.edge(c.accent)} strokeWidth={Math.max(3, inks.w)} strokeLinejoin="round" /><path d="M-30 -112 L36 -112 M-16 -144 L22 -144" stroke="#fff" strokeWidth={8} /><circle cx={4} cy={-198} r={13} fill="#fff" /></>;
   if (name === 'chef-hat') return <g fill="#fff" stroke={inks.edge('#d9d9e2')} strokeWidth={Math.max(3, inks.w)}><path d="M-70 -84 C-124 -122 -92 -186 -44 -170 C-26 -210 34 -208 46 -170 C96 -184 122 -122 70 -84Z" /><path d="M-74 -96 Q0 -78 74 -96 L72 -54 Q0 -36 -72 -54Z" /></g>;
   return headgear(name, { accent: c.accent, top: c.top, edge: inks.edge, w: inks.w, yaw: 0, outfit: undefined, eyeY: -6, fx: (x: number) => x });
+};
+
+/** The face of somebody who is being carried: a plant in someone's arms still looks and talks.
+ *  Drawn in the thing's own units, from its base middle. */
+export const CarriedFace: React.FC<{ layer: CharacterLayer; m: Shape; f: Frame; L: Light; inks: Inks; index: number; since: number }> = ({ layer, m, f, L, inks, index, since }) => {
+  const being = m.being;
+  if (!being) return null;
+  const still = { ...f, hip: 0, tilt: 0, lean: 0, drop: 0, curl: 0, sat: 0 };
+  const [x, y] = stanceOf(still, being).base;
+  const under = lit(being.under, L);
+  const c: Colours = { skin: under, hair: under, top: under, bottom: under, accent: under, white: '#fffdf6', shoe: under };
+  return (
+    <g transform={`scale(${(1 / being.s).toFixed(4)}) translate(${(-x).toFixed(1)} ${(-y).toFixed(1)})`}>
+      <Head layer={layer} f={still} b={bonesAlive(still, m, being)} m={m} L={L} c={c} inks={inks} sway={0} index={index} face="big" fw={1.15} since={since} bare />
+    </g>
+  );
 };
 
 export const BeingBody: React.FC<{ layer: CharacterLayer; being: Alive; f: Frame; b: Bones; m: Shape; L: Light; inks: Inks; index: number; held?: (angle: number) => React.ReactNode; since: number; style: VisualStyle; flip: number }> = ({ layer, being, f, b, m, L, inks, index, held, since, style, flip }) => {
@@ -66,7 +82,7 @@ export const BeingBody: React.FC<{ layer: CharacterLayer; being: Alive; f: Frame
       <Shoe at={foot} angle={a} fill={shoe} inks={line} far={far} sole="#fffdf6" />
     </g>
   );
-  const kit = new Kit({ t: since, light: L, ink: { ...inkOf(style), w: inkOf(style).w / (being.s * m.tall) ** 0.8 }, colors: layer.colors, on: being.thing.lit ? 1 : 0, says: layer.says, seed: index, id: `be${index}`, mirrored: flip < 0, plain: true });
+  const kit = new Kit({ t: since, light: L, ink: { ...inkOf(style), w: inkOf(style).w / (being.s * m.tall) ** 0.8 }, colors: layer.colors, on: being.thing.lit ? 1 : 0, says: layer.says, sag: clamp(sagging(layer, since) + 0.5 * clamp(-f.smile - 0.1, 0, 1) - 0.22 * f.wide, -0.25, 1), seed: index, id: `be${index}`, mirrored: flip < 0, plain: true });
   const top = placed(st, [being.face.x * 0.4, -being.h]);
   const hat = hats(layer, c, line);
   const brim = clamp(being.w / 175, 0.45, 1.5);

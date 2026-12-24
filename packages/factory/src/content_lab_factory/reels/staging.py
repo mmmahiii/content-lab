@@ -58,6 +58,39 @@ FRONT_Y = 1262.0  # the edge of a desk somebody sits behind
 MIN_ACTION = 0.7
 
 
+#: Moods as people write them, and the face that shows each.
+_FELT = {
+    "happy": "glad cheerful pleased delighted content joyful smiling grinning relieved calm peaceful hopeful amused grateful thankful friendly warm playful cheeky satisfied beaming laughing chirpy merry jolly fond",
+    "sad": "upset unhappy miserable crying tearful heartbroken gloomy lonely hurt disappointed down blue mournful droopy sorry wilted sulky pouting forlorn dejected defeated deflated crushed wistful",
+    "surprised": "shocked stunned amazed astonished startled gasping speechless awestruck awed astounded wide-eyed flabbergasted wowed",
+    "angry": "furious cross mad annoyed irritated livid raging grumpy fuming outraged jealous bitter resentful frustrated indignant offended glaring stern scowling seething grumbling",
+    "smug": "sarcastic sly judging judgmental judgemental superior sassy unimpressed petty mischievous wry deadpan haughty snooty knowing side-eye side-eyeing smirking teasing ironic cunning scheming cocky snobby snarky dry",
+    "tired": "sleepy exhausted weary drained yawning drowsy worn-out knackered burnt-out",
+    "love": "loving adoring lovestruck smitten affectionate infatuated enamoured romantic besotted dreamy",
+    "scared": "afraid frightened terrified fearful panicked panicking horrified alarmed petrified spooked trembling",
+    "proud": "triumphant victorious boastful heroic accomplished",
+    "confused": "puzzled baffled curious perplexed bewildered unsure questioning suspicious sceptical skeptical thoughtful thinking doubtful lost wondering quizzical hesitant",
+    "bored": "blank indifferent flat uninterested fed-up listless resigned apathetic",
+    "excited": "thrilled ecstatic eager enthusiastic overjoyed hyper giddy pumped elated energetic gleeful",
+    "worried": "anxious nervous concerned uneasy stressed tense fretful apprehensive pleading desperate pained wincing guilty overwhelmed frantic flustered",
+    "determined": "focused serious confident brave concentrating resolute fierce intense steely bold stubborn ready",
+    "embarrassed": "shy ashamed blushing sheepish awkward bashful mortified humiliated cringing",
+    "neutral": "normal plain okay ok fine",
+}
+_FACE_FOR = {w: face for face, words in _FELT.items() for w in words.split()}
+
+
+def feeling(said: Any) -> str | None:
+    """The face for a mood in anybody's words: "furious", "a bit jealous"."""
+
+    k = key(said)
+    for w in [k, *re.split(r"[^a-z]+", k)]:
+        face = w if w in FEELINGS else _FACE_FOR.get(w)
+        if face in FEELINGS:
+            return face
+    return None
+
+
 def key(name: Any) -> str:
     return re.sub(r"[\s_]+", "-", str(name or "").strip().lower())
 
@@ -66,7 +99,14 @@ def thing_name(name: Any) -> str | None:
     """The library's name for a thing, whatever it was called ("yellow sticky notes")."""
 
     k = re.sub(r"['’]", "", key(name))
+    whole = k
     while k:
+        if k != whole or k not in THINGS and k not in _ALSO:
+            # "a fern in a clay pot" is a fern, and "a sign with an arrow" a sign: what comes
+            # after says where it is or what it has, never what it is.
+            what, _, about = k.partition(m[0]) if (m := _ABOUT_IT.search(k)) else (k, "", "")
+            if about and what:
+                return thing_name(what)
         for form in (k, re.sub(r"s$", "", k), re.sub(r"es$", "", k)):
             if form in THINGS:
                 return form
@@ -75,6 +115,11 @@ def thing_name(name: Any) -> str | None:
         # "old desk lamp": the words at the end say what it is.
         _, _, k = k.partition("-")
     return None
+
+
+_ABOUT_IT = re.compile(
+    r"-(?:in|inside|with|on|for|from|by|at|holding|wearing|under|beside|next-to|leaning|carried|held|full-of|made-of|covered-in)-"
+)
 
 
 def creature_name(name: Any) -> str | None:
@@ -286,7 +331,7 @@ _NEARLY = {
 _ALSO_DOES = {w: act for table in (_NEARLY, _DOES) for act, words in table.items() for w in words.split() if act in ACTIONS}  # fmt: skip
 _BEAST_DOES = {
     "push": "knock shove nudge",
-    "paw": "swipe bat press point open type tap dig",
+    "paw": "swipe bat press open type tap dig",
     "take": "grab pick-up pick snatch steal catch hold bite",
     "fetch": "retrieve bring-back",
     "carry": "bring deliver drag",
@@ -314,7 +359,111 @@ _BEAST_DOES = {
     "roll": "spin tumble",
     "eat": "chew nibble munch",
 }
-_BEAST_ALSO_DOES = {w: act for act, words in _BEAST_DOES.items() for w in words.split()}
+# ... and what only animals are said to do, by the nearest move they have.
+_BEAST_NEARLY = {
+    "speak": "squawk chirp tweet cluck crow hoot squeak ribbit bleat snort gobble yap yelp chatter",
+    "hiss": "spit",
+    "lick": "groom nuzzle lap drool taste wash bathe clean preen kiss",
+    "scratch": "claw",
+    "paw": "swat maul wrestle stamp stomp",
+    "push": "headbutt ram bump charge tip-over herd",
+    "pounce": "ambush swoop nosedive",
+    "sneak": "stalk creep slither hunt circle",
+    "run": "canter gallop trot bolt stampede",
+    "hop": "skip buck",
+    "jump": "rear dive",
+    "eat": "graze browse gnaw crunch feed slurp",
+    "sit": "nest queue pause hesitate freeze pose balance lay-egg",
+    "stretch": "puff-up inflate flex",
+    "fly": "flutter descend",
+    "shake": "splash wriggle squirm sneeze cough hiccup burp vomit pant",
+    "sleep": "nap snore meditate",
+    "lie": "sunbathe faint die melt fall trip slip",
+    "shock": "startle spook gasp surprise",
+    "walk": "lead parade strut limp stagger crawl",
+    "drop": "share throw",
+    "wave": "salute point-out",
+}
+#: What people do, done by an animal: said of a rat, "salute" or "explain" is no standing still.
+_AS_BEASTS = {
+    "talk": "talk", "whisper": "talk", "shout": "roar", "sing": "howl", "laugh": "cheer", "cheer": "cheer", "clap": "cheer",
+    "cry": "howl", "sigh": "lie", "shock": "shock", "think": "tilt", "shrug": "tilt", "nod": "nod", "bow": "nod", "shake-head": "shake-head",
+    "facepalm": "cower", "hide": "cower", "shiver": "cower", "back-away": "cower", "cover-eyes": "cower", "cover-ears": "cower",
+    "cover-mouth": "cower", "crossed-arms": "sit", "tap-foot": "paw", "sit": "sit", "kneel": "sit", "lie": "lie", "sleep": "sleep",
+    "collapse": "lie", "faint": "lie", "meditate": "sit", "dance": "dance", "twirl": "roll", "backflip": "roll", "floss": "dance", "dab": "dance",
+    "walk": "walk", "march": "walk", "walk-sad": "walk", "run": "run", "sneak": "sneak", "crawl": "sneak", "jump": "jump", "climb": "jump",
+    "trip": "roll", "slip": "roll", "fall": "roll", "swim": "swim", "fly": "fly", "float": "fly", "wave": "wave", "salute": "wave",
+    "beckon": "wave", "stop": "wave", "count": "nod", "point": "wave", "press": "paw", "knock": "push", "type": "paw", "write": "paw", "open": "paw",
+    "peel": "take", "pick-up": "take", "take": "take", "catch": "take", "carry": "carry", "lift": "carry", "hold-out": "carry", "give": "drop",
+    "put-down": "drop", "drop": "drop", "throw": "drop", "push": "push", "pull": "take", "kick": "push", "punch": "paw", "stomp": "paw",
+    "eat": "eat", "taste": "eat", "drink": "drink", "read": "stare", "peer": "sniff", "scroll": "stare", "look-around": "look", "look-up": "look",
+    "look-down": "stare", "look-back": "look", "listen": "look", "stretch": "stretch", "yawn": "stretch", "scratch-head": "scratch",
+    "sneeze": "shake", "cough": "shake", "shake": "shake", "hug": "sit", "cuddle": "lie", "kiss": "lick", "pet": "lick", "wipe": "lick", "wink": "nod",
+    "raise-hand": "wave", "hands-on-hips": "sit", "reach": "stretch", "thumbs-up": "nod", "check-watch": "look", "squat": "sit",
+    "star-jump": "jump", "blow-kiss": "lick", "wipe-sweat": "shake", "shush": "stare", "rub-hands": "paw", "rub-belly": "roll", "chef-kiss": "lick",
+    "air-quotes": "paw", "peace": "wave", "hands-on-head": "cower", "pull-hair": "scratch", "bang-head": "cower", "juggle": "jump", "blow": "sniff",
+    "hula": "dance", "brush-teeth": "lick", "comb-hair": "lick", "shave": "lick", "make-up": "lick", "dry-hair": "shake", "toast": "nod",
+    "swing": "jump", "work-out": "stretch", "fish": "paw", "row": "paw", "pray": "beg", "flex": "stretch", "high-five": "wave", "handshake": "wave", "ride": "sit", "chop": "paw", "stir": "paw",
+}  # fmt: skip
+#: Jobs: an animal has a paw in them.
+_AT_WORK = {"whisk", "knead", "roll-out", "decorate", "spread", "pour", "sprinkle", "flip", "cut", "hammer", "saw", "drill", "fix", "paint", "wipe", "sweep", "vacuum", "dig", "iron", "spray", "photograph", "selfie", "film", "phone-call", "play", "conduct", "cast", "light", "water"}  # fmt: skip
+_BEAST_ALSO_DOES = {
+    w: act for table in (_BEAST_NEARLY, _BEAST_DOES) for act, words in table.items() for w in words.split()
+}  # fmt: skip
+
+
+#: What happens to things and people by itself (toon/Happen.tsx), and the words for it.
+_HAPPENS = {
+    "spark": "short-circuit fizzle glitch crackle electrocute zap-out sparking throw-sparks",
+    "smoke": "smoulder fume billow overheat",
+    "steam": "boil simmer whistle let-off-steam blow-steam steam-up",
+    "burn": "catch-fire blaze flame flame-up erupt set-on-fire go-up-in-flames on-fire",
+    "leak": "drip overflow flood gush dribble spurt weep",
+    "ring": "buzz vibrate beep ding ping chime notify go-off alarm blare",
+    "sparkle": "gleam glisten twinkle glitter glimmer glow shine shimmer",
+    "explode": "blow-up detonate combust",
+    "stink": "reek pong rot go-off-bad",
+    "music": "play-music blast-music play-a-song",
+    "hearts": "fall-in-love love-hearts in-love swoon-over",
+    "confetti": "celebrate-with-confetti pop-confetti",
+    "splash": "splash-water",
+    "question": "question-mark question-marks look-puzzled",
+    "exclaim": "exclamation exclamation-mark",
+    "idea": "have-idea have-an-idea get-idea get-an-idea lightbulb light-bulb eureka",
+    "dizzy": "see-stars get-dizzy",
+}
+HAPPENS = list(_HAPPENS)
+_ALSO_HAPPENS = {w: h for h, words in _HAPPENS.items() for w in words.split()} | {h: h for h in HAPPENS}  # fmt: skip
+#: Said of a thing, these are what happens to it. Of a person they are something they do.
+_ONLY_THINGS = {"smoke", "leak", "ring", "music", "splash"}
+
+
+#: What goes on until somebody does something about it, also in the next picture of the same place.
+LASTING = {"burn", "smoke", "leak", "stink"}
+_PUTS_OUT = {"spray", "pour", "water", "blow", "extinguish", "put-out", "douse", "smother", "fix", "plug", "clean", "wipe", "unplug", "switch-off", "turn-off", "cover", "stop", "throw-water"}  # fmt: skip
+
+
+def puts_out(name: Any) -> bool:
+    return bool(_PUTS_OUT & set(verb_forms(key(name)))) or action_name(name) in _PUTS_OUT
+
+
+#: Of a person: not a job of theirs (steaming milk has something to steam) but what comes out of them.
+_OUT_OF_THEM = {"steam", "fume", "spark", "burn", "boil", "seethe"}
+
+
+def happening(name: Any, *, thing: bool = False) -> str | None:
+    """ "short-circuits", "catches fire", "has an idea": what the drawing shows for it."""
+
+    word = re.sub(r"^(?:is|gets|has)-", "", key(name))
+    word = re.sub(r"^(?:catches|caught)-", "catch-", word)
+    word = re.sub(r"^goes-", "go-", word)
+    if not thing and set(verb_forms(word)) & _OUT_OF_THEM:
+        return next((h for h in ("spark", "burn") if h in verb_forms(word)), "steam")
+    for form in verb_forms(word):
+        found = _ALSO_HAPPENS.get(form)
+        if found and (thing or (found not in _ONLY_THINGS and not (form in ACTIONS or form == "whistle"))):  # fmt: skip
+            return found
+    return None
 
 
 def action_name(name: Any, *, animal: bool = False) -> str | None:
@@ -331,6 +480,9 @@ def action_name(name: Any, *, animal: bool = False) -> str | None:
                 return form
             if form in also:
                 return also[form]
+    if animal and (does := action_name(name)):
+        # Half of what a script asks of an animal is what a person would do: it does it its way.
+        return _AS_BEASTS.get(does, "paw" if does in _AT_WORK else None)
     return None
 
 
@@ -416,7 +568,7 @@ _HANDLING: list[tuple[str, str]] = [
     ("press", r"(?:turn|switch|flick)(?:s|es|ing)?(?= (?:\w+ ){0,5}(?:on|off)\b)|press(?:es|ing)|taps|tapping|slaps"),
     ("open", r"opens|opening|unlocks|unlocking"),
     ("throw", r"throws|throwing|toss(?:es|ing)|chucks|chucking|flings|hurls"),
-    ("drop", r"drops|dropping"),
+    ("drop", r"(?:drops|dropping)(?! (?:off|from|out of)\b)"),
     ("put-down", r"(?:puts|putting|sets|setting|lays|laying|places|placing|props|propping|slides|sliding)"),
     ("give", r"(?:gives|giving|hands(?= (?:over|the|a|an|her|his|their|them|him)\b)|handing|passes|passing)"),
     ("knock", r"knocks|knocking"),
@@ -560,7 +712,7 @@ _PLACE_NAMES = {
     "bathroom": r"bathroom|shower",
     "hallway": r"hallway|corridor",
     "doorstep": r"doorstep|front door|porch",
-    "supermarket": r"supermarket|grocery store|aisle",
+    "supermarket": r"supermarket|grocery store|(?<!market )aisle",
     "shop": r"shop|boutique|corner store",
     "classroom": r"classroom",
     "library": r"library",
@@ -587,7 +739,7 @@ _PLACE_NAMES = {
     "snow": r"in the snow|snowy|blizzard",
     "playground": r"playground",
     "farm": r"farm|barn",
-    "market": r"farmers'? market|street market|market stall",
+    "market": r"(?:farmers'?|street|food|fruit|open[- ]air) market|market (?:stall|aisle|lane|square)|(?:at|in) the market",
     "underwater": r"underwater|under the sea|ocean floor",
     "space": r"outer space|in space|spaceship|on the moon",
     "club": r"nightclub|dance floor|at the bar",
@@ -613,6 +765,33 @@ def gestures(text: str) -> list[str]:
     return [name for _, name, _ in events(text) if name in dict(_GESTURES)]
 
 
+#: Things whose name is also something people do.
+_ALSO_DONE = {"sinks", "ducks", "cranes", "files", "irons", "boxes", "bins", "books", "mugs", "trains", "pens", "keys", "stamps", "sheds", "rings", "drills", "saws", "hammers", "nails", "screws", "plants", "pots", "swings", "slides", "ropes", "chains", "tapes", "phones", "pins", "clips", "hooks", "rolls", "flies", "bats", "rockets", "bowls", "sprays", "mops", "brushes", "combs", "paints", "parks", "tables", "shelves", "towers", "balloons", "crowns", "bolts", "plugs", "forks", "spoons", "knives", "cones"}  # fmt: skip
+_AFTER_A_VERB = {"the", "a", "an", "his", "her", "its", "their", "it", "him", "them", "my", "your", "into", "onto", "in", "out", "over", "up", "down", "off", "away", "to", "at", "on", "under", "through", "around", "past", "back", "hard"}  # fmt: skip
+
+
+def _is_done(word: str, low: str, at: int) -> bool:
+    """ "She sprays the toaster" has no spray in it, "he sinks into the sofa" no sink, and
+    where light falls there is no waterfall: that is what they do."""
+
+    before = re.findall(r"[a-z'-]+", low[max(0, at - 40) : at])
+    after = re.findall(r"[a-z'-]+", low[at + len(word) : at + len(word) + 24])
+    last = before[-1] if before else ""
+    if word in ("falls", "fall"):
+        return last not in ("the", "water", "victoria", "niagara")
+    if last in ("he", "she", "it", "who", "they", "we", "i", "you"):
+        return True
+    does = bool(action_name(word) or (word.endswith("s") and action_name(word[:-1])))
+    follows = not after or after[0] in _AFTER_A_VERB
+    if last in ("and", "then", "to"):
+        return does and bool(after) and follows
+    if word not in _ALSO_DONE or not follows:
+        return False
+    return bool(
+        re.fullmatch(_SOMEONE, last) or last in THINGS or last in _ALSO or creature_name(last)
+    )
+
+
 def things_in(text: str) -> list[tuple[int, str]]:
     """Every thing a text names that can be drawn, with where it says so."""
 
@@ -630,6 +809,8 @@ def things_in(text: str) -> list[tuple[int, str]]:
             if n == 1 and forms & _NOT_A_THING and not forms & _KEEP_ANYWAY:
                 continue
             hit = next((THINGS.get(f) and f or _ALSO.get(f) for f in sorted(forms, key=len, reverse=True) if f in THINGS or f in _ALSO), None)  # fmt: skip
+            if hit and n == 1 and _is_done(said, low, run[0][0]):
+                continue
             if n == 1 and forms & _PART_OF and i:
                 owner = re.sub(r"[^a-z]", "", words[i - 1][1])
                 if owner in THINGS or owner in PLACES or owner in _PART_OF_THESE:
@@ -1065,10 +1246,12 @@ def stage(
             continue  # drawn another way (an animal, the designer's own artwork)
         lead = people[0]
         _things_for(sc, want["things"], notes, beat)
-        shown = {a["action"] for la in people for a in _acts_of(la)}
+        # The designer's "grab" is the script's "picks up".
+        shown = {action_name(a["action"]) or a["action"] for la in people for a in _acts_of(la)}
         missing = [e for e in want["events"] if not _alike(e[1]) & shown]
         if missing:
-            meant = {a["action"] for la in people for a in _acts_of(la)} - _FILLER
+            lead = _doer(people, str(spec.get("action") or ""), missing[0][0])
+            meant = shown - _FILLER
             if len(meant) >= 2:
                 missing = _fit_in(lead, missing, want["events"], spec)
             else:
@@ -1194,6 +1377,20 @@ def _act_it_out(
         ):
             timed.append(a)
     lead["actions"] = sorted(timed, key=lambda a: _num(a.get("at"), 0))
+
+
+def _doer(people: list[dict[str, Any]], text: str, at: int) -> dict[str, Any]:
+    """Who the script means: whoever it named last, a person where it says she or he."""
+
+    said = re.split(r"[.;!?]", text.lower()[:at])[-1]
+    named = [(said.rfind(w), la) for la in people for w in str(la.get("id") or "").lower().split("-") if len(w) > 2 and w in said]  # fmt: skip
+    human = next((la for la in people if not la.get("being")), None)
+    if human is not None:
+        named += [(m.start(), human) for m in re.finditer(rf"\b(?:{_SOMEONE}|he|she|they|who|i)\b", said)][-1:]  # fmt: skip
+    being = next((la for la in people if la.get("being")), None)
+    if being is not None:
+        named += [(m.start(), being) for m in re.finditer(r"\bit\b", said)][-1:]
+    return max(named, key=lambda n: n[0])[1] if named else human or people[0]
 
 
 def _fit_in(

@@ -44,7 +44,7 @@ const FACES: Record<string, FaceSpot> = {
   'desk-lamp': { x: 62, y: -196, size: 72, on: '#ff6b5e', half: 40, arm: 90 }, candle: { y: -48, size: 46, on: '#fff1d6' }, bulb: { y: -110, size: 88, on: '#ffe15c', half: 34, arm: 60 },
   'light-switch': { y: -60, size: 84, on: '#e4e2ea' }, torch: { y: -60, size: 40, on: '#34323e', half: 20 }, note: { y: -74, size: 132, on: '#ffd84d' },
   book: { x: 8, y: -100, size: 132, on: '#c8453b' }, newspaper: { y: -84, size: 170, on: '#f3efe4' }, ticket: { x: -22, y: -42, size: 82, on: '#ff8f5a' },
-  sign: { y: -256, size: 170, on: '#fffdf6', half: 12, arm: 150 }, cash: { y: -42, size: 84, on: '#7cc48a' }, coin: { y: -40, size: 66, on: '#ffdf7a' }, coins: { y: -62, size: 96, on: '#ffd45c' },
+  sign: { y: -256, size: 170, on: '#fffdf6', half: 12, arm: 150 }, 'score-card': { y: -98, size: 130, on: '#fffdf6' }, cash: { y: -42, size: 84, on: '#7cc48a' }, coin: { y: -40, size: 66, on: '#ffdf7a' }, coins: { y: -62, size: 96, on: '#ffd45c' },
   pen: { y: -84, size: 40, on: '#2456d6', half: 14 }, pencil: { y: -92, size: 42, on: '#ffc93c', half: 14 }, paintbrush: { y: -120, size: 40, on: '#a9743f', half: 12 },
   'piggy-bank': { x: 10, y: -88, size: 110, on: '#ff9db5' }, box: { y: -66, size: 150, on: '#c99257' }, 'shopping-bag': { y: -82, size: 120, on: '#ff8fa3' },
   groceries: { y: -86, size: 132, on: '#d2a56d' }, briefcase: { y: -62, size: 130, on: '#7a4a2e' }, backpack: { y: -126, size: 122, on: '#ff8f3f' },
@@ -134,7 +134,7 @@ const FACES: Record<string, FaceSpot> = {
   drawers: { y: -240, size: 230, on: '#b98550' }, nightstand: { y: -170, size: 150, on: '#b98550' }, rug: { y: -44, size: 80, on: '#e07f6a' }, mirror: { y: -350, size: 170, on: '#dff2ff' },
   picture: { y: -96, size: 130, on: '#fff1d6' }, curtain: { y: -560, size: 170, on: '#e07f6a' }, 'coat-rack': { y: -640, size: 110, on: '#8a5a3b', half: 12, arm: 430 },
   counter: { y: -190, size: 210, on: '#6aa8a4' }, fridge: { y: -420, size: 250, on: '#e9ecf3' }, cooker: { y: -170, size: 220, on: '#33313c' },
-  microwave: { x: -40, y: -82, size: 120, on: '#33313c' }, sink: { y: -60, size: 84, on: '#e9ecf3' }, cupboards: { y: -130, size: 190, on: '#6aa8a4' }, bath: { y: -150, size: 190, on: '#fffdf6' },
+  microwave: { x: -40, y: -82, size: 120, on: '#33313c' }, sink: { y: -60, size: 84, on: '#e9ecf3' }, washbasin: { y: -280, size: 90, on: '#eef3f6' }, blackboard: { y: -200, size: 200, on: '#2f4a40' }, blueprint: { y: -170, size: 180, on: '#2f63b8' }, bollard: { y: -120, size: 60, on: '#3f4656' }, cupboards: { y: -130, size: 190, on: '#6aa8a4' }, bath: { y: -150, size: 190, on: '#fffdf6' },
   toilet: { x: 20, y: -180, size: 130, on: '#fffdf6', half: 90, arm: 170 }, 'washing-machine': { y: -170, size: 190, on: '#3b5b7a' }, bin: { y: -110, size: 130, on: '#7f8596' },
   'waste-basket': { y: -66, size: 110, on: '#3b3a49' }, door: { y: -560, size: 230, on: '#c0634a' }, window: { y: -240, size: 260, on: '#bfe3ff' },
   plant: { y: -94, size: 124, on: '#e08a55', half: 74, arm: 110 }, cactus: { y: -160, size: 90, on: '#4ea85a', half: 48, arm: 96 }, vase: { y: -70, size: 84, on: '#4f9a96', half: 40, arm: 110 },
@@ -177,7 +177,7 @@ export function liveliness(cast: CharacterLayer[]): number {
 /** Some things have to be drawn another way to have room for a face. */
 const BODY: Record<string, string> = { shelf: 'empty-shelf' };
 /** How far up it is flat enough to stand something on. */
-const TOP: Record<string, number> = { chair: 0.5, 'office-chair': 0.5, armchair: 0.5, sofa: 0.5, bed: 0.5, 'hospital-bed': 0.5, bench: 0.55, trolley: 0.62, 'market-stall': 0.5, bath: 0.7, sink: 0.3, plant: 0.5, treadmill: 0.2 };
+const TOP: Record<string, number> = { chair: 0.5, 'office-chair': 0.5, armchair: 0.5, sofa: 0.5, bed: 0.5, 'hospital-bed': 0.5, bench: 0.55, trolley: 0.62, 'market-stall': 0.42, 'flower-stall': 0.42, bath: 0.7, sink: 0.3, plant: 0.5, treadmill: 0.2 };
 export const topAlive = (layer: CharacterLayer): number => (layer.markup ? 1 : TOP[nameOf(layer.being) ?? ''] ?? 1);
 
 export function aliveOf(layer: CharacterLayer): { being: Alive; tall: number } | undefined {

@@ -58,6 +58,21 @@ export function fitWords(text: string, w: number, h: number, font: string, max: 
   return { size, lines: [text] };
 }
 
+const COUNT: Record<string, number> = { zero: 0, no: 0, one: 1, two: 2, three: 3, four: 4, five: 5 };
+/** "2 stars", "★★☆☆☆", "3/5 stars": how many are lit, out of how many are drawn. */
+export function starsIn(text: string): [number, number] | undefined {
+  const t = text.trim().toLowerCase();
+  if (/^[★☆⭐\s]+$/u.test(t)) {
+    const all = [...t].filter((c) => /[★☆⭐]/u.test(c));
+    return [all.filter((c) => c !== '☆').length, Math.min(5, all.length)];
+  }
+  const m = /^(\d|zero|no|one|two|three|four|five)(?:\s*(?:\/|out of|of)\s*(\d|five))?[\s-]*(?:stars?|★|⭐)$/u.exec(t);
+  if (!m) return undefined;
+  const got = COUNT[m[1]!] ?? Number(m[1]);
+  const of = m[2] ? COUNT[m[2]] ?? Number(m[2]) : got || 5;
+  return got <= 5 && of <= 5 && of >= got ? [got, of] : undefined;
+}
+
 export class Kit {
   readonly t: number;
   readonly L: Light;
@@ -66,6 +81,8 @@ export class Kit {
   /** 0..1: lit, open, switched on. */
   readonly on: number;
   readonly says?: string;
+  /** A plant: 0 fresh, 1 wilted, a little under 0 when it is thrilled. */
+  readonly sag: number;
   /** It has a face on it: leave that part of the drawing plain. */
   readonly plain: boolean;
   private readonly own: string[];
@@ -74,7 +91,7 @@ export class Kit {
   private readonly mir: boolean;
   private clips = 0;
 
-  constructor(o: { t: number; light: Light; ink: Ink; colors?: string[]; on?: number; says?: string; seed?: number; id: string; mirrored?: boolean; plain?: boolean }) {
+  constructor(o: { t: number; light: Light; ink: Ink; colors?: string[]; on?: number; says?: string; sag?: number; seed?: number; id: string; mirrored?: boolean; plain?: boolean }) {
     this.plain = !!o.plain;
     this.t = o.t;
     this.L = o.light;
@@ -82,6 +99,7 @@ export class Kit {
     this.own = o.colors ?? [];
     this.on = o.on ?? 0;
     this.says = o.says;
+    this.sag = o.sag ?? 0;
     this.seed = o.seed ?? 0;
     this.id = o.id;
     this.mir = !!o.mirrored;
@@ -89,7 +107,7 @@ export class Kit {
 
   /** The same kit without the colours asked for: for the part of a drawing that keeps its own. */
   uncoloured(): Kit {
-    return new Kit({ t: this.t, light: this.L, ink: this.ink, on: this.on, seed: this.seed, id: `${this.id}u`, mirrored: this.mir, plain: this.plain });
+    return new Kit({ t: this.t, light: this.L, ink: this.ink, on: this.on, sag: this.sag, seed: this.seed, id: `${this.id}u`, mirrored: this.mir, plain: this.plain });
   }
   /** The thing's colour number `i`, or its usual one. */
   c(i: number, usual: string): string {
@@ -182,6 +200,8 @@ export class Kit {
   /** Lettering that fits a box (x, y is the box's top left). */
   words(text: string | undefined, x: number, y: number, w: number, h: number, o: LetterStyle & { always?: boolean } = {}): N {
     if (!text || (this.plain && !o.always)) return null;
+    const stars = starsIn(text);
+    if (stars) return this.stars(stars, x, y, w, h, o.max ?? 90);
     const font = o.font ?? 'archivo-black';
     const said = o.upper ? text.toUpperCase() : text;
     const { size, lines } = fitWords(said, w, h, font, o.max ?? 90, o.lines ?? 5);
@@ -198,6 +218,20 @@ export class Kit {
       </text>
     );
     return this.mir ? <g transform={`translate(${2 * x + w} 0) scale(-1 1)`}>{text_}</g> : text_;
+  }
+  /** A rating is read from its stars, not from the word. */
+  stars([got, of]: [number, number], x: number, y: number, w: number, h: number, max: number): N {
+    const rows = of > 3 && h > w * 0.62 ? 2 : 1;
+    const each = Math.ceil(of / rows);
+    const r = Math.min(w / each / 2.1, h / rows / 2.15, max * 0.62);
+    return Array.from({ length: of }, (_, i) => {
+      const row = Math.floor(i / each);
+      const inRow = Math.min(each, of - row * each);
+      const cx = x + w / 2 + ((i % each) - (inRow - 1) / 2) * r * 2.08;
+      const cy = y + h / 2 + (row - (rows - 1) / 2) * r * 2.08 + r * 0.06;
+      const d = Array.from({ length: 10 }, (_, n) => { const a = ((n * 36 - 90) * Math.PI) / 180; const q = n % 2 ? r * 0.44 : r; return `${n ? 'L' : 'M'}${(cx + Math.cos(a) * q).toFixed(1)} ${(cy + Math.sin(a) * q).toFixed(1)}`; }).join('');
+      return <React.Fragment key={i}>{this.p(`${d}Z`, i < got ? '#ffc21f' : '#e4e0e8', i < got ? 1 : 0.6)}</React.Fragment>;
+    });
   }
   /** Dark or light lettering, whichever reads on this colour. */
   on_(fill: string): string {
@@ -226,6 +260,12 @@ export const up = tintUp;
 export const down = shade;
 export const blend = mix;
 export const hold = clamp;
+
+/** How far a plant hangs now: it stands up over a second once it has had its water. */
+export function sagging(layer: { sag?: number; perks?: number }, t: number): number {
+  const k = layer.perks === undefined ? 0 : clamp((t - layer.perks) / 1.1, 0, 1);
+  return (layer.sag ?? 0) * (1 - k * k * (3 - 2 * k)) - 0.2 * Math.sin(k * Math.PI);
+}
 
 /** Where a face goes on a thing that is somebody: from its base middle (y up is negative), how
  *  wide it is, the colour it is drawn on, how far out and how high up the arms start. */

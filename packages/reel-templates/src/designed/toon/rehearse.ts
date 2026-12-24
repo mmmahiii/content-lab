@@ -6,7 +6,7 @@
 import type { CharacterLayer, ObjectLayer, Scene } from '../schema';
 import { momentOf, paceOf, sorted, worksLying, type Act } from './acting';
 import type { Thing } from './kit';
-import { nameOf } from './library';
+import { LIBRARY, nameOf } from './library';
 import { MOUNTS } from './mounts';
 import { FALLS, ON_FEET, PACE } from './poses';
 import { FELLED, SKILLS, suits } from './skills';
@@ -35,18 +35,24 @@ export interface Prop {
   inside?: boolean;
   /** Lying down on a table until somebody picks it up. */
   flat?: boolean;
+  /** One of a pile on a table: where it lies in the pile. */
+  heap?: { of: Prop; dx: number; dy: number };
+  /** How wide the pile is that starts with this one. */
+  span?: number;
 }
 
 const key = (s: string | undefined) => (s ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-');
 
 /** Furniture that things stand on, and how far up its height the surface is. */
-const SURFACES: Record<string, number> = { table: 1, 'round-table': 1, desk: 1, counter: 1, nightstand: 1, drawers: 1, shelf: 0.5, stool: 1, chair: 0.5, 'office-chair': 0.5, armchair: 0.5, sofa: 0.5, bed: 0.5, bench: 0.55, box: 1, podium: 1, bookshelf: 1, 'empty-shelf': 1, cooker: 1, 'washing-machine': 1, 'market-stall': 0.5, car: 1, fridge: 1, trolley: 0.62 };
+const SURFACES: Record<string, number> = { table: 1, 'round-table': 1, desk: 1, counter: 1, nightstand: 1, drawers: 1, shelf: 0.5, stool: 1, chair: 0.5, 'office-chair': 0.5, armchair: 0.5, sofa: 0.5, bed: 0.5, 'hospital-bed': 0.5, bench: 0.55, box: 1, podium: 1, bookshelf: 1, 'empty-shelf': 1, cooker: 1, 'washing-machine': 1, 'market-stall': 0.42, 'flower-stall': 0.42, car: 1, fridge: 1, trolley: 0.62, 'climbing-rope': 0.42 };
 /** Nobody stands a phone on its edge. What has something to say is still shown upright. */
-const LIES = new Set(['phone', 'tablet', 'paper', 'notebook', 'receipt', 'map', 'remote', 'pen', 'pencil', 'key', 'credit-card', 'letter', 'passport', 'ticket', 'scissors', 'ruler', 'spanner', 'screwdriver', 'toast', 'pizza', 'pizza-slice', 'steak', 'cookie', 'pancakes']);
+export const LIES = new Set(['phone', 'tablet', 'paper', 'notebook', 'receipt', 'map', 'remote', 'pen', 'pencil', 'key', 'credit-card', 'letter', 'passport', 'ticket', 'scissors', 'ruler', 'spanner', 'screwdriver', 'toast', 'pizza', 'pizza-slice', 'steak', 'cookie', 'pancakes']);
+/** Tied or stuck to what it is on, not balanced on top of it. */
+const HANGS = new Set(['price-tag', 'label', 'name-badge', 'medal', 'ribbon', 'bow', 'sticker', 'gift-tag']);
 /** How tall it looks lying down. */
 export const FLAT = 0.36;
 /** Open-topped things, and how far up their height the edge is. */
-const RIMS: Record<string, number> = { trolley: 0.8, bath: 0.78, box: 1, bin: 1, 'waste-basket': 1, basket: 0.7, 'laundry-basket': 1, bucket: 0.8, cauldron: 0.95, pram: 0.63, wheelbarrow: 0.85, boat: 0.6, suitcase: 1, sled: 0.5, sink: 0.9, 'paddling-pool': 0.9, fishbowl: 0.7 };
+const RIMS: Record<string, number> = { trolley: 0.8, bath: 0.78, box: 1, bin: 1, 'waste-basket': 1, basket: 0.7, 'laundry-basket': 1, bucket: 0.8, cauldron: 0.95, pram: 0.63, wheelbarrow: 0.85, boat: 0.6, suitcase: 1, sled: 0.5, sink: 0.9, washbasin: 0.66, 'paddling-pool': 0.9, fishbowl: 0.7 };
 export const rimOf = (thing: string) => RIMS[nameOf(thing) ?? ''];
 export const surfaceOf = (thing: string) => SURFACES[nameOf(thing) ?? ''];
 
@@ -67,7 +73,7 @@ export const staysPut = (p: { layer: ObjectLayer; thing: Thing }): boolean => p.
 export const SEATS = new Set(['sofa', 'armchair', 'chair', 'office-chair', 'stool', 'bench']);
 
 /** What people stand and work at. */
-const WORKTOPS = new Set(['table', 'round-table', 'desk', 'counter', 'cooker', 'nightstand', 'drawers', 'washing-machine', 'market-stall']);
+const WORKTOPS = new Set(['table', 'round-table', 'desk', 'counter', 'cooker', 'nightstand', 'drawers', 'washing-machine', 'market-stall', 'flower-stall']);
 
 /** Where the parts of a place put together from words go (Anywhere.tsx). */
 export const SET_SPOTS: Record<string, number> = { 'far-left': 40, left: 220, centre: 540, center: 540, middle: 540, right: 860, 'far-right': 1040 };
@@ -133,6 +139,9 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
     let where = key(l.place);
     if (where.startsWith('hand')) {
       p.hand = where.replace(/^hand-?(of-)?/, '') || 'lead';
+      // In the hand of a potted plant a card is no bigger than the plant is.
+      const by = findProp(props.filter((q) => q.being !== undefined), p.hand);
+      if (by) p.k *= Math.min(1, (by.thing.h * by.k * 0.52) / (p.thing.h * p.k), (by.thing.h * by.k * 0.6) / (p.thing.w * p.k));
       return;
     }
     const base = !where || ['floor', 'wall', 'front', 'desk-front', 'air', 'ahead'].includes(where) ? undefined : findProp(props.filter((q) => q !== p), where);
@@ -161,11 +170,30 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
       p.inside = true;
       return;
     }
+    if (!on && where === 'floor' && nameOf(l.thing) === 'sink' && LIBRARY.washbasin) {
+      // Nobody washes up on the floor: with no counter under it, it is one on a stand.
+      p.layer = { ...l, id: p.id, thing: 'washbasin' };
+      p.thing = LIBRARY.washbasin;
+      l.x = p.layer.x;
+      p.layer.y = feet - 10;
+      return;
+    }
+    if (on?.being !== undefined && HANGS.has(nameOf(l.thing) ?? '')) {
+      // A price tag on a plant hangs at the side of its pot, under its face.
+      settle(on, depth + 1);
+      p.k *= Math.min(1, (on.thing.h * on.k * 0.2) / (p.thing.h * p.k));
+      const face = on.thing.face;
+      l.x = on.layer.x + (face?.half ?? on.thing.w * 0.42) * on.k + p.thing.w * p.k * 0.2;
+      l.y = on.layer.y - on.thing.h * on.k * 0.02;
+      p.on = on;
+      p.fixed = true;
+      return;
+    }
     if (on) {
       settle(on, depth + 1);
       const room = 452 * tall - on.thing.h * on.k * (on.up ?? surfaceOf(on.layer.thing) ?? 1);
       if (worked.has(p) && room > 60 && p.thing.h * p.k > room) p.k *= Math.max(0.64, room / (p.thing.h * p.k));
-      const half = Math.max(0, (on.thing.w * on.k - p.thing.w * p.k) / 2 - 14);
+      const half = Math.max(0, (on.thing.w * on.k - (p.span ?? p.thing.w * p.k)) / 2 - 14);
       if (!Number.isFinite(l.x) || !l.x) l.x = on.layer.x;
       l.x = clamp(l.x, on.layer.x - half, on.layer.x + half);
       l.y = on.layer.y - on.thing.h * on.k * (on.up ?? surfaceOf(on.layer.thing) ?? 1);
@@ -204,7 +232,7 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
       for (let i = 1; i < row.length; i++) {
         const a = row[i - 1]!;
         const b = row[i]!;
-        const need = ((a.thing.w * a.k + b.thing.w * b.k) / 2) * 0.94 + 8;
+        const need = (((a.span ?? a.thing.w * a.k) + (b.span ?? b.thing.w * b.k)) / 2) * 0.94 + 8;
         const lack = need - (b.layer.x - a.layer.x);
         if (lack <= 0 || standsOn(a, b) || standsOn(b, a)) continue; // the toast stays on its plate
         // The lighter one makes room.
@@ -484,7 +512,11 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
           // What hangs at head height needs an arm's length, or the head covers it.
           want = a.action === 'peer' ? big + 172 * unit : prop.thing.sits === 'wall' && a.action !== 'point' && a.action !== 'throw' ? Math.min(big + 118 * unit, 250 * unit) : Math.min(Math.max(want, big + 66 * unit), 215 * unit + Math.abs(g[0]) * prop.k);
         }
+        // Foam, water and air freshener cross the gap: from further off, so that both can be seen.
+        if (a.action === 'spray') want = big + 215 * unit;
         if (['top', 'over'].includes(SKILLS[a.action]?.on ?? '')) want = a.action === 'hammer' && FELLED.has(kind ?? '') ? 236 * unit : want + stepBack((layer.y + 800 * unit - prop.layer.y + prop.thing.h * prop.k) / unit) * unit;
+        // A can with a long spout is held well out, not in front of their own face.
+        if (SKILLS[a.action]?.on === 'over' && ['watering-can', 'kettle', 'measuring-jug', 'bucket'].includes(nameOf(findProp(props, a.tool)?.layer.thing ?? props.find((p) => p.hand === ids[who])?.layer.thing) ?? '')) want += 74 * unit;
         if ((a.action === 'push' || a.action === 'pull') && big > 60) want = big + 70 * unit;
         // Beside the board, so that what it says can be read.
         if (a.action === 'write' && prop.thing.sits === 'wall' && big > 150 * unit) want = big + 20 * unit;
@@ -535,16 +567,48 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
       }
       const d = Math.abs(tx - cx);
       // Already standing right for it.
-      if (gap && d > want * (a.action === 'write' ? 0.84 : 0.62) && d < want * 1.32) {
+      if (gap && d > want * (a.action === 'write' || a.action === 'spray' ? 0.84 : 0.62) && d < want * 1.32) {
         a.facing = side < 0 ? 'left' : 'right';
         touched = true;
         continue;
       }
       let goal = tx - side * want;
-      const blocked = (x: number) => x < 40 || x > 1040 || actors.some((m, n) => n !== who && n !== mate && Math.abs(m.x + m.w / 2 - x) < 150 * unit);
-      if (blocked(goal) && !blocked(tx + side * want)) {
-        side = -side;
-        goal = tx - side * want;
+      const spread = (p: Prop) => (p.thing.w * p.k) / 2;
+      // Not on top of anybody, and not with their back to the camera's favourite on the desk.
+      const blocked = (x: number) => x < 40 || x > 1040 || actors.some((m, n) => {
+        if (n === who || n === mate) return false;
+        const body = m.being ? props.find((p) => p.being === n) : undefined;
+        return body ? Math.abs(body.layer.x - x) < (body.thing.w * body.k) / 2 + 84 * unit : Math.abs(m.x + m.w / 2 - x) < 150 * unit;
+      });
+      if (blocked(goal)) {
+        if (!blocked(tx + side * want)) {
+          side = -side;
+          goal = tx - side * want;
+        } else {
+          // Room is made: whoever stands on the desk goes to the far end of it, what they came for to the near end.
+          const n = actors.findIndex((m, i2) => i2 !== who && i2 !== mate && !!m.being && !(m.actions ?? []).some((b) => PACE[b.action]) && !!props.find((p) => p.being === i2)?.on);
+          const body = props.find((p) => p.being === n);
+          const on = body?.on;
+          const shared = !!prop?.on && prop.on === on && !prop.hand && prop.being === undefined;
+          for (const way of body && on ? [side, -side] : []) {
+            const edge = spread(on!) - 6;
+            const px = shared ? on!.layer.x - way * (edge - spread(prop!)) : tx;
+            const spot = px - way * want;
+            const clear = shared ? (spread(body!) + spread(prop!)) * 0.9 : 0;
+            // On the other side of the thing if they share a table; clear of whoever comes, either way.
+            const bx = shared ? px + way * clear : spot + (Math.sign(body!.layer.x - spot) || 1) * (spread(body!) + 88 * unit);
+            const most = Math.max(0, spread(on!) - spread(body!) + 34);
+            if (spot < 60 || spot > 1020 || Math.abs(bx - on!.layer.x) > most || Math.abs(bx - spot) < spread(body!) + 80 * unit) continue;
+            if (shared) prop!.layer.x = tx = px;
+            if (!shared || Math.sign(body!.layer.x - px) !== way || Math.abs(body!.layer.x - px) < clear) {
+              actors[n]!.x += bx - body!.layer.x;
+              body!.layer.x = bx;
+            }
+            side = way;
+            goal = spot;
+            break;
+          }
+        }
       }
       const far = Math.abs(goal - cx);
       const prev = acts[i - 1];
