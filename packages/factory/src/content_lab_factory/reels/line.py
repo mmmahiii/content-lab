@@ -988,6 +988,12 @@ class ReelLine:
         from .outcomes import ideas
         from .variety import history
 
+        # Whoever writes, judges or designs the reel never hears how finely it will be drawn.
+        brief = {
+            k: v
+            for k, v in (self.db.get_setting(f"reel_brief:{reel_id}") or {}).items()
+            if k != "quality"
+        }
         return PlanContext(
             result_ideas=ideas(self.db, page["id"]) if page else [],
             page=page,
@@ -1004,9 +1010,7 @@ class ReelLine:
                 f"{x['lesson']} (seen on: {', '.join(x.get('platforms') or ['unknown'])})"
                 for x in (self.db.get_setting("feed_lessons") or {}).get("lessons", [])
             ],
-            brief=storyline.with_history(
-                self.db, dict(self.db.get_setting(f"reel_brief:{reel_id}") or {}), reel_id
-            ),
+            brief=storyline.with_history(self.db, brief, reel_id),
             seed=reel_id,
             previous=history(self.db, own, reel_id),
         )
@@ -2541,7 +2545,8 @@ class ReelLine:
             }
         timer = StepTimer(self.db, reel_id)
         # Only the final drawing hears about this, so the same reel comes out at every level.
-        level = quality.known(ctx.brief.get("quality")) if kind == "animation" else quality.STANDARD
+        asked = (self.db.get_setting(f"reel_brief:{reel_id}") or {}).get("quality")
+        level = quality.known(asked) if kind == "animation" else quality.STANDARD
         record: dict[str, Any] = {"rendered": False, "kind": kind}
         seconds = [s["seconds"] for s in scenes]
 

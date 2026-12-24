@@ -4,6 +4,7 @@ import { AnimalView } from './Animals';
 import { WordWallView } from './WordWall';
 import { CharacterView } from './Character';
 import { CaptionsView } from './Captions';
+import { DAYLIGHT } from './toon/rig';
 import { inPlace, isStaged, StageView } from './toon/Stage';
 /** The designed reel composition: renders an art director's scene document frame by frame. */
 import { roofed } from './toon/Places';
@@ -28,8 +29,8 @@ import {
 import type { CaptionsLayer, DesignedReelProps, Layer, Scene, Transition } from './schema';
 import { drawnStyle } from './colours';
 import { artTime, Drawn, grainOf, Medium, StyleContext, StyleDefs } from './Style';
-import { FinishContext } from './light/Lit';
-import { finishOf, styleAt } from './light/quality';
+import { FinishContext, Lit } from './light/Lit';
+import { finishOf, marksAt, styleAt } from './light/quality';
 import { TextLayerView } from './Text';
 import { AtmosphereView } from './Worlds';
 
@@ -337,6 +338,10 @@ const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: num
 /** A scene that happens somewhere: the place, people and things go through the stage and its
  * camera, and everything written stays on the glass in front, so no zoom can cut a word off. */
 const PLAIN = {};
+/** Words over a lit scene. Without a sheet of their own, Chrome sometimes left bits of the last
+ * caption beside the next one. */
+const OWN_SHEET: React.CSSProperties = { willChange: 'transform' };
+
 const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProps }> = ({ scene, index, props }) => {
   const frame = useCurrentFrame();
   const t = frame / props.fps;
@@ -348,8 +353,7 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
   const trans = index > 0 ? transitionStyle(scene.transition, t / TRANSITION_S, index) : null;
   const seed = `s${index}`;
   const glass = scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !inPlace(l));
-  // Words over a lit scene get a sheet of their own. Without one, Chrome sometimes left bits of
-  // the last caption beside the next one. Words that blend into the scene can't have it.
+  // Words that blend into the scene can't have a sheet of their own.
   const ownSheet = finish && !glass.some(([l]) => 'blend' in l && l.blend);
   return (
     <FinishContext.Provider value={finish}>
@@ -368,7 +372,7 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
           ))}
           other={(layer, i) => <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />}
         />
-        <AbsoluteFill style={ownSheet ? { willChange: 'transform' } : undefined}>
+        <AbsoluteFill style={ownSheet ? OWN_SHEET : undefined}>
           {glass.map(([layer, i]) => (
             <LayerView key={`g${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
           ))}
@@ -394,44 +398,66 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
   // In a close-up the camera moves in on the character while the words stay put on screen.
   const words = shot ? scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !FIGURES.has(l.kind)) : [];
   const lastFigure = scene.layers.reduce((last, l, i) => (l.kind === 'character' ? i : last), -1);
-  const style = drawnStyle(props.direction.style ?? PLAIN);
+  const lastArt = scene.layers.reduce((last, l, i) => (ART.has(l.kind) ? i : last), -1);
+  // Drawn art with no place around it is lit too, with what is behind it. Words never are.
+  const finish = finishOf(lastArt < 0 ? undefined : props.quality);
+  const style = styleAt(drawnStyle(props.direction.style ?? PLAIN), finish);
+  const marks = marksAt(style, finish);
   const styleId = `art${index}`;
   const drawnAt = artTime(t, style);
-  const lastArt = scene.layers.reduce((last, l, i) => (ART.has(l.kind) ? i : last), -1);
   const cut = punch(scene, t);
   const said = scene.layers.map((l, i) => [l, i] as const).filter(([l]) => l.kind === 'captions');
+  const ownSheet = finish && !scene.layers.some((l) => 'blend' in l && l.blend);
+  const behind = (
+    <>
+      <Drawn className={styleId} style={marks} t={t} part="place">
+        <BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={drawnAt} seconds={seconds} seed={seed} palette={props.direction.palette} />
+      </Drawn>
+      {lastArt < 0 ? <Medium style={marks} /> : null}
+      {(scene.atmosphere ?? []).map((a, i) => (
+        <AtmosphereView key={`a${i}`} kind={a.kind} t={t} seed={`${seed}${i}`} intensity={a.intensity ?? 0.6} color={a.color} sceneSeconds={seconds} />
+      ))}
+      {scene.tint ? <AbsoluteFill style={{ background: scene.tint, mixBlendMode: 'soft-light' }} /> : null}
+    </>
+  );
+  const piece = (layer: Layer, i: number) =>
+    (shot && !FIGURES.has(layer.kind)) || layer.kind === 'captions' ? null : (
+      <React.Fragment key={i}>
+        {ART.has(layer.kind) ? (
+          <Drawn style={layer.kind === 'sticker' ? {} : marks} t={t} part="piece">
+            <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+          </Drawn>
+        ) : (
+          <LayerView layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+        )}
+        {i === lastFigure ? (
+          <Drawn className={styleId} style={marks} t={t} part="front">
+            <FrontView bg={scene.background} palette={props.direction.palette} />
+          </Drawn>
+        ) : null}
+        {i === lastArt ? <Medium style={marks} /> : null}
+      </React.Fragment>
+    );
   return (
+    <FinishContext.Provider value={finish}>
     <StyleContext.Provider value={style}>
     <AbsoluteFill style={{ overflow: 'hidden', ...trans }}>
       <StyleDefs id={styleId} style={style} />
       <AbsoluteFill style={{ transform: cut?.transform, transformOrigin: cut?.origin }}>
       <AbsoluteFill style={{ transform: cam, transformOrigin: shot?.origin }}>
-        <Drawn className={styleId} style={style} t={t} part="place">
-          <BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={drawnAt} seconds={seconds} seed={seed} palette={props.direction.palette} />
-        </Drawn>
-        {lastArt < 0 ? <Medium style={style} /> : null}
-        {(scene.atmosphere ?? []).map((a, i) => (
-          <AtmosphereView key={`a${i}`} kind={a.kind} t={t} seed={`${seed}${i}`} intensity={a.intensity ?? 0.6} color={a.color} sceneSeconds={seconds} />
-        ))}
-        {scene.tint ? <AbsoluteFill style={{ background: scene.tint, mixBlendMode: 'soft-light' }} /> : null}
-        {scene.layers.map((layer, i) =>
-          (shot && !FIGURES.has(layer.kind)) || layer.kind === 'captions' ? null : (
-            <React.Fragment key={i}>
-              {ART.has(layer.kind) ? (
-                <Drawn style={layer.kind === 'sticker' ? {} : style} t={t} part="piece">
-                  <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
-                </Drawn>
-              ) : (
-                <LayerView layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
-              )}
-              {i === lastFigure ? (
-                <Drawn className={styleId} style={style} t={t} part="front">
-                  <FrontView bg={scene.background} palette={props.direction.palette} />
-                </Drawn>
-              ) : null}
-              {i === lastArt ? <Medium style={style} /> : null}
-            </React.Fragment>
-          ),
+        {finish ? (
+          <>
+            <Lit light={DAYLIGHT} night={scene.background.time === 'night'}>
+              {behind}
+              {scene.layers.map((l, i) => (ART.has(l.kind) ? <div key={i} data-item={i * 0.5 - 2.5}>{piece(l, i)}</div> : null))}
+            </Lit>
+            <AbsoluteFill style={ownSheet ? OWN_SHEET : undefined}>{scene.layers.map((l, i) => (ART.has(l.kind) ? null : piece(l, i)))}</AbsoluteFill>
+          </>
+        ) : (
+          <>
+            {behind}
+            {scene.layers.map(piece)}
+          </>
         )}
       </AbsoluteFill>
       {shot && shot.k > 0
@@ -474,13 +500,16 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
           <LayerView key={`w${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
         ))}
       </AbsoluteFill>
-      {said.map(([layer, i]) => (
-        <LayerView key={`c${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
-      ))}
+      <AbsoluteFill style={finish ? OWN_SHEET : undefined}>
+        {said.map(([layer, i]) => (
+          <LayerView key={`c${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+        ))}
+      </AbsoluteFill>
       {scene.transition === 'flash' && index > 0 && t < 0.2 ? <AbsoluteFill style={{ background: '#fff', opacity: 1 - t / 0.2 }} /> : null}
       {scene.transition === 'dip-black' && index > 0 && t < TRANSITION_S ? <AbsoluteFill style={{ background: '#000', opacity: 1 - clamp01(t / TRANSITION_S) }} /> : null}
     </AbsoluteFill>
     </StyleContext.Provider>
+    </FinishContext.Provider>
   );
 };
 

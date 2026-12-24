@@ -54,6 +54,13 @@ def make(factory, monkeypatch):
             return [], {}
 
         monkeypatch.setattr(line.frame_check, "inspect", inspect)
+        context = factory.line._context
+
+        def told(*a, **kw):
+            did["told"] = context(*a, **kw)
+            return did["told"]
+
+        monkeypatch.setattr(factory.line, "_context", told)
         template = factory.templates.create(name=f"Drawn {level}{broken}", spec=SOFT_LUXURY_POV)
         brief = {"kind": "animation"} | ({"quality": level} if level else {})
         [rid] = factory.line.queue(template_id=template["id"], run=False, brief=brief)
@@ -71,7 +78,9 @@ def test_a_level_only_reaches_the_final_drawing(make) -> None:
     [checked] = did["previewed"]
     # What was designed and checked is exactly what is drawn, plus the finish.
     assert drawn == checked | {"quality": "3d"}
+    # Nobody who writes, judges or designs it is told.
     assert "3d" not in str(did["asked"])
+    assert did["told"].brief["kind"] == "animation" and "quality" not in did["told"].brief
     assert did["checked"] == [True]
 
 
