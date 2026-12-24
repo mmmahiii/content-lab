@@ -382,7 +382,7 @@ export interface ReelReport {
   /** What the script states as true, and what the sources said. */
   facts?: {
     claim: string;
-    status: 'confirmed' | 'known' | 'fixed' | 'unsure' | 'wrong';
+    status: 'confirmed' | 'known' | 'fixed' | 'unsure' | 'wrong' | 'not_read';
     actually: string;
     source: string;
     url: string;

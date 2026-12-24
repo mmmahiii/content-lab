@@ -178,14 +178,52 @@ def test_owners_fixed_words_are_pointed_out_and_never_changed():
     assert severity == "warning" and message.startswith("Your fixed line")
 
 
-def test_no_internet_or_no_answer_says_not_checked_and_changes_nothing():
-    def offline(_):
-        raise OSError("no route")
+def test_no_answer_from_the_ai_says_not_checked_and_changes_nothing():
+    after, check = run(Writer(RuntimeError("busy")), ["issue 14"])
+    assert after == ["issue 14"] and check.rating == "Not checked"
+    assert [s for s, _ in check.findings()] == ["warning"]
 
-    for writer in (Writer(Claims(claims=[spidey()])), Writer(RuntimeError("busy"))):
-        after, check = run(writer, ["issue 14"], fetch=offline)
-        assert after == ["issue 14"] and check.rating == "Not checked"
-        assert [s for s, _ in check.findings()] == ["warning"]
+
+def offline(_):
+    raise OSError("no route")
+
+
+def test_without_wikipedia_trivia_is_left_alone_and_pointed_out():
+    writer = Writer(Claims(claims=[spidey()]), Verdicts(verdicts=[verdict("unsure", "")]))
+    after, check = run(writer, ["issue 14"], fetch=offline)
+    assert after == ["issue 14"] and check.rating == "Unconfirmed" and len(writer.calls) == 2
+    [(severity, message)] = check.findings()
+    assert severity == "warning" and "couldn't be reached" in message
+
+
+def test_without_wikipedia_unsafe_food_advice_still_stops_the_reel():
+    words = "put it in the fridge within one hour and eat it within 24 hours"
+    writer = Writer(
+        Claims(claims=[spidey(serious=True)]),
+        Verdicts(verdicts=[verdict("false", words)]),
+        Rewrites(correct_after_all=[], rewrites=[]),
+    )
+    _, check = run(writer, ["leave the rice out overnight"], fetch=offline)
+    assert check.facts[0].source == facts.FOOD_SOURCE
+    assert [s for s, _ in check.findings()] == ["blocker"]
+
+
+def test_a_busy_wikipedia_is_asked_again_after_the_wait_it_wants(monkeypatch):
+    waits = []
+    monkeypatch.setattr(facts.time, "sleep", waits.append)
+    replies = [facts.Busy(429, 7.0), ("Amazing Fantasy", FANTASY)]
+
+    def fetch(_):
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    library = facts.Library(fetch)
+    assert library.article("Amazing Fantasy") and waits == [7.0] and not library.failed
+    gone = facts.Library(lambda _: (_ for _ in ()).throw(facts.Busy(429, 600.0)))
+    assert gone.article("Amazing Fantasy") is None and waits == [7.0]
+    assert gone.missed(spidey())
 
 
 def test_the_right_paragraph_is_found_and_long_ones_are_cut_to_the_point():

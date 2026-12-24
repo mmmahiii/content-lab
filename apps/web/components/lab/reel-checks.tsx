@@ -12,6 +12,7 @@ const FACT = {
   fixed: 'Was wrong or doubtful, so the script was changed',
   unsure: 'No source found, check it yourself',
   wrong: 'Wrong',
+  not_read: 'Wikipedia couldn’t be reached, check it yourself',
 };
 
 export function ReelChecks({ report }: { report?: ReelReport }) {
