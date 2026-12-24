@@ -135,6 +135,11 @@ class CastRole(BaseModel):
 HexColour = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 
+# How long one small word or phrase of a text look can be. Search suggestions wrap to two lines.
+EXTRA_LENGTH = 44
+SUGGESTION_LENGTH = 72
+
+
 class CardScene(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     layout: Literal["poster", "split", "ticket", "quote", "spotlight"]
@@ -148,7 +153,7 @@ class CardScene(BaseModel):
     picture: str = Field(default="", max_length=200, exclude_if=lambda v: not v)
     # Text looks only: small extra words whose meaning depends on the look (a quiz's answers,
     # right one first; the two sides of a this-or-that; a price; who sent a notification).
-    extras: list[Annotated[str, Field(max_length=44)]] = Field(
+    extras: list[Annotated[str, Field(max_length=SUGGESTION_LENGTH)]] = Field(
         default_factory=list, max_length=4, exclude_if=lambda v: not v
     )
     side: Literal["them", "me"] = Field(
@@ -221,6 +226,14 @@ class CardDeck(BaseModel):
         description="Give each reel in a batch its own colours",
         exclude_if=lambda v: not v,
     )
+
+    @model_validator(mode="after")
+    def extras_fit_their_look(self) -> CardDeck:
+        if self.screen != "search" and any(
+            len(e) > EXTRA_LENGTH for s in self.scenes for e in s.extras
+        ):
+            raise ValueError(f"Extras can be at most {EXTRA_LENGTH} characters in this look")
+        return self
 
 
 class TemplateSpec(BaseModel):

@@ -308,16 +308,16 @@ def test_search_suggestions_are_only_the_ending_and_never_cut_inside_a_word(fact
     deck = deck_for("search")
     extras = [
         ["how long does wood glue take to dry overnight", "on carpet", "On Carpet", "if it is raining"],
-        ["quietly", "without waking anyone else in the whole building up", "at 2am"],
+        ["quietly", "without waking anyone " * 5, "at 2am"],
         ["yes", "or just crooked"],
     ]
     asked = tries(monkeypatch, factory, deck, (SEARCHES, extras))
     _, drawn = builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
     assert drawn.scenes[0].extras == ["overnight", "on carpet", "if it is raining"]
-    assert drawn.scenes[1].extras[1] == "without waking anyone else in the whole"
-    # Only the overlong one was worth asking about again.
+    # One that can't be shown whole is left out, after asking once for a shorter one.
+    assert drawn.scenes[1].extras == ["quietly", "at 2am"]
     assert json.loads(asked[1]["prompt"])["fix_these_and_keep_what_works"] == [
-        "Scene 2: an extra is too long: at most 40 characters."
+        "Scene 2: give 3 suggestions, all different and only a few words each."
     ]
 
 
@@ -361,8 +361,20 @@ def test_small_words_are_made_right_for_their_look():
 def test_long_choices_that_shorten_to_the_same_words_are_refused():
     ends = [f"spend the rest of your life living near {c}" for c in ("London", "Chicago")]
     assert looks.fitted_extras("versus", "x", ends, 2)[1]
-    kept, broken, weak = looks.fitted_extras("search", "x", ends, 2)
-    assert len(kept) == 1 and not broken and len(weak) == 2
+
+
+def test_a_suggestion_that_shares_only_some_typed_words_is_shown_whole():
+    typed = "is it too late to finish something i started in march"
+    given = [
+        "is it too late to finish something i started for someone else",
+        "is it too late to finish a shelf i abandoned in spring",
+    ]
+    assert looks.fitted_extras("search", typed, given, 2) == (given, [], [])
+    deck = deck_for("search").model_dump()
+    deck["scenes"][0]["extras"] = given
+    CardDeck.model_validate(deck)
+    with pytest.raises(ValueError, match="at most 44"):
+        CardDeck.model_validate(deck | {"screen": "quiz"})
 
 
 def test_a_receipt_adds_up_unless_its_total_is_a_joke():

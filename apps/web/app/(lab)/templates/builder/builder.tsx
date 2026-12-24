@@ -843,7 +843,7 @@ export function Builder({
                       key={n}
                       className={inputClass}
                       aria-label={`${look.extras} ${n + 1}`}
-                      maxLength={44}
+                      maxLength={look.id === 'search' ? 72 : 44}
                       placeholder={n < look.extras_min ? '' : 'Optional'}
                       value={current.extras?.[n] ?? ''}
                       onChange={(e) => setExtra(n, e.target.value)}

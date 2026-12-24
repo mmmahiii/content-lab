@@ -15,7 +15,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
-from content_lab_factory.reels.spec import CardDeck, CardScene
+from content_lab_factory.reels.spec import EXTRA_LENGTH, SUGGESTION_LENGTH, CardDeck, CardScene
 
 ROOT = Path(__file__).resolve().parents[5]
 KIT = ROOT / "packages" / "reel-templates" / "src" / "text"
@@ -59,9 +59,6 @@ def bare(text: str) -> str:
     return text.replace("*", "")
 
 
-EXTRA_LENGTH = 44
-
-
 def _whole_words(text: str, room: int = EXTRA_LENGTH) -> str:
     """Shortened between words, never in the middle of one."""
 
@@ -95,15 +92,16 @@ def fitted_extras(
     words = [bare(e).strip() for e in given]
     words = [w for w in words if w]
     if screen == "search":
-        words = [_ending(line, w) for w in words]
+        # One that can't be drawn whole is left out: its ending is the point of it.
+        words = [w for w in (_ending(line, w) for w in words) if len(w) <= SUGGESTION_LENGTH]
+        words = [w for i, w in enumerate(words) if w.casefold() not in _folded(words[:i])]
+        if len(words) < wanted:
+            weak.append(f"give {wanted} suggestions, all different and only a few words each")
+        return words[:wanted], broken, weak
     if any(len(w) > EXTRA_LENGTH for w in words[:wanted]):
         weak.append("an extra is too long: at most 40 characters")
     # Shortened first, so two that only differ at the end can't slip through as the same words.
     words = [_whole_words(w) for w in words]
-    if screen == "search":
-        words = [w for i, w in enumerate(words) if w.casefold() not in _folded(words[:i])]
-        if len(words) < wanted:
-            weak.append(f"give {wanted} suggestions, all different")
     if screen in ("quiz", "versus") and len(set(_folded(words[:wanted]))) < len(words[:wanted]):
         broken.append("the extras must all be different")
     if screen == "reviews" and words:
