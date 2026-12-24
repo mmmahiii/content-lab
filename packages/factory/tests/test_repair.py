@@ -73,6 +73,13 @@ def test_scenes_can_be_cut_added_and_reordered():
     assert fixed.beats == [old[2], new, old[0]]
 
 
+def test_a_repair_can_remove_the_hook_but_not_what_the_reel_is():
+    keep = [{"keep": 1}]
+    assert apply_repair(_plan(), Repair(scenes=keep)).hook == _plan().hook
+    fixed = apply_repair(_plan(), Repair(scenes=keep, hook="", pinned_comment="", story=""))
+    assert fixed.hook == fixed.pinned_comment == "" and fixed.story == _plan().story
+
+
 @pytest.mark.parametrize("field", [f for f in Repair.model_fields if f != "scenes"])
 def test_every_repairable_field_belongs_to_the_plan(field):
     assert field in ReelPlan.model_fields

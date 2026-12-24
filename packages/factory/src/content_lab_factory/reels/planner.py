@@ -171,6 +171,10 @@ class RepairedScene(BaseModel):
     )
 
 
+# Only these may be emptied. A reel without an intention or a story is a slip, not a repair.
+_CLEARABLE: Any = Field(default=None, description="Leave out to keep it, empty to remove it")
+
+
 class Repair(BaseModel):
     """Only what changes in a draft. On 2026-12-24 writing a whole plan again to fix one took
     3.7p of a reel's 10p (REEL_0045), so the cheap model had to plan its drawing."""
@@ -186,15 +190,18 @@ class Repair(BaseModel):
     story: str = ""
     reaction: str = ""
     first_frame: str = ""
-    payoff: str = ""
+    payoff: str | SkipJsonSchema[None] = _CLEARABLE
     concept: str = ""
-    hook: str = ""
+    hook: str | SkipJsonSchema[None] = _CLEARABLE
     cover_text: str = ""
     captions: list[str] = Field(default_factory=list)
-    pinned_comment: str = ""
+    pinned_comment: str | SkipJsonSchema[None] = _CLEARABLE
     alt_text: str = ""
     voice_style: str = ""
-    fact_checks: list[str] = Field(default_factory=list)
+    fact_checks: list[str] | SkipJsonSchema[None] = _CLEARABLE
+
+
+_MAY_BE_EMPTY = {"payoff", "hook", "pinned_comment", "fact_checks"}
 
 
 def apply_repair(plan: ReelPlan, repair: Repair) -> ReelPlan | None:
@@ -213,7 +220,8 @@ def apply_repair(plan: ReelPlan, repair: Repair) -> ReelPlan | None:
     changed = {
         name: value
         for name in Repair.model_fields
-        if name != "scenes" and (value := getattr(repair, name))
+        if name != "scenes"
+        and ((value := getattr(repair, name)) or (name in _MAY_BE_EMPTY and value is not None))
     }
     # Notes and doubts about the old draft don't describe the new one: the review decides again.
     changed |= {"beats": beats, "logic": [], "unsure_facts": []}
