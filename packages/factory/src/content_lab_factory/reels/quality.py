@@ -15,7 +15,9 @@ from typing import Any
 STANDARD = "standard"
 
 # extra_minutes: how much longer a reel takes to draw than at the standard level, until reels of
-# that level have been timed (history.minutes_each).
+# that level have been timed (history.minutes_each). From two real reels on the laptop's graphics
+# chip, 2026-12-24, while it was in use: 1.3 to 2 times as long for better, 1.7 to 2 for best and
+# 1.1 to 1.2 for 3d, where standard takes about two and a half minutes. Rounded up.
 LEVELS: dict[str, dict[str, Any]] = {
     STANDARD: {"name": "Standard", "look": "Flat drawing, as it is today.", "extra_minutes": 0},
     "better": {
@@ -26,7 +28,7 @@ LEVELS: dict[str, dict[str, Any]] = {
     "best": {
         "name": "Much better",
         "look": "Lit like a film: deep shadows, glowing edges and a softly blurred background.",
-        "extra_minutes": 1,
+        "extra_minutes": 2,
     },
     "3d": {
         "name": "3D look",

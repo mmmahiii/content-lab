@@ -6,6 +6,7 @@
 import React, { useMemo } from 'react';
 import { combine, enter, exit, lifecycle, toStyle } from '../motion';
 import type { CharacterLayer } from '../schema';
+import { useFinish } from '../light/Lit';
 import { PLAIN_EYES } from './PlainEye';
 import { BODIES, lineWeight, useVisualStyle } from '../Style';
 import { aliveBounds, aliveOf } from './alive';
@@ -67,6 +68,7 @@ export const ActorView: React.FC<{
   second?: (angle: number) => React.ReactNode;
 }> = ({ layer, t, sceneSeconds, index, aim, held, under, worn, second }) => {
   const drawn = useVisualStyle();
+  const moulded = useFinish()?.moulded; // no outlines, but a face still has its brows and mouth
   const light = useLight();
   const life = lifecycle(t, sceneSeconds, layer);
   const lw = lineWeight(drawn);
@@ -97,7 +99,7 @@ export const ActorView: React.FC<{
         {layer.shadow !== false && !f.tucked && f.moment.posture !== 'ride' && <GroundShadow f={f} b={m.being && m.being.limbs !== 'all' ? { ...b, aL: [b.pelvis[0] - m.being.w * 0.42, 0], aR: [b.pelvis[0] + m.being.w * 0.42, 0] } : b} light={light} flip={flip} tall={m.tall} />}
         <Trails f={f} since={since} flip={flip} />
         <g transform={`translate(0 800) scale(${flip * m.tall * (1 - bounce * 0.7) * turnOf(f.twirl)} ${m.tall * (1 + bounce)}) translate(0 ${-800 - f.air}) rotate(${f.spin} 0 520)`}>
-          {m.being ? <BeingBody layer={layer} being={m.being} f={f} b={b} m={m} L={L} inks={inks} index={index} held={held} since={since} style={drawn} flip={flip} /> : <Body layer={layer} f={f} b={b} m={m} L={L} inks={inks} sway={sway} index={index} held={held} under={under} worn={worn} second={second} face={drawn.face} fw={clamp(lw || 0.7, 0.7, 1.3)} since={since} />}
+          {m.being ? <BeingBody layer={layer} being={m.being} f={f} b={b} m={m} L={L} inks={inks} index={index} held={held} since={since} style={drawn} flip={flip} /> : <Body layer={layer} f={f} b={b} m={m} L={L} inks={inks} sway={sway} index={index} held={held} under={under} worn={worn} second={second} face={drawn.face} fw={clamp(lw || (moulded ? 1.1 : 0.7), 0.7, 1.3)} since={since} />}
         </g>
         <Marks layer={layer} f={f} b={m.being ? { ...b, head: [b.head[0], Math.min(b.head[1], aliveBounds(f, m.being)[1] + 96)] } : b} since={since} flip={flip} tall={m.tall} />
       </svg>
