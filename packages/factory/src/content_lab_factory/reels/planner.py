@@ -306,6 +306,13 @@ def _idea_brief(template: TemplateSpec, ctx: PlanContext) -> str:
     )
 
 
+def _script_tokens(prompt: str, model: str, *, again: bool = False) -> tuple[int, int]:
+    """What to set aside for writing a script: tokens in, tokens out."""
+
+    out = 4000 if model.startswith("claude-opus") and not again else 5600
+    return max(8000, len(prompt.encode()) // 3 + 2500), out
+
+
 def _choose_idea(
     template: TemplateSpec,
     ctx: PlanContext,
@@ -316,9 +323,12 @@ def _choose_idea(
 ) -> ideas.ChosenIdea | None:
     from .variety import describe
 
+    # The chosen idea adds a little to what the writer reads.
+    script = plan_prompt(template, ctx) + " " * 2000
     return ideas.choose(
         writer,
         _idea_brief(template, ctx),
+        script_tokens=_script_tokens(script, model),
         told=[idea for p in ctx.previous.values() if (idea := describe(p)["angle"])],
         banned=[*template.avoid, *_off_limits(ctx)],
         cheap=cheap,
@@ -545,6 +555,7 @@ def plan_reel(
             # model. Only the last-chance edit, or a rewrite the reel's 10p cap can't afford,
             # drops to the cheap editor.
             rewrite_model = script_model if attempt == 1 else editor
+            tokens_in, tokens_out = _script_tokens(prompt, model, again=attempt > 0)
             call = {
                 "purpose": "rewrite_script" if attempt else "plan_reel",
                 "system": writing.FREE_RULES if template.freeform else SYSTEM,
@@ -552,9 +563,9 @@ def plan_reel(
                 "output": ReelPlan,
                 "subject": subject,
                 "model": rewrite_model if attempt else script_model,
-                "max_tokens": 4000 if model.startswith("claude-opus") and not attempt else 5600,
+                "max_tokens": tokens_out,
                 "effort": "low",
-                "estimate_input_tokens": max(8000, len(prompt.encode()) // 3 + 2500),
+                "estimate_input_tokens": tokens_in,
             }
             try:
                 plan = writer.structured(**call)

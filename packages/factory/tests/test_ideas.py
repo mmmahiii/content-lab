@@ -11,7 +11,7 @@ from content_lab_factory.reels import history, ideas
 from content_lab_factory.reels.ideas import Idea, IdeaPick, IdeaPool
 from content_lab_factory.reels.planner import PlanContext, ReelPlan, plan_reel
 from content_lab_factory.reels.writing import BlindRead, LineEdits
-from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.spend import SpendBlocked, llm_cost_usd
 
 
 def _idea(text):
@@ -33,6 +33,10 @@ class Writer:
     def __init__(self, *, winner=MUSEUM, fails=None, left=0.10):
         self.winner, self.fails, self.calls = winner, fails, []
         self.spend = SimpleNamespace(reel_left_gbp=lambda _: left)
+
+    def estimate_gbp(self, *, input_tokens, output_tokens, model=None):
+        usd = llm_cost_usd(model, input_tokens=input_tokens, output_tokens=output_tokens)
+        return usd * 0.79
 
     def structured(self, **kw):
         self.calls.append(kw)
@@ -82,6 +86,36 @@ def test_without_a_usable_idea_the_script_is_written_from_the_brief(writer):
     plan = writer.write(PlanContext(page={"dna": {"off_limits": ["casino"]}}))
     assert plan.idea is None and plan.review.passed
     assert "THE IDEA FOR THIS REEL" not in writer.call("plan_reel")["prompt"]
+
+
+@pytest.mark.parametrize("model", ["claude-haiku-5-5", "claude-opus-5-5"])
+def test_ideas_never_cost_a_reel_its_script(factory, model):
+    """With the dearest writer there is no room for ideas under 10p, and the script still runs."""
+
+    writer = Writer()
+    writer.model, writer.spend = model, factory.spend
+    real = writer.structured
+
+    def charged(**kw):
+        hold = writer.estimate_gbp(
+            input_tokens=kw["estimate_input_tokens"], output_tokens=kw["max_tokens"], model=kw["model"]
+        )
+        token = factory.spend.authorize(
+            provider="anthropic", model=kw["model"], purpose=kw["purpose"],
+            estimate_gbp=hold, subject=kw["subject"],
+        )
+        # Every idea call costs the most it can.
+        cost = hold / 0.79 if kw["output"] in (IdeaPool, IdeaPick) else 0.001
+        factory.spend.record(
+            provider="anthropic", model=kw["model"], purpose=kw["purpose"],
+            cost_usd=cost, subject=kw["subject"], reservation=token,
+        )
+        return real(**kw)
+
+    writer.structured = charged
+    plan = writer.write()
+    assert plan.review.passed
+    assert (plan.idea is not None) == (model == "claude-haiku-5-5")
 
 
 def test_off_limits_and_already_told_ideas_never_reach_the_choice():

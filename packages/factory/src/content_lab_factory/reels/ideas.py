@@ -24,8 +24,9 @@ from content_lab_factory.db import dumps
 from content_lab_factory.reels.variety import similar
 
 POOL = 8
-# What the script, its review and the rest of the reel need. Below this, skip the ideas.
-SCRIPT_AND_FINISH_GBP = 0.07
+# The writer asks again with three times the room when a short answer is cut off, which would
+# break the promise below about money. Answers longer than 3000 tokens are never asked for twice.
+ANSWER_TOKENS = 3200
 
 
 class Idea(BaseModel):
@@ -131,12 +132,32 @@ def choose(
     cheap: str,
     model: str,
     subject: str | None,
+    script_tokens: tuple[int, int],
     seed: str = "",
 ) -> ChosenIdea | None:
-    """The idea this reel should be, or None to write from the brief alone."""
+    """The idea this reel should be, or None to write from the brief alone.
+
+    ``script_tokens`` is what will be set aside for the script itself (tokens in and out). Ideas
+    are optional and the script isn't, so no call here starts unless the script stays affordable
+    even if that call costs the most it can.
+    """
+
+    def affordable(who: str, tokens_in: int) -> bool:
+        if not subject:
+            return True
+        script = writer.estimate_gbp(
+            input_tokens=script_tokens[0], output_tokens=script_tokens[1], model=model
+        )
+        most = writer.estimate_gbp(
+            input_tokens=tokens_in, output_tokens=ANSWER_TOKENS, model=who
+        )
+        return bool(writer.spend.reel_left_gbp(subject) >= script + most)
 
     try:
-        if subject and writer.spend.reel_left_gbp(subject) < SCRIPT_AND_FINISH_GBP:
+        rough_in = len(THINK + brief) // 3 + 1000
+        pick_in = rough_in + 2500  # the pool, at its longest likely
+        # Don't buy a pool nobody can afford to choose from.
+        if not (affordable(cheap, rough_in) and affordable(model, pick_in)):
             return None
         common = {"subject": subject, "effort": "low"}
         rough = writer.structured(
@@ -145,22 +166,25 @@ def choose(
             prompt=brief,
             output=IdeaPool,
             model=cheap,
-            max_tokens=3000,
-            estimate_input_tokens=len(brief.encode()) // 3 + 1000,
+            max_tokens=ANSWER_TOKENS,
+            estimate_input_tokens=rough_in,
             **common,
         )
         pool = _usable(rough.ideas, told, banned)
         # The first in a list is favoured, so the order says nothing about the order they came in.
         random.Random(seed).shuffle(pool)
         prompt = f"{brief}\n\nThe pool:\n" + dumps([i.model_dump() for i in pool])
+        pick_in = len(PICK + prompt) // 3 + 1000
+        if not affordable(model, pick_in):
+            return None
         pick = writer.structured(
             purpose="pick_idea",
             system=PICK,
             prompt=prompt,
             output=IdeaPick,
             model=model,
-            max_tokens=2000,
-            estimate_input_tokens=len(prompt.encode()) // 3 + 1000,
+            max_tokens=ANSWER_TOKENS,
+            estimate_input_tokens=pick_in,
             **common,
         )
         if not _usable([pick.winner], told, banned):
