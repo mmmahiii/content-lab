@@ -290,9 +290,12 @@ def _already_made(template: TemplateSpec, ctx: PlanContext) -> list[str]:
 def _idea_brief(template: TemplateSpec, ctx: PlanContext) -> str:
     """What someone needs to know to have ideas for this reel, and nothing about writing it."""
 
+    # How the page sounds matters to the writer. Here "rain, pages, keyboard" would only hint at
+    # yet another person at a desk.
+    page = {k: v for k, v in _page_dna(template, ctx).items() if k != "sound_style"}
     return "\n\n".join(
         [
-            f"Page:\n{dumps(_page_dna(template, ctx))}" if ctx.page else "Page: none yet",
+            f"Page:\n{dumps(page)}" if ctx.page else "Page: none yet",
             *(["How this page's viewers responded before:", *ctx.result_ideas] if ctx.result_ideas else []),
             *(
                 ["What videos spreading now have in common: " + " | ".join(ctx.feed_lessons[:6])]

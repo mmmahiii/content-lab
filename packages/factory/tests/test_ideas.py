@@ -122,13 +122,15 @@ def test_off_limits_and_already_told_ideas_never_reach_the_choice():
     writer = Writer()
     writer.write(
         PlanContext(
-            page={"dna": {"off_limits": ["casino"]}},
+            page={"dna": {"off_limits": ["casino"], "sound_style": "keyboard clicks"}},
             previous={"REEL_1": {"concept": "a detective dusts the first receipt for prints"}},
         )
     )
     pool = writer.call("pick_idea")["prompt"].split("The pool:")[1]
     assert "till prints" in pool and "argue" in pool
     assert "casino" not in pool and "detective" not in pool
+    assert "keyboard clicks" not in writer.call("reel_ideas")["prompt"]
+    assert "keyboard clicks" in writer.call("plan_reel")["prompt"]
 
 
 def test_a_saved_format_keeps_its_own_idea():
