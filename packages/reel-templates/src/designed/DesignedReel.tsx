@@ -27,6 +27,8 @@ import {
 } from './Pieces';
 import type { CaptionsLayer, DesignedReelProps, Layer, Scene, Transition } from './schema';
 import { artTime, Drawn, grainOf, Medium, StyleContext, StyleDefs } from './Style';
+import { FinishContext } from './light/Lit';
+import { finishOf, styleAt } from './light/quality';
 import { TextLayerView } from './Text';
 import { AtmosphereView } from './Worlds';
 
@@ -337,13 +339,15 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
   const frame = useCurrentFrame();
   const t = frame / props.fps;
   const seconds = scene.seconds;
-  const style = props.direction.style ?? {};
+  const finish = finishOf(props.quality);
+  const style = styleAt(props.direction.style ?? {}, finish);
   const styleId = `art${index}`;
   const drawnAt = artTime(t, style);
   const trans = index > 0 ? transitionStyle(scene.transition, t / TRANSITION_S, index) : null;
   const seed = `s${index}`;
   const glass = scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !inPlace(l));
   return (
+    <FinishContext.Provider value={finish}>
     <StyleContext.Provider value={style}>
       <AbsoluteFill style={{ overflow: 'hidden', ...trans }}>
         <StyleDefs id={styleId} style={style} />
@@ -366,6 +370,7 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
         {scene.transition === 'dip-black' && index > 0 && t < TRANSITION_S ? <AbsoluteFill style={{ background: '#000', opacity: 1 - clamp01(t / TRANSITION_S) }} /> : null}
       </AbsoluteFill>
     </StyleContext.Provider>
+    </FinishContext.Provider>
   );
 };
 

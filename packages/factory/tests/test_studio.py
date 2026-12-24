@@ -236,6 +236,25 @@ def test_reel_brief_and_eyes_lists_screenshots_only(client, factory):
     assert all(s["source"] != "pasted" for s in eyes["sightings"])
 
 
+def test_animation_quality_changes_nothing_else_in_the_order(client, factory):
+    pip = client.get("/npcs").json()["npcs"][2]
+    order = {"page_id": pip["pages"][0]["id"], "count": 2, "topic": "villain origin stories"}
+
+    def briefs(**more) -> list[dict]:
+        made = client.post("/studio/batch", json=order | more).json()["reel_ids"]
+        saved = [factory.db.get_setting(f"reel_brief:{reel_id}") for reel_id in made]
+        return sorted(saved, key=lambda b: b["kind"])
+
+    drawn, text = briefs(quality="3d")
+    assert drawn["kind"] == "animation" and drawn["quality"] == "3d"
+    assert "quality" not in text
+    for usual in (briefs(), briefs(quality="filmed")):
+        assert usual[0].keys() == drawn.keys() - {"quality"}
+    levels = client.get("/studio/kinds").json()["qualities"]
+    assert levels[0]["id"] == "standard"
+    assert all(x["typical_gbp"] > 0 for x in levels)
+
+
 def test_cartoon_scenes_keep_the_figure_and_learn_counts_own_topic(client, factory):
     from content_lab_factory.studio.formats import visionary_templates
 

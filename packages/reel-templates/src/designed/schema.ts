@@ -603,4 +603,6 @@ export type DesignedReelProps = {
   media: Array<{ src: string; type: 'image' | 'video'; start?: number }>;
   direction: Direction;
   scenes: Scene[];
+  /** How finely it is drawn (light/quality.ts). Never changes what is drawn. */
+  quality?: string;
 };

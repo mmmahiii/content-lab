@@ -52,6 +52,7 @@ from content_lab_factory.reels import (
     patterns,
     propmaker,
     qa,
+    quality,
     storyline,
     styles,
 )
@@ -2532,6 +2533,8 @@ class ReelLine:
                 "others": [s for s in styles.saved(self.db) if s["id"] not in known],
             }
         timer = StepTimer(self.db, reel_id)
+        # Only the final drawing hears about this, so the same reel comes out at every level.
+        level = quality.known(ctx.brief.get("quality")) if kind == "animation" else quality.STANDARD
         record: dict[str, Any] = {"rendered": False, "kind": kind}
         seconds = [s["seconds"] for s in scenes]
 
@@ -2695,10 +2698,13 @@ class ReelLine:
             # and check their finished movies meanwhile.
             self._bundle.wait()
             with self._browser:
-                timing = timer.run(
-                    "Rendering", render_designed,
-                    props, plates, video, audio=sound, ffmpeg=self.config.ffmpeg_bin
-                )
+                timing, drawn_at = self._draw(props, plates, video, sound, level, reel_id, timer)
+            if level != quality.STANDARD:
+                record["quality"] = level
+                if drawn_at != level:
+                    record["quality_failed"] = True
+                for kept_preview in previews or []:
+                    kept_preview.finer = drawn_at == level
             for used in ("plates", "plates-2"):
                 shutil.rmtree(folder / used, ignore_errors=True)
             self._keep_scored_sound(reel_id, base_sound)
@@ -2717,6 +2723,33 @@ class ReelLine:
             )
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
         return record
+
+    def _draw(
+        self,
+        props: dict[str, Any],
+        plates: Path,
+        video: Path,
+        sound: Path | None,
+        level: str,
+        reel_id: str,
+        timer: StepTimer,
+    ) -> tuple[dict[str, Any], str]:
+        """Draw the finished design as a movie, and say at which quality it was drawn: a
+        computer that can't draw a finer one still gets the reel, at the standard level."""
+
+        for at in dict.fromkeys((level, quality.STANDARD)):
+            finer = {} if at == quality.STANDARD else {"quality": at}
+            try:
+                timing = timer.run(
+                    "Rendering", render_designed,
+                    props | finer, plates, video, audio=sound, ffmpeg=self.config.ffmpeg_bin
+                )
+                return timing, at
+            except DesignedRenderError as exc:
+                if at == quality.STANDARD:
+                    raise
+                self.db.log_event(reel_id, "quality_failed", {"level": at, "error": str(exc)[:600]})
+        raise AssertionError("the standard level is always tried")
 
     def _recent_frames(self, page_id: str | None, reel_id: str) -> list[list[int]]:
         """What the page's last four finished reels looked like, for spotting a repeat."""

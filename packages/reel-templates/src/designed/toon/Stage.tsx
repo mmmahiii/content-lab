@@ -7,6 +7,8 @@ import React, { useMemo } from 'react';
 import { AbsoluteFill } from 'remotion';
 import { combine, enter, exit, lifecycle, toStyle } from '../motion';
 import type { Background, Layer, ObjectLayer, Scene, VisualStyle } from '../schema';
+import { Lit, useFinish } from '../light/Lit';
+import { marksAt } from '../light/quality';
 import { Drawn, lineWeight, Medium, useVisualStyle } from '../Style';
 import { ActorView } from './Actor';
 import { momentOf, sorted } from './acting';
@@ -38,7 +40,7 @@ const Planes: React.FC<{ planes: Plane[]; cam: Cam; again?: () => Plane[] }> = (
         const last = Math.floor(((1080 - at.x) / at.z - FROM) / WIDE);
         const tiles = Array.from({ length: Math.min(4, last - first + 1) }, (_, n) => first + n);
         return (
-          <g key={i} transform={`translate(${at.x.toFixed(2)} ${at.y.toFixed(2)}) scale(${at.z.toFixed(4)})`}>
+          <g key={i} data-plane={p.depth} transform={`translate(${at.x.toFixed(2)} ${at.y.toFixed(2)}) scale(${at.z.toFixed(4)})`}>
             {tiles.map((n) => (
               <g key={n} transform={n % 2 ? `translate(${1080 + WIDE * n} 0) scale(-1 1)` : `translate(${WIDE * n} 0)`} clipPath="url(#tile)">
                 {n % 2 ? again()[i]?.node : p.node}
@@ -48,7 +50,7 @@ const Planes: React.FC<{ planes: Plane[]; cam: Cam; again?: () => Plane[] }> = (
         );
       }
       return (
-        <g key={i} transform={`translate(${at.x.toFixed(2)} ${at.y.toFixed(2)}) scale(${at.z.toFixed(4)})`}>
+        <g key={i} data-plane={p.depth} transform={`translate(${at.x.toFixed(2)} ${at.y.toFixed(2)}) scale(${at.z.toFixed(4)})`}>
           {p.node}
         </g>
       );
@@ -322,25 +324,33 @@ export const StageView: React.FC<{
   const onDesk = items.filter((i) => i.z >= 15000);
   const world: React.CSSProperties = { position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, transformOrigin: '0 0', transform: `translate(${people.x.toFixed(2)}px, ${people.y.toFixed(2)}px) scale(${people.z.toFixed(4)})` };
   const far = planeAt(cam, 0.3);
+  const finish = useFinish();
+  const marks = marksAt(style, finish);
+  /** Everyone and everything in turn, told apart for the light: whoever is in front throws a shadow. */
+  const each = (all: typeof items, from: number) => all.map((i, n) => (finish ? <div key={`i${n}`} data-item={from + n}>{i.node}</div> : i.node));
   const night = (bg.time ?? '') === 'night' || (name && !bg.time && light.ambient && light.rim);
 
   return (
     <LightContext.Provider value={light}>
-      <AbsoluteFill style={{ overflow: 'hidden', transform: cam.roll ? `rotate(${cam.roll.toFixed(2)}deg) scale(1.09)` : undefined }}>
-        <Drawn style={style} t={t} part="place">
-          {place ? <Planes planes={place.planes} cam={cam} again={stage.roams ? () => mirror().planes : undefined} /> : <AbsoluteFill className={styleId} style={{ transformOrigin: '0 0', transform: `translate(${far.x.toFixed(2)}px, ${far.y.toFixed(2)}px) scale(${far.z.toFixed(4)})` }}>{backdrop}</AbsoluteFill>}
-        </Drawn>
-        {/* The closer the shot, the more the place falls back behind the people. */}
-        {place && cam.z > 1.25 ? <AbsoluteFill style={{ background: light.ambient && light.amount ? mix('#1c1a3a', light.ambient, 0.3) : '#fff8ec', opacity: clamp((cam.z - 1.25) * 0.13, 0, 0.3) }} /> : null}
-        <Drawn style={style} t={t} part="piece">
-          <div style={world}>{behind.map((i) => i.node)}</div>
-          {desk ? <Planes planes={[desk]} cam={cam} /> : null}
-          {onDesk.length ? <div style={world}>{onDesk.map((i) => i.node)}</div> : null}
-          {place?.near.length ? <Planes planes={place.near} cam={cam} again={stage.roams ? () => mirror().near : undefined} /> : null}
-        </Drawn>
+      <AbsoluteFill style={{ overflow: 'hidden' }}>
+        <Lit light={light} night={!!night}>
+          <AbsoluteFill style={{ overflow: 'hidden', transform: cam.roll ? `rotate(${cam.roll.toFixed(2)}deg) scale(1.09)` : undefined }}>
+          <Drawn style={marks} t={t} part="place" soft={finish?.soft}>
+            {place ? <Planes planes={place.planes} cam={cam} again={stage.roams ? () => mirror().planes : undefined} /> : <AbsoluteFill className={styleId} style={{ transformOrigin: '0 0', transform: `translate(${far.x.toFixed(2)}px, ${far.y.toFixed(2)}px) scale(${far.z.toFixed(4)})` }}>{backdrop}</AbsoluteFill>}
+          </Drawn>
+          {/* The closer the shot, the more the place falls back behind the people. */}
+          {place && cam.z > 1.25 ? <AbsoluteFill style={{ background: light.ambient && light.amount ? mix('#1c1a3a', light.ambient, 0.3) : '#fff8ec', opacity: clamp((cam.z - 1.25) * 0.13, 0, 0.3) }} /> : null}
+          <Drawn style={marks} t={t} part="piece">
+            <div style={world}>{each(behind, 0)}</div>
+            {desk ? <Planes planes={[desk]} cam={cam} /> : null}
+            {onDesk.length ? <div style={world}>{each(onDesk, behind.length + 2)}</div> : null}
+            {place?.near.length ? <Planes planes={place.near} cam={cam} again={stage.roams ? () => mirror().near : undefined} /> : null}
+          </Drawn>
+          </AbsoluteFill>
+        </Lit>
         {night ? <AbsoluteFill style={{ background: 'radial-gradient(ellipse 80% 60% at 50% 52%, rgba(12,8,44,0) 30%, rgba(12,8,44,0.42) 100%)' }} /> : null}
         {gloom > 0.01 ? <AbsoluteFill style={{ background: `radial-gradient(ellipse 90% 70% at 60% 45%, rgba(14,14,58,${(0.34 * gloom).toFixed(3)}) 0%, rgba(8,8,40,${(0.74 * gloom).toFixed(3)}) 100%)` }} /> : null}
-        <Medium style={style} />
+        <Medium style={marks} />
         {weather}
         {scene.tint ? <AbsoluteFill style={{ background: scene.tint, mixBlendMode: 'soft-light' }} /> : null}
       </AbsoluteFill>

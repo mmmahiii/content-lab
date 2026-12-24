@@ -558,7 +558,7 @@ export const BeastHead: React.FC<{ k: Kit; face: Face; at: Pt; f: BeastPose; col
     const shape = pathOf('M', x - w, y + 1, 'C', x - w * 0.8, y - h * 1.32, x + w * 0.8, y - h * 1.32, x + w, y + 1, 'C', x + w * 0.76, y + h * (1.24 - cheek), x - w * 0.76, y + h * (1.24 - cheek), x - w, y + 1, 'Z');
     const dot = e.r < 21 && lumOf(e.iris) < 0.3;
     return (
-      <g key={`eye${s}`}>
+      <g key={`eye${s}`} data-ink>
         {panda ? <ellipse cx={x + s * 5} cy={y + 6} rx={w * 2} ry={w * 2.3} fill={k.lit(dark)} transform={`rotate(${s * 24} ${x} ${y})`} /> : null}
         {k.within(shape, (
           <>
@@ -825,8 +825,8 @@ export const BeastHead: React.FC<{ k: Kit; face: Face; at: Pt; f: BeastPose; col
       {k.within(skull, (
         <>
           {facePaint()}
-          <path d={k.L.from < 0 ? 'M120 -100 L120 120 L-30 120 C52 96 78 40 62 -100Z' : 'M-120 -100 L-120 120 L30 120 C-52 96 -78 40 -62 -100Z'} fill="#1c1440" opacity={0.13} />
-          {k.L.rim ? <path d={k.L.from < 0 ? 'M-120 -100 V110 H-74 C-88 60 -90 0 -80 -60Z' : 'M120 -100 V110 H74 C88 60 90 0 80 -60Z'} fill={k.L.rim} opacity={0.6} /> : null}
+          <path data-shade d={k.L.from < 0 ? 'M120 -100 L120 120 L-30 120 C52 96 78 40 62 -100Z' : 'M-120 -100 L-120 120 L30 120 C-52 96 -78 40 -62 -100Z'} fill="#1c1440" opacity={0.13} />
+          {k.L.rim ? <path data-shade d={k.L.from < 0 ? 'M-120 -100 V110 H-74 C-88 60 -90 0 -80 -60Z' : 'M120 -100 V110 H74 C88 60 90 0 80 -60Z'} fill={k.L.rim} opacity={0.6} /> : null}
           <g fill="#ff6f6f" opacity={0.14 + 0.2 * clamp(f.smile, 0, 1)}>
             <ellipse cx={fx(-face.skull[2] * 0.72, 2)} cy={fy(28)} rx={17} ry={11} />
             <ellipse cx={fx(face.skull[2] * 0.72, 2)} cy={fy(28)} rx={17} ry={11} />

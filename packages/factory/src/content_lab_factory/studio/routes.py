@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from content_lab_factory.pilot.pages import PageError
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import history, patterns, styles
+from content_lab_factory.reels import history, patterns, quality, styles
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.spend import SpendBlocked
 from content_lab_factory.studio.chat import NpcBrain
@@ -237,6 +237,7 @@ class MakeIn(BaseModel):
     template_ids: list[str] = Field(default_factory=list, max_length=60)
     angles: list[str] = Field(default_factory=list, max_length=60)
     style: str = Field(default="", max_length=60)  # a saved visual style; empty = automatic
+    quality: str = Field(default="", max_length=20)  # how finely animation is drawn
     message_id: int | None = None
 
 
@@ -252,6 +253,7 @@ def _make(body: MakeIn, npc_id: str | None) -> dict[str, Any]:
             template_ids=body.template_ids or None,
             angles=body.angles or None,
             style=body.style,
+            quality=body.quality if body.quality in quality.LEVELS else "",
             npc_id=npc_id,
         )
     except KeyError as exc:
@@ -357,6 +359,7 @@ def kinds(page_id: str | None = None) -> dict[str, Any]:
             for k, v in KINDS.items()
         ],
         "templates": out,
+        "qualities": history.levels(store.db),
         "page_kind": store.db.get_setting(f"page_kind:{page_id}") if page_id else None,
         "spend": store.spend.status().as_dict(),
         "reel_cap_gbp": store.spend.reel_cap_gbp,

@@ -18,6 +18,17 @@ const { send, data } = vi.hoisted(() => ({
       },
       { id: 'real', label: 'Real-life video', status: 'not built' },
     ],
+    qualities: [
+      { id: 'standard', name: 'Standard', minutes_each: 13 as number | null, extra_minutes: 0 },
+      { id: '3d', name: '3D look', minutes_each: 15, extra_minutes: 2 },
+      { id: 'filmed', name: 'AI-filmed 3D', minutes_each: null, extra_minutes: 0 },
+    ].map((q) => ({
+      ...q,
+      look: '',
+      typical_gbp: q.id === 'filmed' ? 1 : 0.07,
+      extra_gbp: q.id === 'filmed' ? 0.93 : 0,
+      status: q.id === 'filmed' ? 'not built' : 'built',
+    })),
     templates: [
       { id: 'quote', name: 'Quote', kind: 'text', beats: 1 },
       { id: 'quiz', name: 'Quiz', kind: 'text', beats: 3 },
@@ -147,11 +158,11 @@ it('works out the time from the kinds in the batch', () => {
 });
 
 it('gives no time for a kind that has never been timed', () => {
-  const animation = data.kinds[1];
-  animation.minutes_each = null;
+  const [animation, standard] = [data.kinds[1], data.qualities[0]];
+  animation.minutes_each = standard.minutes_each = null;
   setup();
   expect(screen.getByText(/Each reel takes several minutes/)).toBeTruthy();
-  animation.minutes_each = 13;
+  animation.minutes_each = standard.minutes_each = 13;
 });
 
 it('chooses the animation style automatically unless one is picked', async () => {
@@ -167,6 +178,33 @@ it('chooses the animation style automatically unless one is picked', async () =>
     kinds: ['animation'],
     style: 'comic',
   });
+});
+
+it('shows what each animation quality costs and sends only the level you pick', async () => {
+  setup();
+  const level = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
+  expect(level('Standard').checked).toBe(true);
+  expect(level('AI-filmed 3D').disabled).toBe(true);
+  expect(screen.getByText('About 1 a reel')).toBeTruthy();
+  expect(screen.getByText('Animation quality: Standard')).toBeTruthy();
+  fireEvent.click(level('3D look'));
+  expect(screen.getByText('Animation quality: 3D look')).toBeTruthy();
+  expect(screen.getByText('no extra cost')).toBeTruthy();
+  // Two animations at 15 minutes and three text reels at 1.
+  expect(screen.getByText(/a batch of 5 takes roughly 33 minutes/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  const body = { ...base, kinds: ['text', 'animation'], quality: '3d' };
+  expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
+  await new Promise((r) => setTimeout(r, 0));
+});
+
+it('sends no animation quality for text reels', () => {
+  setup();
+  fireEvent.click(screen.getByRole('radio', { name: '3D look' }));
+  fireEvent.click(screen.getByRole('button', { name: /Animation Experimental/ }));
+  expect(screen.queryByRole('radio')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', { ...base, kinds: ['text'] });
 });
 
 it('chooses a topic you can see, swap or edit before anything is made', async () => {

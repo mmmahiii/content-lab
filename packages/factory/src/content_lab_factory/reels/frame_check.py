@@ -225,6 +225,9 @@ class Preview:
     paths: list[Path]
     findings: list[Finding]
     reading: Inspection | None = None
+    # The movie is this same design drawn with light on it (reels/quality.py): what was read here
+    # still holds, and must not lead to a different reel at a different quality.
+    finer: bool = False
     # Kept here because the files are cleared away with the plates once the movie is drawn.
     _small: list[Image.Image] = field(init=False, repr=False)
 
@@ -240,6 +243,8 @@ class Preview:
 
         if len(paths) != len(self._small):
             return False
+        if self.finer:
+            return True
         for drawn, encoded in zip(self._small, paths, strict=True):
             difference = ImageChops.difference(drawn, _thumbnail(encoded))
             if difference.convert("L").getextrema()[1] > 40:
