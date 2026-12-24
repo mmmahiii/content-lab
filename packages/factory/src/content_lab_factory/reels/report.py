@@ -8,6 +8,7 @@ from typing import Any, TypeVar
 
 from content_lab_factory.db import Database
 from content_lab_factory.reels import intent
+from content_lab_factory.reels.facts import FactCheck
 
 T = TypeVar("T")
 
@@ -24,6 +25,7 @@ STAGES = {
         "blind_read",
         "template_copy",
     ),
+    "Facts": ("find_facts", "check_facts", "fix_facts"),
     "Pictures and clips": ("make_asset", "pick_clip", "ai_video"),
     "Narration": ("narration",),
     "Editing": ("frame_shots",),
@@ -106,6 +108,7 @@ def _checks(row: dict[str, Any]) -> dict[str, str]:
         checks["Subject clear early"] = "Failed"
     elif frames.get("vision") and checks["Subject clear early"] == "Not checked":
         checks["Subject clear early"] = "Passed"
+    checks["Facts"] = FactCheck.model_validate(plan.get("facts") or {"checked": False}).rating
     checks["Text contrast"] = (
         "Failed"
         if "busy" in issues
@@ -138,6 +141,7 @@ def detail(db: Database, row: dict[str, Any]) -> dict[str, Any]:
         costs[name] = costs.get(name, 0) + charge["amount"]
     return {
         "checks": _checks(row),
+        "facts": ((row.get("plan") or {}).get("facts") or {}).get("facts") or [],
         "steps": [
             {
                 "name": name,

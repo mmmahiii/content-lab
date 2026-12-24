@@ -135,7 +135,8 @@ const PLAN: Section[] = [
       { name: 'Comment-to-message', status: 'not built', what: 'Someone comments a word and gets a message back. Useful once there is an audience.' },
       { name: 'Lane B: the side clipper (clips from long-form)', status: 'not built', what: 'Rights-aware clip allocator across pages.' },
       { name: 'Markets and languages (localisation)', status: 'not built', what: 'Same idea adapted per country, language and platform.' },
-      { name: 'Information / entertainment halves, with a facts check', status: 'not built', what: 'Information pages need sources for every claim (Pip’s pages carry this warning).' },
+      { name: 'Facts check before a reel is made', status: 'unchecked', what: 'Anything a script states as true is looked up on Wikipedia and in food safety guidance. Wrong lines are rewritten, or the reel stops. Jokes, stories and opinions are left alone.' },
+      { name: 'Information / entertainment halves', status: 'not built', what: 'Information pages need sources for every claim (Pip’s pages carry this warning).' },
     ],
   },
   {

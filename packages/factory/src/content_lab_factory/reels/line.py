@@ -65,6 +65,8 @@ from content_lab_factory.reels.planner import (
     PlanContext,
     PlannedBeat,
     ReelPlan,
+    check_facts,
+    fact_findings,
     plan_reel,
     police,
 )
@@ -441,11 +443,22 @@ class ReelLine:
                     return self.require(reel_id)
                 if template_row is None and source == "claude":
                     source = "brief"  # written from the brief alone, no saved format
-            template = canvas.fit(template, plan)
+            canvas_template = template
+            template = canvas.fit(canvas_template, plan)
             plan, findings = police(plan, template, ctx)
             if template.cards is not None:
                 # A still-pictures template: its fixed words stay word for word.
                 plan = builder.keep_fixed(template.cards, plan)
+            passed = not any(f.severity == "blocker" for f in findings)
+            if passed and not retrying and source != "built-in":
+                own = [s.text for s in template.cards.scenes if s.fixed] if template.cards else []
+                plan = timer.run(
+                    "Facts", check_facts, plan, canvas_template, ctx,
+                    writer=self.writer, subject=reel_id, fixed=frozenset(own),
+                )
+                # A corrected line can be longer or shorter, and scenes are timed to their words.
+                template = canvas.fit(canvas_template, plan)
+            findings += fact_findings(plan)
             if not retrying:
                 reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
             self._set(reel_id, plan=plan.model_dump() | {"source": source}, recipe=reel["recipe"])
@@ -714,11 +727,26 @@ class ReelLine:
                 for r in recent if len(r["plan"].get("beats", [])) > answer
             ]
             plan, drawn = timer.run("Script and review", builder.compose, self.writer, deck, ctx)
+            plan, drawn = timer.run(
+                "Facts", builder.check_facts, self.writer, deck, ctx, plan, drawn
+            )
+            facts = fact_findings(plan)
             reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
             self._set(
                 reel_id, status="rendering", plan=plan.model_dump() | {"source": "builder"},
                 recipe=reel["recipe"],
             )
+        if any(f.severity == "blocker" for f in facts):
+            found = [f.as_dict() for f in facts]
+            self._set(
+                reel_id,
+                status="failed",
+                qa={"findings": found},
+                error=next(f.message for f in facts if f.severity == "blocker"),
+                cost_gbp=self._spent(reel_id),
+            )
+            self.db.log_event(reel_id, "plan_rejected", {"findings": found})
+            return self.require(reel_id)
         folder = self.config.files_dir / "reels" / reel_id
         folder.mkdir(parents=True, exist_ok=True)
         batch = self.db.get_setting(f"batch:{reel_id}") or [reel_id]
@@ -769,7 +797,7 @@ class ReelLine:
             reel, row, template, plan, "builder", folder, visuals,
             music_record={"mode": "effects" if drawn.sounds and record.get("rendered") else "none"},
             design_record=record,
-            findings=checks, media_info=info,
+            findings=facts + checks, media_info=info,
         )
 
     def _package(

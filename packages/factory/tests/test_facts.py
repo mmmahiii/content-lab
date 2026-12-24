@@ -1,0 +1,259 @@
+"""The facts check, with a stand-in for the AI and real paragraphs saved from Wikipedia."""
+
+from types import SimpleNamespace
+
+import pytest
+from test_text_looks import answer, deck_for
+
+from content_lab_factory.reels import builder, facts
+from content_lab_factory.reels.facts import Claim, Claims, Rewrite, Rewrites, Verdict, Verdicts
+from content_lab_factory.reels.planner import PlanContext, check_facts, draft_plan, fact_findings
+from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+
+FANTASY = (
+    "Amazing Adult Fantasy, retitled Amazing Fantasy in its final issue, is an American comic book"
+    " anthology series published by Marvel Comics from 1961 through 1962. The final 1960s issue,"
+    " Amazing Fantasy #15 (cover-dated Aug. 1962), introduced the popular superhero Spider-Man.\n"
+    "The first episode of a Disney+ series is named after the comic book series, which also has a"
+    " reproduction of the last issue falling off of a character's face as he is awakened."
+)
+SAID = "Amazing Fantasy #15 (cover-dated Aug. 1962), introduced the popular superhero Spider-Man"
+
+
+def shelf(title):
+    return ("Amazing Fantasy", FANTASY) if "Fantasy" in title else None
+
+
+def spidey(line=1, serious=False, look_up=("Amazing Fantasy",)):
+    return Claim(
+        line=line,
+        claim="Spider-Man first appeared in Amazing Fantasy issue 14",
+        serious=serious,
+        look_up=list(look_up),
+    )
+
+
+def verdict(what, words=SAID, claim=1):
+    return Verdict(claim=claim, verdict=what, source_words=words, actually="issue 15")
+
+
+class Writer:
+    model = "claude-haiku-5-5"
+    enabled = True
+
+    def __init__(self, *answers, left=0.09):
+        self.answers = list(answers)
+        self.calls = []
+        self.spend = SimpleNamespace(reel_left_gbp=lambda _: left)
+
+    def structured(self, **kw):
+        self.calls.append(kw)
+        given = self.answers.pop(0)
+        if isinstance(given, Exception):
+            raise given
+        return given
+
+
+def run(writer, lines, fetch=shelf, **kw):
+    return facts.settle(
+        writer,
+        list(lines),
+        lines_of=lambda item: [facts.Line("screen", t) for t in item],
+        edit=lambda item, swaps: [swaps.get(t, t) for t in item],
+        subject="REEL_1",
+        fetch=fetch,
+        **kw,
+    )
+
+
+def none(*_):
+    raise AssertionError("looked something up")
+
+
+def test_a_reel_that_states_nothing_costs_one_small_call_and_is_untouched():
+    lines = ["my cat has a job", "he calls it security"]
+    writer = Writer(Claims(claims=[]))
+    after, check = run(writer, lines, fetch=none)
+    assert after == lines and check.rating == "No facts" and not check.findings()
+    assert [c["model"] for c in writer.calls] == ["claude-haiku-5-5"]
+
+
+def test_a_true_claim_passes_with_its_source():
+    writer = Writer(Claims(claims=[spidey()]), Verdicts(verdicts=[verdict("true")]))
+    after, check = run(writer, ["spider-man started in issue 15"])
+    assert after == ["spider-man started in issue 15"] and check.rating == "Passed"
+    assert check.facts[0].status == "confirmed"
+    assert check.facts[0].url == "https://en.wikipedia.org/wiki/Amazing_Fantasy"
+    assert SAID in writer.calls[1]["prompt"]
+
+
+def test_a_wrong_claim_is_rewritten_once_and_the_new_line_is_looked_up_too():
+    writer = Writer(
+        Claims(claims=[spidey(line=2)]),
+        Verdicts(verdicts=[verdict("false")]),
+        Rewrites(correct_after_all=[], rewrites=[Rewrite(line=2, instead="issue 15. a comic they'd already axed")]),
+        Claims(claims=[spidey(line=2)]),
+        Verdicts(verdicts=[verdict("true")]),
+    )
+    after, check = run(writer, ["spider-man started WHERE", "issue 14"])
+    assert after == ["spider-man started WHERE", "issue 15. a comic they'd already axed"]
+    assert [f.status for f in check.facts] == ["fixed", "confirmed"]
+    assert check.rating == "Passed" and not check.findings()
+    assert [c["purpose"] for c in writer.calls] == [
+        "find_facts", "check_facts", "fix_facts", "find_facts", "check_facts",
+    ]  # fmt: skip
+    assert writer.calls[2]["model"] == "claude-sonnet-5-5"
+
+
+@pytest.mark.parametrize(
+    "fix", [RuntimeError("offline"), Rewrites(correct_after_all=[], rewrites=[])]
+)
+def test_a_claim_that_stays_wrong_stops_the_reel(fix):
+    writer = Writer(Claims(claims=[spidey()]), Verdicts(verdicts=[verdict("false")]), fix)
+    after, check = run(writer, ["issue 14"])
+    assert after == ["issue 14"] and check.rating == "Failed"
+    [(severity, message)] = check.findings()
+    assert severity == "blocker" and SAID in message
+
+
+def test_a_quotation_the_source_does_not_contain_counts_for_nothing():
+    writer = Writer(
+        Claims(claims=[spidey()]),
+        Verdicts(verdicts=[verdict("false", "Spider-Man debuted in Strange Tales 101")]),
+        Rewrites(correct_after_all=[], rewrites=[]),
+    )
+    _, check = run(writer, ["issue 15"])
+    assert check.facts[0].status == "unsure" and not check.facts[0].source
+    assert [s for s, _ in check.findings()] == ["warning"]
+
+
+@pytest.mark.parametrize(("serious", "severity"), [(False, None), (True, "blocker")])
+def test_memory_is_enough_for_trivia_but_not_for_anything_that_could_do_harm(serious, severity):
+    writer = Writer(
+        Claims(claims=[spidey(serious=serious)]),
+        Verdicts(verdicts=[verdict("true", "")]),
+        Rewrites(correct_after_all=[1], rewrites=[]),
+    )
+    _, check = run(writer, ["leave the rice out all day"])
+    assert [s for s, _ in check.findings()] == ([severity] if severity else [])
+
+
+def test_the_better_reader_can_overrule_a_false_alarm():
+    writer = Writer(
+        Claims(claims=[spidey()]),
+        Verdicts(verdicts=[verdict("false")]),
+        Rewrites(correct_after_all=[1], rewrites=[Rewrite(line=1, instead="something flatter")]),
+    )
+    after, check = run(writer, ["issue 15"])
+    assert after == ["issue 15"] and check.rating == "Passed"
+
+
+def test_the_drawing_keeps_its_share_of_the_money():
+    writer = Writer(
+        Claims(claims=[spidey()]), Verdicts(verdicts=[verdict("false")]), RuntimeError(), left=0.055
+    )
+    run(writer, ["issue 14"])
+    assert writer.calls[-1]["model"] == "claude-haiku-5-5"
+
+
+def test_owners_fixed_words_are_pointed_out_and_never_changed():
+    writer = Writer(Claims(claims=[spidey()]), Verdicts(verdicts=[verdict("false")]))
+    after, check = run(writer, ["issue 14"], fixed=frozenset(["issue 14"]))
+    assert after == ["issue 14"] and len(writer.calls) == 2
+    [(severity, message)] = check.findings()
+    assert severity == "warning" and message.startswith("Your fixed line")
+
+
+def test_no_internet_or_no_answer_says_not_checked_and_changes_nothing():
+    def offline(_):
+        raise OSError("no route")
+
+    for writer in (Writer(Claims(claims=[spidey()])), Writer(RuntimeError("busy"))):
+        after, check = run(writer, ["issue 14"], fetch=offline)
+        assert after == ["issue 14"] and check.rating == "Not checked"
+        assert [s for s, _ in check.findings()] == ["warning"]
+
+
+def test_the_right_paragraph_is_found_and_long_ones_are_cut_to_the_point():
+    claim = "Spider-Man first appeared in Amazing Fantasy 15 in 1962"
+    assert SAID in facts.passages(claim, FANTASY, 1)[0]
+    long = "Nothing to see here at all. " * 200 + FANTASY.split("\n")[0]
+    [cut] = facts.passages(claim, long, 1)
+    assert len(cut) <= facts.PASSAGE_CHARS and "Amazing Fantasy #15" in cut
+
+
+def test_an_animation_is_corrected_everywhere_the_line_is_used():
+    ctx = PlanContext()
+    plan = draft_plan(SOFT_LUXURY_POV, ctx)
+    old = plan.hook
+    where = [x.text for x in facts._distinct([x for x in planner_lines(plan) if x.where != "note"])]
+    n = where.index(old.strip()) + 1
+    writer = Writer(
+        Claims(claims=[spidey(line=n)]),
+        Verdicts(verdicts=[verdict("false")]),
+        Rewrites(correct_after_all=[], rewrites=[Rewrite(line=n, instead="it was issue 15")]),
+        Claims(claims=[]),
+    )
+    fixed = check_facts(plan, SOFT_LUXURY_POV, ctx, writer=writer, fetch=shelf)
+    assert fixed.hook == "it was issue 15"
+    assert old not in [x.text for x in planner_lines(fixed)]
+    assert fixed.beats[1:] == plan.beats[1:] and not fact_findings(fixed)
+
+
+def planner_lines(plan):
+    from content_lab_factory.reels.planner import fact_lines
+
+    return fact_lines(plan)
+
+
+def text_reel(factory, monkeypatch, *checks):
+    """A paper text reel through the real line, stopping before anything is drawn."""
+
+    deck = deck_for("paper")
+    respond, _ = answer(deck)
+    given = list(checks)
+    monkeypatch.setattr(
+        factory.writer.claude,
+        "structured",
+        lambda **kw: given.pop(0) if "facts" in kw["purpose"] else respond(**kw),
+        raising=False,
+    )
+    monkeypatch.setattr(facts, "wikipedia", shelf)
+    row = factory.templates.create(name="Facts", spec=builder.template(deck))
+    [rid] = factory.line.queue(template_id=row["id"], run=False)
+    return rid
+
+
+def test_a_text_reel_with_a_wrong_fact_stops_before_it_is_drawn(factory, monkeypatch):
+    rid = text_reel(
+        factory, monkeypatch,
+        Claims(claims=[spidey()]), Verdicts(verdicts=[verdict("false")]),
+        Rewrites(correct_after_all=[], rewrites=[]),
+    )  # fmt: skip
+    monkeypatch.setattr(builder, "card_cut", none)
+    row = factory.line.make(rid)
+    assert row["status"] == "failed" and row["package_dir"] is None
+    assert row["error"].startswith("Wrong fact")
+    assert row["plan"]["facts"]["facts"][0]["status"] == "wrong"
+
+
+def test_a_text_reel_is_corrected_in_its_design(factory, monkeypatch):
+    deck = deck_for("paper")
+    respond, _ = answer(deck)
+    monkeypatch.setattr(factory.writer, "structured", respond, raising=False)
+    ctx = PlanContext(seed="REEL_0001")
+    plan, drawn = builder.compose(factory.writer, deck, ctx)
+    open_line = next(i for i, s in enumerate(deck.scenes) if not s.fixed)
+    writer = Writer(
+        Claims(claims=[spidey(line=open_line + 1)]),
+        Verdicts(verdicts=[verdict("false")]),
+        Rewrites(
+            correct_after_all=[], rewrites=[Rewrite(line=open_line + 1, instead="it was *issue 15*")]
+        ),
+        Claims(claims=[]),
+    )
+    after, filled = builder.check_facts(writer, deck, ctx, plan, drawn, fetch=shelf)
+    assert filled.scenes[open_line].text == "it was *issue 15*"
+    assert after.beats[open_line].text == "it was issue 15"
+    for i, (a, b) in enumerate(zip(filled.scenes, drawn.scenes, strict=True)):
+        assert i == open_line or a == b

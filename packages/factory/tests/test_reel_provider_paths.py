@@ -128,8 +128,8 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     assert create.call_args.kwargs["response_format"]["type"] == "image"
     plan_call.assert_called_once()
     # Free-form (animation) scripts start from ideas and a pick, then get a stranger's blind read before the critic, and a
-    # last look for flat lines after it.
-    assert parse.call_count == 4 + 4 * (kind == "animation")
+    # last look for flat lines after it. The finished words then go to the facts check.
+    assert parse.call_count == 5 + 4 * (kind == "animation")
     assert reel["qa"]["frames"]["frames"] == 6
     assert reel["qa"]["frames"]["vision"] is True
     for request in parse.call_args_list:
