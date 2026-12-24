@@ -66,13 +66,16 @@ export class Kit {
   /** 0..1: lit, open, switched on. */
   readonly on: number;
   readonly says?: string;
+  /** It has a face on it: leave that part of the drawing plain. */
+  readonly plain: boolean;
   private readonly own: string[];
   private readonly id: string;
   /** Drawn mirrored: lettering turns itself back. */
   private readonly mir: boolean;
   private clips = 0;
 
-  constructor(o: { t: number; light: Light; ink: Ink; colors?: string[]; on?: number; says?: string; seed?: number; id: string; mirrored?: boolean }) {
+  constructor(o: { t: number; light: Light; ink: Ink; colors?: string[]; on?: number; says?: string; seed?: number; id: string; mirrored?: boolean; plain?: boolean }) {
+    this.plain = !!o.plain;
     this.t = o.t;
     this.L = o.light;
     this.ink = o.ink;
@@ -113,6 +116,16 @@ export class Kit {
   /** A line on its own: a wire, a crease, a stem. */
   s(d: string, color: string, w = 5, opacity = 1): N {
     return <path d={d} fill="none" stroke={this.lit(color)} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" opacity={opacity} />;
+  }
+  /** A bar, a tube, a handle: a thick line with the outline a shape would have. */
+  rod(d: string, color: string, w: number): N {
+    const edge = this.ink.w > 0 ? this.ink.edge(this.lit(color)) : undefined;
+    return (
+      <>
+        {edge ? <path d={d} fill="none" stroke={edge} strokeWidth={w + this.ink.w * 1.6} strokeLinecap="round" strokeLinejoin="round" /> : null}
+        {this.s(d, color, w)}
+      </>
+    );
   }
   /** Shadow and light laid over a shape. */
   dk(d: string, k = 0.2): N {
@@ -163,8 +176,8 @@ export class Kit {
     );
   }
   /** Lettering that fits a box (x, y is the box's top left). */
-  words(text: string | undefined, x: number, y: number, w: number, h: number, o: LetterStyle = {}): N {
-    if (!text) return null;
+  words(text: string | undefined, x: number, y: number, w: number, h: number, o: LetterStyle & { always?: boolean } = {}): N {
+    if (!text || (this.plain && !o.always)) return null;
     const font = o.font ?? 'archivo-black';
     const said = o.upper ? text.toUpperCase() : text;
     const { size, lines } = fitWords(said, w, h, font, o.max ?? 90, o.lines ?? 5);
@@ -210,7 +223,13 @@ export const down = shade;
 export const blend = mix;
 export const hold = clamp;
 
+/** Where a face goes on a thing that is somebody: from its base middle (y up is negative), how
+ *  wide it is, the colour it is drawn on, how far out and how high up the arms start. */
+export type FaceSpot = { x?: number; y: number; size: number; on?: string; half?: number; arm?: number };
+
 export interface Thing {
+  /** Its face, when it is somebody (toon/alive.ts has the usual place for the rest). */
+  face?: FaceSpot;
   /** Its size next to a person 820 tall (drawn a little large, as cartoons do). */
   w: number;
   h: number;

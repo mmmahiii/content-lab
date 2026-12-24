@@ -26,7 +26,7 @@ STAGES = {
     "Narration": ("narration",),
     "Editing": ("frame_shots",),
     "Sound": ("hear_scenes",),
-    "Design": ("design_reel", "intention_check"),
+    "Design": ("design_reel", "draw_props", "intention_check"),
     "Preview": (),
     "Rendering": (),
     "Video checks": ("check_frames",),

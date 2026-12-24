@@ -31,6 +31,8 @@ export interface Animal {
   steps: Step[];
   /** In something (a box): drawn behind its front. */
   inside?: string;
+  /** On something that moves (a living shelf): where that spot is now, until it goes anywhere itself. */
+  rides?: (t: number) => Pt;
 }
 
 const word = (s: string | undefined) => (s ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-');
@@ -53,7 +55,12 @@ function stepAt(a: Animal, t: number): Step | undefined {
   return out;
 }
 
+/** It lets itself down on a thread. */
+export const spins = (a: Animal): boolean => /spider/.test(word(a.layer.species));
+
 export interface BeastMark {
+  /** Still this far above where it is going to be. */
+  hang: number;
   x: number;
   y: number;
   flip: number;
@@ -96,7 +103,7 @@ export function beastAt(a: Animal, t: number, seconds: number, arms?: Arms): Bea
     const v = a.layer.voice[clamp(Math.floor(t * 30), 0, a.layer.voice.length - 1)] ?? 0;
     f = { ...f, open: 0.08 + 0.8 * v, pitch: f.pitch - 8 * v };
   }
-  let [x, y] = a.home;
+  let [x, y] = a.rides?.(t) ?? a.home;
   let flip = a.flip;
   let gone = 0;
   let up = 0;
@@ -141,8 +148,16 @@ export function beastAt(a: Animal, t: number, seconds: number, arms?: Arms): Bea
       up = 1000;
     }
   }
+  let hang = 0;
+  if (a.layer.comes !== undefined) {
+    const q = (t - a.layer.comes) / (spins(a) ? 1.1 : 0.55);
+    // Lowered on a thread with a little spring in it, or dropped.
+    hang = q < 0 ? 4000 : spins(a) ? 1300 * Math.exp(-4.5 * q) * Math.abs(Math.cos(3.2 * q)) : 1300 * Math.max(0, 1 - q * q) + (q > 1 && q < 1.6 ? 130 * 4 * ((q - 1) / 0.6) * (1 - (q - 1) / 0.6) : 0);
+    y -= hang;
+    if (hang > 4) up += hang;
+  }
   // It looks where it is about to go, or at whatever it has been told to.
-  return { x, y, flip, f, gone, up, by, act, u };
+  return { x, y, flip, f, gone, up, by, act, u, hang };
 }
 
 /** Its head in the frame: middle and size. */

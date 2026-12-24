@@ -27,12 +27,13 @@ import math
 import random
 import re
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import colour, staging, storyboard, styles
+from content_lab_factory.reels import colour, propmaker, staging, storyboard, styles
 from content_lab_factory.reels.subject_icons import ICONS, fallback
 from content_lab_factory.spend import SpendBlocked
 
@@ -778,26 +779,44 @@ class BScene(BaseModel):
         default=None, description="optional: main wall, second wall, detail, floor (hex)"
     )
     front: str | None = None
-    background: DBackground | None = Field(
+    background: Annotated[DBackground | None, WithJsonSchema({"type": "object"})] = Field(
         default=None, description="only when the scene is in no place at all"
     )
-    weather: list[storyboard.Weather] = Field(default_factory=list)
-    people: list[storyboard.Present] = Field(default_factory=list)
-    animals: list[storyboard.Animal] = Field(default_factory=list)
-    things: list[storyboard.Thing] = Field(default_factory=list)
-    acts: list[storyboard.Act] = Field(default_factory=list)
-    shots: list[storyboard.Shot] = Field(default_factory=list)
-    layers: list[DLayer] = Field(default_factory=list, description="words on the glass, optional")
+    same: bool = Field(
+        default=False, description="true: the scene before, a moment later; list only what is new"
+    )
+    here: storyboard.HereLines = Field(default_factory=list, description="who and what is there")
+    gone: list[str] = Field(default_factory=list, description="with same: what has gone")
+    acts: storyboard.ActLines = Field(default_factory=list, description="who does what, when")
+    shots: storyboard.ShotLines = Field(default_factory=list, description="the camera")
+    weather: storyboard.AirLines = Field(default_factory=list)
+    layers: Annotated[
+        list[DLayer], WithJsonSchema({"type": "array", "items": {"type": "object"}})
+    ] = Field(default_factory=list, description="words on the glass, optional")
+    # The same, spelled out as objects: still read, no longer asked for.
+    people: SkipJsonSchema[list[storyboard.Present]] = Field(default_factory=list)
+    animals: SkipJsonSchema[list[storyboard.Animal]] = Field(default_factory=list)
+    things: SkipJsonSchema[list[storyboard.Thing]] = Field(default_factory=list)
     transition: str = "cut"
     tint: str | None = None
+
+
+class BDirection(DDirection):
+    model_config = ConfigDict(extra="ignore")
+    subject_path: SkipJsonSchema[str] = ""
+    furniture: SkipJsonSchema[str] = "none"
 
 
 class Board(BaseModel):
     """What the art director writes for an animation reel."""
 
     model_config = ConfigDict(extra="ignore")
-    direction: DDirection
+    direction: BDirection
     cast: list[storyboard.Person] = Field(default_factory=list)
+    draw: list[str] = Field(
+        default_factory=list,
+        description="objects that must look a particular way: 'name: what it looks like'",
+    )
     scenes: list[BScene]
 
 
@@ -1017,14 +1036,16 @@ def board_prompt(
             builds=CHAR_BUILDS,
             transitions=TRANSITIONS,
         ),
-        "WORDS on the glass (`layers`, optional): kind text with text, font, size (60-200), color,"
-        " x 80-930, y 250-650, w, align, effect, delay, until, plate (none, box, pill, sticker,"
-        " speech...), emphasis; or kind counter, note, chat, list, card, chart when the story is on a"
-        " screen. FONTS: "
-        + "; ".join(f"{f['id']} ({f['vibe']})" for f in font_catalog())
-        + ". A scene in no place at all may use `background` (gradient, pattern or world: "
-        + ", ".join(w for w in WORLDS if w not in PLACES)
-        + ") with a kind svg layer 1080x1920 of your own.",
+        'WORDS on the glass (`layers`, optional, objects): {"kind": "text", "text", "font", "size"'
+        ' (60-200), "color", "x" (80-930), "y" (250-650), "w", "align", "effect", "delay", "until",'
+        ' "plate" (none, box, pill, sticker, speech...), "emphasis": [words]}. When the story is on a'
+        ' screen: {"kind": "counter", "from_number", "to_number", "prefix", "suffix", "label"},'
+        ' {"kind": "chat", "messages": [{"from", "text", "at"}]}, {"kind": "note" or "list", "title",'
+        ' "lines" or "items"}, {"kind": "chart", "skin" (bar, race, line, pie), "items", "values"}.'
+        " FONTS: "
+        + ", ".join(f["id"] for f in font_catalog())
+        + ". A scene in no place at all may use `background` (kind gradient or pattern with colors, or"
+        " kind world with world: " + ", ".join(w for w in WORLDS if w not in PLACES) + ").",
         storyboard.EXAMPLE,
         script.get("ideas", ""),
         KIND_GUIDE["animation"],
@@ -1057,8 +1078,9 @@ def board_prompt(
         ),
         "Scenes to stage (one per beat, same order):\n" + _beat_rows(scenes, "animation"),
         (
-            "Return direction, cast and one scene per beat. Something new happens at least every 2 "
-            "seconds, and what the narrator says is what we are looking at while it is said."
+            "Return direction, cast, draw (if anything needs a special drawing) and one scene per"
+            " beat, in the short lines described above. Time the acts and shots to the words: what the"
+            " narrator says is what we are looking at, and what is happening, while it is said."
         ),
     ]
     return "\n\n".join(p for p in parts if p)
@@ -1128,6 +1150,29 @@ def design_prompt(
 DESIGN_INPUT_TOKENS = 5000
 DESIGN_OUTPUT_TOKENS = 16000
 CHEAP_DESIGNER = "claude-haiku-5-5"
+# An animation storyboard is short lines (shorthand.py), about 2,500 tokens with the thinking,
+# so a stronger director fits inside the reel's own limit.
+BOARD_DESIGNER = "claude-sonnet-5-5"
+BOARD_OUTPUT_TOKENS = 6000
+# Left for what comes after: drawing new things, the read by a stranger, a cheap second design.
+AFTER_DESIGN_GBP = 0.012
+
+
+def board_designer(writer: Any, budget: float, prompt: str) -> tuple[str | None, int]:
+    """Who storyboards an animation reel, and how long the answer may be.
+
+    The whole storyboard hangs on this one call, and the cheap model wrote reels where little
+    happened (REEL_0044), so the strong one does it whenever it fits what the reel has left."""
+
+    model = str(getattr(writer, "model", ""))
+    if not model.startswith("claude-"):
+        return None, DESIGN_OUTPUT_TOKENS
+    asked = (len(storyboard.SYSTEM) + len(prompt) + 6000) // 4
+    for room in (BOARD_OUTPUT_TOKENS, 4500):
+        most = writer.estimate_gbp(input_tokens=asked, output_tokens=room, model=BOARD_DESIGNER)
+        if most <= budget - AFTER_DESIGN_GBP:
+            return BOARD_DESIGNER, room
+    return CHEAP_DESIGNER, DESIGN_OUTPUT_TOKENS
 
 
 def design_cost(writer: Any, budget: float) -> tuple[str | None, float]:
@@ -1156,6 +1201,7 @@ def design_reel(
     page: dict[str, Any] | None,
     budget: float = float("inf"),
     looks: dict[str, Any] | None = None,
+    props: propmaker.Shelf | None = None,
 ) -> tuple[dict[str, Any], str, dict[str, str]]:
     """The reel's design document, who designed it, and the seed it started from.
 
@@ -1180,8 +1226,14 @@ def design_reel(
             page=page,
             looks=looks,
         )
+        room = DESIGN_OUTPUT_TOKENS
+        if kind == "animation":
+            model, room = board_designer(writer, budget, prompt)
         # An unusable answer gets one more go before settling for the weaker layout.
-        for _ in range(2):
+        for attempt in range(2):
+            if attempt and kind == "animation" and model == BOARD_DESIGNER:
+                # What is left may not pay for the strong one twice.
+                model, room = CHEAP_DESIGNER, DESIGN_OUTPUT_TOKENS
             try:
                 design = writer.structured(
                     purpose="design_reel",
@@ -1189,7 +1241,7 @@ def design_reel(
                     prompt=prompt,
                     output=Board if kind == "animation" else ReelDesign,
                     subject=reel_id,
-                    max_tokens=DESIGN_OUTPUT_TOKENS,
+                    max_tokens=room,
                     effort="low",
                     estimate_input_tokens=DESIGN_INPUT_TOKENS,
                     **({"model": model} if model else {}),
@@ -1198,7 +1250,11 @@ def design_reel(
                     raise WriterUnavailable("no usable scenes")
                 document = design.model_dump(by_alias=True, exclude_none=True)
                 if kind == "animation":
+                    special = propmaker.described(document.get("draw") or [])
+                    look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
                     document = storyboard.compile_board(document)
+                    propmaker.furnish(document, special=special, shelf=props or propmaker.Shelf(), writer=writer, reel_id=reel_id, look=look)  # fmt: skip
+                    seed["model"] = model or str(getattr(writer, "model", ""))
                 return _themed(document, seed), provider, seed
             except WriterUnavailable as exc:
                 reason = str(exc)
@@ -2326,8 +2382,11 @@ def _known_targets(layers: list[dict[str, Any]], bg: dict[str, Any]) -> None:
                 continue
             name = staging.thing_name(target)
             pet = next((la for la in layers if la["kind"] == "animal" and staging.creature_name(target) == la["species"]), None)  # fmt: skip
+            alive = next((la for la in layers if la.get("being") and name and staging.thing_name(la["being"]) == name), None)  # fmt: skip
             if pet:
                 act["target"] = pet.setdefault("id", pet["species"])
+            elif alive and alive is not who:
+                act["target"] = alive.setdefault("id", name)
             elif name and name in kinds | held:
                 act["target"] = next(
                     (la["id"] for la in layers if la["kind"] == "object" and staging.thing_name(la["thing"]) == name),
@@ -2461,6 +2520,19 @@ def _motion(raw: dict[str, Any], out: dict[str, Any], seconds: float, default_ef
     if raw.get("exit") in EXITS and raw.get("until") is not None:
         out["exit"] = raw["exit"]
         out["until"] = round(_num(raw["until"], out["delay"] + 0.3, seconds, seconds), 3)
+
+
+def _entrance(raw: dict[str, Any], x: float, w: float) -> float:
+    """Where somebody starts: in the picture, or outside it if they are about to walk into it
+    (storyboard.py, "arrive")."""
+
+    enters = any(
+        isinstance(a, dict) and 0 <= _num(a.get("to"), -999, 9999, -1) <= W
+        for a in raw.get("actions") or []
+    )
+    if enters:
+        return _num(raw.get("x"), -w - 500, W + 500, x)
+    return min(max(x, -w / 2), W - w / 2)
 
 
 def _police_layer(
@@ -2627,7 +2699,7 @@ def _police_layer(
             if a.get("facing") in ("left", "right"):
                 act["facing"] = a["facing"]
             if a.get("to") is not None:
-                act["to"] = _num(a["to"], -300, W + 300, 540)
+                act["to"] = _num(a["to"], -500, W + 500, 540)
             if a.get("target"):
                 act["target"] = staging.key(a["target"])[:40]
             acts.append(act)
@@ -2636,7 +2708,7 @@ def _police_layer(
             species=staging.creature_name(raw.get("species"))
             or staging.creature_name(raw.get("id"))
             or "dog",
-            x=min(max(x, -size / 2), W - size / 2),
+            x=_entrance(raw, x, size),
             y=min(max(y, SAFE["top"]), H - size * 0.8 - 60),
             w=size,
             facing="left" if raw.get("facing") == "left" else "right",
@@ -2650,6 +2722,8 @@ def _police_layer(
             out["expression"] = raw["expression"]
         if staging.thing_name(raw.get("prop")):
             out["prop"] = staging.thing_name(raw["prop"])
+        if raw.get("comes"):
+            out["comes"] = round(_num(raw["comes"], 0, max(seconds - 0.4, 0), 0), 2)
         for key in ("color", "accent"):
             if _colour(raw.get(key)):
                 out[key] = _colour(raw.get(key))
@@ -2728,7 +2802,7 @@ def _police_layer(
         h = _num(raw.get("h", 820), 560, 900, 820)
         w = _num(raw.get("w", 420), 200, 700, 420)
         out.update(
-            x=min(max(x, -w / 2), W - w / 2),
+            x=_entrance(raw, x, w),
             y=round(staging.FEET - 800 * h / 820, 1),
             w=w,
             h=h,
@@ -2747,13 +2821,17 @@ def _police_layer(
             if a.get("facing") in ("left", "right"):
                 item["facing"] = a["facing"]
             if a.get("to") is not None:
-                item["to"] = _num(a["to"], -200, W + 200, 540)
+                item["to"] = _num(a["to"], -500, W + 500, 540)
             if a.get("target"):
                 item["target"] = staging.key(a["target"])[:40]
             acts.append(item)
         out["actions"] = acts or [{"at": 0, "action": "idle"}]
         out["expression"] = _pick(raw.get("expression"), CHAR_EXPRESSIONS, "neutral")
         out["facing"] = "left" if raw.get("facing") == "left" else "right"
+        if raw.get("being"):
+            _police_being(raw, out)
+            _motion(raw, out, seconds, "none")
+            return out
         out["hair"] = _pick(raw.get("hair"), CHAR_HAIR, "short")
         out["skin"] = _colour(raw.get("skin"), SKIN_TONES[3])
         out["hair_color"] = _colour(raw.get("hair_color"), "#2b1d14")
@@ -2767,8 +2845,10 @@ def _police_layer(
         out["build"] = _pick(raw.get("build"), CHAR_BUILDS, "regular")
         if raw.get("age") in ("kid", "old"):
             out["age"] = raw["age"]
-        if raw.get("beard") in storyboard.BEARDS[1:]:
-            out["beard"] = raw["beard"]
+        beard = staging.key(raw.get("beard"))
+        beard = {"full": "beard", "short": "stubble", "long": "beard", "mustache": "moustache", "true": "beard"}.get(beard, beard)  # fmt: skip
+        if beard in storyboard.BEARDS[1:]:
+            out["beard"] = beard
         for name in ("accent", "shoe_color"):
             if _colour(raw.get(name)):
                 out[name] = _colour(raw.get(name))
@@ -2795,6 +2875,47 @@ def _police_layer(
     return None
 
 
+def _police_being(raw: dict[str, Any], out: dict[str, Any]) -> None:
+    """A thing that is one of the cast: which drawing is its body, and where its face goes."""
+
+    label = " ".join(str(raw["being"]).split())[:40]
+    out["being"] = staging.thing_name(label) or label
+    art = sanitize_svg(str(raw["markup"])) if raw.get("markup") else ""
+    if art:
+        out["being"] = label
+        out["markup"] = _still_art(art)
+        for side in ("mw", "mh"):
+            out[side] = _num(raw.get(side, 300), 40, 1400, 300)
+        spot = [_num(v, -200, 1600, 0) for v in raw.get("face_at") or []][:3]
+        if len(spot) == 3 and spot[2] >= 30:
+            out["face_at"] = spot
+    cols = [c for c in (_colour(c) for c in raw.get("colors") or []) if c][:4]
+    if cols:
+        out["colors"] = cols
+    if str(raw.get("says") or "").strip():
+        out["says"] = " ".join(str(raw["says"]).split())[:60]
+    if raw.get("size") is not None:
+        out["size"] = _num(raw["size"], 0.5, 1.6, 1)
+    if raw.get("place"):
+        out["place"] = staging.key(raw["place"])[:60]
+    if raw.get("limbs") in ("all", "arms", "none"):
+        out["limbs"] = raw["limbs"]
+    on = staging.key(raw.get("accessory"))
+    out["accessory"] = _pick(_ALSO_ON.get(on, on), CHAR_ACCESSORIES, "none")
+    out["prop"] = staging.thing_name(raw.get("prop")) or "none"
+    for name in ("accent", "shoe_color"):
+        if _colour(raw.get(name)):
+            out[name] = _colour(raw.get(name))
+
+
+def _still_art(art: str) -> str:
+    """Things are posed by the scene; loops of their own would fight it."""
+
+    return re.sub(
+        r"<(style|animate\w*)\b.*?(</\1\s*>|/>)", "", art, flags=re.IGNORECASE | re.DOTALL
+    )
+
+
 _BROKEN = re.compile(r"(?:broken|smashed|shattered|cracked)-")
 
 
@@ -2807,12 +2928,14 @@ def _police_object(
     if raw.get("markup"):
         art = sanitize_svg(str(raw["markup"]))
         if art:
-            # Things are posed by the scene; loops of their own would fight it.
-            out["markup"] = re.sub(
-                r"<(style|animate\w*)\b.*?(</\1\s*>|/>)", "", art, flags=re.IGNORECASE | re.DOTALL
-            )
+            out["markup"] = _still_art(art)
             for side in ("w", "h"):
                 out[side] = _num(raw.get(side, 200), 24, 1400, 200)
+            spot = [_num(v, -200, 1600, 0) for v in raw.get("words_at") or []]
+            if len(spot) == 4 and min(spot[2:]) >= 20:
+                out["words_at"] = spot
+            if raw.get("sits") in ("wall", "float"):
+                out["sits"] = raw["sits"]
     label = " ".join(str(raw.get("thing") or name or "").split())[:40]
     if not label:
         return None
@@ -3003,7 +3126,7 @@ def _keep_script(
             notes.append(f"scene {index}: removed text not in the script ({' '.join(extra[:6])})")
             layers.remove(layer)
     shown = {w for la in layers for w in _layer_words(la)}
-    if spoken and index:
+    if spoken:
         # The captions already show what the narrator says; a second copy is clutter.
         shown |= set(_words(str(spec.get("said") or "")))
     missing = [

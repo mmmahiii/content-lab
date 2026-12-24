@@ -49,6 +49,7 @@ from content_lab_factory.reels import (
     intent,
     looks,
     patterns,
+    propmaker,
     qa,
     storyline,
     styles,
@@ -2367,7 +2368,12 @@ class ReelLine:
         if not result:
             return design, notes, designer, seed
         record["intention_check"] = result
-        if result["lands"] != 0 or self.maker.spend.reel_left_gbp(reel_id) < 0.01:
+        # A near miss from the cheap designer is worth another go too: it costs a third of a
+        # penny. The strong one's near miss is not swapped for the cheap one's second try.
+        cheap = seed.get("model") == art.CHEAP_DESIGNER
+        if result["lands"] > (1 if cheap else 0):
+            return design, notes, designer, seed
+        if self.maker.spend.reel_left_gbp(reel_id) < 0.01:
             return design, notes, designer, seed
         try:
             raw, designer2, seed2 = timer.run(
@@ -2386,6 +2392,7 @@ class ReelLine:
                 page=page,
                 budget=self.maker.spend.reel_left_gbp(reel_id),
                 looks=looks,
+                props=propmaker.Shelf(self.db),
             )
             if seed2.pop("fallback", None):
                 # The designer fell back to the built-in look (budget or provider): the
@@ -2402,6 +2409,9 @@ class ReelLine:
             return design, notes, designer, seed
         again = intent.check(self.writer, plan.intention, design2, said, subject=reel_id)
         record["intention_redesign"] = again or {"lands": None}
+        if result["lands"] and (not again or again["lands"] <= result["lands"]):
+            record["intention_redesign"] = {**(again or {}), "kept": "the first design"}
+            return design, notes, designer, seed
         return design2, [*notes2, "Redrawn so the point is visible"], designer2, seed2
 
     def _designed(
@@ -2525,6 +2535,7 @@ class ReelLine:
                 page=page,
                 budget=self.maker.spend.reel_left_gbp(reel_id),
                 looks=looks,
+                props=propmaker.Shelf(self.db),
             )
             weaker = seed.pop("fallback", None)
             design, notes = timer.run(

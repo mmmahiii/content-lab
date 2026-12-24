@@ -189,4 +189,20 @@ describe('sounds', () => {
     expect(Math.max(...steps)).toBeLessThan(5);
     expect(cuesOf(scene([person('jo', 540, [{ at: 0, action: 'talk' }])]))).toEqual([]);
   });
+
+  it('looks at whoever is here, not at the spot somebody left or has not reached yet', () => {
+    const middle = (stage: Stage, t: number) => {
+      const c = cameraAt(stage, t);
+      return { left: c.c[0] - c.s[0] / c.z, right: c.c[0] + (1080 - c.s[0]) / c.z };
+    };
+    const late = stageOf([person('ben', 760, [{ at: 0, action: 'idle' }]), person('mum', -500, [{ at: 0, action: 'idle' }, { at: 2, action: 'walk', to: 320 }])], 'kitchen', 4);
+    const before = middle(late, 0.8);
+    expect(before.left).toBeLessThan(700);
+    expect(before.right).toBeGreaterThan(820);
+    expect(before.right - before.left).toBeLessThan(900); // on Ben, not backed away to fit someone who isn't here
+    const gone = stageOf([person('ben', 540, [{ at: 0, action: 'walk', to: 1580 }]), person('mum', 320, [{ at: 0, action: 'idle' }])], 'kitchen', 5);
+    const after = middle(gone, 4.8);
+    expect(after.left).toBeLessThan(280);
+    expect(after.right).toBeGreaterThan(360);
+  });
 });

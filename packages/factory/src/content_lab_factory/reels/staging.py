@@ -210,6 +210,16 @@ def action_name(name: Any, *, animal: bool = False) -> str | None:
     return None
 
 
+def knows_action(name: Any) -> bool:
+    """Is this, whole, something people or animals can be asked to do?"""
+
+    return any(
+        form in known
+        for form in _verb_forms(key(name))
+        for known in (ACTIONS, CREATURE_ACTIONS, _ALSO_DOES, _BEAST_ALSO_DOES)
+    )
+
+
 def _verb_forms(word: str) -> list[str]:
     first, _, rest = word.partition("-")
     stems = [first]
@@ -382,7 +392,20 @@ _NOT_A_THING = {
     "lead", "horn", "branch", "needle", "cone", "grave", "chest", "message", "world", "disc", "scale", "target",
     "orange", "stick", "fan", "honey", "sweet", "sweets", "candy", "wrap", "block", "blocks", "ruler", "racket", "wool",
     "fiddle", "buggy", "dress", "tie", "scarf", "helmet", "lightning", "ribbon", "bubble", "tape", "ski", "pickle", "jam",
+    "tap", "leaves", "goal", "whistle", "wave", "log", "lift", "safe", "trap", "tag", "label", "pin", "nut", "nuts", "gold",
+    "file", "date", "steps", "wood", "timber", "tear", "drop", "drip", "signal", "mind", "level", "hub", "string", "tools",
+    "throw", "tack", "chain", "stamp", "stamps", "slate", "report", "chart", "graph", "straw", "seed", "shoot", "sprout",
+    "ice", "oil", "gear", "gears", "bolt", "eye", "eyes", "brain", "gum", "rubber", "suit", "fleece", "short", "shorts",
+    "pants", "flame", "dummy", "speaker", "amp", "heater", "boiler", "peg", "stocking", "tracks", "trunk", "web", "palace",
+    "temple", "cabin", "hut", "barn", "stable", "factory", "warehouse", "mat", "snack", "snacks", "sauce", "crystal", "ruby",
+    "coat", "jacket", "blazer", "jumper", "sweater", "hoodie", "cardigan", "jeans", "trousers", "boots", "boot", "gloves",
+    "slippers", "sandals", "heels", "belt", "sunglasses", "necklace", "bracelet", "pendant", "pyjamas", "pajamas",
+    "spinner", "badge", "teeth", "flames", "drops", "olive", "lime", "fig", "binder", "barrier", "machinery",
+    "virus", "bacteria", "drawer", "circuit", "processor", "outlet", "socket", "marquee", "birdie", "skates",
 }  # fmt: skip
+# "The garage door", "a car window": part of what is named before it, not a thing of its own.
+_PART_OF = {"door", "window", "drawer", "lid", "bell", "light", "key", "seat"}
+_PART_OF_THESE = {"garage", "oven", "cupboard", "cell", "lift", "elevator", "shop", "cabinet", "barn", "stable"}
 _KEEP_ANYWAY = {"post-it", "chips", "cup", "bag", "bill", "carpet", "curtain", "sheet", "document"}
 
 _TIME_WORDS: list[tuple[str, str]] = [
@@ -472,6 +495,10 @@ def things_in(text: str) -> list[tuple[int, str]]:
             if n == 1 and forms & _NOT_A_THING and not forms & _KEEP_ANYWAY:
                 continue
             hit = next((THINGS.get(f) and f or _ALSO.get(f) for f in sorted(forms, key=len, reverse=True) if f in THINGS or f in _ALSO), None)  # fmt: skip
+            if n == 1 and forms & _PART_OF and i:
+                owner = re.sub(r"[^a-z]", "", words[i - 1][1])
+                if owner in THINGS or owner in PLACES or owner in _PART_OF_THESE:
+                    continue
             if hit and not _DENIED.search(low[: run[0][0]]):
                 out.append((run[0][0], hit))
                 i += n - 1
@@ -741,6 +768,22 @@ def _partner(
     return {"kind": "character", **{k: other[k] for k in keep if other.get(k)}}
 
 
+#: Where somebody stands to be out of even the widest shot, which sees -300 to 1380.
+OFF_LEFT, OFF_RIGHT = -500.0, 1580.0
+
+
+def walks_in(person: dict[str, Any]) -> dict[str, Any] | None:
+    """The walk that brings somebody who starts out of the picture into it, if there is one."""
+
+    middle = _num(person.get("x"), 330) + _num(person.get("w"), 420) / 2
+    if 0 <= middle <= 1080:
+        return None
+    for a in person.get("actions") or []:
+        if a.get("action") in ("walk", "run") and 0 <= _num(a.get("to"), -999) <= 1080:
+            return a  # type: ignore[no-any-return]
+    return None
+
+
 def _meet(lead: dict[str, Any], other: dict[str, Any]) -> None:
     """Two people face to face. The renderer closes the last bit of distance between them."""
 
@@ -749,7 +792,11 @@ def _meet(lead: dict[str, Any], other: dict[str, Any]) -> None:
     if (lead.get("facing") or "right") == "left":
         lead, other = other, lead
     for la, x, facing in ((lead, 330.0, "right"), (other, 750.0, "left")):
-        la.update(x=x - 210, y=y, w=420.0, h=h, facing=facing)
+        coming = walks_in(la)
+        if coming:  # still on their way: they stop here, and are not here until they do
+            coming["to"] = x
+        at = x if not coming else OFF_LEFT if x < 540 else OFF_RIGHT
+        la.update(x=at - 210, y=y, w=420.0, h=h, facing=facing)
         # Actions run on each person's own clock: both must start with the scene.
         for timed in ("delay", "until", "exit"):
             la.pop(timed, None)
@@ -775,7 +822,7 @@ def add_thing(layers: list[dict[str, Any]], name: str, near: float = 760.0) -> d
                 and thing_name(la.get("thing")) not in ("box", "car", "fridge", "bookshelf")
             ),
             None,
-        )
+        ) or next((la for la in layers if la.get("being") and (THINGS.get(thing_name(la["being"]) or "") or {}).get("holds")), None)  # fmt: skip
         if table is None:
             table = {"kind": "object", "id": "table", "thing": "table", "x": near, "place": "floor"}
             layers.insert(0, table)
@@ -807,6 +854,8 @@ def _has_thing(scene: dict[str, Any], name: str) -> bool:
         ):
             return True
         if la.get("kind") in ("character", "animal") and _same(thing_name(la.get("prop")), name):
+            return True
+        if la.get("being") and any(_same(n, name) for n in (thing_name(la["being"]), key(la.get("id")))):  # fmt: skip
             return True
         if (
             la.get("kind") == "svg"
@@ -1017,7 +1066,7 @@ def _together(
         for la in people[1:]:
             together = [a for a in _acts_of(la) if a["action"] in CONTACT]
             if together:
-                lead["actions"] = [dict(a) for a in _acts_of(la)]
+                lead, people = la, [la, *(p for p in people if p is not la)]
                 break
     if not together:
         return
@@ -1026,13 +1075,28 @@ def _together(
         sc["layers"].insert(sc["layers"].index(lead) + 1, other)
         notes.append(f"scene {beat}: added the second person")
     else:
-        other = people[1]
+        met = {key(a.get("target")) for a in together}
+        other = next((p for p in people[1:] if key(p.get("id")) in met), people[1])
     # The other person makes the same gesture at the same moment, or no hands meet.
-    other["actions"] = [
-        dict(a) if a["action"] in (*CONTACT, "cheer", "clap", "laugh", "jump")
-        else {"at": a.get("at", 0), "action": "nod", "expression": "happy"}
+    back = {"target": lead["id"]} if lead.get("id") else {}
+    same = [
+        {**a, **(back if a["action"] in CONTACT and a.get("target") else {})}
         for a in _acts_of(lead)
-    ]  # fmt: skip
+        if a["action"] in (*CONTACT, "cheer", "clap", "laugh", "jump")
+    ]
+    own = [dict(a) for a in _acts_of(other) if a["action"] not in CONTACT]
+    if any(a["action"] != "idle" for a in own):
+        # They have things of their own to do: walk in first, then hug.
+        when = [_num(a.get("at"), 0) for a in same if a["action"] in CONTACT]
+        own = [a for a in own if all(abs(_num(a.get("at"), 0) - t) > 0.3 for t in when)]
+        mine = own + [a for a in same if a["action"] in CONTACT]
+    else:
+        mine = same + [
+            {"at": a.get("at", 0), "action": "nod", "expression": "happy"}
+            for a in _acts_of(lead)
+            if a["action"] not in (*CONTACT, "cheer", "clap", "laugh", "jump")
+        ]
+    other["actions"] = sorted(mine, key=lambda a: _num(a.get("at"), 0))
     for la in (lead, other):
         la["prop"] = "none"
     _meet(lead, other)

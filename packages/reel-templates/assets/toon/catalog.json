@@ -1580,6 +1580,1228 @@
    "h": 180,
    "sits": "float"
   },
+  "cloth": {
+   "w": 120,
+   "h": 90,
+   "sits": "stand"
+  },
+  "sponge": {
+   "w": 110,
+   "h": 66,
+   "sits": "stand"
+  },
+  "spray-bottle": {
+   "w": 110,
+   "h": 200,
+   "sits": "stand"
+  },
+  "mop": {
+   "w": 150,
+   "h": 500,
+   "sits": "stand"
+  },
+  "rake": {
+   "w": 180,
+   "h": 500,
+   "sits": "stand"
+  },
+  "plunger": {
+   "w": 120,
+   "h": 290,
+   "sits": "stand"
+  },
+  "feather-duster": {
+   "w": 120,
+   "h": 270,
+   "sits": "stand"
+  },
+  "toothpaste": {
+   "w": 80,
+   "h": 190,
+   "sits": "stand"
+  },
+  "toilet-roll": {
+   "w": 120,
+   "h": 110,
+   "sits": "stand"
+  },
+  "hose": {
+   "w": 220,
+   "h": 120,
+   "sits": "stand"
+  },
+  "comb": {
+   "w": 56,
+   "h": 190,
+   "sits": "stand"
+  },
+  "hairbrush": {
+   "w": 84,
+   "h": 220,
+   "sits": "stand"
+  },
+  "razor": {
+   "w": 90,
+   "h": 160,
+   "sits": "stand"
+  },
+  "paint-roller": {
+   "w": 170,
+   "h": 260,
+   "sits": "stand"
+  },
+  "saw": {
+   "w": 280,
+   "h": 110,
+   "sits": "stand"
+  },
+  "screwdriver": {
+   "w": 44,
+   "h": 210,
+   "sits": "stand"
+  },
+  "match": {
+   "w": 24,
+   "h": 150,
+   "sits": "stand",
+   "lit": true
+  },
+  "net": {
+   "w": 170,
+   "h": 420,
+   "sits": "stand"
+  },
+  "remote": {
+   "w": 60,
+   "h": 170,
+   "sits": "stand"
+  },
+  "handcuffs": {
+   "w": 200,
+   "h": 90,
+   "sits": "stand"
+  },
+  "dough": {
+   "w": 190,
+   "h": 80,
+   "sits": "stand"
+  },
+  "ladle": {
+   "w": 80,
+   "h": 250,
+   "sits": "stand"
+  },
+  "grater": {
+   "w": 110,
+   "h": 210,
+   "sits": "stand"
+  },
+  "tongs": {
+   "w": 70,
+   "h": 220,
+   "sits": "stand"
+  },
+  "pizza-cutter": {
+   "w": 90,
+   "h": 200,
+   "sits": "stand"
+  },
+  "drumsticks": {
+   "w": 110,
+   "h": 170,
+   "sits": "stand"
+  },
+  "drum-stick": {
+   "w": 30,
+   "h": 180,
+   "sits": "stand"
+  },
+  "flute": {
+   "w": 330,
+   "h": 30,
+   "sits": "stand"
+  },
+  "saxophone": {
+   "w": 210,
+   "h": 340,
+   "sits": "stand"
+  },
+  "harmonica": {
+   "w": 150,
+   "h": 50,
+   "sits": "stand"
+  },
+  "accordion": {
+   "w": 260,
+   "h": 200,
+   "sits": "stand"
+  },
+  "maracas": {
+   "w": 150,
+   "h": 210,
+   "sits": "stand"
+  },
+  "baton": {
+   "w": 20,
+   "h": 200,
+   "sits": "stand"
+  },
+  "party-popper": {
+   "w": 130,
+   "h": 190,
+   "sits": "stand"
+  },
+  "sparkler": {
+   "w": 150,
+   "h": 260,
+   "sits": "stand",
+   "lit": true
+  },
+  "bubble-wand": {
+   "w": 70,
+   "h": 180,
+   "sits": "stand"
+  },
+  "baseball-bat": {
+   "w": 56,
+   "h": 330,
+   "sits": "stand"
+  },
+  "golf-club": {
+   "w": 100,
+   "h": 420,
+   "sits": "stand"
+  },
+  "skipping-rope": {
+   "w": 150,
+   "h": 130,
+   "sits": "stand"
+  },
+  "hula-hoop": {
+   "w": 300,
+   "h": 300,
+   "sits": "stand"
+  },
+  "barbell": {
+   "w": 460,
+   "h": 150,
+   "sits": "stand"
+  },
+  "paper-plane": {
+   "w": 170,
+   "h": 90,
+   "sits": "float"
+  },
+  "swing": {
+   "w": 420,
+   "h": 640,
+   "sits": "stand"
+  },
+  "slide": {
+   "w": 560,
+   "h": 480,
+   "sits": "stand"
+  },
+  "trampoline": {
+   "w": 460,
+   "h": 130,
+   "sits": "stand"
+  },
+  "convertible": {
+   "w": 740,
+   "h": 250,
+   "sits": "stand"
+  },
+  "motorbike": {
+   "w": 500,
+   "h": 330,
+   "sits": "stand"
+  },
+  "hot-air-balloon": {
+   "w": 420,
+   "h": 640,
+   "sits": "float"
+  },
+  "train": {
+   "w": 860,
+   "h": 330,
+   "sits": "stand"
+  },
+  "helicopter": {
+   "w": 560,
+   "h": 320,
+   "sits": "float"
+  },
+  "tractor": {
+   "w": 520,
+   "h": 380,
+   "sits": "stand"
+  },
+  "magic-carpet": {
+   "w": 470,
+   "h": 90,
+   "sits": "float"
+  },
+  "throne": {
+   "w": 330,
+   "h": 640,
+   "sits": "stand"
+  },
+  "parachute": {
+   "w": 520,
+   "h": 560,
+   "sits": "float"
+  },
+  "tape-measure": {
+   "w": 170,
+   "h": 130,
+   "sits": "stand"
+  },
+  "screw": {
+   "w": 70,
+   "h": 190,
+   "sits": "stand"
+  },
+  "screws": {
+   "w": 150,
+   "h": 60,
+   "sits": "stand"
+  },
+  "nail": {
+   "w": 50,
+   "h": 180,
+   "sits": "stand"
+  },
+  "bolt": {
+   "w": 110,
+   "h": 130,
+   "sits": "stand"
+  },
+  "toolbox": {
+   "w": 240,
+   "h": 170,
+   "sits": "stand"
+  },
+  "brick": {
+   "w": 160,
+   "h": 80,
+   "sits": "stand"
+  },
+  "plank": {
+   "w": 420,
+   "h": 40,
+   "sits": "stand"
+  },
+  "rope": {
+   "w": 190,
+   "h": 100,
+   "sits": "stand"
+  },
+  "chain": {
+   "w": 260,
+   "h": 60,
+   "sits": "stand"
+  },
+  "magnet": {
+   "w": 150,
+   "h": 160,
+   "sits": "stand"
+  },
+  "spirit-level": {
+   "w": 320,
+   "h": 60,
+   "sits": "stand"
+  },
+  "pliers": {
+   "w": 110,
+   "h": 200,
+   "sits": "stand"
+  },
+  "shelf-bracket": {
+   "w": 120,
+   "h": 130,
+   "sits": "stand"
+  },
+  "colour-chart": {
+   "w": 150,
+   "h": 200,
+   "sits": "stand"
+  },
+  "nut-jar": {
+   "w": 100,
+   "h": 130,
+   "sits": "stand"
+  },
+  "router": {
+   "w": 200,
+   "h": 150,
+   "sits": "stand",
+   "lit": true
+  },
+  "speaker": {
+   "w": 140,
+   "h": 210,
+   "sits": "stand"
+  },
+  "plug-socket": {
+   "w": 150,
+   "h": 110,
+   "sits": "wall"
+  },
+  "radiator": {
+   "w": 330,
+   "h": 210,
+   "sits": "stand"
+  },
+  "extension-lead": {
+   "w": 260,
+   "h": 70,
+   "sits": "stand"
+  },
+  "memory-stick": {
+   "w": 60,
+   "h": 130,
+   "sits": "stand"
+  },
+  "microchip": {
+   "w": 130,
+   "h": 130,
+   "sits": "stand"
+  },
+  "projector": {
+   "w": 200,
+   "h": 110,
+   "sits": "stand"
+  },
+  "siren": {
+   "w": 130,
+   "h": 130,
+   "sits": "stand",
+   "lit": true
+  },
+  "blanket": {
+   "w": 260,
+   "h": 100,
+   "sits": "stand"
+  },
+  "shirt-button": {
+   "w": 90,
+   "h": 90,
+   "sits": "stand"
+  },
+  "cotton-reel": {
+   "w": 100,
+   "h": 120,
+   "sits": "stand"
+  },
+  "clothes-peg": {
+   "w": 50,
+   "h": 130,
+   "sits": "stand"
+  },
+  "washing-line": {
+   "w": 560,
+   "h": 480,
+   "sits": "stand"
+  },
+  "dustpan": {
+   "w": 210,
+   "h": 100,
+   "sits": "stand"
+  },
+  "fire-extinguisher": {
+   "w": 100,
+   "h": 250,
+   "sits": "stand"
+  },
+  "smoke-alarm": {
+   "w": 130,
+   "h": 60,
+   "sits": "wall"
+  },
+  "doorbell": {
+   "w": 70,
+   "h": 110,
+   "sits": "wall"
+  },
+  "doormat": {
+   "w": 330,
+   "h": 60,
+   "sits": "stand"
+  },
+  "ironing-board": {
+   "w": 420,
+   "h": 360,
+   "sits": "stand"
+  },
+  "sewing-machine": {
+   "w": 250,
+   "h": 190,
+   "sits": "stand"
+  },
+  "knitting-needles": {
+   "w": 150,
+   "h": 170,
+   "sits": "stand"
+  },
+  "hanger": {
+   "w": 190,
+   "h": 120,
+   "sits": "stand"
+  },
+  "dishwasher": {
+   "w": 230,
+   "h": 330,
+   "sits": "stand"
+  },
+  "coffee-machine": {
+   "w": 200,
+   "h": 250,
+   "sits": "stand"
+  },
+  "air-fryer": {
+   "w": 200,
+   "h": 230,
+   "sits": "stand"
+  },
+  "tap": {
+   "w": 150,
+   "h": 160,
+   "sits": "stand"
+  },
+  "thermos": {
+   "w": 90,
+   "h": 230,
+   "sits": "stand"
+  },
+  "lunchbox": {
+   "w": 190,
+   "h": 130,
+   "sits": "stand"
+  },
+  "baby-bottle": {
+   "w": 80,
+   "h": 190,
+   "sits": "stand"
+  },
+  "dummy": {
+   "w": 110,
+   "h": 90,
+   "sits": "stand"
+  },
+  "safe": {
+   "w": 240,
+   "h": 260,
+   "sits": "stand"
+  },
+  "mousetrap": {
+   "w": 180,
+   "h": 60,
+   "sits": "stand"
+  },
+  "hammock": {
+   "w": 620,
+   "h": 300,
+   "sits": "stand"
+  },
+  "coat": {
+   "w": 210,
+   "h": 330,
+   "sits": "stand"
+  },
+  "jumper": {
+   "w": 230,
+   "h": 190,
+   "sits": "stand"
+  },
+  "jeans": {
+   "w": 150,
+   "h": 270,
+   "sits": "stand"
+  },
+  "boots": {
+   "w": 200,
+   "h": 170,
+   "sits": "stand"
+  },
+  "slippers": {
+   "w": 220,
+   "h": 80,
+   "sits": "stand"
+  },
+  "high-heel": {
+   "w": 150,
+   "h": 120,
+   "sits": "stand"
+  },
+  "belt": {
+   "w": 240,
+   "h": 80,
+   "sits": "stand"
+  },
+  "gloves": {
+   "w": 170,
+   "h": 130,
+   "sits": "stand"
+  },
+  "sunglasses": {
+   "w": 170,
+   "h": 70,
+   "sits": "stand"
+  },
+  "necklace": {
+   "w": 130,
+   "h": 150,
+   "sits": "stand"
+  },
+  "bow-tie": {
+   "w": 140,
+   "h": 80,
+   "sits": "stand"
+  },
+  "stapler": {
+   "w": 200,
+   "h": 90,
+   "sits": "stand"
+  },
+  "paperclip": {
+   "w": 60,
+   "h": 140,
+   "sits": "stand"
+  },
+  "drawing-pin": {
+   "w": 80,
+   "h": 100,
+   "sits": "stand"
+  },
+  "eraser": {
+   "w": 120,
+   "h": 60,
+   "sits": "stand"
+  },
+  "folder": {
+   "w": 210,
+   "h": 160,
+   "sits": "stand"
+  },
+  "name-badge": {
+   "w": 150,
+   "h": 120,
+   "sits": "stand"
+  },
+  "menu": {
+   "w": 170,
+   "h": 220,
+   "sits": "stand"
+  },
+  "price-tag": {
+   "w": 150,
+   "h": 110,
+   "sits": "stand"
+  },
+  "qr-code": {
+   "w": 150,
+   "h": 150,
+   "sits": "stand"
+  },
+  "pie-chart": {
+   "w": 190,
+   "h": 190,
+   "sits": "wall"
+  },
+  "bar-chart": {
+   "w": 240,
+   "h": 220,
+   "sits": "wall"
+  },
+  "line-chart": {
+   "w": 240,
+   "h": 200,
+   "sits": "wall"
+  },
+  "rubber-stamp": {
+   "w": 120,
+   "h": 150,
+   "sits": "stand"
+  },
+  "postage-stamp": {
+   "w": 110,
+   "h": 130,
+   "sits": "stand"
+  },
+  "scroll": {
+   "w": 190,
+   "h": 220,
+   "sits": "stand"
+  },
+  "clapperboard": {
+   "w": 200,
+   "h": 190,
+   "sits": "stand"
+  },
+  "cassette": {
+   "w": 170,
+   "h": 110,
+   "sits": "stand"
+  },
+  "trap": {
+   "w": 210,
+   "h": 80,
+   "sits": "stand"
+  },
+  "napkin": {
+   "w": 120,
+   "h": 100,
+   "sits": "stand"
+  },
+  "straw": {
+   "w": 60,
+   "h": 180,
+   "sits": "stand"
+  },
+  "ketchup": {
+   "w": 80,
+   "h": 210,
+   "sits": "stand"
+  },
+  "oil": {
+   "w": 80,
+   "h": 230,
+   "sits": "stand"
+  },
+  "yoghurt": {
+   "w": 100,
+   "h": 100,
+   "sits": "stand"
+  },
+  "crisps": {
+   "w": 140,
+   "h": 190,
+   "sits": "stand"
+  },
+  "chewing-gum": {
+   "w": 130,
+   "h": 60,
+   "sits": "stand"
+  },
+  "peeler": {
+   "w": 70,
+   "h": 180,
+   "sits": "stand"
+  },
+  "corkscrew": {
+   "w": 110,
+   "h": 170,
+   "sits": "stand"
+  },
+  "kebab": {
+   "w": 80,
+   "h": 250,
+   "sits": "stand"
+  },
+  "dumplings": {
+   "w": 180,
+   "h": 90,
+   "sits": "stand"
+  },
+  "prawn": {
+   "w": 130,
+   "h": 110,
+   "sits": "stand"
+  },
+  "pear": {
+   "w": 100,
+   "h": 140,
+   "sits": "stand"
+  },
+  "plum": {
+   "w": 100,
+   "h": 105,
+   "sits": "stand"
+  },
+  "kiwi": {
+   "w": 110,
+   "h": 100,
+   "sits": "stand"
+  },
+  "coconut": {
+   "w": 130,
+   "h": 120,
+   "sits": "stand"
+  },
+  "peas": {
+   "w": 170,
+   "h": 70,
+   "sits": "stand"
+  },
+  "beans": {
+   "w": 110,
+   "h": 130,
+   "sits": "stand"
+  },
+  "ginger": {
+   "w": 140,
+   "h": 100,
+   "sits": "stand"
+  },
+  "ice-cube": {
+   "w": 110,
+   "h": 110,
+   "sits": "stand"
+  },
+  "sugar-cube": {
+   "w": 90,
+   "h": 90,
+   "sits": "stand"
+  },
+  "seed-packet": {
+   "w": 110,
+   "h": 150,
+   "sits": "stand"
+  },
+  "jelly": {
+   "w": 150,
+   "h": 110,
+   "sits": "stand"
+  },
+  "shampoo": {
+   "w": 80,
+   "h": 200,
+   "sits": "stand"
+  },
+  "rubber-duck": {
+   "w": 140,
+   "h": 130,
+   "sits": "stand"
+  },
+  "nail-polish": {
+   "w": 60,
+   "h": 130,
+   "sits": "stand"
+  },
+  "rocking-horse": {
+   "w": 280,
+   "h": 260,
+   "sits": "stand"
+  },
+  "rubiks-cube": {
+   "w": 130,
+   "h": 130,
+   "sits": "stand"
+  },
+  "shuttlecock": {
+   "w": 90,
+   "h": 110,
+   "sits": "stand"
+  },
+  "basketball-hoop": {
+   "w": 300,
+   "h": 760,
+   "sits": "stand"
+  },
+  "goal": {
+   "w": 560,
+   "h": 330,
+   "sits": "stand"
+  },
+  "whistle": {
+   "w": 120,
+   "h": 90,
+   "sits": "stand"
+  },
+  "stopwatch": {
+   "w": 120,
+   "h": 150,
+   "sits": "stand"
+  },
+  "yo-yo": {
+   "w": 90,
+   "h": 190,
+   "sits": "stand"
+  },
+  "bowling-ball": {
+   "w": 120,
+   "h": 120,
+   "sits": "stand"
+  },
+  "bowling-pin": {
+   "w": 80,
+   "h": 210,
+   "sits": "stand"
+  },
+  "ice-skate": {
+   "w": 170,
+   "h": 170,
+   "sits": "stand"
+  },
+  "seesaw": {
+   "w": 560,
+   "h": 200,
+   "sits": "stand"
+  },
+  "domino": {
+   "w": 80,
+   "h": 150,
+   "sits": "stand"
+  },
+  "firework": {
+   "w": 260,
+   "h": 260,
+   "sits": "float",
+   "lit": true
+  },
+  "bauble": {
+   "w": 100,
+   "h": 125,
+   "sits": "stand"
+  },
+  "stocking": {
+   "w": 130,
+   "h": 190,
+   "sits": "wall"
+  },
+  "wreath": {
+   "w": 190,
+   "h": 190,
+   "sits": "wall"
+  },
+  "gingerbread-man": {
+   "w": 130,
+   "h": 170,
+   "sits": "stand"
+  },
+  "candy-cane": {
+   "w": 90,
+   "h": 180,
+   "sits": "stand"
+  },
+  "easter-egg": {
+   "w": 110,
+   "h": 145,
+   "sits": "stand"
+  },
+  "party-hat": {
+   "w": 120,
+   "h": 160,
+   "sits": "stand"
+  },
+  "stairs": {
+   "w": 460,
+   "h": 420,
+   "sits": "stand"
+  },
+  "lift": {
+   "w": 330,
+   "h": 640,
+   "sits": "stand"
+  },
+  "bridge": {
+   "w": 900,
+   "h": 330,
+   "sits": "stand"
+  },
+  "castle": {
+   "w": 620,
+   "h": 620,
+   "sits": "stand"
+  },
+  "church": {
+   "w": 460,
+   "h": 640,
+   "sits": "stand"
+  },
+  "factory": {
+   "w": 640,
+   "h": 460,
+   "sits": "stand"
+  },
+  "lighthouse": {
+   "w": 260,
+   "h": 760,
+   "sits": "stand",
+   "lit": true
+  },
+  "windmill": {
+   "w": 420,
+   "h": 640,
+   "sits": "stand"
+  },
+  "shed": {
+   "w": 420,
+   "h": 400,
+   "sits": "stand"
+  },
+  "greenhouse": {
+   "w": 500,
+   "h": 400,
+   "sits": "stand"
+  },
+  "gate": {
+   "w": 420,
+   "h": 330,
+   "sits": "stand"
+  },
+  "brick-wall": {
+   "w": 620,
+   "h": 420,
+   "sits": "stand"
+  },
+  "lawnmower": {
+   "w": 300,
+   "h": 290,
+   "sits": "stand"
+  },
+  "gnome": {
+   "w": 150,
+   "h": 260,
+   "sits": "stand"
+  },
+  "birdhouse": {
+   "w": 150,
+   "h": 200,
+   "sits": "wall"
+  },
+  "nest": {
+   "w": 180,
+   "h": 100,
+   "sits": "stand"
+  },
+  "spider-web": {
+   "w": 260,
+   "h": 260,
+   "sits": "wall"
+  },
+  "leaves": {
+   "w": 240,
+   "h": 90,
+   "sits": "stand"
+  },
+  "acorn": {
+   "w": 80,
+   "h": 110,
+   "sits": "stand"
+  },
+  "seedling": {
+   "w": 110,
+   "h": 130,
+   "sits": "stand"
+  },
+  "plant-pot": {
+   "w": 120,
+   "h": 110,
+   "sits": "stand"
+  },
+  "log": {
+   "w": 230,
+   "h": 90,
+   "sits": "stand"
+  },
+  "beehive": {
+   "w": 160,
+   "h": 190,
+   "sits": "stand"
+  },
+  "snowflake": {
+   "w": 150,
+   "h": 150,
+   "sits": "float"
+  },
+  "rainbow": {
+   "w": 700,
+   "h": 370,
+   "sits": "float"
+  },
+  "volcano": {
+   "w": 640,
+   "h": 480,
+   "sits": "stand"
+  },
+  "tornado": {
+   "w": 330,
+   "h": 480,
+   "sits": "stand"
+  },
+  "comet": {
+   "w": 260,
+   "h": 160,
+   "sits": "float"
+  },
+  "satellite": {
+   "w": 320,
+   "h": 140,
+   "sits": "float"
+  },
+  "ufo": {
+   "w": 330,
+   "h": 190,
+   "sits": "float"
+  },
+  "raindrop": {
+   "w": 90,
+   "h": 130,
+   "sits": "float"
+  },
+  "flame": {
+   "w": 150,
+   "h": 190,
+   "sits": "stand",
+   "lit": true
+  },
+  "wave": {
+   "w": 560,
+   "h": 260,
+   "sits": "stand"
+  },
+  "submarine": {
+   "w": 400,
+   "h": 230,
+   "sits": "stand"
+  },
+  "canoe": {
+   "w": 520,
+   "h": 110,
+   "sits": "stand"
+  },
+  "lorry": {
+   "w": 500,
+   "h": 290,
+   "sits": "stand"
+  },
+  "van": {
+   "w": 420,
+   "h": 250,
+   "sits": "stand"
+  },
+  "ambulance": {
+   "w": 500,
+   "h": 300,
+   "sits": "stand"
+  },
+  "fire-engine": {
+   "w": 500,
+   "h": 300,
+   "sits": "stand"
+  },
+  "petrol-pump": {
+   "w": 200,
+   "h": 330,
+   "sits": "stand"
+  },
+  "tyre": {
+   "w": 170,
+   "h": 170,
+   "sits": "stand"
+  },
+  "steering-wheel": {
+   "w": 170,
+   "h": 170,
+   "sits": "stand"
+  },
+  "gears": {
+   "w": 210,
+   "h": 180,
+   "sits": "stand"
+  },
+  "lever": {
+   "w": 120,
+   "h": 220,
+   "sits": "stand"
+  },
+  "red-button": {
+   "w": 170,
+   "h": 100,
+   "sits": "stand"
+  },
+  "crate": {
+   "w": 200,
+   "h": 160,
+   "sits": "stand"
+  },
+  "barrel": {
+   "w": 170,
+   "h": 220,
+   "sits": "stand"
+  },
+  "gold-bar": {
+   "w": 170,
+   "h": 80,
+   "sits": "stand"
+  },
+  "diamond": {
+   "w": 150,
+   "h": 120,
+   "sits": "stand"
+  },
+  "brain": {
+   "w": 160,
+   "h": 130,
+   "sits": "stand"
+  },
+  "tooth": {
+   "w": 110,
+   "h": 130,
+   "sits": "stand"
+  },
+  "lungs": {
+   "w": 180,
+   "h": 170,
+   "sits": "stand"
+  },
+  "eye": {
+   "w": 190,
+   "h": 110,
+   "sits": "stand"
+  },
+  "footprints": {
+   "w": 170,
+   "h": 120,
+   "sits": "stand"
+  },
+  "germ": {
+   "w": 130,
+   "h": 130,
+   "sits": "stand"
+  },
+  "dna": {
+   "w": 110,
+   "h": 260,
+   "sits": "stand"
+  },
+  "like-button": {
+   "w": 150,
+   "h": 150,
+   "sits": "float"
+  },
+  "progress-bar": {
+   "w": 360,
+   "h": 70,
+   "sits": "float"
+  },
+  "loading-circle": {
+   "w": 130,
+   "h": 130,
+   "sits": "float"
+  },
+  "wifi": {
+   "w": 170,
+   "h": 130,
+   "sits": "float"
+  },
+  "play-button": {
+   "w": 170,
+   "h": 120,
+   "sits": "float"
+  },
+  "pound-sign": {
+   "w": 120,
+   "h": 160,
+   "sits": "float"
+  },
+  "firework-rocket": {
+   "w": 60,
+   "h": 220,
+   "sits": "stand"
+  },
   "table": {
    "w": 560,
    "h": 350,
@@ -1648,6 +2870,12 @@
   "shelf": {
    "w": 380,
    "h": 160,
+   "sits": "wall",
+   "holds": true
+  },
+  "empty-shelf": {
+   "w": 440,
+   "h": 118,
    "sits": "wall",
    "holds": true
   },
@@ -2006,6 +3234,7 @@
   "pc": "monitor",
   "screen": "monitor",
   "television": "tv",
+  "flatscreen": "tv",
   "ipad": "tablet",
   "headset": "headphones",
   "earphones": "headphones",
@@ -2047,6 +3276,13 @@
   "to-do-list": "clipboard",
   "diploma": "certificate",
   "sale-sign": "sign",
+  "stop-sign": "sign",
+  "road-sign": "sign",
+  "street-sign": "sign",
+  "for-sale-sign": "sign",
+  "warning-sign": "sign",
+  "wooden-sign": "sign",
+  "neon-sign": "sign",
   "board": "whiteboard",
   "blackboard": "whiteboard",
   "chalkboard": "whiteboard",
@@ -2073,6 +3309,8 @@
   "grocery-bag": "groceries",
   "shopping": "groceries",
   "luggage": "suitcase",
+  "trunk": "suitcase",
+  "carry-on": "suitcase",
   "rucksack": "backpack",
   "keys": "key",
   "lock": "padlock",
@@ -2081,13 +3319,13 @@
   "water": "glass",
   "glass-of-water": "glass",
   "water-bottle": "bottle",
+  "beer": "bottle",
   "soda": "can",
   "soda-can": "can",
   "tin-can": "tin",
   "tuna-tin": "tin",
   "can-of-tuna": "tin",
   "cat-food": "tin",
-  "beer": "bottle",
   "dish": "plate",
   "soup": "bowl",
   "cereal": "bowl",
@@ -2098,6 +3336,8 @@
   "fried-egg": "fried-egg-pan",
   "saucepan": "pot",
   "casserole": "pot",
+  "stockpot": "pot",
+  "pressure-cooker": "pot",
   "teapot": "kettle",
   "chip": "fries",
   "chips": "fries",
@@ -2120,13 +3360,13 @@
   "shirt": "t-shirt",
   "tee": "t-shirt",
   "cap": "hat",
-  "mop": "broom",
-  "towel": "t-shirt",
   "tissue": "tissues",
   "cushion": "pillow",
+  "cushions": "pillow",
   "teddy-bear": "teddy",
   "toy": "teddy",
-  "bandage": "plaster",
+  "soft-toy": "teddy",
+  "stuffed-animal": "teddy",
   "soccer-ball": "football",
   "roses": "bouquet",
   "flowers": "bouquet",
@@ -2137,6 +3377,15 @@
   "weights": "dumbbell",
   "wrench": "spanner",
   "paint": "paint-bucket",
+  "paint-can": "paint-bucket",
+  "paint-tin": "paint-bucket",
+  "tin-of-paint": "paint-bucket",
+  "can-of-paint": "paint-bucket",
+  "paint-pot": "paint-bucket",
+  "pot-of-paint": "paint-bucket",
+  "bucket-of-paint": "paint-bucket",
+  "paint-cans": "paint-bucket",
+  "tins-of-paint": "paint-bucket",
   "magnifier": "magnifying-glass",
   "die": "dice",
   "check": "tick",
@@ -2147,6 +3396,7 @@
   "sardine": "fish",
   "twig": "stick",
   "branch": "stick",
+  "walking-pole": "stick",
   "leash": "dog-lead",
   "lead": "dog-lead",
   "wool": "yarn",
@@ -2189,6 +3439,12 @@
   "flour": "flour-bag",
   "sugar": "flour-bag",
   "rice": "flour-bag",
+  "bag-of-flour": "flour-bag",
+  "bag-of-sugar": "flour-bag",
+  "bag-of-rice": "flour-bag",
+  "cement-bag": "flour-bag",
+  "bag-of-cement": "flour-bag",
+  "bag-of-compost": "flour-bag",
   "satsuma": "orange",
   "clementine": "orange",
   "peach": "orange",
@@ -2231,8 +3487,10 @@
   "bubble": "bubbles",
   "fiddle": "violin",
   "cello": "violin",
-  "saxophone": "trumpet",
   "horn": "trumpet",
+  "trombone": "trumpet",
+  "tuba": "trumpet",
+  "bugle": "trumpet",
   "canvas": "easel",
   "crayon-box": "crayons",
   "crayon": "crayons",
@@ -2241,7 +3499,10 @@
   "sellotape": "tape",
   "duct-tape": "tape",
   "glue-stick": "glue",
-  "measuring-tape": "ruler",
+  "measuring-tape": "tape-measure",
+  "retractable-tape": "tape-measure",
+  "tape-measurer": "tape-measure",
+  "measure-tape": "tape-measure",
   "world": "globe",
   "beaker": "flask",
   "vial": "test-tube",
@@ -2255,7 +3516,6 @@
   "boxing-gloves": "boxing-glove",
   "racket": "tennis-racket",
   "racquet": "tennis-racket",
-  "golf-club": "golf",
   "ski": "skis",
   "sledge": "sled",
   "sleigh": "sled",
@@ -2288,10 +3548,76 @@
   "headstone": "gravestone",
   "text-bubble": "speech-bubble",
   "message": "speech-bubble",
+  "thought-bubble": "speech-bubble",
+  "speech-balloon": "speech-bubble",
   "rosette": "ribbon",
   "dartboard": "target",
   "bullseye": "target",
   "lightning-bolt": "lightning",
+  "towel": "cloth",
+  "tea-towel": "cloth",
+  "rag": "cloth",
+  "duster": "cloth",
+  "dish-cloth": "cloth",
+  "beach-towel": "cloth",
+  "bath-towel": "cloth",
+  "flannel": "cloth",
+  "hand-towel": "cloth",
+  "dishcloth": "cloth",
+  "scourer": "sponge",
+  "spray": "spray-bottle",
+  "cleaning-spray": "spray-bottle",
+  "toilet-paper": "toilet-roll",
+  "loo-roll": "toilet-roll",
+  "hosepipe": "hose",
+  "garden-hose": "hose",
+  "shaver": "razor",
+  "roller": "paint-roller",
+  "handsaw": "saw",
+  "matches": "match",
+  "matchstick": "match",
+  "lighter": "match",
+  "butterfly-net": "net",
+  "fishing-net": "net",
+  "tv-remote": "remote",
+  "remote-control": "remote",
+  "clicker": "remote",
+  "cuffs": "handcuffs",
+  "cheese-grater": "grater",
+  "bread-dough": "dough",
+  "pizza-dough": "dough",
+  "sax": "saxophone",
+  "recorder": "flute",
+  "clarinet": "flute",
+  "oboe": "flute",
+  "mouth-organ": "harmonica",
+  "maraca": "maracas",
+  "shaker": "maracas",
+  "ukulele": "guitar",
+  "banjo": "guitar",
+  "electric-guitar": "guitar",
+  "bass-guitar": "guitar",
+  "bass": "guitar",
+  "conductors-baton": "baton",
+  "confetti": "party-popper",
+  "confetti-cannon": "party-popper",
+  "bat": "baseball-bat",
+  "cricket-bat": "baseball-bat",
+  "jump-rope": "skipping-rope",
+  "hoop": "hula-hoop",
+  "paper-aeroplane": "paper-plane",
+  "paper-airplane": "paper-plane",
+  "swings": "swing",
+  "swing-set": "swing",
+  "sports-car": "convertible",
+  "open-top-car": "convertible",
+  "motorcycle": "motorbike",
+  "moped": "motorbike",
+  "tram": "train",
+  "steam-train": "train",
+  "chopper": "helicopter",
+  "digger": "tractor",
+  "flying-carpet": "magic-carpet",
   "coffee-table": "round-table",
   "dining-table": "table",
   "kitchen-table": "table",
@@ -2305,6 +3631,7 @@
   "dresser": "drawers",
   "chest-of-drawers": "drawers",
   "filing-cabinet": "drawers",
+  "drawer": "drawers",
   "side-table": "nightstand",
   "bedside-table": "nightstand",
   "carpet": "rug",
@@ -2339,9 +3666,16 @@
   "letterbox": "post-box",
   "camp-fire": "campfire",
   "fire": "campfire",
-  "van": "car",
-  "truck": "car",
+  "truck": "lorry",
+  "removal-van": "lorry",
+  "moving-van": "lorry",
+  "delivery-truck": "lorry",
+  "bin-lorry": "lorry",
+  "dustcart": "lorry",
+  "bin-truck": "lorry",
+  "garbage-truck": "lorry",
   "food-truck": "market-stall",
+  "stall": "market-stall",
   "bike": "bicycle",
   "aeroplane": "plane",
   "airplane": "plane",
@@ -2356,10 +3690,581 @@
   "shopping-cart": "trolley",
   "cash-register": "till",
   "register": "till",
-  "stall": "market-stall",
   "lectern": "podium",
   "rock": "rocks",
-  "stones": "rocks"
+  "stones": "rocks",
+  "box-of-screws": "screws",
+  "pile-of-screws": "screws",
+  "loose-screws": "screws",
+  "wall-plug": "screw",
+  "rawlplug": "screw",
+  "rawl-plug": "screw",
+  "tack": "nail",
+  "nut": "bolt",
+  "nut-and-bolt": "bolt",
+  "nuts-and-bolts": "bolt",
+  "tool-box": "toolbox",
+  "tool-kit": "toolbox",
+  "toolkit": "toolbox",
+  "tools": "toolbox",
+  "bricks": "brick",
+  "floorboard": "plank",
+  "wood": "plank",
+  "timber": "plank",
+  "lumber": "plank",
+  "board-of-wood": "plank",
+  "string": "rope",
+  "twine": "rope",
+  "lasso": "rope",
+  "coil-of-rope": "rope",
+  "chains": "chain",
+  "level": "spirit-level",
+  "wire-cutters": "pliers",
+  "pincers": "pliers",
+  "bracket": "shelf-bracket",
+  "color-chart": "colour-chart",
+  "paint-swatch": "colour-chart",
+  "paint-swatches": "colour-chart",
+  "swatch": "colour-chart",
+  "swatches": "colour-chart",
+  "paint-chart": "colour-chart",
+  "paint-sample": "colour-chart",
+  "paint-samples": "colour-chart",
+  "colour-swatch": "colour-chart",
+  "jar-of-screws": "nut-jar",
+  "jar-of-nails": "nut-jar",
+  "screw-jar": "nut-jar",
+  "wifi-router": "router",
+  "modem": "router",
+  "broadband-box": "router",
+  "hub": "router",
+  "smart-speaker": "speaker",
+  "bluetooth-speaker": "speaker",
+  "speakers": "speaker",
+  "amp": "speaker",
+  "amplifier": "speaker",
+  "subwoofer": "speaker",
+  "socket": "plug-socket",
+  "outlet": "plug-socket",
+  "power-outlet": "plug-socket",
+  "power-socket": "plug-socket",
+  "wall-socket": "plug-socket",
+  "heater": "radiator",
+  "boiler": "radiator",
+  "extension-cord": "extension-lead",
+  "power-strip": "extension-lead",
+  "extension-cable": "extension-lead",
+  "power-bank": "extension-lead",
+  "usb-stick": "memory-stick",
+  "usb": "memory-stick",
+  "flash-drive": "memory-stick",
+  "hard-drive": "memory-stick",
+  "memory-card": "memory-stick",
+  "sd-card": "memory-stick",
+  "computer-chip": "microchip",
+  "processor": "microchip",
+  "cpu": "microchip",
+  "circuit": "microchip",
+  "circuit-board": "microchip",
+  "ai-chip": "microchip",
+  "warning-light": "siren",
+  "police-light": "siren",
+  "emergency-light": "siren",
+  "duvet": "blanket",
+  "quilt": "blanket",
+  "throw": "blanket",
+  "bedspread": "blanket",
+  "sleeping-blanket": "blanket",
+  "thread": "cotton-reel",
+  "spool": "cotton-reel",
+  "spool-of-thread": "cotton-reel",
+  "reel-of-cotton": "cotton-reel",
+  "sewing-kit": "cotton-reel",
+  "peg": "clothes-peg",
+  "clothespin": "clothes-peg",
+  "clothes-pin": "clothes-peg",
+  "clothes-line": "washing-line",
+  "clothesline": "washing-line",
+  "dustpan-and-brush": "dustpan",
+  "extinguisher": "fire-extinguisher",
+  "smoke-detector": "smoke-alarm",
+  "fire-alarm": "smoke-alarm",
+  "carbon-monoxide-alarm": "smoke-alarm",
+  "buzzer": "doorbell",
+  "intercom": "doorbell",
+  "welcome-mat": "doormat",
+  "mat": "doormat",
+  "ironing-table": "ironing-board",
+  "knitting": "knitting-needles",
+  "coat-hanger": "hanger",
+  "clothes-hanger": "hanger",
+  "espresso-machine": "coffee-machine",
+  "coffee-maker": "coffee-machine",
+  "cafetiere": "coffee-machine",
+  "french-press": "coffee-machine",
+  "airfryer": "air-fryer",
+  "slow-cooker": "air-fryer",
+  "rice-cooker": "air-fryer",
+  "deep-fryer": "air-fryer",
+  "faucet": "tap",
+  "flask-of-tea": "thermos",
+  "vacuum-flask": "thermos",
+  "travel-mug": "thermos",
+  "water-flask": "thermos",
+  "insulated-bottle": "thermos",
+  "lunch-box": "lunchbox",
+  "packed-lunch": "lunchbox",
+  "tupperware": "lunchbox",
+  "cool-box": "lunchbox",
+  "cooler": "lunchbox",
+  "bento": "lunchbox",
+  "milk-bottle-for-a-baby": "baby-bottle",
+  "pacifier": "dummy",
+  "vault": "safe",
+  "strongbox": "safe",
+  "mouse-trap": "mousetrap",
+  "bear-trap": "trap",
+  "jacket": "coat",
+  "blazer": "coat",
+  "raincoat": "coat",
+  "overcoat": "coat",
+  "trench-coat": "coat",
+  "suit-jacket": "coat",
+  "lab-coat": "coat",
+  "anorak": "coat",
+  "parka": "coat",
+  "suit": "coat",
+  "sweater": "jumper",
+  "hoodie": "jumper",
+  "cardigan": "jumper",
+  "sweatshirt": "jumper",
+  "christmas-jumper": "jumper",
+  "fleece": "jumper",
+  "trousers": "jeans",
+  "pants": "jeans",
+  "leggings": "jeans",
+  "shorts": "jeans",
+  "joggers": "jeans",
+  "tracksuit-bottoms": "jeans",
+  "chinos": "jeans",
+  "pyjamas": "jeans",
+  "pajamas": "jeans",
+  "boot": "boots",
+  "wellies": "boots",
+  "wellington": "boots",
+  "wellington-boots": "boots",
+  "walking-boots": "boots",
+  "slipper": "slippers",
+  "sandals": "slippers",
+  "sandal": "slippers",
+  "flip-flops": "slippers",
+  "flip-flop": "slippers",
+  "crocs": "slippers",
+  "heels": "high-heel",
+  "high-heels": "high-heel",
+  "stiletto": "high-heel",
+  "glove": "gloves",
+  "mittens": "gloves",
+  "mitten": "gloves",
+  "rubber-gloves": "gloves",
+  "shades": "sunglasses",
+  "sunnies": "sunglasses",
+  "pendant": "necklace",
+  "locket": "necklace",
+  "bracelet": "necklace",
+  "medallion": "necklace",
+  "bowtie": "bow-tie",
+  "staple-gun": "stapler",
+  "paper-clip": "paperclip",
+  "paperclips": "paperclip",
+  "pin": "drawing-pin",
+  "push-pin": "drawing-pin",
+  "pushpin": "drawing-pin",
+  "thumbtack": "drawing-pin",
+  "thumb-tack": "drawing-pin",
+  "map-pin": "drawing-pin",
+  "rubber": "eraser",
+  "file": "folder",
+  "binder": "folder",
+  "ring-binder": "folder",
+  "folders": "folder",
+  "files": "folder",
+  "manila-folder": "folder",
+  "badge": "name-badge",
+  "name-tag": "name-badge",
+  "nametag": "name-badge",
+  "lanyard": "name-badge",
+  "id-badge": "name-badge",
+  "id-card": "name-badge",
+  "menus": "menu",
+  "tag": "price-tag",
+  "label": "price-tag",
+  "price-label": "price-tag",
+  "sale-tag": "price-tag",
+  "gift-tag": "price-tag",
+  "luggage-tag": "price-tag",
+  "barcode": "qr-code",
+  "qr": "qr-code",
+  "piechart": "pie-chart",
+  "chart": "bar-chart",
+  "bar-graph": "bar-chart",
+  "graph": "bar-chart",
+  "spreadsheet": "bar-chart",
+  "report": "bar-chart",
+  "line-graph": "line-chart",
+  "stock-chart": "line-chart",
+  "sales-chart": "line-chart",
+  "growth-chart": "line-chart",
+  "stamp": "rubber-stamp",
+  "approved-stamp": "rubber-stamp",
+  "ink-stamp": "rubber-stamp",
+  "stamps": "postage-stamp",
+  "parchment": "scroll",
+  "ancient-scroll": "scroll",
+  "clapper": "clapperboard",
+  "clapper-board": "clapperboard",
+  "slate": "clapperboard",
+  "film-slate": "clapperboard",
+  "tape-cassette": "cassette",
+  "mixtape": "cassette",
+  "cassette-tape": "cassette",
+  "vhs": "cassette",
+  "video-tape": "cassette",
+  "serviette": "napkin",
+  "napkins": "napkin",
+  "handkerchief": "napkin",
+  "hankie": "napkin",
+  "drinking-straw": "straw",
+  "straws": "straw",
+  "sauce-bottle": "ketchup",
+  "ketchup-bottle": "ketchup",
+  "hot-sauce": "ketchup",
+  "mustard": "ketchup",
+  "mayonnaise": "ketchup",
+  "mayo": "ketchup",
+  "sauce": "ketchup",
+  "bbq-sauce": "ketchup",
+  "brown-sauce": "ketchup",
+  "squeezy-bottle": "ketchup",
+  "olive-oil": "oil",
+  "cooking-oil": "oil",
+  "vinegar": "oil",
+  "oil-bottle": "oil",
+  "soy-sauce": "oil",
+  "yogurt": "yoghurt",
+  "yoghurt-pot": "yoghurt",
+  "pudding-pot": "yoghurt",
+  "cream-pot": "yoghurt",
+  "hummus": "yoghurt",
+  "packet-of-crisps": "crisps",
+  "crisp-packet": "crisps",
+  "bag-of-crisps": "crisps",
+  "potato-chips": "crisps",
+  "bag-of-chips": "crisps",
+  "snack": "crisps",
+  "snacks": "crisps",
+  "nuts": "crisps",
+  "packet-of-nuts": "crisps",
+  "gum": "chewing-gum",
+  "bubble-gum": "chewing-gum",
+  "pack-of-gum": "chewing-gum",
+  "potato-peeler": "peeler",
+  "vegetable-peeler": "peeler",
+  "bottle-opener": "corkscrew",
+  "tin-opener": "corkscrew",
+  "can-opener": "corkscrew",
+  "skewer": "kebab",
+  "skewers": "kebab",
+  "kebabs": "kebab",
+  "dumpling": "dumplings",
+  "gyoza": "dumplings",
+  "bao": "dumplings",
+  "bao-bun": "dumplings",
+  "ravioli": "dumplings",
+  "shrimp": "prawn",
+  "prawns": "prawn",
+  "plums": "plum",
+  "fig": "plum",
+  "olive": "plum",
+  "olives": "plum",
+  "date": "plum",
+  "kiwi-fruit": "kiwi",
+  "lime": "kiwi",
+  "coconuts": "coconut",
+  "pea": "peas",
+  "pea-pod": "peas",
+  "edamame": "peas",
+  "green-beans": "peas",
+  "baked-beans": "beans",
+  "tin-of-beans": "beans",
+  "can-of-beans": "beans",
+  "tinned-food": "beans",
+  "chickpeas": "beans",
+  "ginger-root": "ginger",
+  "turmeric": "ginger",
+  "ice": "ice-cube",
+  "ice-cubes": "ice-cube",
+  "block-of-ice": "ice-cube",
+  "sugar-cubes": "sugar-cube",
+  "tofu": "sugar-cube",
+  "seeds": "seed-packet",
+  "packet-of-seeds": "seed-packet",
+  "seed": "seed-packet",
+  "jello": "jelly",
+  "trifle": "jelly",
+  "pudding": "jelly",
+  "conditioner": "shampoo",
+  "shower-gel": "shampoo",
+  "body-lotion": "shampoo",
+  "lotion": "shampoo",
+  "sunscreen": "shampoo",
+  "sun-cream": "shampoo",
+  "moisturiser": "shampoo",
+  "moisturizer": "shampoo",
+  "hand-cream": "shampoo",
+  "mouthwash": "shampoo",
+  "washing-up-liquid": "shampoo",
+  "dish-soap": "shampoo",
+  "detergent": "shampoo",
+  "bleach": "shampoo",
+  "rubber-ducky": "rubber-duck",
+  "bath-duck": "rubber-duck",
+  "toy-duck": "rubber-duck",
+  "nail-varnish": "nail-polish",
+  "rubik-cube": "rubiks-cube",
+  "puzzle-cube": "rubiks-cube",
+  "birdie": "shuttlecock",
+  "basketball-net": "basketball-hoop",
+  "basket-hoop": "basketball-hoop",
+  "goalpost": "goal",
+  "goal-posts": "goal",
+  "football-goal": "goal",
+  "goalposts": "goal",
+  "stop-watch": "stopwatch",
+  "countdown-timer": "stopwatch",
+  "kitchen-timer": "stopwatch",
+  "egg-timer": "stopwatch",
+  "yoyo": "yo-yo",
+  "bowling-pins": "bowling-pin",
+  "skittle": "bowling-pin",
+  "skittles": "bowling-pin",
+  "ice-skates": "ice-skate",
+  "roller-skate": "ice-skate",
+  "roller-skates": "ice-skate",
+  "skates": "ice-skate",
+  "rollerblades": "ice-skate",
+  "see-saw": "seesaw",
+  "dominoes": "domino",
+  "fireworks": "firework",
+  "firework-rockets": "firework-rocket",
+  "bottle-rocket": "firework-rocket",
+  "baubles": "bauble",
+  "christmas-bauble": "bauble",
+  "christmas-ornament": "bauble",
+  "ornament": "bauble",
+  "christmas-stocking": "stocking",
+  "christmas-wreath": "wreath",
+  "garland": "wreath",
+  "gingerbread": "gingerbread-man",
+  "gingerbread-men": "gingerbread-man",
+  "candy-canes": "candy-cane",
+  "easter-eggs": "easter-egg",
+  "chocolate-egg": "easter-egg",
+  "birthday-hat": "party-hat",
+  "paper-hat": "party-hat",
+  "staircase": "stairs",
+  "steps": "stairs",
+  "stairway": "stairs",
+  "stair": "stairs",
+  "elevator": "lift",
+  "footbridge": "bridge",
+  "fortress": "castle",
+  "palace": "castle",
+  "cathedral": "church",
+  "chapel": "church",
+  "temple": "church",
+  "warehouse": "factory",
+  "power-station": "factory",
+  "refinery": "factory",
+  "wind-turbine": "windmill",
+  "garden-shed": "shed",
+  "cabin": "shed",
+  "hut": "shed",
+  "barn": "shed",
+  "outhouse": "shed",
+  "stable": "shed",
+  "conservatory": "greenhouse",
+  "polytunnel": "greenhouse",
+  "garden-gate": "gate",
+  "barrier": "gate",
+  "turnstile": "gate",
+  "wall-of-bricks": "brick-wall",
+  "lawn-mower": "lawnmower",
+  "mower": "lawnmower",
+  "garden-gnome": "gnome",
+  "bird-box": "birdhouse",
+  "nest-box": "birdhouse",
+  "bird-table": "birdhouse",
+  "bird-feeder": "birdhouse",
+  "bird-nest": "nest",
+  "birds-nest": "nest",
+  "web": "spider-web",
+  "cobweb": "spider-web",
+  "cobwebs": "spider-web",
+  "spiders-web": "spider-web",
+  "autumn-leaves": "leaves",
+  "pile-of-leaves": "leaves",
+  "fallen-leaves": "leaves",
+  "compost": "leaves",
+  "compost-heap": "leaves",
+  "conker": "acorn",
+  "chestnut": "acorn",
+  "walnut": "acorn",
+  "hazelnut": "acorn",
+  "sprout": "seedling",
+  "sapling": "seedling",
+  "shoot": "seedling",
+  "cress": "seedling",
+  "flowerpot": "plant-pot",
+  "flower-pot": "plant-pot",
+  "empty-pot": "plant-pot",
+  "terracotta-pot": "plant-pot",
+  "logs": "log",
+  "tree-trunk": "log",
+  "firewood": "log",
+  "tree-stump": "log",
+  "stump": "log",
+  "hive": "beehive",
+  "wasp-nest": "beehive",
+  "drop": "raindrop",
+  "droplet": "raindrop",
+  "water-drop": "raindrop",
+  "teardrop": "raindrop",
+  "tear": "raindrop",
+  "drop-of-water": "raindrop",
+  "drip": "raindrop",
+  "flames": "flame",
+  "bonfire-flame": "flame",
+  "tidal-wave": "wave",
+  "tsunami": "wave",
+  "big-wave": "wave",
+  "whirlwind": "tornado",
+  "hurricane": "tornado",
+  "twister": "tornado",
+  "meteor": "comet",
+  "asteroid": "comet",
+  "shooting-star": "comet",
+  "meteorite": "comet",
+  "flying-saucer": "ufo",
+  "alien-spaceship": "ufo",
+  "alien-ship": "ufo",
+  "space-station": "satellite",
+  "kayak": "canoe",
+  "rowing-boat": "canoe",
+  "rowboat": "canoe",
+  "dinghy": "canoe",
+  "raft": "canoe",
+  "delivery-van": "van",
+  "camper-van": "van",
+  "campervan": "van",
+  "ice-cream-van": "van",
+  "minivan": "van",
+  "minibus": "van",
+  "fire-truck": "fire-engine",
+  "gas-pump": "petrol-pump",
+  "fuel-pump": "petrol-pump",
+  "petrol": "petrol-pump",
+  "ev-charger": "petrol-pump",
+  "tire": "tyre",
+  "spare-tyre": "tyre",
+  "tyres": "tyre",
+  "car-tyre": "tyre",
+  "ships-wheel": "steering-wheel",
+  "gear": "gears",
+  "cog": "gears",
+  "cogs": "gears",
+  "cogwheel": "gears",
+  "machinery": "gears",
+  "levers": "lever",
+  "switch-lever": "lever",
+  "big-red-button": "red-button",
+  "button": "red-button",
+  "buttons": "red-button",
+  "push-button": "red-button",
+  "emergency-button": "red-button",
+  "buzzer-button": "red-button",
+  "big-button": "red-button",
+  "wooden-crate": "crate",
+  "pallet": "crate",
+  "keg": "barrel",
+  "oil-drum": "barrel",
+  "gold-bars": "gold-bar",
+  "gold": "gold-bar",
+  "bullion": "gold-bar",
+  "gold-ingot": "gold-bar",
+  "diamonds": "diamond",
+  "gem": "diamond",
+  "gemstone": "diamond",
+  "jewel": "diamond",
+  "jewels": "diamond",
+  "crystal": "diamond",
+  "ruby": "diamond",
+  "emerald": "diamond",
+  "sapphire": "diamond",
+  "brains": "brain",
+  "mind": "brain",
+  "teeth": "tooth",
+  "molar": "tooth",
+  "lung": "lungs",
+  "eyeball": "eye",
+  "eyes": "eye",
+  "footprint": "footprints",
+  "paw-prints": "footprints",
+  "paw-print": "footprints",
+  "footsteps": "footprints",
+  "tracks": "footprints",
+  "germs": "germ",
+  "virus": "germ",
+  "bacteria": "germ",
+  "microbe": "germ",
+  "bug-germ": "germ",
+  "double-helix": "dna",
+  "dna-strand": "dna",
+  "thumbs-up-button": "like-button",
+  "facebook-like": "like-button",
+  "loading-bar": "progress-bar",
+  "health-bar": "progress-bar",
+  "loading-spinner": "loading-circle",
+  "spinner": "loading-circle",
+  "buffering-circle": "loading-circle",
+  "wi-fi": "wifi",
+  "wifi-signal": "wifi",
+  "signal": "wifi",
+  "youtube-button": "play-button",
+  "pound-symbol": "pound-sign",
+  "currency-sign": "pound-sign",
+  "traffic-jam": "car",
+  "racing-car": "car",
+  "police-car": "car",
+  "limousine": "car",
+  "suv": "car",
+  "jeep": "car",
+  "penknife": "knife",
+  "pocket-knife": "knife",
+  "kitchen-knife": "knife",
+  "coat-of-arms": "shield",
+  "picket-fence": "fence",
+  "polaroid": "photo",
+  "selfie": "photo",
+  "x-ray": "photo",
+  "candles": "candle",
+  "tealight": "candle",
+  "tea-light": "candle",
+  "wall-shelf": "shelf",
+  "floating-shelf": "shelf",
+  "marquee": "tent",
+  "gazebo": "tent",
+  "pew": "bench"
  },
  "places": [
   "kitchen",
@@ -3094,7 +4999,8 @@
   "meditate",
   "check-watch",
   "lie",
-  "pet"
+  "pet",
+  "ride"
  ],
  "feelings": [
   "neutral",

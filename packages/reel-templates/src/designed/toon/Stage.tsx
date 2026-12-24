@@ -12,11 +12,12 @@ import { ActorView } from './Actor';
 import { momentOf } from './acting';
 import { Beast } from './Beast';
 import { extentOf } from './creatures';
+import { spins } from './zoo';
 import { down, inkOf, Kit, up } from './kit';
 import { nameOf } from './library';
 import { drawPlace, lightIn, placeFor, type Plane } from './Places';
 import { clamp, DAYLIGHT, lerp, LightContext, mix, type Light } from './rig';
-import { aimOf, bedOf, brokenFor, cameraAt, heldBy, lampsAt, markOf, mirrored, petAt, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
+import { aimOf, bedOf, brokenFor, cameraAt, heldBy, hostOf, lampsAt, markOf, mirrored, petAt, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
 
 const box: React.CSSProperties = { position: 'absolute', inset: 0, overflow: 'visible' };
 
@@ -146,6 +147,7 @@ const Creature: React.FC<{ a: Stage['animals'][number]; m: ReturnType<typeof pet
     <div style={{ position: 'absolute', left: m.x - 1, top: m.y - 1, width: 2, height: 2, ...toStyle(look) }}>
       <svg width={2} height={2} viewBox="-1 -1 2 2" style={{ overflow: 'visible', display: 'block' }}>
         {shadow && low < 1 ? <ellipse cx={-light.from * 8 * a.k} cy={m.up + 2} rx={e.w * (a.c.family === 'bird' ? 0.3 : 0.42) * a.k * (1 - 0.5 * low)} ry={Math.min(24, 8 + e.w * 0.03) * a.k} fill="#0b0620" opacity={0.22 * (1 - low)} /> : null}
+        {m.hang > 3 && spins(a) ? <path d={`M0 ${-e.h * 0.5 * a.k}V-3000`} stroke={light.rim ?? '#f4f1ff'} strokeWidth={2.5} opacity={0.7} /> : null}
         <g transform={`scale(${(m.flip * a.k).toFixed(4)} ${a.k.toFixed(4)})`}>
           <Beast c={a.c} k={k} f={m.f} coat={a.layer.color} accent={a.layer.accent} since={t + seed * 0.37} gone={m.gone} seed={seed} />
         </g>
@@ -216,7 +218,8 @@ export const StageView: React.FC<{
   const cam = cameraAt(stage, t);
   const lamps = lampsAt(stage, t);
   const colors = bg.colors?.length ? bg.colors : palette;
-  const how = { t, colors, time: bg.time, style, keep: undefined, seed: `s${bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine };
+  const star = stage.actors[0]?.layer;
+  const how = { t, palette, lead: star ? star.colors?.[0] ?? star.top_color : undefined, colors, time: bg.time, style, keep: undefined, seed: `s${bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine, outside: (['rain', 'snow'] as const).find((w) => scene.atmosphere?.some((a) => a.kind === w)) };
   const place = name ? drawPlace(name, how) : null;
   let twin: ReturnType<typeof drawPlace> | undefined;
   const mirror = () => (twin ??= drawPlace(name!, { ...how, mine: [], mirrored: true }));
@@ -229,9 +232,21 @@ export const StageView: React.FC<{
 
   // Who is in front of whom: by where their feet are.
   const items: Array<{ z: number; node: React.ReactNode }> = [];
+  const zActor = (who: number): number => {
+    const a = stage.actors[who]!;
+    const y = a.layer.y + (a.layer.h * 800) / 820;
+    if (!a.shape.being || Math.abs(y - stage.feet) < 30) return y;
+    if (a.layer.place === 'wall') return -4000 + who;
+    if (desk && Math.abs(y - (bg.front_y ?? 0)) < 40) return 20500 + who;
+    const under = stage.objects.find((q) => q.being !== who && Math.abs(q.layer.x - a.layer.x - a.layer.w / 2) < (q.thing.w * q.k) / 2 + 20 && y < q.layer.y - 30 && y > q.layer.y - q.thing.h * q.k - 30);
+    return under ? zOf(under) + 0.6 : y;
+  };
   const zOf = (o: StageObject): number => {
     const m = markOf(stage, o, t);
     if (m.pet !== undefined) return petAt(stage, m.pet, t).y + 0.6;
+    if (o.being !== undefined) return zActor(o.being);
+    const host = hostOf(o, t);
+    if (host !== undefined) return zActor(host) + 0.3;
     if (o.thing.sits === 'wall') return -5000 + o.index;
     if (desk && Math.abs(m.y - (bg.front_y ?? 0)) < 40) return 20000 + o.index;
     const moving = Math.abs(m.y - o.layer.y) > 4 || Math.abs(m.x - o.layer.x) > 4;
@@ -241,6 +256,7 @@ export const StageView: React.FC<{
     return m.y;
   };
   stage.objects.forEach((o) => {
+    if (o.being !== undefined) return; // drawn as itself
     if (o.index >= 900 && markOf(stage, o, t).by !== undefined) return;
     items.push({ z: zOf(o), node: <Loose key={`o${o.index}`} o={o} stage={stage} t={t} style={style} light={light} seconds={seconds} /> });
   });
@@ -259,7 +275,7 @@ export const StageView: React.FC<{
           return <g transform={`rotate(${tipOf(m.cur.action, m.u).toFixed(1)}) scale(${(way * s).toFixed(3)} ${s.toFixed(3)}) translate(${-g[0]} ${-g[1]})`}>{has.thing.draw(kit)}</g>;
         }
       : undefined;
-    items.push({ z: a.layer.y + (a.layer.h * 800) / 820, node: <ActorView key={`a${who}`} layer={a.layer} t={t} sceneSeconds={seconds} index={a.index + index * 31} aim={aimOf(stage, who, t)} held={hold} /> });
+    items.push({ z: zActor(who), node: <ActorView key={`a${who}`} layer={a.layer} t={t} sceneSeconds={seconds} index={a.index + index * 31} aim={aimOf(stage, who, t)} held={hold} /> });
   });
   stage.actors.forEach((a, who) => {
     const at = bedOf(stage, who, t);
@@ -291,7 +307,7 @@ export const StageView: React.FC<{
           {place ? <Planes planes={place.planes} cam={cam} again={stage.roams ? () => mirror().planes : undefined} /> : <AbsoluteFill className={styleId} style={{ transformOrigin: '0 0', transform: `translate(${far.x.toFixed(2)}px, ${far.y.toFixed(2)}px) scale(${far.z.toFixed(4)})` }}>{backdrop}</AbsoluteFill>}
         </Drawn>
         {/* The closer the shot, the more the place falls back behind the people. */}
-        {place && cam.z > 1.25 ? <AbsoluteFill style={{ background: light.ambient && light.amount ? mix('#1c1a3a', light.ambient, 0.3) : '#fff8ec', opacity: clamp((cam.z - 1.25) * 0.09, 0, 0.17) }} /> : null}
+        {place && cam.z > 1.25 ? <AbsoluteFill style={{ background: light.ambient && light.amount ? mix('#1c1a3a', light.ambient, 0.3) : '#fff8ec', opacity: clamp((cam.z - 1.25) * 0.13, 0, 0.3) }} /> : null}
         <Drawn style={style} t={t} part="piece">
           <div style={world}>{behind.map((i) => i.node)}</div>
           {desk ? <Planes planes={[desk]} cam={cam} /> : null}

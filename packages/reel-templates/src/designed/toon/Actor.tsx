@@ -7,6 +7,8 @@ import React, { useMemo } from 'react';
 import { combine, enter, exit, lifecycle, toStyle } from '../motion';
 import type { CharacterLayer } from '../schema';
 import { BODIES, lineWeight, useVisualStyle } from '../Style';
+import { aliveBounds, aliveOf } from './alive';
+import { BeingBody } from './Being';
 import { bonesOf, frameAt, type Aim, type Bones, type Shape } from './acting';
 import { Cape, costume, COSTUMES, headgear, HEADGEAR, LONG_SLEEVED, TO_THE_FLOOR, wholeSuit } from './Costumes';
 import { beardShape, hairBack, hairFront } from './Hair';
@@ -23,6 +25,8 @@ function quirk(layer: CharacterLayer, salt: number): number {
 }
 
 export function shapeOf(layer: CharacterLayer, body: string | undefined): Shape {
+  const alive = aliveOf(layer);
+  if (alive) return { head: alive.being.face.size / 160, girth: 1, shoulder: 1, belly: 0, tall: alive.tall, being: alive.being };
   const b = BODIES[body ?? 'natural'] ?? BODIES.natural!;
   const broad = layer.build === 'broad';
   const slim = layer.build === 'slim';
@@ -36,7 +40,7 @@ export function shapeOf(layer: CharacterLayer, body: string | undefined): Shape 
   };
 }
 
-interface Inks {
+export interface Inks {
   /** Outline colour for a part of this colour, and its weight. */
   edge: (fill: string) => string;
   w: number;
@@ -82,17 +86,24 @@ export const ActorView: React.FC<{
   const bounce = f.squash;
 
   return (
-    <div style={{ position: 'absolute', left: layer.x + f.moment.moved, top: layer.y, width: layer.w, height: layer.h, ...toStyle(look) }}>
+    <div style={{ position: 'absolute', left: layer.x + f.moment.moved, top: layer.y - f.moment.up, width: layer.w, height: layer.h, ...toStyle(look) }}>
       <svg width={layer.w} height={layer.h} viewBox={`${-layer.w / 2 / scale} 0 ${layer.w / scale} 820`} style={{ overflow: 'visible' }}>
-        {layer.shadow !== false && !f.tucked && <GroundShadow f={f} b={b} light={light} flip={flip} tall={m.tall} />}
+        {layer.shadow !== false && !f.tucked && f.moment.posture !== 'ride' && <GroundShadow f={f} b={m.being && m.being.limbs !== 'all' ? { ...b, aL: [b.pelvis[0] - m.being.w * 0.42, 0], aR: [b.pelvis[0] + m.being.w * 0.42, 0] } : b} light={light} flip={flip} tall={m.tall} />}
         <Trails f={f} since={since} flip={flip} />
-        <g transform={`translate(0 800) scale(${flip * m.tall * (1 - bounce * 0.7)} ${m.tall * (1 + bounce)}) translate(0 ${-800 - f.air}) rotate(${f.spin} 0 520)`}>
-          <Body layer={layer} f={f} b={b} m={m} L={L} inks={inks} sway={sway} index={index} held={held} face={drawn.face} fw={clamp(lw || 0.7, 0.7, 1.3)} since={since} />
+        <g transform={`translate(0 800) scale(${flip * m.tall * (1 - bounce * 0.7) * turnOf(f.twirl)} ${m.tall * (1 + bounce)}) translate(0 ${-800 - f.air}) rotate(${f.spin} 0 520)`}>
+          {m.being ? <BeingBody layer={layer} being={m.being} f={f} b={b} m={m} L={L} inks={inks} index={index} held={held} since={since} style={drawn} flip={flip} /> : <Body layer={layer} f={f} b={b} m={m} L={L} inks={inks} sway={sway} index={index} held={held} face={drawn.face} fw={clamp(lw || 0.7, 0.7, 1.3)} since={since} />}
         </g>
-        <Marks layer={layer} f={f} b={b} since={since} flip={flip} tall={m.tall} />
+        <Marks layer={layer} f={f} b={m.being ? { ...b, head: [b.head[0], Math.min(b.head[1], aliveBounds(f, m.being)[1] + 96)] } : b} since={since} flip={flip} tall={m.tall} />
       </svg>
     </div>
   );
+};
+
+/** How wide somebody looks part way round a turn: never quite a line. */
+const turnOf = (deg: number) => {
+  if (Math.abs(deg) < 0.5) return 1;
+  const c = Math.cos((deg * Math.PI) / 180);
+  return Math.sign(c || 1) * Math.max(0.2, Math.abs(c));
 };
 
 const GroundShadow: React.FC<{ f: Frame; b: Bones; light: Light; flip: number; tall: number }> = ({ f, b, light, flip, tall }) => {
@@ -306,7 +317,7 @@ const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
   );
 };
 
-const Shoe: React.FC<{ at: Pt; angle: number; fill: string; sole: string; inks: Inks; far: boolean }> = ({ at, angle, fill, sole, inks, far }) => {
+export const Shoe: React.FC<{ at: Pt; angle: number; fill: string; sole: string; inks: Inks; far: boolean }> = ({ at, angle, fill, sole, inks, far }) => {
   const body = far ? shade(fill, 0.12) : fill;
   return (
     <g transform={`translate(${at[0].toFixed(1)} ${at[1].toFixed(1)}) rotate(${angle.toFixed(1)}) scale(${far ? 0.94 : 1})`}>
@@ -337,7 +348,7 @@ const Backpack: React.FC<{ b: Bones; fill: string; inks: Inks }> = ({ b, fill, i
   />
 );
 
-type Colours = { skin: string; hair: string; top: string; bottom: string; accent: string; white: string; shoe: string };
+export type Colours = { skin: string; hair: string; top: string; bottom: string; accent: string; white: string; shoe: string };
 
 /** The body between shoulders and hips, drawn flat in its own space and fitted to the bones. */
 const Torso: React.FC<{ layer: CharacterLayer; outfit: string; b: Bones; m: Shape; L: Light; c: Colours; inks: Inks; index: number }> = ({ layer, outfit, b, m, L, c, inks, index }) => {
@@ -527,7 +538,8 @@ const BackHair: React.FC<{ layer: CharacterLayer; b: Bones; m: Shape; f: Frame; 
   <g transform={headAt(b, m)}>{hairBack(hairLook(layer, color, f, sway, inks))}</g>
 );
 
-const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: Light; c: Colours; inks: Inks; sway: number; index: number; face?: string; fw: number; since: number }> = ({ layer, f, b, m, L, c, inks, sway, index, face, fw, since }) => {
+/** The head, or with `bare` only the features of a face, for whatever else has one. */
+export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: Light; c: Colours; inks: Inks; sway: number; index: number; face?: string; fw: number; since: number; bare?: boolean }> = ({ layer, f, b, m, L, c, inks, sway, index, face, fw, since, bare }) => {
   const yaw = clamp(f.yaw, -1, 1);
   const pitch = clamp(f.pitch, -1, 1);
   const q = (salt: number) => quirk(layer, salt);
@@ -537,12 +549,12 @@ const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
   const skull = `M-79 -10 C-82 -68 -46 -92 0 -92 C46 -92 82 -68 79 -10 C${78 + yaw * 2} 34 ${46 + yaw * 9} 87 ${4 + yaw * 11} 87 C${-42 + yaw * 9} 87 ${-78 + yaw * 2} 36 -79 -10Z`;
   const dark = shade(c.skin);
   const line = inks.edge(c.skin);
-  const lines = mix(shade(c.skin, 0.4), '#1b1420', 0.72);
+  const lines = bare && lum(c.skin) < 0.16 ? '#fff6e6' : mix(shade(c.skin, 0.4), '#1b1420', 0.72);
   const id = `head${index}`;
   const iris = layer.eye_color ?? (lum(layer.skin ?? '#f1c27d') < 0.6 ? ['#5b3a22', '#3f2a1c', '#6b4426', '#4a2f1d'] : ['#5b3a22', '#3f2a1c', '#3d6b8c', '#4d7a4a', '#5b3a22', '#6b4426'])[Math.floor(q(1) * (lum(layer.skin ?? '#f1c27d') < 0.6 ? 4 : 6))]!;
-  const lashes = !layer.beard && q(2) > 0.62 || ['long', 'bob', 'bun', 'ponytail', 'wavy', 'braids', 'hijab', 'pixie'].includes(layer.hair ?? '');
+  const lashes = !bare && !layer.beard && q(2) > 0.62 || ['long', 'bob', 'bun', 'ponytail', 'wavy', 'braids', 'hijab', 'pixie'].includes(layer.hair ?? '');
   const eyeY = fy(-6, 4);
-  const hairDark = mix(c.hair, '#000000', lum(c.hair) > 0.6 ? 0.35 : 0.1);
+  const hairDark = bare ? lines : mix(c.hair, '#000000', lum(c.hair) > 0.6 ? 0.35 : 0.1);
 
   const ear = (s: -1 | 1) => {
     // The ear on the side we turn towards goes round the back.
@@ -564,12 +576,12 @@ const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     const big = face === 'big';
     const simple = face === 'simple';
     const w = (big ? 20 : 17.5) * near;
-    const open = clamp(1 - f.lid, 0, 1) * (1 + 0.24 * f.wide);
+    const open = clamp(1 - Math.max(f.lid, s === 1 ? f.wink : 0), 0, 1) * (1 + 0.24 * f.wide);
     const hTop = (big ? 25 : 22) * open;
     const hBot = (big ? 20 : 17) * (1 - 0.62 * clamp(f.cheek, 0, 1)) * Math.min(1, open * 2.2);
     if (open < 0.16) {
       // Shut: a smile closes eyes upwards, sleep and sadness close them downwards.
-      const up = f.cheek > 0.3 && f.knit < 0.6;
+      const up = (f.cheek > 0.3 && f.knit < 0.6) || (s === 1 && f.wink > 0.5);
       return (
         <g key={`eye${s}`}>
           <path d={up ? pathOf('M', x - w, eyeY + 5, 'Q', x, eyeY - 15, x + w, eyeY + 5) : pathOf('M', x - w, eyeY, 'Q', x, eyeY + 12, x + w, eyeY)} stroke={lines} strokeWidth={6.4 * fw} fill="none" strokeLinecap="round" />
@@ -669,32 +681,32 @@ const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
 
   return (
     <g transform={headAt(b, m)}>
-      {ear(-1)}
-      {ear(1)}
-      <path d={skull} fill={c.skin} stroke={line} strokeWidth={inks.w * 1.4} />
+      {bare ? null : ear(-1)}
+      {bare ? null : ear(1)}
+      {bare ? null : <path d={skull} fill={c.skin} stroke={line} strokeWidth={inks.w * 1.4} />}
       <clipPath id={id}>
         <path d={skull} />
       </clipPath>
       <g clipPath={`url(#${id})`}>
-        <path d={L.from < 0 ? 'M100 -100 L100 110 L-30 110 C40 92 66 40 54 -100Z' : 'M-100 -100 L-100 110 L30 110 C-40 92 -66 40 -54 -100Z'} fill={dark} opacity={0.62} />
+        {bare ? null : <path d={L.from < 0 ? 'M100 -100 L100 110 L-30 110 C40 92 66 40 54 -100Z' : 'M-100 -100 L-100 110 L30 110 C-40 92 -66 40 -54 -100Z'} fill={dark} opacity={0.62} />}
         {/* the shadow hair throws on the forehead */}
-        {layer.hair === 'bald' ? null : <path d={`M-90 -100 H90 V-30 Q${yaw * 16} -46 -90 -18Z`} fill={dark} opacity={0.5} />}
-        {L.rim ? <path d={L.from < 0 ? 'M-100 -100 V110 H-60 C-74 60 -76 0 -68 -60Z' : 'M100 -100 V110 H60 C74 60 76 0 68 -60Z'} fill={L.rim} opacity={0.75} /> : null}
+        {bare || layer.hair === 'bald' ? null : <path d={`M-90 -100 H90 V-30 Q${yaw * 16} -46 -90 -18Z`} fill={dark} opacity={0.5} />}
+        {L.rim && !bare ? <path d={L.from < 0 ? 'M-100 -100 V110 H-60 C-74 60 -76 0 -68 -60Z' : 'M100 -100 V110 H60 C74 60 76 0 68 -60Z'} fill={L.rim} opacity={0.75} /> : null}
         {layer.blush === false ? null : (
           <g fill="#ff6f6f" opacity={0.2 + 0.2 * clamp(f.cheek, 0, 1) + (f.knit > 0.6 && f.lid < 0.3 ? 0.1 : 0)}>
             <ellipse cx={fx(-50, 2)} cy={fy(24, 5)} rx={16} ry={11} />
             <ellipse cx={fx(50, 2)} cy={fy(24, 5)} rx={16} ry={11} />
           </g>
         )}
-        {q(6) > 0.78 && layer.age !== 'old' ? <g fill={shade(c.skin, 0.3)}>{[[-56, 14], [-46, 20], [-60, 24], [44, 14], [54, 20], [42, 24]].map(([x, y], i) => <circle key={i} cx={fx(x!, 3)} cy={fy(y!, 5)} r={2.7} />)}</g> : null}
+        {!bare && q(6) > 0.78 && layer.age !== 'old' ? <g fill={shade(c.skin, 0.3)}>{[[-56, 14], [-46, 20], [-60, 24], [44, 14], [54, 20], [42, 24]].map(([x, y], i) => <circle key={i} cx={fx(x!, 3)} cy={fy(y!, 5)} r={2.7} />)}</g> : null}
         {beardShape(layer.beard, hairDark, yaw)}
-        {layer.age === 'old' ? <path d={pathOf('M', fx(-28), fy(-62), 'q', 28, -6, 56, 0, 'M', fx(-32), fy(30), 'q', -8, 8, -7, 20, 'M', fx(32), fy(30), 'q', 8, 8, 7, 20)} stroke={shade(c.skin, 0.22)} strokeWidth={3.2} fill="none" strokeLinecap="round" /> : null}
+        {!bare && layer.age === 'old' ? <path d={pathOf('M', fx(-28), fy(-62), 'q', 28, -6, 56, 0, 'M', fx(-32), fy(30), 'q', -8, 8, -7, 20, 'M', fx(32), fy(30), 'q', 8, 8, 7, 20)} stroke={shade(c.skin, 0.22)} strokeWidth={3.2} fill="none" strokeLinecap="round" /> : null}
       </g>
       {eye(-1)}
       {eye(1)}
-      {nose()}
+      {bare ? null : nose()}
       {mouth()}
-      {hairFront(hairLook(layer, c.hair, f, sway, inks))}
+      {bare ? null : hairFront(hairLook(layer, c.hair, f, sway, inks))}
       {brow(-1)}
       {brow(1)}
       {layer.accessory === 'glasses' || layer.accessory === 'sunglasses' ? (
@@ -705,21 +717,21 @@ const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
           <path d={pathOf('M', fx(-31, 7) - 14, eyeY + 8, 'l', 14, -20, 'M', fx(31, 7) - 14, eyeY + 8, 'l', 14, -20)} stroke="#fff" strokeWidth={4} opacity={0.55} strokeLinecap="round" />
         </g>
       ) : null}
-      {layer.accessory === 'headphones' ? (
+      {layer.accessory === 'headphones' && !bare ? (
         <g>
           <path d="M-84 0 C-92 -132 92 -132 84 0" stroke="#24222b" strokeWidth={13} fill="none" />
           {[-1, 1].map((s) => (yaw * s > 0.55 ? null : <rect key={s} x={s * 84 - 15 + yaw * 9} y={-28} width={30} height={60} rx={14} fill={c.accent} stroke={inks.edge(c.accent)} strokeWidth={inks.w} />))}
         </g>
       ) : null}
-      {headgear(layer.accessory === 'helmet' || layer.outfit !== 'spacesuit' ? layer.accessory : 'helmet', { accent: c.accent, top: c.top, edge: inks.edge, w: inks.w, yaw, outfit: layer.outfit, eyeY, fx })}
-      {layer.accessory === 'crown' ? <path d="M-58 -78 L-70 -146 L-34 -112 L0 -158 L34 -112 L70 -146 L58 -78 Q0 -94 -58 -78Z" fill="#ffc93c" stroke="#b67a10" strokeWidth={5} strokeLinejoin="round" /> : null}
-      {layer.accessory === 'chef-hat' ? (
+      {bare ? null : headgear(layer.accessory === 'helmet' || layer.outfit !== 'spacesuit' ? layer.accessory : 'helmet', { accent: c.accent, top: c.top, edge: inks.edge, w: inks.w, yaw, outfit: layer.outfit, eyeY, fx })}
+      {!bare && layer.accessory === 'crown' ? <path d="M-58 -78 L-70 -146 L-34 -112 L0 -158 L34 -112 L70 -146 L58 -78 Q0 -94 -58 -78Z" fill="#ffc93c" stroke="#b67a10" strokeWidth={5} strokeLinejoin="round" /> : null}
+      {!bare && layer.accessory === 'chef-hat' ? (
         <g fill={c.white} stroke={inks.edge('#d9d9e2')} strokeWidth={Math.max(3, inks.w)}>
           <path d="M-70 -84 C-124 -122 -92 -186 -44 -170 C-26 -210 34 -208 46 -170 C96 -184 122 -122 70 -84Z" />
           <path d="M-74 -96 Q0 -78 74 -96 L72 -54 Q0 -36 -72 -54Z" />
         </g>
       ) : null}
-      {layer.accessory === 'party-hat' ? (
+      {!bare && layer.accessory === 'party-hat' ? (
         <g>
           <path d="M-44 -86 L4 -196 L50 -86 Q4 -72 -44 -86Z" fill={c.accent} stroke={inks.edge(c.accent)} strokeWidth={Math.max(3, inks.w)} strokeLinejoin="round" />
           <path d="M-30 -112 L36 -112 M-16 -144 L22 -144" stroke={c.white} strokeWidth={8} />

@@ -6,6 +6,7 @@ import { CharacterView } from './Character';
 import { CaptionsView } from './Captions';
 import { inPlace, isStaged, StageView } from './toon/Stage';
 /** The designed reel composition: renders an art director's scene document frame by frame. */
+import { roofed } from './toon/Places';
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, Sequence, useCurrentFrame, type CalculateMetadataFunction } from 'remotion';
 import { loadFonts } from './fonts';
@@ -353,7 +354,7 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
           palette={props.direction.palette}
           styleId={styleId}
           backdrop={<BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={drawnAt} seconds={seconds} seed={seed} palette={props.direction.palette} />}
-          weather={(scene.atmosphere ?? []).map((a, i) => (
+          weather={(scene.atmosphere ?? []).filter((a) => !(['rain', 'snow'].includes(a.kind) && scene.background.kind === 'world' && roofed(scene.background.world))).map((a, i) => (
             <AtmosphereView key={`a${i}`} kind={a.kind} t={t} seed={`${seed}${i}`} intensity={a.intensity ?? 0.6} color={a.color} sceneSeconds={seconds} />
           ))}
           other={(layer, i) => <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />}
