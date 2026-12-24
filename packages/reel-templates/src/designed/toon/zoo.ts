@@ -17,6 +17,8 @@ interface Step {
   /** Which way it faces from here on. */
   flip: number;
   by?: number;
+  /** How far up a leap goes. */
+  high?: number;
 }
 export interface Animal {
   layer: AnimalLayer;
@@ -122,7 +124,7 @@ export function beastAt(a: Animal, t: number, seconds: number, arms?: Arms): Bea
     y = lerp(s.from[1], s.to[1], e);
     if (s.kind === 'go') gone += Math.abs(x - s.from[0]) / a.k;
     if (s.kind === 'leap' && q < 1) {
-      const high = Math.max(70, Math.max(0, s.from[1] - s.to[1]) * 0.35 + 60);
+      const high = s.high ?? Math.max(70, Math.max(0, s.from[1] - s.to[1]) * 0.35 + 60);
       y -= 4 * high * q * (1 - q);
       up = Math.max(0, Math.max(s.from[1], s.to[1]) - y);
       f = { ...f, air: 0, stride: 1.4, hz: 0, gallop: 1, lift: 0.4, squash: 0.06 * Math.sin(q * Math.PI), ears: 0.4, pitch: s.to[1] < s.from[1] - 40 ? -10 * (1 - q) : 6, sit: 0, lie: 0 };
@@ -171,18 +173,20 @@ export function beastBounds(a: Animal, t: number, seconds: number, arms?: Arms):
   const m = beastAt(a, t, seconds, arms);
   const e = extentOf(a.c);
   const h = beastHead(a, t, seconds, arms);
-  const w = (e.w / 2) * a.k * (m.f.sit > 0.5 || a.c.family === 'bird' ? 0.72 : 0.9);
+  const w = (e.w / 2) * a.k * (a.c.family === 'crab' ? 1.55 : m.f.sit > 0.5 || a.c.family === 'bird' ? 0.72 : 0.9);
   return [Math.min(m.x - w, h.p[0] - h.r), h.p[1] - h.r * 1.5, Math.max(m.x + w, h.p[0] + h.r), m.y];
 }
 
 // ---- playing the moves -------------------------------------------------------------------
+
+interface Spot { x: number; top: number; foot: number; half: number; kind: 'thing' | 'person' | 'animal'; id: string; face?: Pt; /** The edge of something open on top. */ rim?: number; /** In somebody's hand, and where that is. */ held?: Pt }
 
 /** What the rest of the stage can tell an animal, and what it can do to it. */
 export interface World {
   seconds: number;
   feet: number;
   /** Somewhere to go: a thing (its top, its foot, half its width), a person, another animal. */
-  spot(name: string | undefined, t: number, self: Animal): { x: number; top: number; foot: number; half: number; kind: 'thing' | 'person' | 'animal'; id: string; face?: Pt } | undefined;
+  spot(name: string | undefined, t: number, self: Animal): Spot | undefined;
   shove(id: string, t: number, way: number): void;
   /** Into its mouth, or its arms if it has any. */
   grab(id: string, t: number, by: Animal): void;
@@ -192,6 +196,9 @@ export interface World {
 
 const RESTS = new Set(['sit', 'sleep', 'lie', 'idle', 'stare', 'look', 'lick', 'scratch', 'stand']);
 const TOUCHES = new Set(['paw', 'push', 'knock', 'swipe', 'eat', 'drink', 'sniff', 'peck', 'scratch', 'lick', 'take']);
+
+/** How deep an animal sits in a box: head and shoulders over the edge. */
+const sunk = (a: Animal, box: Spot): number => (box.rim === undefined ? lerp(box.foot, box.top, 0.24) : Math.min(box.foot - 10, box.rim + extentOf(a.c).back * a.k * 0.5));
 
 /** Where it is when the scene opens. */
 export function settleIn(a: Animal, world: World): void {
@@ -204,7 +211,7 @@ export function settleIn(a: Animal, world: World): void {
     a.home = [clamp(a.home[0], on.x - on.half * 0.5, on.x + on.half * 0.5), on.top];
     if (within || (first.action !== 'look' && ['box', 'basket', 'suitcase', 'bucket', 'bath', 'bin'].some((k) => on.id.includes(k)) && !/^on-/.test(said))) {
       a.inside = on.id;
-      a.home = [on.x, lerp(on.foot, on.top, 0.24)];
+      a.home = [on.x, sunk(a, on)];
     }
   }
   if (said === 'air') a.home[1] = world.feet - 620 * Math.min(1.1, a.k);
@@ -303,7 +310,7 @@ export function playBeast(a: Animal, i: number, world: World): void {
     leapTo(to, t + 0.14);
     if (at && ['box', 'basket'].some((k) => at.id.includes(k))) {
       a.inside = at.id;
-      a.steps[a.steps.length - 1]!.to = [at.x, lerp(at.foot, at.top, 0.24)];
+      a.steps[a.steps.length - 1]!.to = [at.x, sunk(a, at)];
     }
     return;
   }
@@ -312,9 +319,25 @@ export function playBeast(a: Animal, i: number, world: World): void {
     if (Math.hypot(up[0] - here[0], up[1] - here[1]) > 60) {
       const boxy = ['box', 'basket', 'suitcase'].some((k) => at.id.includes(k));
       if (boxy) a.inside = at.id;
-      const took = leapTo(boxy ? [at.x, lerp(at.foot, at.top, 0.24)] : up, t);
+      const took = leapTo(boxy ? [at.x, sunk(a, at)] : up, t);
       a.acts.splice(i, 0, { ...act, action: 'jump', target: undefined });
       a.acts[i + 1] = { ...act, at: Math.min(t + took, next - 0.05), target: undefined };
+    }
+    return;
+  }
+  if (act.action === 'take' && at?.held && !floaty) {
+    // Out of somebody's hand: birds fly by for it, everything else jumps.
+    const wings = a.c.family === 'bird' && !a.c.flightless;
+    const mouth = beastHead(a, t, world.seconds);
+    const nose = Math.abs(mouth.p[0] - here[0]) + mouth.r;
+    const goal: Pt = [at.held[0] - face * nose, wings ? at.held[1] + (here[1] - mouth.p[1]) : world.feet + 10];
+    const time = clamp(Math.abs(goal[0] - here[0]) / 1100 + 0.22, 0.3, Math.max(0.3, (next - t) * 0.6));
+    a.steps.push({ t, dur: time, kind: wings ? 'fly' : 'leap', from: here, to: goal, flip: face, ...(wings ? {} : { high: Math.max(90, mouth.p[1] - at.held[1]) }) });
+    const got = t + time * (wings ? 0.96 : 0.5);
+    world.grab(at.id, got, a);
+    if (wings && next - t - time > 0.12) {
+      // Off with it, and a look at whoever it was.
+      a.steps.push({ t: t + time, dur: next - t - time, kind: 'fly', from: goal, to: [goal[0] - face * 190, goal[1] - 130], flip: face });
     }
     return;
   }

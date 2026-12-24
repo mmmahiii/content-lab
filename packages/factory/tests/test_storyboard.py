@@ -195,7 +195,7 @@ def test_a_first_time_viewer_is_told_what_is_drawn() -> None:
 
 
 def test_a_move_by_any_other_name_is_still_made() -> None:
-    names = {"grab": "pick-up", "grabbing": "pick-up", "punches": "push", "kiss": "hug",
+    names = {"grab": "pick-up", "grabbing": "pick-up", "punches": "punch", "shoves": "push", "kiss": "kiss",
              "stare": "look-down", "smiles": "laugh", "run-away": "run", "wave": "wave"}  # fmt: skip
     for said, does in names.items():
         assert staging.action_name(said) == does

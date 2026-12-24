@@ -79,6 +79,8 @@ const NOISES: Record<string, Array<[number, string, number]>> = {
   catch: [[0.42, 'slap', 0.5]],
   sit: [[0.4, 'rustle', 0.45]],
   hug: [[0.3, 'rustle', 0.55]],
+  cuddle: [[0.25, 'rustle', 0.45]],
+  kiss: [[0.2, 'rustle', 0.35]],
   facepalm: [[0.24, 'slap', 0.45]],
   'high-five': [[0.42, 'clap', 0.8]],
   clap: [[0.2, 'clap', 0.6], [0.55, 'clap', 0.6], [0.9, 'clap', 0.6], [1.25, 'clap', 0.6]],

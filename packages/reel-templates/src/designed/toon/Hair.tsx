@@ -238,17 +238,28 @@ export function hairFront({ style, color, yaw, sway, line, lw }: HairLook): Reac
   }
 }
 
-export function beardShape(kind: string | undefined, color: string, yaw: number): React.ReactNode {
-  const x = yaw * 18;
+/** What grows on a chin. The cheeks and the mouth stay clear of it, or a beard reads as a mask. */
+export function beardShape(kind: string | undefined, color: string, yaw: number, pitch = 0, line = color, lw = 0): React.ReactNode {
+  const x = yaw * 30;
+  const y = pitch * 22;
   switch (kind) {
     case 'stubble':
-      return <path d={`M-76 14 C-66 90 -34 90 4 90 C44 90 70 86 78 14 C66 34 ${40 + x} 26 ${x} 26 C${-40 + x} 26 -64 34 -76 14Z`} fill={color} opacity={0.2} />;
+      return <path d={`M-76 14 C-66 90 -34 90 4 90 C44 90 70 86 78 14 C66 34 ${40 + x} ${30 + y} ${x} ${30 + y} C${-40 + x} ${30 + y} -64 34 -76 14Z`} fill={color} opacity={0.2} />;
     case 'beard':
-      return <path fillRule="evenodd" d={`M-79 4 C-78 74 -46 112 4 112 C54 112 80 72 79 4 C70 30 ${46 + x} 26 ${26 + x} 24 Q${x} 16 ${-26 + x} 24 C${-46 + x} 26 -70 30 -79 4Z M${-24 + x} 42 Q${x} 34 ${24 + x} 42 Q${22 + x} 64 ${x} 64 Q${-22 + x} 64 ${-24 + x} 42Z`} fill={color} />;
+      return (
+        <path
+          fillRule="evenodd"
+          d={`M-80 -6 C-84 44 -66 ${108 + y * 0.4} ${4 + x * 0.4} ${110 + y * 0.4} C${68 + x * 0.2} ${108 + y * 0.4} 84 44 80 -6 C75 6 73 22 ${66 + x * 0.12} ${40 + y * 0.6} C${58 + x * 0.4} ${52 + y} ${48 + x * 0.8} ${46 + y} ${40 + x} ${37 + y} C${28 + x} ${26 + y} ${12 + x} ${27 + y} ${x} ${32 + y} C${-12 + x} ${27 + y} ${-28 + x} ${26 + y} ${-40 + x} ${37 + y} C${-48 + x * 0.8} ${46 + y} ${-58 + x * 0.4} ${52 + y} ${-66 + x * 0.12} ${40 + y * 0.6} C-73 22 -75 6 -80 -6Z M${-27 + x} ${45 + y} C${-14 + x} ${37 + y} ${14 + x} ${37 + y} ${27 + x} ${45 + y} C${25 + x} ${61 + y} ${-25 + x} ${61 + y} ${-27 + x} ${45 + y}Z`}
+          fill={color}
+          stroke={lw ? line : 'none'}
+          strokeWidth={lw}
+          strokeLinejoin="round"
+        />
+      );
     case 'moustache':
-      return <path d={`M${x} 26 C${14 + x} 16 ${36 + x} 24 ${44 + x} 40 C${26 + x} 42 ${10 + x} 40 ${x} 34 C${-10 + x} 40 ${-26 + x} 42 ${-44 + x} 40 C${-36 + x} 24 ${-14 + x} 16 ${x} 26Z`} fill={color} />;
+      return <path transform={`translate(${x} ${y})`} d="M0 26 C14 16 36 24 44 40 C26 42 10 40 0 34 C-10 40 -26 42 -44 40 C-36 24 -14 16 0 26Z" fill={color} />;
     case 'goatee':
-      return <path d={`M${-20 + x} 62 Q${x} 56 ${20 + x} 62 Q${18 + x} 100 ${x} 102 Q${-18 + x} 100 ${-20 + x} 62Z`} fill={color} />;
+      return <path transform={`translate(${x * 0.7} ${y * 0.5})`} d="M-20 62 Q0 56 20 62 Q18 104 0 108 Q-18 104 -20 62Z" fill={color} />;
     default:
       return null;
   }

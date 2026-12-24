@@ -7,9 +7,9 @@ import React, { useMemo } from 'react';
 import { AbsoluteFill } from 'remotion';
 import { combine, enter, exit, lifecycle, toStyle } from '../motion';
 import type { Background, Layer, ObjectLayer, Scene, VisualStyle } from '../schema';
-import { Drawn, Medium, useVisualStyle } from '../Style';
+import { Drawn, lineWeight, Medium, useVisualStyle } from '../Style';
 import { ActorView } from './Actor';
-import { momentOf } from './acting';
+import { momentOf, sorted } from './acting';
 import { Beast } from './Beast';
 import { extentOf } from './creatures';
 import { spins } from './zoo';
@@ -17,7 +17,12 @@ import { down, inkOf, Kit, up } from './kit';
 import { nameOf } from './library';
 import { drawPlace, lightIn, placeFor, type Plane } from './Places';
 import { clamp, DAYLIGHT, lerp, LightContext, mix, type Light } from './rig';
-import { aimOf, bedOf, brokenFor, cameraAt, heldBy, hostOf, lampsAt, markOf, mirrored, petAt, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
+import { aimOf, bedOf, brokenFor, cameraAt, carrierOf, find, heldBy, hostOf, lampsAt, lyingAt, markOf, mirrored, mountOf, petAt, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
+import { Fx, fxBeneath } from './Fx';
+import { MOUNTS } from './mounts';
+import { FLAT } from './rehearse';
+import { SKILLS } from './skills';
+import { doingsOf, heldOff, holdOf, jobOf } from './work';
 
 const box: React.CSSProperties = { position: 'absolute', inset: 0, overflow: 'visible' };
 
@@ -90,7 +95,7 @@ const Loose: React.FC<{ o: StageObject; stage: Stage; t: number; style: VisualSt
   const life = lifecycle(t, seconds, o.layer);
   if (!life.visible || m.alpha <= 0.01 || m.by !== undefined) return null;
   const look = combine(enter(o.layer.effect ?? 'none', life.p, 0, o.index), exit(o.layer.exit, life.exitP));
-  const flip = o.layer.flip ? -1 : 1;
+  const flip = m.flip ?? (o.layer.flip ? -1 : 1);
   const ink = inkOf(style);
   const since = brokenFor(o, t);
   const kit = new Kit({ t, light: { ...light, from: (light.from * flip) as -1 | 1 }, ink: { ...ink, w: ink.w * Math.min(1.25, stage.scale / m.k) }, colors: o.layer.colors, on: since === undefined ? m.on : 0, says: o.layer.says, seed: o.index, id: `o${o.index}`, mirrored: flip < 0 });
@@ -101,7 +106,7 @@ const Loose: React.FC<{ o: StageObject; stage: Stage; t: number; style: VisualSt
       <svg width={2} height={2} viewBox="-1 -1 2 2" style={{ overflow: 'visible', display: 'block' }}>
         {stands ? <ellipse cx={-light.from * 10 * m.k} cy={1} rx={o.thing.w * 0.52 * m.k} ry={Math.min(24, 6 + o.thing.w * 0.03) * m.k} fill="#0b0620" opacity={0.2} /> : null}
         {/* turns about its own middle, and rests on its lowest edge when it has toppled */}
-        <g transform={`translate(0 ${(-o.thing.h * m.k * 0.5 * Math.abs(Math.cos((m.rot * Math.PI) / 180)) - (o.thing.w * m.k * 0.5) * Math.abs(Math.sin((m.rot * Math.PI) / 180))).toFixed(1)}) rotate(${m.rot.toFixed(1)}) translate(0 ${(o.thing.h * m.k * 0.5).toFixed(1)}) scale(${(flip * m.k).toFixed(4)} ${m.k.toFixed(4)})`}>
+        <g transform={lyingAt(o, t) ? `matrix(${(flip * m.k).toFixed(4)} 0 ${(-0.34 * m.k).toFixed(4)} ${(FLAT * m.k).toFixed(4)} 0 0)` : `translate(0 ${(-o.thing.h * m.k * 0.5 * Math.abs(Math.cos((m.rot * Math.PI) / 180)) - (o.thing.w * m.k * 0.5) * Math.abs(Math.sin((m.rot * Math.PI) / 180))).toFixed(1)}) rotate(${m.rot.toFixed(1)}) translate(0 ${(o.thing.h * m.k * 0.5).toFixed(1)}) scale(${(flip * m.k).toFixed(4)} ${m.k.toFixed(4)})`}>
           {o.thing.draw(kit)}
         </g>
       </svg>
@@ -232,21 +237,36 @@ export const StageView: React.FC<{
 
   // Who is in front of whom: by where their feet are.
   const items: Array<{ z: number; node: React.ReactNode }> = [];
+  /** What somebody types on or waters is behind their hands, and so is the desk it stands on. */
+  const working = (who: number): StageObject[] => sorted(stage.actors[who]!.layer).flatMap((act) => {
+    const o = act.action === 'type' ? find(stage, act.target, who).obj : jobOf(stage, who, act)?.target;
+    if (!o || (act.action !== 'type' && SKILLS[act.action]?.on === undefined)) return [];
+    const under = stage.objects.find((q) => q !== o && q.being === undefined && Math.abs(q.layer.x - o.layer.x) < (q.thing.w * q.k) / 2 + 20 && o.layer.y < q.layer.y - 30 && o.layer.y > q.layer.y - q.thing.h * q.k - 30);
+    return under ? [under] : [o];
+  });
   const zActor = (who: number): number => {
     const a = stage.actors[who]!;
     const y = a.layer.y + (a.layer.h * 800) / 820;
-    if (!a.shape.being || Math.abs(y - stage.feet) < 30) return y;
+    if (a.layer.perch?.under) return y;
+    if (!a.shape.being) return Math.max(y, ...[...working(who)].map((o) => (o.layer.y < 0 || Math.abs(o.layer.y - y) > 60 ? y : o.layer.y + 0.5)));
+    if ( Math.abs(y - stage.feet) < 30) return y;
     if (a.layer.place === 'wall') return -4000 + who;
     if (desk && Math.abs(y - (bg.front_y ?? 0)) < 40) return 20500 + who;
     const under = stage.objects.find((q) => q.being !== who && Math.abs(q.layer.x - a.layer.x - a.layer.w / 2) < (q.thing.w * q.k) / 2 + 20 && y < q.layer.y - 30 && y > q.layer.y - q.thing.h * q.k - 30);
     return under ? zOf(under) + 0.6 : y;
   };
+  const riding = new Map<StageObject, number>();
+  stage.actors.forEach((_, who) => { const on = mountOf(stage, who, t); if (on) riding.set(on, who); });
   const zOf = (o: StageObject): number => {
     const m = markOf(stage, o, t);
+    const rider = riding.get(o);
+    if (rider !== undefined) return zActor(rider) + (MOUNTS[nameOf(o.layer.thing) ?? '']?.over ? 0.3 : -0.3);
     if (m.pet !== undefined) return petAt(stage, m.pet, t).y + 0.6;
     if (o.being !== undefined) return zActor(o.being);
     const host = hostOf(o, t);
     if (host !== undefined) return zActor(host) + 0.3;
+    const carrier = carrierOf(o, t);
+    if (carrier) return zOf(carrier) + (o.inside ? -0.25 : 0.5);
     if (o.thing.sits === 'wall') return -5000 + o.index;
     if (desk && Math.abs(m.y - (bg.front_y ?? 0)) < 40) return 20000 + o.index;
     const moving = Math.abs(m.y - o.layer.y) > 4 || Math.abs(m.x - o.layer.x) > 4;
@@ -264,18 +284,22 @@ export const StageView: React.FC<{
     const has = heldBy(stage, who, t);
     const since = Math.max(0, t - Math.max(0, a.layer.delay ?? 0));
     const m = momentOf(a.layer, since, seconds);
-    const hold = has
-      ? () => {
-          const mk = markOf(stage, has, t);
-          const s = has.k / ((a.layer.h / 820) * a.shape.tall);
-          const g = has.thing.grip ?? [0, -Math.min(has.thing.h * 0.45, 90)];
-          const way = mirrored(has.thing) ? -1 : 1;
-          const ink = inkOf(style);
-          const kit = new Kit({ t, light: { ...light, from: (light.from * m.flip * way) as -1 | 1 }, ink: { ...ink, w: ink.w / Math.max(0.6, s) }, colors: has.layer.colors, on: mk.on, says: has.layer.says, seed: has.index, id: `h${index}${who}`, mirrored: way * m.flip < 0 });
-          return <g transform={`rotate(${tipOf(m.cur.action, m.u).toFixed(1)}) scale(${(way * s).toFixed(3)} ${s.toFixed(3)}) translate(${-g[0]} ${-g[1]})`}>{has.thing.draw(kit)}</g>;
-        }
-      : undefined;
-    items.push({ z: zActor(who), node: <ActorView key={`a${who}`} layer={a.layer} t={t} sceneSeconds={seconds} index={a.index + index * 31} aim={aimOf(stage, who, t)} held={hold} /> });
+    const other = has ? heldOff(stage, who, t) : undefined;
+    const use = has && !a.shape.being ? holdOf(stage, who, has, t) : undefined;
+    const drawIn = (o: StageObject, tag: string, grip: readonly [number, number], angle: number, mirror: boolean) => () => {
+      const mk = markOf(stage, o, t);
+      if (mk.alpha < 0.02) return null;
+      const s = o.k / ((a.layer.h / 820) * a.shape.tall);
+      const way = mirror ? -1 : 1;
+      const ink = inkOf(style);
+      const kit = new Kit({ t, light: { ...light, from: (light.from * m.flip * way) as -1 | 1 }, ink: { ...ink, w: ink.w / Math.max(0.6, s) }, colors: o.layer.colors, on: mk.on, says: o.layer.says, seed: o.index, id: `h${index}${who}${tag}`, mirrored: way * m.flip < 0 });
+      return <g transform={`rotate(${angle.toFixed(1)}) scale(${(way * s).toFixed(3)} ${s.toFixed(3)}) translate(${-grip[0]} ${-grip[1]})`} opacity={mk.alpha < 0.98 ? mk.alpha : undefined}>{o.thing.draw(kit)}</g>;
+    };
+    const plain = (o: StageObject) => o.thing.grip ?? ([0, -Math.min(o.thing.h * 0.45, 90)] as const);
+    const hold = !has ? undefined : use ? drawIn(has, '', use.grip, use.angle, !!use.mirror) : drawIn(has, '', plain(has), tipOf(m.cur.action, m.u), mirrored(has.thing));
+    items.push({ z: zActor(who), node: <ActorView key={`a${who}`} layer={a.layer} t={t} sceneSeconds={seconds} index={a.index + index * 31} aim={aimOf(stage, who, t)} held={hold} under={use?.under} worn={use?.at} second={other ? drawIn(other, 'b', plain(other), 0, mirrored(other.thing)) : undefined} /> });
+    // What the work throws up: water, crumbs, notes in the air.
+    if (!a.shape.being) doingsOf(stage, who, t, style.ink ?? '#1b1b1b', lineWeight(style)).forEach((d, n) => items.push({ z: zActor(who) + (d.over && !fxBeneath(d.action) ? 0.35 : -0.15), node: <Fx key={`f${who}-${n}`} doing={d} /> }));
   });
   stage.actors.forEach((a, who) => {
     const at = bedOf(stage, who, t);

@@ -87,6 +87,10 @@ export class Kit {
     this.mir = !!o.mirrored;
   }
 
+  /** The same kit without the colours asked for: for the part of a drawing that keeps its own. */
+  uncoloured(): Kit {
+    return new Kit({ t: this.t, light: this.L, ink: this.ink, on: this.on, seed: this.seed, id: `${this.id}u`, mirrored: this.mir, plain: this.plain });
+  }
   /** The thing's colour number `i`, or its usual one. */
   c(i: number, usual: string): string {
     return this.own[i] ?? usual;

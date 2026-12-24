@@ -45,7 +45,7 @@ export const MOUNTS: Record<string, Mount> = {
   trolley: { seat: [16, -176], inside: true, over: true, pace: 360 },
   wheelbarrow: { seat: [20, -110], inside: true, over: true, pace: 240 },
   wheelchair: { seat: [-34, -150], feet: [92, -34], hands: [2, -156], pace: 230 },
-  bath: { seat: [-130, -86], inside: true, over: true },
+  bath: { seat: [-130, -168], inside: true, over: true },
   box: { seat: [0, -20], inside: true, over: true },
   bin: { seat: [0, -40], inside: true, over: true },
   cauldron: { seat: [0, -40], inside: true, over: true },

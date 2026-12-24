@@ -2237,6 +2237,8 @@ def _cast_continuity(scenes: list[dict[str, Any]]) -> None:
         before = {who(la) for la in prev["layers"] if la["kind"] == "character"}
         for la in cur["layers"]:
             if la["kind"] == "character" and who(la) in before:
+                if la.get("effect") in (None, "none") and float(la.get("delay") or 0) > 0:
+                    continue  # gone from the last picture and coming in through a door in this one
                 la["effect"] = "none"
                 la["delay"] = 0
 
@@ -2376,6 +2378,19 @@ def _police_scene(
 VIEWER = {"camera", "viewer", "the-viewer", "audience", "us", "you", "lens"}
 
 
+#: What people pick, and what it is picked from.
+_GROWS_ON = {
+    "tomato": ("tomato-plant",),
+    "chilli": ("chilli-plant",),
+    "pepper": ("pepper-plant",),
+    "strawberry": ("strawberry-plant",),
+    "apple": ("apple-tree",),
+    "orange": ("orange-tree",),
+    "lemon": ("lemon-tree",),
+    "flower": ("rose-bush",),
+}
+
+
 def _known_targets(layers: list[dict[str, Any]], bg: dict[str, Any]) -> None:
     """Every hand reaches for something that is there: a thing an act names and the scene
     lacks is put in; one that can't be drawn is forgotten."""
@@ -2406,7 +2421,13 @@ def _known_targets(layers: list[dict[str, Any]], bg: dict[str, Any]) -> None:
             elif name and bg.get("world") in PLACES:
                 x = 760.0 if float(who["x"]) < 420 else 320.0
                 before = [id(la) for la in layers]
-                staging.add_thing(layers, name, x)
+                grows = next((la for la in layers if la["kind"] == "object" and staging.thing_name(la.get("thing")) in _GROWS_ON.get(name, ())), None)  # fmt: skip
+                if grows:
+                    # The tomato they pick is on the plant, not on a table that comes from nowhere.
+                    tree = str(staging.thing_name(grows["thing"])).endswith("tree")
+                    layers.append({"kind": "object", "thing": name, "id": name, "x": float(grows["x"]) + (0 if tree else 24), "y": 1110.0 if tree else 1240.0, "place": "air", "size": 0.62})  # fmt: skip
+                else:
+                    staging.add_thing(layers, name, x)
                 for k, la in enumerate(layers):
                     if id(la) not in before:
                         layers[k] = _police_layer(la, 60.0, ["#ffffff"] * 6, 0) or la
@@ -2854,6 +2875,8 @@ def _police_layer(
         wears = staging.key(raw.get("outfit"))
         out["outfit"] = _pick(_ALSO_WORN.get(wears, wears), CHAR_OUTFITS, "tee")
         out["build"] = _pick(raw.get("build"), CHAR_BUILDS, "regular")
+        if raw.get("place"):
+            out["place"] = staging.key(raw["place"])[:60]  # the seat or the bed they start in
         if raw.get("age") in ("kid", "old"):
             out["age"] = raw["age"]
         beard = staging.key(raw.get("beard"))
