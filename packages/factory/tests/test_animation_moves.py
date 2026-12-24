@@ -213,7 +213,8 @@ def test_free_form_plan_is_not_failed_for_missing_payoff_or_reasons() -> None:
     got, source = plan_reel(free, PlanContext(brief={"kind": "animation"}), writer=Writer())
     assert source == "claude" and got.review is not None and got.review.passed
     assert len(got.logic) == len(got.beats) < 5
-    assert seen[0]["system"] is writing.FREE_RULES
+    script = next(kw for kw in seen if kw["purpose"] == "plan_reel")
+    assert script["system"] is writing.FREE_RULES
     assert "twist" not in writing.FREE_RULES and "payoff worth" not in writing.FREE_RULES
     assert any(kw["purpose"] == "review_script" for kw in seen)  # the critic did read it
 

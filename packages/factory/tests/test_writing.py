@@ -306,6 +306,7 @@ def test_script_tool_and_api_failure(factory, kind, purpose):
     )
     call = claude.client.beta.messages.create
     call.side_effect = error
+    claude.client.beta.messages.parse.side_effect = error
     if purpose == "rewrite_script":
         with pytest.raises(WriterUnavailable, match="Schema is too complex"):
             claude.structured(purpose=purpose, system="s", prompt="p", output=ReelPlan)
@@ -322,7 +323,8 @@ def test_script_tool_and_api_failure(factory, kind, purpose):
         assert row["qa"]["findings"][0]["message"] == row["error"]
     call.assert_called_once()
     assert call.call_args.kwargs["tools"][0]["input_schema"] == ReelPlan.model_json_schema()
-    claude.client.beta.messages.parse.assert_not_called()
+    # An animation asks for ideas first. Failing there never stops the script being tried.
+    assert claude.client.beta.messages.parse.call_count == (kind == "animation")
     assert factory.spend.reserved_gbp() == 0
 
 
