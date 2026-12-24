@@ -2558,6 +2558,13 @@ class ReelLine:
                 "home": home,
                 "chosen": chosen,
                 "others": [s for s in styles.saved(self.db) if s["id"] not in known],
+                # How the page's last reels were drawn, newest first, so this one differs.
+                "recent": [
+                    drawn
+                    for r in recent
+                    if isinstance(r.get("recipe"), dict)
+                    and (drawn := ((r["recipe"].get("design") or {}).get("style") or {}).get("drawn"))
+                ][:3],
             }
         timer = StepTimer(self.db, reel_id)
         record: dict[str, Any] = {"rendered": False, "kind": kind}
@@ -2771,6 +2778,7 @@ class ReelLine:
         """Which look this reel used, saving it when the designer made a new one."""
 
         out = {"name": style["name"], "look": style["look"], "from": "page"}
+        out["drawn"] = {k: style[k] for k in styles.CHOICES}
         if looks["chosen"]:
             return out | {"from": "chosen", "id": looks["chosen"]["id"]}
         if designer == "built-in" or not asked:

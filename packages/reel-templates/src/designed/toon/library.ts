@@ -4,14 +4,16 @@ import { EVERYDAY } from './Everyday';
 import { FURNITURE } from './Furniture';
 import { GEAR } from './Gear';
 import { GROWING } from './Growing';
+import { LANDMARKS, LANDMARKS_ALSO } from './Landmarks';
 import { PANTRY } from './Pantry';
 import { THINGS } from './Things';
 import { TOOLS } from './Tools';
 
-export const LIBRARY: Record<string, Thing> = { ...THINGS, ...PANTRY, ...GEAR, ...TOOLS, ...EVERYDAY, ...FURNITURE, ...GROWING };
+export const LIBRARY: Record<string, Thing> = { ...THINGS, ...PANTRY, ...GEAR, ...TOOLS, ...EVERYDAY, ...FURNITURE, ...GROWING, ...LANDMARKS };
 
 /** Other names for the same drawing. */
 export const ALSO: Record<string, string> = {
+  ...LANDMARKS_ALSO,
   'sticky-note': 'note', 'post-it': 'note', 'post-it-note': 'note', memo: 'note',
   'coffee-cup': 'coffee', 'takeaway-coffee': 'coffee',
   'coffee-mug': 'mug', cup: 'mug',
@@ -109,7 +111,7 @@ export const ALSO: Record<string, string> = {
   quill: 'feather',
   'dog-bowl': 'pet-bowl', 'cat-bowl': 'pet-bowl', 'food-bowl': 'pet-bowl',
   aquarium: 'fishbowl', 'fish-tank': 'fishbowl',
-  cage: 'birdcage',
+  
   'milk-carton': 'milk', carton: 'milk',
   smoothie: 'juice', 'orange-juice': 'juice', lemonade: 'juice', milkshake: 'juice',
   martini: 'cocktail',
@@ -186,7 +188,7 @@ export const ALSO: Record<string, string> = {
   tombstone: 'gravestone', grave: 'gravestone', headstone: 'gravestone',
   'text-bubble': 'speech-bubble', message: 'speech-bubble', 'thought-bubble': 'speech-bubble', 'speech-balloon': 'speech-bubble',
   rosette: 'ribbon',
-  dartboard: 'target', bullseye: 'target',
+  bullseye: 'target',
   'lightning-bolt': 'lightning',
   towel: 'cloth', 'tea-towel': 'cloth', rag: 'cloth', duster: 'cloth', 'dish-cloth': 'cloth', 'beach-towel': 'cloth', 'bath-towel': 'cloth', flannel: 'cloth', 'hand-towel': 'cloth', dishcloth: 'cloth',
   scourer: 'sponge',
@@ -250,7 +252,6 @@ export const ALSO: Record<string, string> = {
   bike: 'bicycle',
   aeroplane: 'plane', airplane: 'plane',
   spaceship: 'rocket',
-  ship: 'boat',
   skyscraper: 'building', tower: 'building', office: 'building',
   home: 'house',
   store: 'shop',
@@ -382,7 +383,7 @@ export const ALSO: Record<string, string> = {
   'wind-turbine': 'windmill',
   'garden-shed': 'shed', cabin: 'shed', hut: 'shed', barn: 'shed', outhouse: 'shed', stable: 'shed',
   conservatory: 'greenhouse', polytunnel: 'greenhouse',
-  'garden-gate': 'gate', barrier: 'gate', turnstile: 'gate',
+  'garden-gate': 'gate', barrier: 'gate', 
   'wall-of-bricks': 'brick-wall',
   'lawn-mower': 'lawnmower', mower: 'lawnmower',
   'garden-gnome': 'gnome',
@@ -395,7 +396,7 @@ export const ALSO: Record<string, string> = {
   flowerpot: 'plant-pot', 'flower-pot': 'plant-pot', 'empty-pot': 'plant-pot', 'terracotta-pot': 'plant-pot',
   logs: 'log', 'tree-trunk': 'log', firewood: 'log', 'tree-stump': 'log', stump: 'log',
   hive: 'beehive', 'wasp-nest': 'beehive',
-  drop: 'raindrop', droplet: 'raindrop', 'water-drop': 'raindrop', teardrop: 'raindrop', tear: 'raindrop', 'drop-of-water': 'raindrop', drip: 'raindrop',
+  drop: 'raindrop', droplet: 'raindrop', 'water-drop': 'raindrop', teardrop: 'raindrop', tear: 'raindrop', 'drop-of-water': 'raindrop', 
   flames: 'flame', 'bonfire-flame': 'flame',
   'tidal-wave': 'wave', tsunami: 'wave', 'big-wave': 'wave',
   whirlwind: 'tornado', hurricane: 'tornado', twister: 'tornado',
@@ -407,14 +408,14 @@ export const ALSO: Record<string, string> = {
   'fire-truck': 'fire-engine',
   'gas-pump': 'petrol-pump', 'fuel-pump': 'petrol-pump', petrol: 'petrol-pump', 'ev-charger': 'petrol-pump',
   tire: 'tyre', 'spare-tyre': 'tyre', tyres: 'tyre', 'car-tyre': 'tyre',
-  'ships-wheel': 'steering-wheel',
+  
   gear: 'gears', cog: 'gears', cogs: 'gears', cogwheel: 'gears', machinery: 'gears',
   levers: 'lever', 'switch-lever': 'lever',
   'big-red-button': 'red-button', button: 'red-button', buttons: 'red-button', 'push-button': 'red-button', 'emergency-button': 'red-button', 'buzzer-button': 'red-button', 'big-button': 'red-button',
   'wooden-crate': 'crate', pallet: 'crate',
   keg: 'barrel', 'oil-drum': 'barrel',
   'gold-bars': 'gold-bar', gold: 'gold-bar', bullion: 'gold-bar', 'gold-ingot': 'gold-bar',
-  diamonds: 'diamond', gem: 'diamond', gemstone: 'diamond', jewel: 'diamond', jewels: 'diamond', crystal: 'diamond', ruby: 'diamond', emerald: 'diamond', sapphire: 'diamond',
+  diamonds: 'diamond', gem: 'diamond', gemstone: 'diamond', jewel: 'diamond', jewels: 'diamond', ruby: 'diamond', emerald: 'diamond', sapphire: 'diamond',
   brains: 'brain', mind: 'brain',
   teeth: 'tooth', molar: 'tooth',
   lung: 'lungs',

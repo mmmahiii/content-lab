@@ -19,7 +19,7 @@ SHOWN = 10  # offered to the art director
 
 _PERSON = (
     "age", "build", "skin", "hair", "hair_color", "top_color", "bottom_color", "shoe_color",
-    "outfit", "accessory", "beard",
+    "outfit", "accessory", "beard", "accent",
 )  # fmt: skip
 _BEAST = ("species", "color", "accent")
 _THING = ("colors", "accessory", "accent", "shoe_color")
@@ -72,7 +72,8 @@ def remember(db: Any, page_id: str | None, reel_id: str, design: dict[str, Any])
                 n += 1
                 name = f"{who}-{n}"
             was = kept.pop(name, {})
-            place = (scene.get("background") or {}).get("world")
+            back = scene.get("background") or {}
+            place = (back.get("made") or {}).get("name") or back.get("world")
             reels = [*(was.get("reels") or []), reel_id]
             kept[name] = {"look": look, "place": place, "reels": reels[-12:]}
             names.append(name)

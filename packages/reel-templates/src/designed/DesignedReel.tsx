@@ -26,6 +26,7 @@ import {
   Texture,
 } from './Pieces';
 import type { CaptionsLayer, DesignedReelProps, Layer, Scene, Transition } from './schema';
+import { drawnStyle } from './colours';
 import { artTime, Drawn, grainOf, Medium, StyleContext, StyleDefs } from './Style';
 import { TextLayerView } from './Text';
 import { AtmosphereView } from './Worlds';
@@ -333,11 +334,12 @@ const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: num
 
 /** A scene that happens somewhere: the place, people and things go through the stage and its
  * camera, and everything written stays on the glass in front, so no zoom can cut a word off. */
+const PLAIN = {};
 const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProps }> = ({ scene, index, props }) => {
   const frame = useCurrentFrame();
   const t = frame / props.fps;
   const seconds = scene.seconds;
-  const style = props.direction.style ?? {};
+  const style = drawnStyle(props.direction.style ?? PLAIN);
   const styleId = `art${index}`;
   const drawnAt = artTime(t, style);
   const trans = index > 0 ? transitionStyle(scene.transition, t / TRANSITION_S, index) : null;
@@ -354,7 +356,7 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
           palette={props.direction.palette}
           styleId={styleId}
           backdrop={<BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={drawnAt} seconds={seconds} seed={seed} palette={props.direction.palette} />}
-          weather={(scene.atmosphere ?? []).filter((a) => !(['rain', 'snow'].includes(a.kind) && scene.background.kind === 'world' && roofed(scene.background.world))).map((a, i) => (
+          weather={(scene.atmosphere ?? []).filter((a) => !(['rain', 'snow'].includes(a.kind) && scene.background.kind === 'world' && roofed(scene.background.world, scene.background.made))).map((a, i) => (
             <AtmosphereView key={`a${i}`} kind={a.kind} t={t} seed={`${seed}${i}`} intensity={a.intensity ?? 0.6} color={a.color} sceneSeconds={seconds} />
           ))}
           other={(layer, i) => <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />}
@@ -382,7 +384,7 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
   // In a close-up the camera moves in on the character while the words stay put on screen.
   const words = shot ? scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !FIGURES.has(l.kind)) : [];
   const lastFigure = scene.layers.reduce((last, l, i) => (l.kind === 'character' ? i : last), -1);
-  const style = props.direction.style ?? {};
+  const style = drawnStyle(props.direction.style ?? PLAIN);
   const styleId = `art${index}`;
   const drawnAt = artTime(t, style);
   const lastArt = scene.layers.reduce((last, l, i) => (ART.has(l.kind) ? i : last), -1);

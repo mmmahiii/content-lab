@@ -4,6 +4,8 @@ import { clamp, lerp, pathOf, tube, type Pt } from './rig';
 import { down, oval, type Kit } from './kit';
 import type { BeastPose, Other } from './creatures';
 import type { BeastView } from './Beast';
+import { PLAIN_EYES, PlainEye } from './PlainEye';
+import { useVisualStyle } from '../Style';
 
 const TAU = Math.PI * 2;
 const sin = Math.sin;
@@ -14,6 +16,7 @@ const Eyes: React.FC<{ k: Kit; x: number; y: number; gap: number; r: number; f: 
   const blink = (since + 0.9 + seed * 0.61) % 3.6;
   const lid = Math.max(f.lid, blink < 0.15 ? sin((blink / 0.15) * Math.PI) : 0);
   const open = clamp(1 - lid, 0, 1);
+  const look = useVisualStyle().face;
   const line = { stroke: '#1b1420', strokeLinecap: 'round' as const, fill: 'none', strokeWidth: Math.max(2.4, r * 0.2) };
   return (
     <>
@@ -21,6 +24,7 @@ const Eyes: React.FC<{ k: Kit; x: number; y: number; gap: number; r: number; f: 
         const cx = x + s * gap;
         if (open < 0.18) return <path key={s} d={pathOf('M', cx - r, y, 'Q', cx, y + (f.smile > 0.6 && f.lid < 0.9 ? -r : r * 0.7), cx + r, y)} {...line} />;
         const ry = r * (0.3 + 0.75 * open) * (1 + 0.15 * f.wide);
+        if (look && PLAIN_EYES.has(look)) return <PlainEye key={s} look={look} x={cx} y={y} r={r * 0.9} s={s} open={open} gx={f.gx} gy={f.gy} ink="#1b1420" skin="#ffffff" w={line.strokeWidth} />;
         return (
           <g key={s}>
             <ellipse cx={cx} cy={y} rx={r} ry={ry} fill="#fff" stroke="#1b1420" strokeWidth={line.strokeWidth * 0.8} />

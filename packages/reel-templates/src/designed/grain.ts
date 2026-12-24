@@ -52,17 +52,27 @@ export const CRT_EDGES: Grain = {
 /** Pen shading over the whole frame: two directions of dark strokes gathering low and to the
  * sides, where a hand would put them, and scratched highlights so it also shows at night. */
 const strokes = (css: string) => `<div style='position:absolute;left:0;top:0;width:1080px;height:1920px;${css}'></div>`;
-export const HATCH: Grain = {
+const sheetOf = (layers: string[]): Grain => ({
   width: 1080,
   height: 1920,
-  svg: `<svg xmlns='http://www.w3.org/2000/svg' width='1080' height='1920'><foreignObject width='1080' height='1920'><div xmlns='http://www.w3.org/1999/xhtml' style='position:relative;width:1080px;height:1920px'>${[
-    'background-image:repeating-linear-gradient(-52deg,rgba(0,0,0,0.6) 0 2.5px,transparent 2.5px 13px);opacity:0.42;mask-image:linear-gradient(180deg,rgba(0,0,0,0.25) 0%,rgba(0,0,0,0.45) 45%,#000 100%)',
-    'background-image:repeating-linear-gradient(38deg,rgba(0,0,0,0.6) 0 2px,transparent 2px 17px);opacity:0.4;mask-image:linear-gradient(180deg,transparent 55%,#000 100%)',
-    'background-image:repeating-linear-gradient(-52deg,rgba(255,255,255,0.7) 0 2px,transparent 2px 21px);opacity:0.16;mask-image:linear-gradient(115deg,#000 0%,transparent 70%)',
-  ]
-    .map(strokes)
-    .join('')}</div></foreignObject></svg>`,
-};
+  svg: `<svg xmlns='http://www.w3.org/2000/svg' width='1080' height='1920'><foreignObject width='1080' height='1920'><div xmlns='http://www.w3.org/1999/xhtml' style='position:relative;width:1080px;height:1920px;overflow:hidden'>${layers.map(strokes).join('')}</div></foreignObject></svg>`,
+});
+export const HATCH: Grain = sheetOf([
+  'background-image:repeating-linear-gradient(-52deg,rgba(0,0,0,0.6) 0 2.5px,transparent 2.5px 13px);opacity:0.42;mask-image:linear-gradient(180deg,rgba(0,0,0,0.25) 0%,rgba(0,0,0,0.45) 45%,#000 100%)',
+  'background-image:repeating-linear-gradient(38deg,rgba(0,0,0,0.6) 0 2px,transparent 2px 17px);opacity:0.4;mask-image:linear-gradient(180deg,transparent 55%,#000 100%)',
+  'background-image:repeating-linear-gradient(-52deg,rgba(255,255,255,0.7) 0 2px,transparent 2px 21px);opacity:0.16;mask-image:linear-gradient(115deg,#000 0%,transparent 70%)',
+]);
+
+/** A comic's dots, gathering low like the pen shading. */
+export const HALFTONE: Grain = sheetOf([
+  'background-image:radial-gradient(rgba(0,0,0,0.55) 30%,transparent 34%);background-size:18px 18px;opacity:0.5;mask-image:linear-gradient(180deg,rgba(0,0,0,0.25) 0%,rgba(0,0,0,0.45) 45%,#000 100%)',
+]);
+
+/** A riso print's screen of ink dots, at an angle and fading out towards the top. */
+export const risoDots = (ink = '#1d2233'): Grain =>
+  sheetOf([
+    `background-image:radial-gradient(${ink} 26%,transparent 30%);background-size:14px 14px;transform:rotate(15deg) scale(1.5);opacity:0.13;mask-image:linear-gradient(15deg,transparent 30%,#000 62%)`,
+  ]);
 
 /** Watercolour pigment pooling across a place: the same slow noise that moves its edges. Its
  * waves are about 140px long, so a quarter of the size holds them. */
