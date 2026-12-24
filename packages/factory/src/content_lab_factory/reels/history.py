@@ -177,6 +177,8 @@ def made_with(db: Database, row: dict[str, Any]) -> dict[str, Any] | None:
     elif drafted:
         again = f", then reworked by {' and '.join(rewritten)}" if rewritten else ""
         add("Script", f"Written by {' and '.join(drafted)}{again}")
+        for reason in (row.get("plan") or {}).get("sent_back") or []:
+            add("Draft sent back", reason)
     if idea := (row.get("plan") or {}).get("idea"):
         passed = idea.get("passed_over") or []
         add("Idea", f"{idea['idea']} (best of {len(passed) + 1})")

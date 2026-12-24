@@ -137,6 +137,8 @@ class ReelPlan(BaseModel):
     review: SkipJsonSchema[writing.ScriptReview | None] = None
     # Flat lines rewritten after the review passed, for the reel's page.
     line_edits: SkipJsonSchema[list[writing.LineEdit]] = Field(default_factory=list)
+    # Why each earlier draft was sent back, for the reel's page.
+    sent_back: SkipJsonSchema[list[str]] = Field(default_factory=list)
     # The idea picked before the script was written, for the reel's page.
     idea: SkipJsonSchema[ideas.ChosenIdea | None] = None
     concept: str = Field(description="The reel's idea in one sentence")
@@ -157,6 +159,65 @@ class ReelPlan(BaseModel):
         description="How the narrator sounds for this reel, one short line, e.g. "
         "'conspiratorial and amused' or 'deadpan, then delighted at the end'",
     )
+
+
+class RepairedScene(BaseModel):
+    """One scene of the repaired reel: an old one by its number, or one written out."""
+
+    model_config = ConfigDict(extra="forbid")
+    keep: int = Field(default=0, description="Number of a draft scene to use unchanged, else 0")
+    scene: PlannedBeat | SkipJsonSchema[None] = Field(
+        default=None, description="A changed or new scene, complete. Leave out when keeping one"
+    )
+
+
+class Repair(BaseModel):
+    """Only what changes in a draft. On 2026-12-24 writing a whole plan again to fix one took
+    3.7p of a reel's 10p (REEL_0045), so the cheap model had to plan its drawing."""
+
+    model_config = ConfigDict(extra="forbid")
+    scenes: list[RepairedScene] = Field(
+        description="The whole reel in order, every scene either kept or written out. A draft"
+        " scene that isn't here is cut"
+    )
+    subject: str = ""
+    subject_visuals: list[str] = Field(default_factory=list)
+    intention: str = Field(default="", max_length=240)
+    story: str = ""
+    reaction: str = ""
+    first_frame: str = ""
+    payoff: str = ""
+    concept: str = ""
+    hook: str = ""
+    cover_text: str = ""
+    captions: list[str] = Field(default_factory=list)
+    pinned_comment: str = ""
+    alt_text: str = ""
+    voice_style: str = ""
+    fact_checks: list[str] = Field(default_factory=list)
+
+
+def apply_repair(plan: ReelPlan, repair: Repair) -> ReelPlan | None:
+    """The draft with the repair made, or None when the answer names scenes that don't exist."""
+
+    beats = []
+    for item in repair.scenes:
+        if item.scene is not None:
+            beats.append(item.scene)
+        elif 1 <= item.keep <= len(plan.beats):
+            beats.append(plan.beats[item.keep - 1].model_copy(deep=True))
+        else:
+            return None
+    if not beats:
+        return None
+    changed = {
+        name: value
+        for name in Repair.model_fields
+        if name != "scenes" and (value := getattr(repair, name))
+    }
+    # Notes and doubts about the old draft don't describe the new one: the review decides again.
+    changed |= {"beats": beats, "logic": [], "unsure_facts": []}
+    return plan.model_copy(update=changed)
 
 
 @dataclass
@@ -406,6 +467,56 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
     return "\n\n".join(parts)
 
 
+def repair_prompt(template: TemplateSpec, ctx: PlanContext, plan: ReelPlan) -> str:
+    """What fixing a draft takes. How to pick a form, what was told before and what spreads on
+    other pages were for inventing the reel, and the draft already is one."""
+
+    return "\n\n".join(
+        [
+            writing.writing_notes(template, ctx),
+            writing.FREE_STORY,
+            f"Page DNA:\n{dumps(_page_dna(template, ctx))}" if ctx.page else "Page: none yet",
+            *([f"Never use: {dumps(template.avoid)}"] if template.avoid else []),
+            *_brief_lines(ctx.brief),
+            *([ideas.lines(plan.idea)] if plan.idea else []),
+            writing.REPAIR,
+            "What the review found:\n" + writing.complaint(plan.review),
+            "The draft:\n" + dumps(_draft(plan)),
+        ]
+    )
+
+
+def _draft(plan: ReelPlan) -> dict[str, Any]:
+    """The draft without the review, notes about other ideas, or fields left empty."""
+
+    data = plan.model_dump(
+        exclude_defaults=True,
+        exclude={
+            "review", "idea", "sent_back", "line_edits", "logic", "beats", "hashtags",
+            "music_mood", "posting_note", "attention_tools", "opening_idea", "form",
+        },
+    )  # fmt: skip
+    scenes = []
+    for number, beat in enumerate(plan.beats, start=1):
+        scene = beat.model_dump(exclude_defaults=True)
+        if any(cut.text for cut in beat.cuts):
+            scene.pop("text", None)
+        scenes.append({"number": number, **scene})
+    return data | {"scenes": scenes}
+
+
+def _with_screen_text(plan: ReelPlan) -> ReelPlan:
+    """A scene's `text` is its cuts' lines joined, so the writer isn't paid to write it twice."""
+
+    beats = [
+        beat
+        if beat.text.strip()
+        else beat.model_copy(update={"text": " ".join(c.text.strip() for c in beat.cuts if c.text.strip())})
+        for beat in plan.beats
+    ]
+    return plan.model_copy(update={"beats": beats})
+
+
 def _free_rules(template: TemplateSpec) -> str:
     return (
         f"{template.caption.variants} caption variants,"
@@ -413,12 +524,12 @@ def _free_rules(template: TemplateSpec) -> str:
         " Fill `intention`, then `story`, `reaction` and `first_frame` before any captions:"
         " what the viewer gets out of it, what this reel is, what they do with it, and the"
         " picture that opens it. Every scene must serve the intention; a stranger who sees only"
-        " the finished reel will be asked what it was for. `payoff` and"
-        " `logic` are optional notes (leave them empty if the form has no ending to land or"
-        " no steps)."
+        " the finished reel will be asked what it was for. `payoff` is an"
+        " optional note (leave it empty if the form has no ending to land)."
+        " Leave `logic` and `posting_note` empty."
         " Max 8 words on EACH cut. Put a scene's line on its first cut; later cuts may be"
         " empty, and a spoken scene may have no line at all (its words show as captions)."
-        " `text` on the beat = the beat's lines joined ('' for a scene with no words)."
+        " Leave `text` on the beat empty: it is filled in from its cuts."
         " Use [] for unsure_facts unless a claim actually in your script cannot be verified."
     )
 
@@ -545,14 +656,20 @@ def plan_reel(
     plan = None
     retried_count = False
     retried_voice = False
+    sent_back: list[str] = []
+    repaired = False  # by the script model, which then fixes flat lines in the same go
     try:
         for attempt in range(3):
             # At most two low-cost edits. Only the latest draft goes back to the writer.
-            prompt = (
-                brief
-                if plan is None
-                else brief + writing.revision_notes(plan, canvas.fit(template, plan), ctx)
-            )
+            repair = plan is not None and template.freeform
+            if plan is None:
+                prompt = brief
+            elif repair:
+                prompt = repair_prompt(template, ctx, plan)
+            else:
+                prompt = brief + writing.revision_notes(plan, canvas.fit(template, plan), ctx)
+            if plan is not None:
+                sent_back.append(writing.complaint(plan.review))
             # The first rewrite stays on the script model: reel 41's Sonnet draft was
             # replaced by a Haiku rewrite, so the reel Mahi saw was written by the cheapest
             # model. Only the last-chance edit, or a rewrite the reel's 10p cap can't afford,
@@ -563,7 +680,7 @@ def plan_reel(
                 "purpose": "rewrite_script" if attempt else "plan_reel",
                 "system": writing.FREE_RULES if template.freeform else SYSTEM,
                 "prompt": prompt,
-                "output": ReelPlan,
+                "output": Repair if repair else ReelPlan,
                 "subject": subject,
                 "model": rewrite_model if attempt else script_model,
                 "max_tokens": tokens_out,
@@ -571,13 +688,24 @@ def plan_reel(
                 "estimate_input_tokens": tokens_in,
             }
             try:
-                plan = writer.structured(**call)
+                answer = writer.structured(**call)
             except SpendBlocked as exc:
                 if not attempt or exc.reason != "reel_cap" or call["model"] == editor:
                     raise
-                plan = writer.structured(**(call | {"model": editor}))
+                call["model"] = editor
+                answer = writer.structured(**call)
+            if repair:
+                fixed = apply_repair(plan, answer)
+                if fixed is None:
+                    continue  # the draft keeps the review that sent it back
+                plan, repaired = fixed, call["model"] == script_model
+            else:
+                plan = answer
+            if template.freeform:
+                plan = _with_screen_text(plan)
             plan.review = None
             plan.idea = idea
+            plan.sent_back = list(sent_back)
             plan.logic = _logic_for(plan)
             shaped = canvas.fit(template, plan)
             plan = _merge_extra_beats(plan, shaped)
@@ -595,7 +723,7 @@ def plan_reel(
             if plan.review.passed or retried_voice:
                 break
             retried_voice = voice_failed
-        if template.freeform and plan.review and plan.review.passed:
+        if template.freeform and not repaired and plan.review and plan.review.passed:
             plan = _sharpen(plan, template, ctx, writer, script_model, editor, subject)
         return plan, "claude"
     except (WriterUnavailable, SpendBlocked) as exc:
