@@ -657,7 +657,14 @@ def check_facts(
     def edit(old: ReelPlan, swaps: dict[str, str]) -> ReelPlan | None:
         new = type(old).model_validate(_swap_lines(old.model_dump(), swaps))
         clean, findings = police(new, canvas.fit(template, new), ctx)
-        return None if any(f.severity == "blocker" for f in findings) else clean
+        if any(f.severity == "blocker" for f in findings):
+            return None
+        if template.cards is None:
+            return clean
+        # Cleaning also tidies the owner's fixed words, which stay word for word.
+        from content_lab_factory.reels.builder import keep_fixed
+
+        return keep_fixed(template.cards, clean)
 
     checked, result = facts.settle(
         writer,

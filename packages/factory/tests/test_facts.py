@@ -258,3 +258,27 @@ def test_a_text_reel_is_corrected_in_its_design(factory, monkeypatch):
     assert after.beats[open_line].text == "it was issue 15"
     for i, (a, b) in enumerate(zip(filled.scenes, drawn.scenes, strict=True)):
         assert i == open_line or a == b
+
+
+def test_a_correction_leaves_the_owners_fixed_scenes_word_for_word():
+    from content_lab_factory.reels.planner import police
+
+    deck = deck_for("paper").model_copy(update={"style": "pictures"}, deep=True)
+    deck.scenes[-1].fixed = True
+    deck.scenes[-1].text = own = "Follow #Kitchen; cook safely."
+    spec, ctx = builder.template(deck), PlanContext()
+    plan = draft_plan(spec, ctx)
+    for i, beat in enumerate(plan.beats):
+        beat.text, beat.cuts, beat.say = f"line {i} here", [], ""
+    plan.hook, plan.review = plan.beats[0].text, None
+    plan, _ = police(plan, spec, ctx)
+    plan = builder.keep_fixed(deck, plan)
+    writer = Writer(
+        Claims(claims=[spidey(line=1)]),
+        Verdicts(verdicts=[verdict("false")]),
+        Rewrites(correct_after_all=[], rewrites=[Rewrite(line=1, instead="it was issue 15")]),
+        Claims(claims=[]),
+    )
+    fixed = check_facts(plan, spec, ctx, writer=writer, fixed=frozenset([own]), fetch=shelf)
+    assert fixed.hook == "it was issue 15"
+    assert fixed.beats[-1].text == fixed.beats[-1].say == fixed.beats[-1].cuts[0].text == own
