@@ -106,6 +106,19 @@ def test_a_wrong_claim_is_rewritten_once_and_the_new_line_is_looked_up_too():
     assert SAID in writer.calls[2]["prompt"] and "kidney beans" not in writer.calls[2]["prompt"]
 
 
+def test_a_fix_made_in_another_line_still_shows_as_a_fix():
+    writer = Writer(
+        Claims(claims=[spidey(line=1)]),
+        Verdicts(verdicts=[verdict("false")]),
+        Rewrites(correct_after_all=[], rewrites=[Rewrite(line=2, instead="issue 15")]),
+        Claims(claims=[spidey(line=1)]),
+        Verdicts(verdicts=[verdict("true")]),
+    )
+    after, check = run(writer, ["spider-man's first comic", "issue 14"])
+    assert after[1] == "issue 15" and check.rating == "Passed"
+    assert [f.status for f in check.facts] == ["fixed", "confirmed"]
+
+
 @pytest.mark.parametrize(
     "fix", [RuntimeError("offline"), Rewrites(correct_after_all=[], rewrites=[])]
 )
