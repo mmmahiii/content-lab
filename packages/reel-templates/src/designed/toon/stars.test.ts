@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { spansOf } from './Happen';
 import { sagging, starsIn } from './kit';
 
 describe('what is written on a card', () => {
@@ -17,5 +18,13 @@ describe('a thirsty plant', () => {
     expect(sagging(fern, 0.5)).toBeCloseTo(0.8);
     expect(Math.abs(sagging(fern, 3))).toBeLessThan(0.01);
     expect(sagging({}, 2)).toBeCloseTo(0);
+  });
+});
+
+describe('a bang', () => {
+  it('goes on after what blew up is gone', () => {
+    const [bang] = spansOf([{ at: 1, do: 'explode' }, { at: 1.12, do: 'vanish' }]);
+    expect(bang!.until).toBeGreaterThan(2);
+    expect(spansOf([{ at: 1, do: 'burn' }, { at: 2, do: 'vanish' }])[0]!.until).toBe(2);
   });
 });

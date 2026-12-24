@@ -155,3 +155,14 @@ def test_a_leaf_that_drops_off_is_not_dropped_by_anybody() -> None:
 def test_people_by_what_they_are_are_people(who: str) -> None:
     (got,) = drawn([], [{"here": [f"{who} @left"], "acts": []}], [])
     assert got[who]["kind"] == "character" and got[who]["hair"]
+
+
+@pytest.mark.parametrize("said", ["a card with 2/5 stars", "a card with two out of five stars"])
+def test_two_out_of_five_is_not_five(said: str) -> None:
+    assert scriptwise.stars_in(said) == "2 out of 5 stars"
+
+
+def test_a_tool_survives_a_name_of_two_words() -> None:
+    (told,) = shorthand.act("1 old woman pour > mug using teapot")
+    got = shorthand.by_name(told, ["old-woman", "mug"])
+    assert (got["who"], got["do"], got["target"], got["using"]) == ("old-woman", "pour", "mug", "teapot")  # fmt: skip

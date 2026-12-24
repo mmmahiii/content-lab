@@ -25,6 +25,7 @@ READ = {
 #: Of those, the ones that can also be a shape worth a drawing of their own.
 SHAPED = {"trophy", "medal", "flag", "t-shirt", "calendar", "scoreboard"}
 _STARS = re.compile(r"\b(zero|no|one|two|three|four|five|[0-5])(?:[ -](?:gold|golden|yellow|big|little|small|tiny|red|black|drawn|hand-drawn|shiny))*[ -](?:stars?|★|⭐)", re.IGNORECASE)  # fmt: skip
+_OUT_OF = re.compile(r"\b(zero|no|one|two|three|four|five|[0-5])\s*(?:/|out of|of)\s*(five|5)[ -]*(?:gold |yellow )?(?:stars?|★|⭐)", re.IGNORECASE)  # fmt: skip
 _GLYPHS = re.compile(r"[★⭐☆]{1,5}")
 _IN_QUOTES = re.compile(r"[“\"‘']([^“”\"‘’']{1,60}(?:['’](?:t|s|m|re|ll|ve|d)\b[^“”\"‘’']{0,50})*)[”\"’'](?![a-z])")  # fmt: skip
 _COUNT = {"zero": "0", "no": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5"}
@@ -112,6 +113,9 @@ def among_plants(cast: dict[str, dict[str, Any]], scenes: list[dict[str, Any]], 
 def stars_in(text: str) -> str | None:
     if m := _GLYPHS.search(text):
         return m[0]
+    if m := _OUT_OF.search(text):
+        got, of = (_COUNT.get(n.lower(), n) for n in m.groups())
+        return f"{got} out of {of} stars"
     if m := _STARS.search(text):
         n = _COUNT.get(m[1].lower(), m[1])
         return f"{n} star" + ("" if n == "1" else "s")

@@ -171,7 +171,7 @@ type Told = ReadonlyArray<{ at: number; do: string; seconds?: number }> | undefi
 
 /** Everything that happens, of the moves told, and when: each until it runs out or something puts it out. */
 export const spansOf = (told: Told): Array<{ what: string; from: number; until: number }> => (told ?? []).filter((m) => KNOWN.has(m.do)).map((m) => ({
-  what: m.do, from: m.at, until: Math.min(...(told ?? []).filter((q) => q.at > m.at && (q.do === 'off' || q.do === 'vanish')).map((q) => q.at), m.at + (m.seconds ?? LASTS[m.do] ?? 99)),
+  what: m.do, from: m.at, until: Math.min(...(told ?? []).filter((q) => q.at > m.at && (q.do === 'off' || (q.do === 'vanish' && m.do !== 'explode'))).map((q) => q.at), m.at + (m.seconds ?? LASTS[m.do] ?? 99)),
 }));
 
 /** What is going on at `t`. */

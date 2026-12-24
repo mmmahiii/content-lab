@@ -263,7 +263,10 @@ def by_name(a: dict[str, Any], names: list[str]) -> dict[str, Any]:
     # Only what came after ">" is still what it is done to.
     if aim and words.endswith(f"-{staging.key(aim)}"):
         aim = None
-    return {**{k: v for k, v in a.items() if k not in ("target", "using")}, "who": who, **_deed(did, aim)}  # fmt: skip
+    # "using teapot" was taken out of the line before its words were counted.
+    tool = a.get("using")
+    told = {"using": tool} if tool and staging.key(tool) not in words else {}
+    return {**{k: v for k, v in a.items() if k not in ("target", "using")}, "who": who, **_deed(did, aim), **told}  # fmt: skip
 
 
 def shot(line: Any, sizes: list[str], moves: list[str], enters: list[str]) -> dict[str, Any] | None:
