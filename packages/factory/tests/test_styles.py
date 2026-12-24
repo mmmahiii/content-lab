@@ -150,3 +150,13 @@ def test_the_designer_hears_how_the_last_reels_were_drawn() -> None:
     told = styles.brief(home, None, [], [{"colours": "mono", "body": "noodle", "face": "ovals"}])
     assert "colours mono, body noodle, face ovals" in told
     assert "last reels" not in styles.brief(home, None, [], [])
+
+
+def test_a_look_saved_before_looks_had_colours_can_still_be_picked(db: Database) -> None:
+    old = {"name": "ink", "look": "bold ink", "ink": "#111111", "line": "bold", "fill": "flat", "light": "soft"}  # fmt: skip
+    db.set_setting("visual_style:ink", old)
+    chosen = styles.get(db, "ink")
+    assert chosen and chosen["colours"] == "natural"
+    drawn = styles.settle({"line": "fine", "colours": "mono"}, chosen=chosen)
+    assert (drawn["line"], drawn["colours"], drawn["steps"]) == ("bold", "natural", "smooth")
+    assert [s["colours"] for s in styles.saved(db)] == ["natural"]

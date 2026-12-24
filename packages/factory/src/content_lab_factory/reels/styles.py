@@ -198,9 +198,11 @@ def improvised(key: str) -> dict[str, Any]:
 
 
 def _heard(style: dict[str, Any]) -> dict[str, Any]:
-    """Looks saved before looks had a sound get the one they are drawn like."""
+    """Looks saved before looks had a sound get the one they are drawn like, and any drawing
+    choice added since they were saved is the plain one."""
 
-    return {**style, "sound": style.get("sound") or sound_of({**_DEFAULTS, **style})}
+    style = {**_DEFAULTS, **{k: v for k, v in style.items() if v is not None}}
+    return {**style, "sound": style.get("sound") or sound_of(style)}
 
 
 def saved(db: Any) -> list[dict[str, Any]]:
