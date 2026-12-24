@@ -1798,6 +1798,7 @@ def police_design(
         out_scenes[-1]["cuts"] = shots or _rhythm(sc.get("cuts"), out_scenes[-1])
     _cast_continuity(out_scenes)
     _frame_zero(out_scenes)
+    _open_strong(out_scenes)
     _loop_end(out_scenes)
     if style:
         direction["style"] = style
@@ -2134,6 +2135,100 @@ def _frame_zero(scenes: list[dict[str, Any]]) -> None:
             if la.get("effect") not in VISIBLE_AT_ZERO:
                 la["effect"] = "none"
     scenes[0]["transition"] = "cut"
+
+
+# Moves that need the whole body in the picture, so the first shot may stay further back.
+WHOLE_BODY = {"walk", "walk-sad", "march", "sneak", "run", "chase", "jump", "hop", "pounce", "dance", "cheer", "celebrate", "trip", "fall", "collapse", "throw", "push", "pull", "give", "handshake", "high-five", "hug", "bow", "hide", "kneel", "float", "fly", "swim", "roll", "sit", "lie", "sleep", "stretch", "meditate", "fetch"}  # fmt: skip
+OPENING_HOLD = 1.6  # the longest the first picture holds while someone is doing something in it
+OPENING_STILL = 1.2  # and when nothing in it is
+
+
+def _open_strong(scenes: list[dict[str, Any]]) -> None:
+    """The first seconds of a staged reel: already doing it, close enough to read at a glance,
+    and on to the next picture before a thumb moves. What happens is still the designer's.
+
+    Real reels opened on a small figure standing about, or an object nobody touched, for up to
+    2.5 seconds (2026-12-24), although the designer is asked for the opposite."""
+
+    if not scenes or not staged(scenes[0]):
+        return
+    scene = scenes[0]
+    scene["opening"] = True  # the renderer's own shots open the same way (toon/shots.ts)
+    seconds = float(scene["seconds"])
+    cast = [la for la in scene["layers"] if la["kind"] in ("character", "animal")]
+    for la in cast:
+        acts = sorted(la.get("actions") or [], key=lambda a: a["at"])
+        # Standing about first, then doing something: start with the doing. A reaction waits
+        # for the words that cause it.
+        if (
+            len(acts) > 1
+            and acts[0]["action"] == "idle"
+            and acts[1]["at"] <= OPENING_STILL
+            and (acts[1].get("target") or acts[1]["action"] in WHOLE_BODY)
+        ):
+            la["actions"] = [{**acts[1], "at": 0}, *acts[2:]]
+    shots = scene.get("shots")
+    if not shots:
+        return
+    first = shots[0]
+    early = {a["action"] for la in cast for a in la.get("actions") or [] if float(a["at"]) < 1.0}
+    # Two people fill the width already; a wall of notes is the picture.
+    crowd = len(cast) > 1 or any(
+        la["kind"] == "object" and (la.get("many") or 1) > 1 for la in scene["layers"]
+    )
+    ids = {str(la.get("id") or "lead") for la in cast}
+    touched = {a.get("target") for la in cast for a in la.get("actions") or []}
+    # Words on a screen or a sign nobody touches would be cut off by a closer shot.
+    crowd = crowd or any(
+        la["kind"] == "object" and la.get("says") and la.get("id") not in touched
+        for la in scene["layers"]
+    )
+    if first["size"] == "wide" and (cast or first.get("on") != "place"):
+        first["size"] = "full"
+    if (
+        first["size"] == "full"
+        and cast
+        and not crowd
+        and not early & WHOLE_BODY
+        and first.get("on") in {*ids, "both", "all", None}
+    ):
+        first["size"] = "medium"
+    if len(shots) > 1 and (shots[1]["size"], shots[1].get("on")) == (
+        first["size"],
+        first.get("on"),
+    ):
+        shots[1]["size"] = "close" if first["size"] == "medium" else "medium"
+    busy = early - {"idle"} or any(
+        float(m["at"]) + float(m.get("seconds") or 0.6) > 0.8 and float(m["at"]) < 1.0
+        for la in scene["layers"]
+        for m in la.get("moves") or []
+    )
+    hold = OPENING_HOLD if busy else OPENING_STILL
+    then = shots[1]["at"] if len(shots) > 1 else seconds
+    if then <= hold + 0.2 or seconds < hold + 0.6:
+        return
+    after = shots[2]["at"] if len(shots) > 2 else seconds
+    # A cut planned for something that happens then stays with it.
+    meant = any(
+        abs(float(x["at"]) - then) < 0.45
+        for la in scene["layers"]
+        for x in [*(la.get("actions") or []), *(la.get("moves") or [])]
+    )
+    if len(shots) > 1 and not meant and after - hold <= 2.7:
+        shots[1]["at"] = hold
+    else:
+        at = hold if then - hold >= 0.9 else round(then / 2, 2)
+        sizes = {"wide": "full", "full": "medium", "medium": "close"}
+        size = sizes.get(first["size"], "full")
+        if len(shots) > 1 and (shots[1]["size"], shots[1].get("on")) == (size, first.get("on")):
+            size = "full" if size == "close" else "close"  # not the same picture twice running
+        look = {**first, "at": at, "size": size, "move": "push"}
+        if len(cast) > 1 and first.get("on") in ("both", "all"):
+            doing = [la for la in cast if (la.get("actions") or [{}])[0].get("action") != "idle"]
+            look["on"] = str((doing or cast)[0].get("id") or "lead")
+            look["size"] = "close"
+        shots.insert(1, look)
+    scene["cuts"] = [q["at"] for q in shots if q["at"] > 0]
 
 
 def _loop_end(scenes: list[dict[str, Any]]) -> None:

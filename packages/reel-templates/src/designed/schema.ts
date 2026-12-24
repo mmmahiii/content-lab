@@ -525,6 +525,8 @@ export interface Scene {
   camera?: string;
   /** Camera set-ups for a drawn scene, in order. Words stay on the glass, outside them. */
   shots?: Shot[];
+  /** The reel starts here: the first shot is close enough to read at a glance, and short. */
+  opening?: boolean;
   /** Edit points (seconds into the scene): the frame punches in, then back out, like a jump cut. */
   cuts?: number[];
   /** Optional overlay tint over everything in this scene. */

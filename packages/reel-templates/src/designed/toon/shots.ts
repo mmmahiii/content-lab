@@ -20,6 +20,8 @@ const BEAST_WHOLE = new Set(['jump', 'pounce', 'hop', 'dance', 'cheer', 'roll', 
 const BEAST_TOUCH = new Set(['paw', 'push', 'eat', 'drink', 'peck']);
 const MAX_HOLD = 2.3;
 const MIN_HOLD = 0.75;
+/** How long the very first picture of a reel may hold. */
+const OPENING_HOLD = 1.6;
 
 interface Beat {
   at: number;
@@ -49,7 +51,7 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
     // Nobody here: a look round the place, or at the thing that matters.
     const star = stage.objects.find((o) => o.thing.w * o.k < 700)?.id ?? 'place';
     const out: Shot[] = [{ at: 0, size: stage.objects.length ? 'full' : 'wide', on: star, move: 'push' }];
-    for (let t = MAX_HOLD, i = 0; t < D - MIN_HOLD; t += MAX_HOLD - 0.3, i++) out.push({ at: t, size: ['medium', 'wide', 'close'][i % 3], on: star, move: i % 2 ? 'drift' : 'push' });
+    for (let t = scene.opening ? OPENING_HOLD - 0.4 : MAX_HOLD, i = 0; t < D - MIN_HOLD; t += MAX_HOLD - 0.3, i++) out.push({ at: t, size: ['medium', 'wide', 'close'][i % 3], on: star, move: i % 2 ? 'drift' : 'push' });
     return out;
   }
   stage.actors.forEach((a, who) => {
@@ -120,7 +122,9 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
   // Two of them busy at once: the first picture holds both, or half of it is missed.
   const early = (crowd || stirs) && new Set(first.map((b) => b.shot.on)).size > 1 ? { at: 0, weight: 9, shot: { size: 'full', on: everyone, move: 'push' } } : first[0];
   const opening: Array<Omit<Shot, 'at'>> = crowd ? [{ size: 'full', on: everyone, move: 'push' }, { size: 'medium', on: everyone, move: 'drift' }] : [{ size: 'medium', on: lead, move: 'push' }, { size: 'full', on: lead, move: 'push' }, { size: 'wide', on: lead, move: 'push' }, { size: 'full', on: lead, move: 'drift' }];
-  const out: Shot[] = [{ at: 0, ...(early?.shot ?? (scene.camera === 'close-up' ? { size: 'close', on: lead, move: 'push' } : opening[seed % opening.length]!)) }];
+  // A reel never starts on a small figure in a big room.
+  const start = scene.opening ? opening.filter((o) => o.size === 'medium') : opening;
+  const out: Shot[] = [{ at: 0, ...(early?.shot ?? (scene.camera === 'close-up' ? { size: 'close', on: lead, move: 'push' } : start[seed % start.length]!)) }];
   if (out[0]!.enter) delete out[0]!.enter;
   // Strongest beats first; anything too near a shot already there gives way.
   const placed: Array<Beat> = [];
@@ -154,6 +158,17 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
   };
   for (const b of [...placed, { at: D, shot: { size: 'any' }, weight: 0 }]) {
     let last = out[out.length - 1]!.at;
+    if (scene.opening && out.length === 1 && b.at > OPENING_HOLD + 0.2 && D > OPENING_HOLD + 0.6) {
+      last = OPENING_HOLD;
+      add(last, { size: 'any' });
+      // Too close behind it to be a cut of its own.
+      if (b.at < D && b.at - last < MIN_HOLD) {
+        out.pop();
+        last = 0;
+        add(OPENING_HOLD, b.shot);
+        continue;
+      }
+    }
     while (b.at - last > MAX_HOLD + 0.35) {
       const gap = b.at - last;
       last += gap > MAX_HOLD * 2 ? MAX_HOLD : gap / 2;

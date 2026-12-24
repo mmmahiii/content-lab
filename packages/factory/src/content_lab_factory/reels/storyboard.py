@@ -157,8 +157,11 @@ it to us: `talk` with target "camera", mixed with things they do and pick up whi
 where we are and the whole body, medium for hands at work, close or extreme for a face or a \
 small thing. Never the same size twice running. Leave `shots` out and it is cut for you.
 - THE FIRST FRAME is the thumbnail: the subject itself, big, already mid-action at 0 \
-seconds, with something slightly wrong or surprising to look at.
-- THE LAST FRAME flows back into the first.
+seconds, with something slightly wrong or surprising to look at. The first act at 0 is the thing \
+being done, never `idle` or waiting, and it changes something we can see within a second (it slips, \
+opens, falls, gets a reaction). An object that leads the reel moves too, or somebody is at it.
+- THE LAST FRAME flows back into the first: something is still happening in it when it ends (a \
+look, a hand on its way, a thing still rolling), never an empty room or somebody standing still.
 - RANGE. Let the script pick the place, hour, weather and people, and move somewhere new when it \
 does: a lone person in a dim room is one choice out of thousands. Use cartoon licence: \
 things grow, fly, drive, talk back, pile up to the ceiling; imagined scenes on the moon or \

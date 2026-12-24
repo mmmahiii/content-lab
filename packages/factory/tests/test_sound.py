@@ -414,3 +414,31 @@ def test_a_failed_loudness_reading_is_not_believed(tmp_path, monkeypatch):
     failed = subprocess.CompletedProcess([], 1, "", "Summary:\n    I:           0.0 LUFS\n")
     monkeypatch.setattr(director.subprocess, "run", lambda *a, **k: failed)
     assert director._loudness(_narrator(0.5), tmp_path / "x.wav", "ffmpeg") is None
+
+
+def test_a_reel_neither_starts_nor_ends_in_silence(factory, tmp_path):
+    """The room is there on the first and last frame, so the restart isn't heard."""
+
+    import numpy as np
+
+    design = director.Design(mode="asmr", room_db=-6.0)
+    out, _ = director.mix(
+        design,
+        total=4.0,
+        shelf=factory.line.shelf,
+        music=None,
+        out=tmp_path / "s.wav",
+        page_id=None,
+        reel_id="r1",
+    )
+    with wave.open(str(out)) as w:
+        rate = w.getframerate()
+        x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2) / 32768
+
+    def level(part):
+        return 20 * np.log10(np.sqrt((part**2).mean()) + 1e-9)
+
+    middle = level(x[rate : 3 * rate])
+    edge = int(0.15 * rate)
+    assert abs(level(x[:edge]) - middle) < 6
+    assert abs(level(x[-edge:]) - middle) < 6

@@ -190,3 +190,22 @@ describe('sounds', () => {
     expect(cuesOf(scene([person('jo', 540, [{ at: 0, action: 'talk' }])]))).toEqual([]);
   });
 });
+
+describe('how a reel opens', () => {
+  const acts: CharacterLayer['actions'] = [{ at: 0, action: 'talk' }];
+  it('never starts on a small figure, and cuts away soon', () => {
+    for (const world of ['office', 'park', 'kitchen', 'cafe', 'gym', 'street', 'classroom', 'beach']) {
+      for (const seconds of [2.4, 3.1, 4, 5.5]) {
+        const stage = setStage({ ...scene([person('ada', 330, acts)], world, seconds), opening: true }, undefined);
+        expect(['medium', 'close'], `${world} ${seconds}`).toContain(stage.shots[0]!.size);
+        expect(stage.shots[1]!.at, `${world} ${seconds}`).toBeLessThanOrEqual(1.85);
+        stage.shots.slice(1).forEach((s, i) => expect(s.at - stage.shots[i]!.at).toBeGreaterThan(0.7));
+      }
+    }
+  });
+
+  it('leaves later scenes free to show the whole place', () => {
+    const sizes = ['office', 'park', 'kitchen', 'cafe', 'gym', 'street', 'classroom', 'beach'].map((w) => stageOf([person('ada', 330, acts)], w).shots[0]!.size);
+    expect(sizes.some((s) => s === 'wide' || s === 'full')).toBe(true);
+  });
+});
