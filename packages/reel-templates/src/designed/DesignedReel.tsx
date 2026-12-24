@@ -348,6 +348,9 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
   const trans = index > 0 ? transitionStyle(scene.transition, t / TRANSITION_S, index) : null;
   const seed = `s${index}`;
   const glass = scene.layers.map((l, i) => [l, i] as const).filter(([l]) => !inPlace(l));
+  // Words over a lit scene get a sheet of their own. Without one, Chrome sometimes left bits of
+  // the last caption beside the next one. Words that blend into the scene can't have it.
+  const ownSheet = finish && !glass.some(([l]) => 'blend' in l && l.blend);
   return (
     <FinishContext.Provider value={finish}>
     <StyleContext.Provider value={style}>
@@ -365,9 +368,11 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
           ))}
           other={(layer, i) => <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />}
         />
-        {glass.map(([layer, i]) => (
-          <LayerView key={`g${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
-        ))}
+        <AbsoluteFill style={ownSheet ? { willChange: 'transform' } : undefined}>
+          {glass.map(([layer, i]) => (
+            <LayerView key={`g${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
+          ))}
+        </AbsoluteFill>
         {scene.transition === 'flash' && index > 0 && t < 0.2 ? <AbsoluteFill style={{ background: '#fff', opacity: 1 - t / 0.2 }} /> : null}
         {scene.transition === 'dip-black' && index > 0 && t < TRANSITION_S ? <AbsoluteFill style={{ background: '#000', opacity: 1 - clamp01(t / TRANSITION_S) }} /> : null}
       </AbsoluteFill>
