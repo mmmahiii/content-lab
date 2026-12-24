@@ -21,7 +21,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
 from pydantic.json_schema import SkipJsonSchema
 
-from content_lab_factory.reels import casting, colour, shorthand, staging
+from content_lab_factory.reels import casting, colour, places, shorthand, staging
 
 SHOT_SIZES = ["wide", "full", "medium", "close", "extreme"]
 SHOT_MOVES = ["still", "drift", "push", "pull", "follow", "handheld", "shake", "rise", "sink", "tilt", "pan"]  # fmt: skip
@@ -265,7 +265,15 @@ def catalogue(*, atmospheres: list[str], hair: list[str], outfits: list[str], ac
                 "`same: true` = the scene before, a moment later: everyone and everything is where they were "
                 "left. Then list in `here` only what is new or different, and in `gone` what has gone."
             ),
-            f"PLACES (`place`; each has its own furniture): {_names(staging.PLACES)}",
+            (
+                f"PLACES (`place`; each has its own furniture): {_names([p for p in staging.PLACES if p != places.NAME])}. "
+                "Or ANYWHERE else the script goes: name it and say what it is made of, 'courtroom: indoors, "
+                "panelled walls, arched windows, wooden floor, podium @centre, scales on wall, 3 benches' or "
+                "'desert road: outdoors, sand, dunes beyond, road sign @right, cactus @far-left'. "
+                f"Walls: {_names(places.WALLS)}. Windows: {_names(places.WINDOWS[1:])}. Ground: {_names(places.GROUNDS)}. "
+                f"Beyond: {_names(places.BEYOND)}, or any thing. Then up to 9 things with a spot, 'on wall' or 'far'. "
+                "Never swap the script's place for a nearby one from the list."
+            ),
             f"`time`: {_names(list(staging.TIMES))} (windows, sky and light follow it)",
             (
                 "THINGS: any object by its plain name, from a stapler, a spirit level or a croissant to a "
@@ -758,7 +766,7 @@ def _swims(it: dict[str, Any], sc: dict[str, Any], acts: list[dict[str, Any]]) -
         return False
     names = {staging.key(it.get(k)) for k in ("id", "species", "thing") if it.get(k)}
     return (
-        staging.place_name(sc.get("place")) == "underwater"
+        places.where(sc.get("place"))[0] == "underwater"
         or staging.key(it.get("where")) in ("air", "water", "in-water")
         or any(staging.key(a.get("who")) in names for a in acts)
     )
@@ -771,6 +779,10 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
     present = [dict(p) for p in sc.get("people") or [] if isinstance(p, dict) and p.get("id")]
     things = [t for t in sc.get("things") or [] if isinstance(t, dict)]
 
+    place, made = places.where(sc.get("place"))
+    for t in (made or {}).pop("undrawn", []):
+        # A thing of the place that nobody has drawn gets a drawing like any other thing.
+        things.append({"id": staging.key(t["thing"]), **t, "where": t.pop("on", None)})
     _where_things_are(things)
     acts = _who_and_what(acts, present, animals, things)
     cast = _come_alive(cast, present, things, acts)
@@ -788,7 +800,10 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
         name = t.get("thing")
         if t.get("svg") or not staging.creature_name(name):
             continue
-        if not staging.thing_name(name) or _swims(t, sc, acts):
+        busy = {staging.key(t.get("id")), staging.key(name)} & {
+            staging.key(a.get("who")) for a in acts
+        }
+        if not staging.thing_name(name) or busy or _swims(t, sc, acts):
             things.remove(t)
             animals.append(
                 {**{k: t.get(k) for k in ("id", "where", "at", "size")}, "species": name}
@@ -901,10 +916,11 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
             }
         )
     layers += [la for la in sc.get("layers") or [] if isinstance(la, dict)]
-    place = staging.place_name(sc.get("place"))
     back = sc.get("background") if isinstance(sc.get("background"), dict) else None
-    if place:
-        background: dict[str, Any] = {"kind": "world", "world": place}
+    if place or made:
+        background: dict[str, Any] = {"kind": "world", "world": place or places.NAME}
+        if made:
+            background["made"] = made
         for name in ("time", "colors", "front"):
             if sc.get(name):
                 background[name] = sc[name]
@@ -1100,9 +1116,9 @@ def _come_alive(
         if not mine or name in cast:
             continue
         kind = t.get("thing") or name
-        if not t.get("svg") and staging.creature_name(kind) and not staging.thing_name(kind):
-            continue  # an animal, whichever list it is in
         does = [thing_move(a.get("do")) for a in mine]
+        if not t.get("svg") and staging.creature_name(kind) and not (staging.thing_name(kind) and all(does)):  # fmt: skip
+            continue  # an animal, whichever list it is in
         if all(does):
             for a, do in zip(mine, does, strict=True):
                 a["do"] = do
@@ -1194,7 +1210,9 @@ def improvise(
     last = None
     for i, spec in enumerate(scenes):
         want = staging.wanted(spec)
-        place = want["place"] or last or place_for([*scenes, {"lines": [subject]}])
+        place = (
+            want["place"] or want["somewhere"] or last or place_for([*scenes, {"lines": [subject]}])
+        )
         last = place
         rng = random.Random(int(hashlib.sha256(json.dumps(spec.get("lines")).encode()).hexdigest(), 16))  # fmt: skip
         words = " ".join([*spec.get("lines", []), str(spec.get("said") or "")]).lower()

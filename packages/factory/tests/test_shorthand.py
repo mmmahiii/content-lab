@@ -160,6 +160,8 @@ class Priced:
 def test_the_strong_director_is_used_when_the_reel_can_pay_for_it() -> None:
     assert art.board_designer(Priced(), 0.08, "p" * 16000)[0] == art.BOARD_DESIGNER
     assert art.board_designer(Priced(), 0.03, "p" * 16000)[0] == art.CHEAP_DESIGNER
+    # A script with its ideas compared and one line sharpened, the voice and the cuts: 5p gone.
+    assert art.board_designer(Priced(), 0.05, "p" * 16000)[0] == art.BOARD_DESIGNER
 
 
 def test_people_look_the_way_they_were_described() -> None:

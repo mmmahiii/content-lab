@@ -102,7 +102,7 @@ def drawn(design: dict[str, Any], said: list[str]) -> list[dict[str, Any]]:
     out = []
     for i, scene in enumerate(design.get("scenes") or []):
         bg = scene.get("background") or {}
-        place = bg.get("world") or bg.get("kind") or ""
+        place = (bg.get("made") or {}).get("name") or bg.get("world") or bg.get("kind") or ""
         if bg.get("time"):
             place = f"{place}, {bg['time']}"
         layers = [x for x in map(_layer, scene.get("layers") or []) if x]

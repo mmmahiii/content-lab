@@ -220,7 +220,8 @@ def test_every_place_that_makes_a_sound_has_one() -> None:
         p for p in staging.PLACES if p not in ambience.WORLD_AIR and p not in ambience._ROOM_AIR
     }
     # Nothing to hear in space, and rooms that could be anywhere stay quiet.
-    assert silent <= {"space", "studio", "boardroom", "bathroom", "hospital", "workshop", "garage"}
+    # (somewhere = a place put together, which sounds like what it is made of: test_places.py).
+    assert silent <= {"space", "studio", "boardroom", "bathroom", "hospital", "workshop", "garage", "somewhere"}  # fmt: skip
 
 
 def test_somebody_can_talk_straight_to_whoever_is_watching() -> None:

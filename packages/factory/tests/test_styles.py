@@ -130,3 +130,23 @@ def test_new_looks_are_saved_and_tailored_ones_are_not(db: Database) -> None:
     assert keep({"name": "horror", "leaves_home": True}, OTHER)["from"] == "new"
     assert {s["name"] for s in styles.saved(db)} == {"abyss", "horror"}
     assert styles.home(db, OTHER)["name"] == "abyss"
+
+
+def test_the_same_look_is_never_drawn_twice_in_a_row() -> None:
+    home = styles.starter(KITCHEN)
+    assert home
+    last = {k: home[k] for k in styles.CHOICES}
+    again = styles.settle({"name": "warm again"}, home_look=home, key="a", recent=[last])
+    assert again["body"] != last["body"] and again["face"] != last["face"]
+    assert again["fill"] == last["fill"]  # the page is still recognisable
+    other = {"name": "chalk", "colours": "lines", "face": "simple", "body": "noodle"}
+    assert styles.settle(other, home_look=home, key="a", recent=[last])["body"] == "noodle"
+    # The person's own choice stays, however often it is used.
+    assert styles.settle(None, chosen=home, recent=[last])["body"] == home["body"]
+
+
+def test_the_designer_hears_how_the_last_reels_were_drawn() -> None:
+    home = styles.starter(KITCHEN)
+    told = styles.brief(home, None, [], [{"colours": "mono", "body": "noodle", "face": "ovals"}])
+    assert "colours mono, body noodle, face ovals" in told
+    assert "last reels" not in styles.brief(home, None, [], [])

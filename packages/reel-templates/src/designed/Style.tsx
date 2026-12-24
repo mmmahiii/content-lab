@@ -3,9 +3,10 @@
  * turns them into line weights, filters, light and body shapes that every drawn thing shares.
  * Words are never filtered, so they stay sharp in every style.
  */
-import React, { createContext, useContext, useId, useLayoutEffect, useRef } from 'react';
+import React, { createContext, useContext, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { AbsoluteFill } from 'remotion';
 import { drawnBounds, FULL } from './bounds';
+import { recolour, treatment } from './colours';
 import { grainImage, HATCH, mediumGrain, WASH, type Grain } from './grain';
 import type { VisualStyle } from './schema';
 
@@ -17,14 +18,17 @@ export const useVisualStyle = () => useContext(StyleContext);
 const LINE_WEIGHT: Record<string, number> = { none: 0, fine: 0.5, clean: 1, bold: 1.7, brush: 1.5, sketch: 0.8 };
 /** Outline drawn round the furniture and buildings of a place, in px (plain places have none). */
 const PLACE_LINE: Record<string, number> = { fine: 2.5, bold: 8, brush: 7, sketch: 4 };
-export const lineWeight = (s: VisualStyle) => LINE_WEIGHT[s.line ?? 'clean'] ?? 1;
+/** A line drawing without its lines would be blank paper. */
+export const lineWeight = (s: VisualStyle) => (s.colours === 'lines' && s.line === 'none' ? 1 : LINE_WEIGHT[s.line ?? 'clean'] ?? 1);
 
-/** How people are built: head size, limb and body thickness. */
-export const BODIES: Record<string, { head: number; girth: number }> = {
+/** How people are built: head size, limb and body thickness, and how high they stand. */
+export const BODIES: Record<string, { head: number; girth: number; tall?: number }> = {
   natural: { head: 1, girth: 1 },
-  chibi: { head: 1.42, girth: 1.12 },
-  lanky: { head: 0.86, girth: 0.74 },
-  chunky: { head: 1.12, girth: 1.32 },
+  chibi: { head: 1.66, girth: 1.16, tall: 0.84 },
+  lanky: { head: 0.76, girth: 0.5, tall: 1.05 },
+  chunky: { head: 0.98, girth: 1.72 },
+  noodle: { head: 1.16, girth: 0.12, tall: 0.97 },
+  tall: { head: 0.62, girth: 0.84, tall: 1.08 },
 };
 
 /** Drawings can move on twos or threes (12 or 8 drawings a second), like hand animation. */
@@ -97,6 +101,10 @@ export const Drawn: React.FC<{ style: VisualStyle; t: number; part: 'place' | 'f
   const amount = wobble(style);
   const cast = part === 'piece' ? shadows(style) : [];
   const live = amount > 0 || cast.length > 0;
+  const treat = useMemo(() => treatment(style), [style]);
+  useLayoutEffect(() => {
+    if (treat && drawing.current) recolour(drawing.current, treat, part, style.colours === 'lines');
+  });
   useLayoutEffect(() => {
     if (!live || part === 'place' || !drawing.current || !filter.current) return;
     const box = drawnBounds(drawing.current);

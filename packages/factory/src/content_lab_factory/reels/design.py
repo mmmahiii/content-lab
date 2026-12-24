@@ -32,10 +32,11 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 from pydantic.json_schema import SkipJsonSchema
 
-from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.providers.llm import WriterUnavailable, input_allowance
 from content_lab_factory.reels import (
     colour,
     ensemble,
+    places,
     propmaker,
     staging,
     storyboard,
@@ -1072,6 +1073,7 @@ def board_prompt(
             (looks or {}).get("home"),
             (looks or {}).get("chosen"),
             (looks or {}).get("others") or [],
+            (looks or {}).get("recent"),
         )
         + " The page's look is line, colour and how people are drawn. The script alone decides"
         " the place, the hour, the light and what is in the scene.",
@@ -1161,9 +1163,13 @@ CHEAP_DESIGNER = "claude-haiku-5-5"
 # An animation storyboard is short lines (shorthand.py), about 2,500 tokens with the thinking,
 # so a stronger director fits inside the reel's own limit.
 BOARD_DESIGNER = "claude-sonnet-5-5"
-BOARD_OUTPUT_TOKENS = 6000
+# The room it is given, most first. The script takes four to five pence of a reel's ten, so the
+# last one has to be small enough to fit what that leaves (above CUT_OFF_RETRY_LIMIT in llm.py:
+# a storyboard cut short is not bought twice).
+BOARD_ROOMS = (6000, 4500, 3400)
+CHEAP_BOARD_TOKENS = 8000
 # Left for what comes after: drawing new things, the read by a stranger, a cheap second design.
-AFTER_DESIGN_GBP = 0.012
+AFTER_DESIGN_GBP = 0.008
 
 
 def board_designer(writer: Any, budget: float, prompt: str) -> tuple[str | None, int]:
@@ -1175,12 +1181,12 @@ def board_designer(writer: Any, budget: float, prompt: str) -> tuple[str | None,
     model = str(getattr(writer, "model", ""))
     if not model.startswith("claude-"):
         return None, DESIGN_OUTPUT_TOKENS
-    asked = (len(storyboard.SYSTEM) + len(prompt) + 6000) // 4
-    for room in (BOARD_OUTPUT_TOKENS, 4500):
+    asked = input_allowance(DESIGN_INPUT_TOKENS, storyboard.SYSTEM, prompt, Board)
+    for room in BOARD_ROOMS:
         most = writer.estimate_gbp(input_tokens=asked, output_tokens=room, model=BOARD_DESIGNER)
         if most <= budget - AFTER_DESIGN_GBP:
             return BOARD_DESIGNER, room
-    return CHEAP_DESIGNER, DESIGN_OUTPUT_TOKENS
+    return CHEAP_DESIGNER, CHEAP_BOARD_TOKENS
 
 
 def design_cost(writer: Any, budget: float) -> tuple[str | None, float]:
@@ -1241,7 +1247,7 @@ def design_reel(
         for attempt in range(2):
             if attempt and kind == "animation" and model == BOARD_DESIGNER:
                 # What is left may not pay for the strong one twice.
-                model, room = CHEAP_DESIGNER, DESIGN_OUTPUT_TOKENS
+                model, room = CHEAP_DESIGNER, CHEAP_BOARD_TOKENS
             try:
                 design = writer.structured(
                     purpose="design_reel",
@@ -1817,6 +1823,7 @@ def police_design(
             home_look=looks.get("home"),
             chosen=looks.get("chosen"),
             key=str(direction.get("name") or ""),
+            recent=looks.get("recent"),
         )
         style["palette"] = list(palette)
     direction = {
@@ -2387,6 +2394,8 @@ def _police_scene(
         bg_out["world"] = world or "blobs"
         if bg_out["world"] in PLACES and bg.get("time") in staging.TIMES:
             bg_out["time"] = bg["time"]
+        if bg_out["world"] == places.NAME:
+            bg_out["made"] = places.police(bg.get("made"))
     if kind == "pattern":
         bg_out["pattern"] = _pick(bg.get("pattern"), PATTERNS, "dots")
     if kind == "gradient":
@@ -2522,7 +2531,7 @@ def _known_targets(layers: list[dict[str, Any]], bg: dict[str, Any]) -> None:
                     tree = str(staging.thing_name(grows["thing"])).endswith("tree")
                     layers.append({"kind": "object", "thing": name, "id": name, "x": float(grows["x"]) + (0 if tree else 24), "y": 1110.0 if tree else 1240.0, "place": "air", "size": 0.62})  # fmt: skip
                 else:
-                    staging.add_thing(layers, name, x)
+                    staging.add_thing(layers, name, x, table=not staging.outside(bg))
                 for k, la in enumerate(layers):
                     if id(la) not in before:
                         layers[k] = _police_layer(la, 60.0, ["#ffffff"] * 6, 0) or la
@@ -2942,6 +2951,8 @@ def _police_layer(
             # Something that would start as the scene ends is never seen.
             if does is None or _num(a.get("at", 0), 0, 99, 0) >= seconds:
                 continue
+            if raw.get("being") and does == "ride":
+                does = "walk"  # a ship that sails, a car that drives: it goes by itself
             item = {"at": round(_num(a.get("at", 0), 0, seconds, 0), 3), "action": does}
             if a.get("expression") in CHAR_EXPRESSIONS:
                 item["expression"] = a["expression"]
