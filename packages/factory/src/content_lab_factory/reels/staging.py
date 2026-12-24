@@ -210,6 +210,16 @@ def action_name(name: Any, *, animal: bool = False) -> str | None:
     return None
 
 
+def knows_action(name: Any) -> bool:
+    """Is this, whole, something people or animals can be asked to do?"""
+
+    return any(
+        form in known
+        for form in _verb_forms(key(name))
+        for known in (ACTIONS, CREATURE_ACTIONS, _ALSO_DOES, _BEAST_ALSO_DOES)
+    )
+
+
 def _verb_forms(word: str) -> list[str]:
     first, _, rest = word.partition("-")
     stems = [first]
@@ -382,7 +392,20 @@ _NOT_A_THING = {
     "lead", "horn", "branch", "needle", "cone", "grave", "chest", "message", "world", "disc", "scale", "target",
     "orange", "stick", "fan", "honey", "sweet", "sweets", "candy", "wrap", "block", "blocks", "ruler", "racket", "wool",
     "fiddle", "buggy", "dress", "tie", "scarf", "helmet", "lightning", "ribbon", "bubble", "tape", "ski", "pickle", "jam",
+    "tap", "leaves", "goal", "whistle", "wave", "log", "lift", "safe", "trap", "tag", "label", "pin", "nut", "nuts", "gold",
+    "file", "date", "steps", "wood", "timber", "tear", "drop", "drip", "signal", "mind", "level", "hub", "string", "tools",
+    "throw", "tack", "chain", "stamp", "stamps", "slate", "report", "chart", "graph", "straw", "seed", "shoot", "sprout",
+    "ice", "oil", "gear", "gears", "bolt", "eye", "eyes", "brain", "gum", "rubber", "suit", "fleece", "short", "shorts",
+    "pants", "flame", "dummy", "speaker", "amp", "heater", "boiler", "peg", "stocking", "tracks", "trunk", "web", "palace",
+    "temple", "cabin", "hut", "barn", "stable", "factory", "warehouse", "mat", "snack", "snacks", "sauce", "crystal", "ruby",
+    "coat", "jacket", "blazer", "jumper", "sweater", "hoodie", "cardigan", "jeans", "trousers", "boots", "boot", "gloves",
+    "slippers", "sandals", "heels", "belt", "sunglasses", "necklace", "bracelet", "pendant", "pyjamas", "pajamas",
+    "spinner", "badge", "teeth", "flames", "drops", "olive", "lime", "fig", "binder", "barrier", "machinery",
+    "virus", "bacteria", "drawer", "circuit", "processor", "outlet", "socket", "marquee", "birdie", "skates",
 }  # fmt: skip
+# "The garage door", "a car window": part of what is named before it, not a thing of its own.
+_PART_OF = {"door", "window", "drawer", "lid", "bell", "light", "key", "seat"}
+_PART_OF_THESE = {"garage", "oven", "cupboard", "cell", "lift", "elevator", "shop", "cabinet", "barn", "stable"}
 _KEEP_ANYWAY = {"post-it", "chips", "cup", "bag", "bill", "carpet", "curtain", "sheet", "document"}
 
 _TIME_WORDS: list[tuple[str, str]] = [
@@ -472,6 +495,10 @@ def things_in(text: str) -> list[tuple[int, str]]:
             if n == 1 and forms & _NOT_A_THING and not forms & _KEEP_ANYWAY:
                 continue
             hit = next((THINGS.get(f) and f or _ALSO.get(f) for f in sorted(forms, key=len, reverse=True) if f in THINGS or f in _ALSO), None)  # fmt: skip
+            if n == 1 and forms & _PART_OF and i:
+                owner = re.sub(r"[^a-z]", "", words[i - 1][1])
+                if owner in THINGS or owner in PLACES or owner in _PART_OF_THESE:
+                    continue
             if hit and not _DENIED.search(low[: run[0][0]]):
                 out.append((run[0][0], hit))
                 i += n - 1
@@ -775,7 +802,7 @@ def add_thing(layers: list[dict[str, Any]], name: str, near: float = 760.0) -> d
                 and thing_name(la.get("thing")) not in ("box", "car", "fridge", "bookshelf")
             ),
             None,
-        )
+        ) or next((la for la in layers if la.get("being") and (THINGS.get(thing_name(la["being"]) or "") or {}).get("holds")), None)  # fmt: skip
         if table is None:
             table = {"kind": "object", "id": "table", "thing": "table", "x": near, "place": "floor"}
             layers.insert(0, table)
@@ -807,6 +834,8 @@ def _has_thing(scene: dict[str, Any], name: str) -> bool:
         ):
             return True
         if la.get("kind") in ("character", "animal") and _same(thing_name(la.get("prop")), name):
+            return True
+        if la.get("being") and any(_same(n, name) for n in (thing_name(la["being"]), key(la.get("id")))):  # fmt: skip
             return True
         if (
             la.get("kind") == "svg"

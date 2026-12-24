@@ -20,12 +20,20 @@ export interface Prop {
   hand?: string;
   /** Already exactly where it goes (one of many). */
   fixed?: boolean;
+  /** Somebody gets on it, and who drives. */
+  ridden?: boolean;
+  rider?: string;
+  /** One of the cast, whose body this is, and how far up it others can stand. */
+  being?: number;
+  up?: number;
+  /** What it was put on. */
+  on?: Prop;
 }
 
 const key = (s: string | undefined) => (s ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-');
 
 /** Furniture that things stand on, and how far up its height the surface is. */
-const SURFACES: Record<string, number> = { table: 1, 'round-table': 1, desk: 1, counter: 1, nightstand: 1, drawers: 1, shelf: 0.5, stool: 1, chair: 0.5, 'office-chair': 0.5, armchair: 0.5, sofa: 0.5, bed: 0.5, bench: 0.55, box: 1, podium: 1, bookshelf: 1, cooker: 1, 'washing-machine': 1, 'market-stall': 0.5, car: 1, fridge: 1, trolley: 0.62 };
+const SURFACES: Record<string, number> = { table: 1, 'round-table': 1, desk: 1, counter: 1, nightstand: 1, drawers: 1, shelf: 0.5, stool: 1, chair: 0.5, 'office-chair': 0.5, armchair: 0.5, sofa: 0.5, bed: 0.5, bench: 0.55, box: 1, podium: 1, bookshelf: 1, 'empty-shelf': 1, cooker: 1, 'washing-machine': 1, 'market-stall': 0.5, car: 1, fridge: 1, trolley: 0.62 };
 export const surfaceOf = (thing: string) => SURFACES[nameOf(thing) ?? ''];
 
 export const idOf = (l: ObjectLayer) => key(l.id) || key(l.thing);
@@ -81,16 +89,23 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
       const half = Math.max(0, (on.thing.w * on.k - wide) / 2 - 14);
       if (!Number.isFinite(l.x) || !l.x) l.x = on.layer.x;
       l.x = clamp(l.x, on.layer.x - half, on.layer.x + half);
-      l.y = on.layer.y - on.thing.h * on.k * (surfaceOf(on.layer.thing) ?? 1);
+      l.y = on.layer.y - on.thing.h * on.k * (on.up ?? surfaceOf(on.layer.thing) ?? 1);
+      p.on = on;
       return;
     }
     if (where === 'front' && front !== undefined) l.y = front + 8;
     else if (where === 'wall') l.y = Number.isFinite(l.y) && l.y > 0 && l.y < feet - 330 * tall ? l.y : feet - 470 * tall;
     else if (where === 'air') l.y = Number.isFinite(l.y) && l.y > 0 ? l.y : feet - 760 * tall;
-    else l.y = feet + (p.thing.w * p.k > 330 ? -26 : 4);
+    else l.y = feet + (p.being !== undefined ? 0 : p.thing.w * p.k > 330 ? -26 : 4);
   };
   props.forEach((p) => settle(p, 0));
 
+  // What stands on it comes along.
+  const nudge = (p: Prop, by: number): void => {
+    if (!by) return;
+    p.layer.x += by;
+    for (const q of props) if (q.on === p) nudge(q, by);
+  };
   // Nothing stands inside its neighbour: spread what shares a surface, a wall or the floor.
   const rows = new Map<string, Prop[]>();
   for (const p of props) {
@@ -109,11 +124,11 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
         if (lack <= 0) continue;
         // The lighter one makes room.
         const heavy = (a.thing.w * a.k) / (a.thing.w * a.k + b.thing.w * b.k);
-        a.layer.x -= lack * (1 - heavy);
-        b.layer.x += lack * heavy;
+        nudge(a, -lack * (1 - heavy));
+        nudge(b, lack * heavy);
       }
     }
-    for (const p of row) p.layer.x = clamp(p.layer.x, -120, 1200);
+    for (const p of row) nudge(p, clamp(p.layer.x, -120, 1200) - p.layer.x);
   }
 }
 
@@ -126,6 +141,10 @@ const WITH_PEOPLE = new Set(['give', 'handshake', 'high-five', 'hug', 'whisper']
 export function block(actors: CharacterLayer[], ids: string[], props: Prop[], seconds: number, animals: Array<{ id: string; x: number; half: number }> = []): void {
   actors.forEach((layer, who) => {
     const unit = layer.h / 820;
+    const self = props.find((p) => p.being === who);
+    const others = self ? props.filter((p) => p !== self) : props;
+    // Wider than a person: it stops sooner, or it would stand inside what it came for.
+    const wide = (p: Prop | undefined) => (p ? Math.max(0, (p.thing.w * p.k) / 2 - 58 * unit) : 0);
     const other = actors.length > 1 ? (who === 0 ? 1 : 0) : -1;
     const acts: Act[] = sorted(layer).map((a) => ({ ...a }));
     layer.actions = acts;
@@ -139,8 +158,9 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         touched = true;
         continue;
       }
+      if (a.action === 'sit' && layer.being) continue; // down where it is
       if (a.action === 'sit') {
-        const seat = findProp(props, a.target) ?? props.filter((p) => SEATS.has(nameOf(p.layer.thing) ?? '')).sort((p, q) => Math.abs(p.layer.x - layer.x) - Math.abs(q.layer.x - layer.x))[0];
+        const seat = findProp(others, a.target) ?? props.filter((p) => SEATS.has(nameOf(p.layer.thing) ?? '')).sort((p, q) => Math.abs(p.layer.x - layer.x) - Math.abs(q.layer.x - layer.x))[0];
         if (seat && SEATS.has(nameOf(seat.layer.thing) ?? '')) {
           a.target = seat.id;
           layer.perch = { seat: nameOf(seat.layer.thing) === 'stool' ? 150 : 165 };
@@ -173,7 +193,13 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
       const gap = GAP[a.action];
       if (gap === undefined) continue;
       const beast = animals.find((q) => q.id === key(a.target));
-      const prop = beast ? undefined : findProp(props, a.target);
+      const prop = beast ? undefined : findProp(others, a.target);
+      if (prop && self && prop.on === self) {
+        // It stands on them already.
+        if (gap) a.facing = prop.layer.x < layer.x + layer.w / 2 - 20 ? 'left' : 'right';
+        touched = true;
+        continue;
+      }
       const mateId = ids.indexOf(key(a.target));
       const mate = mateId >= 0 && mateId !== who ? mateId : !prop && WITH_PEOPLE.has(a.action) ? other : -1;
       let tx: number;
@@ -201,7 +227,7 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         // On a table the body stops at the edge; the arm does the rest.
         const g2 = prop.thing.h * prop.k;
         // Too high or too low on a wall for a hand: hang it where they can get it.
-        if (prop.thing.sits === 'wall' && gap && a.action !== 'point' && a.action !== 'throw') {
+        if (prop.being === undefined && prop.thing.sits === 'wall' && gap && a.action !== 'point' && a.action !== 'throw') {
           const feet = layer.y + 800 * unit;
           prop.layer.y = clamp(prop.layer.y, feet - 610 * unit + g2 / 2, feet - 360 * unit + g2 / 2);
         }
@@ -209,12 +235,13 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         const m = actors[mate]!;
         const at = momentOf(m, Math.min(seconds, a.at + 0.4), seconds);
         tx = m.x + m.w / 2 + at.moved;
-        want = gap * unit;
+        want = gap * unit + wide(props.find((p) => p.being === mate));
       } else if (beast) {
         tx = beast.x;
         want = Math.max(gap * unit, beast.half + 84 * unit);
       } else continue;
 
+      want += wide(self);
       const home = layer.x + layer.w / 2;
       const before = i > 0 ? momentOf({ ...layer, actions: acts.slice(0, i) }, a.at, seconds) : undefined;
       const cx = home + (before?.moved ?? 0);

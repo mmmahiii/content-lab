@@ -33,6 +33,12 @@ function shape(kind: HandShape, up: number): Parts {
       return { palm: BALL, fingers: '', thumb: ray(15, 9, 10, 20, 50), lines: 'M-9 34 V23 M-1 36 V24 M7 35 V24' };
     case 'point':
       return { palm: BALL, fingers: ray(9, 28, -4, 34), thumb: ray(14, 8, 14, 18, 50), lines: 'M-9 34 V24 M-1 36 V25' };
+    case 'two':
+      return { palm: BALL, fingers: ray(9, 28, -12, 35) + ray(0, 30, 10, 36), thumb: ray(13, 10, 24, 17, 50), lines: 'M-9 34 V24' };
+    case 'three':
+      return { palm: PALM, fingers: ray(10, 26, -16, 33) + ray(1, 28, 0, 36) + ray(-8, 26, 14, 33), thumb: ray(12, 12, 30, 16, 50) };
+    case 'four':
+      return { palm: PALM, fingers: ray(-11, 24, 18, 27) + ray(-4, 27, 6, 32) + ray(4, 27, -7, 31) + ray(11, 23, -19, 26), thumb: ray(11, 12, 34, 15, 50) };
     case 'thumb':
       return { palm: BALL, fingers: '', thumb: ray(6, 12, up, 34), lines: 'M-9 34 V23 M-1 36 V24 M7 35 V24' };
     case 'pinch':

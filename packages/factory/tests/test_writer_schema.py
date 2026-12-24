@@ -113,7 +113,7 @@ def _check_schema(schema):
     assert sum(len(set(obj["properties"]) - set(obj.get("required", []))) for obj in nodes) <= 24
     encoded = json.dumps(schema)
     assert encoded.count('"anyOf"') + encoded.count('"oneOf"') <= 16
-    for name in ("DLayer", "DBackground"):
+    for name in {"DLayer", "DBackground"} & set(schema["$defs"]):
         obj = schema["$defs"][name]
         assert obj["additionalProperties"] is True
         for field in ReelDesign.model_json_schema()["$defs"][name]["properties"]:
@@ -156,8 +156,17 @@ def test_openai_design_repairs_and_logs_fallback(factory, caplog):
     )
 
 
+def test_a_text_design_still_has_its_fields_spelled_out():
+    from content_lab_factory.providers.llm import answer_schema
+
+    schema = answer_schema(ReelDesign, "design_reel")
+    assert {"DLayer", "DBackground"} <= set(schema["$defs"])
+    _check_schema(schema)
+
+
 def test_dear_models_hand_the_design_to_haiku(factory):
-    """Sonnet and Opus cost more than a whole reel's limit for one design."""
+    """Sonnet and Opus cost more than a whole reel's limit for one text design. A storyboard is
+    short enough for Sonnet, whichever model is chosen, and never goes to Opus."""
     client = Mock()
     client.beta.messages.create.return_value = SimpleNamespace(
         content=[SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=_design())],
@@ -165,20 +174,26 @@ def test_dear_models_hand_the_design_to_haiku(factory):
         model="claude-haiku-5-5",
         stop_reason="tool_use",
     )
-    for model in ("claude-sonnet-5-5", "claude-opus-5-5"):
+    for model, kind, used in (
+        ("claude-sonnet-5-5", "text", "claude-haiku-5-5"),
+        ("claude-opus-5-5", "text", "claude-haiku-5-5"),
+        ("claude-opus-5-5", "animation", "claude-sonnet-5-5"),
+        ("claude-haiku-5-5", "animation", "claude-sonnet-5-5"),
+    ):
+        reel = f"REEL_{model}_{kind}"
         writer = ClaudeWriter(spend=factory.spend, model=model, enabled=True, client=client)
         _, source, seed = art.design_reel(
             writer=writer,
             script={},
             scenes=SCENES,
-            kind="animation",
-            reel_id=f"REEL_{model}",
+            kind=kind,
+            reel_id=reel,
             recent_looks=[],
             page=None,
-            budget=factory.spend.reel_left_gbp(f"REEL_{model}"),
+            budget=factory.spend.reel_left_gbp(reel),
         )
         assert source == "claude" and "fallback" not in seed
-        assert client.beta.messages.create.call_args.kwargs["model"] == "claude-haiku-5-5"
+        assert client.beta.messages.create.call_args.kwargs["model"] == used
 
 
 def test_an_unusable_design_is_asked_for_again(factory):

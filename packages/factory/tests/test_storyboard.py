@@ -275,5 +275,6 @@ def test_a_fish_is_dinner_unless_it_is_swimming() -> None:
         board = {"scenes": [{"beat": 0, "place": place, "things": [{"thing": "fish", **more}]}]}
         return [la["kind"] for la in storyboard.compile_board(board)["scenes"][0]["layers"]]
 
-    assert kinds("kitchen", where="table") == ["object"]
+    # The table it lies on comes with it.
+    assert kinds("kitchen", where="table") == ["object", "object"]
     assert kinds("underwater") == ["animal"]

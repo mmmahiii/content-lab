@@ -66,6 +66,15 @@ const colouring = (style: VisualStyle) =>
   style.light === 'noir' ? 'saturate(0.82)' : style.light === 'golden' ? 'sepia(0.14) saturate(1.15)' : '';
 
 /**
+ * Everything is drawn on one sheet: a box the size of the frame and its bleed, cut off at the
+ * edges and too clear to see. Without it the browser keeps a drawing's far-apart pieces on layers
+ * of their own (18 for a kitchen with one person in it), so it can't work the style's filter out
+ * until it puts the picture together, which it does about eight times a frame: 900 ms of it.
+ */
+const SHEET: React.CSSProperties = { position: 'absolute', left: FULL.x, top: FULL.y, width: FULL.width, height: FULL.height, overflow: 'hidden', background: 'rgba(0,0,0,0.001)' };
+const ON_SHEET: React.CSSProperties = { position: 'absolute', left: -FULL.x, top: -FULL.y, width: 1080, height: 1920 };
+
+/**
  * One drawn thing in the reel's style: hand-made edges, pooled pigment, a paper shadow.
  *
  * - `place`: the scenery behind everything, which fills the frame.
@@ -122,8 +131,12 @@ export const Drawn: React.FC<{ style: VisualStyle; t: number; part: 'place' | 'f
           </filter>
         </svg>
       ) : null}
-      <AbsoluteFill ref={drawing} style={{ filter: css }}>
-        {children}
+      <AbsoluteFill style={{ filter: css }}>
+        <div style={SHEET}>
+          <div ref={drawing} style={ON_SHEET}>
+            {children}
+          </div>
+        </div>
       </AbsoluteFill>
       {/* A place fills the frame, so its pigment can be a picture laid over it. */}
       {washed && part === 'place' ? (
@@ -169,7 +182,8 @@ export const Medium: React.FC<{ style: VisualStyle }> = ({ style }) => {
       over.push({ backgroundImage: grainImage(FILL_GRAIN.chalk!), mixBlendMode: 'overlay', opacity: 0.6 });
       break;
     case 'riso':
-      over.push({ backgroundImage: grainImage(FILL_GRAIN.riso!), mixBlendMode: 'soft-light', opacity: 0.6 });
+      over.push({ backgroundImage: `radial-gradient(${style.ink ?? '#1d2233'} 26%, transparent 30%)`, backgroundSize: '14px 14px', transform: 'rotate(15deg) scale(1.5)', opacity: 0.13, maskImage: 'linear-gradient(15deg, transparent 30%, #000 62%)' });
+      over.push({ backgroundImage: grainImage(FILL_GRAIN.riso!), mixBlendMode: 'soft-light', opacity: 0.95 });
       break;
   }
   switch (style.light) {

@@ -147,13 +147,13 @@ async function main() {
     const drawing = { ...common, jpegQuality: 92, licenseKey: process.env.REMOTION_LICENSE_KEY?.trim() || null };
     const composition = await renderer.selectComposition({ ...common, id: job.composition || 'DesignedReel' });
     if (job.stills) {
-      const waiting = [...job.stills];
-      const artist = async () => {
-        for (let still = waiting.shift(); still; still = waiting.shift()) {
-          await renderer.renderStill({ ...drawing, composition, frame: still.frame, output: still.out, imageFormat: 'jpeg' });
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(tabs(chip), waiting.length) }, artist));
+      // One at a time. A second tab taking its picture puts this one in the background, and a tab
+      // in the background is sometimes photographed half painted: 4 of 24 jobs drew a sock with
+      // no legs, which the checks then called a blank picture. None did in 24 jobs like this,
+      // and they took no longer.
+      for (const still of job.stills) {
+        await renderer.renderStill({ ...drawing, composition, frame: still.frame, output: still.out, imageFormat: 'jpeg' });
+      }
       return;
     }
     let last = 0;

@@ -5,7 +5,7 @@
  */
 import type { Scene, Shot } from '../schema';
 import { momentOf, sorted } from './acting';
-import { reachOf, type Stage } from './director';
+import { hostOf, reachOf, type Stage } from './director';
 import { BEAST_PACE } from './creatures';
 import { PACE } from './poses';
 
@@ -89,12 +89,15 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
         return;
       }
       if (people && act.action === 'talk') beats.push({ at, shot: { size: i % 2 ? 'close' : 'medium', on: a.id, move: 'drift' }, weight: 3 + bias });
+      // Back to whoever is speaking, whatever the picture has been looking at.
+      else if (act.action === 'talk' && at > 0.35) beats.push({ at, shot: { size: 'medium', on: a.id, move: 'push' }, weight: 3.5 + bias });
       else if (act.action === 'point' && reach?.id) beats.push({ at: at + 0.35, shot: { size: 'medium', on: reach.id, move: 'push' }, weight: 3 + bias });
     });
   });
   stage.animals.forEach((a, n) => {
     // With people about they share the picture; alone, the animal is the star.
     const bias = n === 0 && !stage.actors.length ? 0 : -0.5;
+    if (a.layer.comes) beats.push({ at: a.layer.comes + 0.22, shot: { size: 'medium', on: a.id, move: 'drift' }, weight: 5.5 });
     a.acts.forEach((act, i) => {
       const at = Math.max(0, act.at);
       const felt = act.expression !== undefined && FELT.has(act.expression) && act.expression !== a.acts[i - 1]?.expression;
@@ -105,11 +108,13 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
     });
   });
   stage.objects.forEach((o) => (o.layer.moves ?? []).forEach((m) => {
+    // Somebody new turns up: they and whatever they turn up on.
+    if (['land', 'arrive'].includes(m.do)) beats.push({ at: Math.max(0, m.at - 0.12), shot: { size: 'full', on: stage.actors[hostOf(o, m.at + 0.02) ?? -1]?.id ?? (stage.actors.length ? everyone : o.id), move: 'drift' }, weight: 5 });
     if (['fall', 'fly', 'drive', 'slide', 'roll', 'open', 'on', 'off', 'appear'].includes(m.do)) beats.push({ at: Math.max(0, m.at - 0.15), shot: { size: m.do === 'drive' ? 'wide' : o.thing.w * o.k < 420 && ['open', 'on', 'off', 'appear', 'shake'].includes(m.do) ? 'medium' : 'full', on: o.id, move: 'drift' }, weight: 3 });
   }));
   // Pushed off, dropped, knocked over: follow it down and look at what is left.
   stage.objects.forEach((o) => o.segs.forEach((s) => {
-    if (s.kind !== 'fall' || s.t < 0.3 || s.to[1] - s.from[1] < 170) return;
+    if (s.kind !== 'fall' || s.enters || s.t < 0.3 || s.to[1] - s.from[1] < 170) return;
     beats.push({ at: s.t + 0.05, shot: { size: 'full', on: o.id, move: 'drift' }, weight: 6 });
   }));
 
@@ -163,7 +168,7 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
   }
   // A fall is over in half a second: whatever shot it happens in has to show it.
   stage.objects.forEach((o) => o.segs.forEach((s) => {
-    if (s.kind !== 'fall' || s.to[1] - s.from[1] < 170) return;
+    if (s.kind !== 'fall' || s.enters || s.to[1] - s.from[1] < 170) return;
     const during = out.filter((q, i) => q.at < s.t + 0.45 && (out[i + 1]?.at ?? D) > s.t + 0.1);
     for (const q of during) if (q.on !== o.id && q.size !== 'wide') Object.assign(q, { size: 'full', on: 'all' });
   }));
