@@ -241,7 +241,7 @@ def render_designed(
     if done.returncode != 0:
         raise DesignedRenderError(f"could not add the sound: {done.stderr[-600:]}")
     silent.unlink(missing_ok=True)
-    return {"ms": result.get("ms"), "chip": result.get("chip")}
+    return {k: result.get(k) for k in ("ms", "chip", "freeMb", "redrawn")}
 
 
 def first_frame_jpeg(video: Path, out: Path, *, ffmpeg: str = "ffmpeg", at: float = 0.05) -> bool:
