@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageOps
 
+from content_lab_factory import scrollers
 from content_lab_factory.assets.bank import AssetBank
 from content_lab_factory.assets.maker import AssetMaker
 from content_lab_factory.assets.resolve import AssetResolver, Resolution, Slot
@@ -1041,10 +1042,7 @@ class ReelLine:
             ],
             feed_hooks=self._feed_hooks(template, reel_id) if template else [],
             feed_openings=self._feed_openings(template, reel_id),
-            feed_lessons=[
-                f"{x['lesson']} (seen on: {', '.join(x.get('platforms') or ['unknown'])})"
-                for x in (self.db.get_setting("feed_lessons") or {}).get("lessons", [])
-            ],
+            feed_lessons=scrollers.advice(self.db, own),
             brief=storyline.with_history(self.db, brief, reel_id),
             seed=reel_id,
             previous=history(self.db, own, reel_id),
@@ -1076,7 +1074,8 @@ class ReelLine:
             scope = self._niche_scope(template, reel) if template else {}
             niche = scope.get("niche") or self.page_niche(reel.get("page_id")) or ""
             borrow = getattr(self.eyes, "borrowed", None)
-            others = borrow(reel_id, niche=niche) if borrow else []
+            npc = scrollers.owner(self.db, reel.get("page_id"))
+            others = borrow(reel_id, niche=niche, npc=npc) if borrow else []
             if template is None:
                 return others
             ours = self.eyes.openings_for(reel.get("template_id") or "", **scope)

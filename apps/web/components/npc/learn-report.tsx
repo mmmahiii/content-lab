@@ -21,7 +21,7 @@ export function LearnReportCard({
   const s = report.studied;
   const studied = [
     s.new_hooks ? `${s.new_hooks} new hooks` : null,
-    s.eyes_new ? `${s.eyes_new} new Eyes screenshots` : null,
+    s.eyes_new ? `${s.eyes_new} new reels seen` : null,
     s.videos ? `${s.videos} of ${name ? `${name}'s` : 'my'} videos` : null,
     s.results ? `${s.results} results` : null,
   ].filter(Boolean);

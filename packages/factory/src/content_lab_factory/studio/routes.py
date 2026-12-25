@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import date
 from typing import Any
@@ -528,11 +528,21 @@ def _npc_niches(store: NpcStore, npc: dict[str, Any]) -> list[str]:
 
 def learn_watchlist(niches: set[str]) -> None:
     """Refresh the same learning reports as screenshots, with no paid model calls."""
+    store = _store()
+    learn_quietly(
+        npc["id"]
+        for npc in store.list()
+        if any(n in topic for n in _npc_niches(store, npc) for topic in niches)
+    )
+
+
+def learn_quietly(npc_ids: Iterable[str]) -> None:
+    """The free half of Learn: update an NPC's report without asking a model or posting."""
+
     store, brain = studio()
     local = NpcBrain(store, None, eyes=brain.eyes, bank=brain.bank)
-    for npc in store.list():
-        if any(n in topic for n in _npc_niches(store, npc) for topic in niches):
-            local.learn(npc["id"], quiet=True)
+    for npc_id in npc_ids:
+        local.learn(npc_id, quiet=True)
 
 
 @router.post("/eyes/hooks")
