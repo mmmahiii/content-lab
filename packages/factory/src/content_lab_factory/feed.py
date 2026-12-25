@@ -1,13 +1,13 @@
 """Scrolling by itself: every NPC watches short videos like the ones it makes.
 
-Each NPC keeps its own list of things to look for, written from its pages: the subject, the
-kinds of reel it makes. A few times a day it asks YouTube's official
-search for some of them, keeps the videos that spread (more views than their channel has
-followers) and chooses by title. Nobody chose those channels. One video in each session comes from a random subject,
-because a good opening about lawnmowers can teach a cooking reel. Gemini watches each one from
-start to end (Google's own YouTube link support; nothing is downloaded) and writes down how it
-opens, how it develops and one lesson to borrow. The lessons belong to the NPC that watched,
-reach only its own pages' scripts, and remember which platforms they were seen on.
+Each NPC keeps its own list of things to look for, written from its pages: the subject and the
+kinds of reel it makes. A few times a day it asks YouTube's official search for some of them,
+keeps the videos that spread (more views than their channel has followers) and chooses among
+those by title. Nobody chose the channels. One video in each session comes from a random
+subject, because a good opening about lawnmowers can teach a cooking reel. Gemini watches each
+one from start to end (Google's own YouTube link support; nothing is downloaded) and writes down
+how it opens, how it develops and one lesson to borrow. The lessons belong to the NPC that
+watched, reach only its own pages' scripts, and remember which platforms they were seen on.
 
 YouTube's rules shape the storage: we never calculate our own scores from its numbers, only
 compare them as they are; and links and numbers are forgotten after 30 days. Our own notes stay.

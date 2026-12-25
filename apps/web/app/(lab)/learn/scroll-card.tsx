@@ -194,7 +194,7 @@ function NpcScroll({
     <section aria-label={npc.name} className="rounded-xl border border-line p-4">
       <div className="flex flex-wrap items-center gap-3">
         <NpcAvatar look={npc.look} size={44} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-40">
           <Link href={`/npcs/${npc.id}`} className="font-bold hover:underline">
             {npc.name}
           </Link>
@@ -208,9 +208,15 @@ function NpcScroll({
           </p>
         </div>
         {onScroll ? (
-          <Button size="sm" variant="glass" disabled={blocked} onClick={onScroll}>
+          <Button
+            size="sm"
+            variant="glass"
+            disabled={blocked}
+            onClick={onScroll}
+            aria-label={`${npc.name}, scroll now`}
+          >
             {progress ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-            {progress ? 'Scrolling' : `${npc.name}, scroll now`}
+            {progress ? 'Scrolling' : 'Scroll now'}
           </Button>
         ) : null}
       </div>
