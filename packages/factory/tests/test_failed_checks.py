@@ -173,6 +173,7 @@ def test_rice_advice_is_backed_fact_by_fact():
     ("words", "rating"),
     [
         (f"{SPORES}\n{COOL}", "Passed"),
+        ("Reheating\ndoesn't get rid of those toxins.", "Passed"),
         (f"{SPORES}\nrice keeps for a week in the fridge", "Failed"),
         ("", "Failed"),
     ],

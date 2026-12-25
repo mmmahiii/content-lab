@@ -407,6 +407,9 @@ def _source_of(words: str, sources: dict[str, list[str]]) -> str:
     """The source these words are really in, or ''. A model can misremember a quotation. Words
     copied from several places, one per line, must every one of them be in a source."""
 
+    # One quotation can carry the source's own line breaks, so it is tried whole first.
+    if whole := _holder(words, sources):
+        return whole
     found = [_holder(part, sources) for part in words.splitlines() if part.strip()]
     return found[0] if found and all(found) else ""
 
