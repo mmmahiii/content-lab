@@ -2432,7 +2432,8 @@ class ReelLine:
         cheap = seed.get("model") == art.CHEAP_DESIGNER
         if result["lands"] > (1 if cheap else 0):
             return design, notes, designer, seed
-        if self.maker.spend.reel_left_gbp(reel_id) < 0.01:
+        # The cheap designer's second go and what comes after it take about half a penny.
+        if self.maker.spend.reel_left_gbp(reel_id) < 0.005:
             return design, notes, designer, seed
         try:
             raw, designer2, seed2 = timer.run(

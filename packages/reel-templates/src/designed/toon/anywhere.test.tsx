@@ -4,7 +4,8 @@ import { Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { MadePlace } from '../schema';
-import { drawPlace, PLACE_NAMES } from './Places';
+import { thingFor } from './library';
+import { CLOSE_BY, drawPlace, PLACE_NAMES } from './Places';
 
 /** Places nobody drew beforehand are put together from parts: every part the planner can ask
  *  for (reels/places.py) has to be one this side can draw. */
@@ -38,5 +39,23 @@ describe('a place put together from its parts', () => {
       expect(drawn({ ground: 'sand', beyond: ['dunes'], set: [{ thing: 'cactus', at: 'left' }] }, 'somewhere', time)).not.toMatch(/NaN|undefined/);
       for (const name of PLACE_NAMES) expect(drawn(undefined, name, time), name).not.toMatch(/NaN|undefined/);
     }
+  });
+});
+
+describe('what stands between us and the room', () => {
+  const near = (world: string, o: Partial<Parameters<typeof drawPlace>[1]> = {}) => drawPlace(world, { t: 0.7, colors: [], palette: ['#f2e8d5', '#e2603a', '#1f4e6b', '#f4b942', '#2b2a3a', '#ffffff'], time: 'day', style: {}, seed: 'x', ...o }).near.filter((p) => p.corner);
+
+  it('is something that can be drawn, in every place that has it', () => {
+    for (const [name, all] of Object.entries(CLOSE_BY)) {
+      expect(PLACE_NAMES, name).toContain(name);
+      for (const [thing, , , on] of all) for (const it of [thing, ...(on ?? []).map((q) => q[0])]) expect(thingFor(it), `${name}: ${it}`).toBeDefined();
+    }
+  });
+
+  it('keeps to the corners, and out of the way of a desk in front', () => {
+    const office = near('office');
+    expect(office.length).toBeGreaterThan(0);
+    expect(new Set(office.map((p) => p.corner)).size).toBe(office.length);
+    expect(near('office', { bare: true })).toEqual([]);
   });
 });

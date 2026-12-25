@@ -16,7 +16,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import staging
+from content_lab_factory.reels import scriptwise, staging
 from content_lab_factory.spend import SpendBlocked
 
 _KEY = "drawn_prop:"
@@ -93,7 +93,11 @@ def unknown(name: Any, special: dict[str, str]) -> bool:
     k = staging.key(name)
     if not k or k == "none":
         return False
-    return k in special or (staging.thing_name(k) is None and staging.creature_name(k) is None)
+    known = staging.thing_name(k)
+    if known in scriptwise.READ - scriptwise.SHAPED:
+        # What is written on a card or a sign is the point of it, and ours is sure to show it.
+        return False
+    return k in special or (known is None and staging.creature_name(k) is None)
 
 
 def _wanted(scenes: list[dict[str, Any]], special: dict[str, str]) -> list[str]:

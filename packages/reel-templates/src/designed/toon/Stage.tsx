@@ -6,24 +6,26 @@
 import React, { useMemo } from 'react';
 import { AbsoluteFill } from 'remotion';
 import { combine, enter, exit, lifecycle, toStyle } from '../motion';
-import type { Background, Layer, ObjectLayer, Scene, VisualStyle } from '../schema';
+import type { Background, CharacterLayer, Layer, ObjectLayer, Scene, VisualStyle } from '../schema';
 import { Lit, useFinish } from '../light/Lit';
 import { marksAt } from '../light/quality';
 import { Drawn, lineWeight, Medium, useVisualStyle } from '../Style';
-import { ActorView } from './Actor';
-import { momentOf, sorted } from './acting';
+import { ActorView, shapeOf } from './Actor';
+import { frameAt, momentOf, sorted } from './acting';
+import { CarriedFace } from './Being';
 import { Beast } from './Beast';
 import { extentOf } from './creatures';
 import { spins } from './zoo';
-import { down, inkOf, Kit, up } from './kit';
+import { down, inkOf, Kit, up, sagging } from './kit';
 import { nameOf } from './library';
 import { drawPlace, lightIn, placeFor, type Plane } from './Places';
-import { clamp, DAYLIGHT, lerp, LightContext, mix, type Light } from './rig';
-import { aimOf, bedOf, brokenFor, cameraAt, carrierOf, find, heldBy, hostOf, lampsAt, lyingAt, markOf, mirrored, mountOf, petAt, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
+import { clamp, DAYLIGHT, lerp, LightContext, mix, shade, type Light } from './rig';
+import { aimOf, bedOf, brokenFor, cameraAt, carrierOf, faceOf, find, heldBy, hostOf, lampsAt, lyingAt, markOf, mirrored, mountOf, petAt, petBounds, petHead, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
 import { Fx, fxBeneath } from './Fx';
 import { MOUNTS } from './mounts';
 import { FLAT } from './rehearse';
 import { SKILLS } from './skills';
+import { goingOn, Happen, OVERHEAD } from './Happen';
 import { doingsOf, heldOff, holdOf, jobOf } from './work';
 
 const box: React.CSSProperties = { position: 'absolute', inset: 0, overflow: 'visible' };
@@ -35,6 +37,12 @@ const Planes: React.FC<{ planes: Plane[]; cam: Cam; again?: () => Plane[] }> = (
     {again ? <clipPath id="tile"><rect x={FROM - 1} y={-3000} width={WIDE + 2} height={8000} /></clipPath> : null}
     {planes.map((p, i) => {
       const at = planeAt(cam, p.depth);
+      if (p.corner) {
+        // It keeps to its corner wherever the camera looks, and gives a little as that moves.
+        const edge = p.corner < 0 ? 0 : 1080;
+        const give = clamp((at.x + 540 * at.z - 540) * 0.16, -46, 46);
+        return <g key={i} transform={`translate(${(edge - edge * at.z + give).toFixed(2)} ${at.y.toFixed(2)}) scale(${at.z.toFixed(4)})`}>{p.node}</g>;
+      }
       if (again) {
         const first = Math.floor((-at.x / at.z - FROM) / WIDE);
         const last = Math.floor(((1080 - at.x) / at.z - FROM) / WIDE);
@@ -91,6 +99,24 @@ const Broken: React.FC<{ o: StageObject; m: { x: number; y: number; k: number; a
   );
 };
 
+/** All of an animal, or only its head. */
+const beastBox = (stage: Stage, i: number, t: number, head: boolean): { x: number; y: number; w: number; h: number } => {
+  if (head) {
+    const { p, r } = petHead(stage, i, t);
+    return { x: p[0], y: p[1] + r, w: r * 2, h: r * 2 };
+  }
+  const [x0, y0, x1, y1] = petBounds(stage, i, t);
+  return { x: (x0 + x1) / 2, y: y1, w: x1 - x0, h: y1 - y0 };
+};
+
+/** One of the cast in somebody's hand: only its face acts (Being.tsx draws it). */
+const Carried: React.FC<{ o: StageObject; t: number; seconds: number; style: VisualStyle; L: Light; flip: number }> = ({ o, t, seconds, style, L, flip }) => {
+  const layer = { kind: 'character', id: `carried-${o.index}`, being: o.layer.thing, markup: o.layer.markup, mw: o.layer.w, mh: o.layer.h, limbs: 'none', x: 0, y: 0, w: 420, h: 820, facing: flip < 0 ? 'left' : 'right', actions: o.layer.acts } as CharacterLayer;
+  const lw = lineWeight(style);
+  const ink = style.ink ?? '#1b1b1b';
+  return <CarriedFace layer={layer} m={shapeOf(layer, style.body)} f={frameAt(layer, t, seconds, o.index)} L={L} index={o.index} since={t} inks={{ edge: (fill) => (lw >= 1.4 ? ink : mix(shade(fill, 0.34), ink, 0.55)), w: 1.2 + 3.1 * lw }} />;
+};
+
 /** One object where it stands, hangs, falls or flies. */
 const Loose: React.FC<{ o: StageObject; stage: Stage; t: number; style: VisualStyle; light: Light; seconds: number }> = ({ o, stage, t, style, light, seconds }) => {
   const m = markOf(stage, o, t);
@@ -100,7 +126,7 @@ const Loose: React.FC<{ o: StageObject; stage: Stage; t: number; style: VisualSt
   const flip = m.flip ?? (o.layer.flip ? -1 : 1);
   const ink = inkOf(style);
   const since = brokenFor(o, t);
-  const kit = new Kit({ t, light: { ...light, from: (light.from * flip) as -1 | 1 }, ink: { ...ink, w: ink.w * Math.min(1.25, stage.scale / m.k) }, colors: o.layer.colors, on: since === undefined ? m.on : 0, says: o.layer.says, seed: o.index, id: `o${o.index}`, mirrored: flip < 0 });
+  const kit = new Kit({ t, light: { ...light, from: (light.from * flip) as -1 | 1 }, ink: { ...ink, w: ink.w * Math.min(1.25, stage.scale / m.k) }, colors: o.layer.colors, on: since === undefined ? m.on : 0, says: o.layer.says, sag: sagging(o.layer, t), seed: o.index, id: `o${o.index}`, mirrored: flip < 0 });
   if (since !== undefined) return <Broken o={o} m={m} kit={kit} since={since} flip={flip} light={light} />;
   const stands = m.pet === undefined && (o.thing.sits ?? 'stand') === 'stand' && Math.abs(m.rot) < 30;
   return (
@@ -200,6 +226,18 @@ function front(bg: Background, palette: string[], style: VisualStyle, light: Lig
   };
 }
 
+/** Is this shot from far enough off to look past something? Settled per shot: nothing fades in while it lasts. */
+function cornersAt(stage: Stage, t: number): number {
+  const i = Math.max(0, stage.shots.reduce((last, s, n) => (s.at <= t + 1e-6 ? n : last), 0));
+  const far = (n: number): number => {
+    const shot = stage.shots[n];
+    return cameraAt(stage, shot ? Math.min(shot.at + 0.7, (stage.shots[n + 1]?.at ?? stage.seconds) - 0.02) : t).z < 1.42 ? 1 : 0;
+  };
+  const enter = stage.shots[i]?.enter ?? 'cut';
+  if (!i || enter === 'cut' || enter === 'whip') return far(i);
+  return lerp(far(i - 1), far(i), clamp((t - stage.shots[i]!.at) / (enter === 'snap' ? 0.12 : 0.4), 0, 1));
+}
+
 export const isStaged = (scene: Scene): boolean => !!placeFor(scene.background.world) || scene.layers.some((l) => l.kind === 'character' || l.kind === 'object' || l.kind === 'animal');
 const LIVES_IN_THE_PLACE = new Set<string>(['character', 'object', 'animal', 'svg']);
 export const inPlace = (l: Layer): boolean => LIVES_IN_THE_PLACE.has(l.kind);
@@ -226,7 +264,7 @@ export const StageView: React.FC<{
   const lamps = lampsAt(stage, t);
   const colors = bg.colors?.length ? bg.colors : palette;
   const star = stage.actors[0]?.layer;
-  const how = { t, palette, lead: star ? star.colors?.[0] ?? star.top_color : undefined, colors, time: bg.time, style, keep: undefined, made: bg.made, seed: `s${bg.made?.name ?? bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine, outside: (['rain', 'snow'] as const).find((w) => scene.atmosphere?.some((a) => a.kind === w)) };
+  const how = { t, palette, lead: star ? star.colors?.[0] ?? star.top_color : undefined, colors, time: bg.time, style, keep: undefined, made: bg.made, seed: `s${bg.made?.name ?? bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine, bare: (!!bg.front && bg.front !== 'none') || stage.objects.some((o) => o.layer.place === 'ahead' || o.layer.y > stage.feet + 20), outside: (['rain', 'snow'] as const).find((w) => scene.atmosphere?.some((a) => a.kind === w)) };
   const place = name ? drawPlace(name, how) : null;
   let twin: ReturnType<typeof drawPlace> | undefined;
   const mirror = () => (twin ??= drawPlace(name!, { ...how, mine: [], mirrored: true }));
@@ -235,6 +273,8 @@ export const StageView: React.FC<{
   const gloom = lamps === undefined ? 0 : 1 - lamps;
   const light: Light = gloom > 0.01 ? { from: hour.from, ambient: mix(hour.ambient ?? '#2a2a66', '#1c1f55', gloom), amount: lerp(hour.amount ?? 0, 0.26, gloom), rim: gloom > 0.5 ? '#8ea4ff' : hour.rim } : hour;
   const people = planeAt(cam, 1);
+  const past = cornersAt(stage, t);
+  const near = (place?.near ?? []).flatMap((p) => (!p.corner || past >= 1 ? [p] : past > 0 ? [{ ...p, node: <g opacity={past}>{p.node}</g> }] : []));
   const desk = front(bg, palette, style, light, t);
 
   // Who is in front of whom: by where their feet are.
@@ -287,22 +327,50 @@ export const StageView: React.FC<{
     const since = Math.max(0, t - Math.max(0, a.layer.delay ?? 0));
     const m = momentOf(a.layer, since, seconds);
     const other = has ? heldOff(stage, who, t) : undefined;
-    const use = has && !a.shape.being ? holdOf(stage, who, has, t) : undefined;
+    const use = has && !has.layer.acts && !a.shape.being ? holdOf(stage, who, has, t) : undefined;
     const drawIn = (o: StageObject, tag: string, grip: readonly [number, number], angle: number, mirror: boolean) => () => {
       const mk = markOf(stage, o, t);
       if (mk.alpha < 0.02) return null;
       const s = o.k / ((a.layer.h / 820) * a.shape.tall);
       const way = mirror ? -1 : 1;
       const ink = inkOf(style);
-      const kit = new Kit({ t, light: { ...light, from: (light.from * m.flip * way) as -1 | 1 }, ink: { ...ink, w: ink.w / Math.max(0.6, s) }, colors: o.layer.colors, on: mk.on, says: o.layer.says, seed: o.index, id: `h${index}${who}${tag}`, mirrored: way * m.flip < 0 });
-      return <g transform={`rotate(${angle.toFixed(1)}) scale(${(way * s).toFixed(3)} ${s.toFixed(3)}) translate(${-grip[0]} ${-grip[1]})`} opacity={mk.alpha < 0.98 ? mk.alpha : undefined}>{o.thing.draw(kit)}</g>;
+      const kit = new Kit({ t, light: { ...light, from: (light.from * m.flip * way) as -1 | 1 }, ink: { ...ink, w: ink.w / Math.max(0.6, s) }, colors: o.layer.colors, on: mk.on, says: o.layer.says, sag: sagging(o.layer, t), seed: o.index, id: `h${index}${who}${tag}`, mirrored: way * m.flip < 0 });
+      return <g transform={`rotate(${angle.toFixed(1)}) scale(${(way * s).toFixed(3)} ${s.toFixed(3)}) translate(${-grip[0]} ${-grip[1]})`} opacity={mk.alpha < 0.98 ? mk.alpha : undefined}>{o.thing.draw(kit)}{o.layer.acts ? <Carried o={o} t={t} seconds={seconds} style={style} L={kit.L} flip={way * m.flip} /> : null}</g>;
     };
-    const plain = (o: StageObject) => o.thing.grip ?? ([0, -Math.min(o.thing.h * 0.45, 90)] as const);
+    const plain = (o: StageObject) => {
+      const grip = o.thing.grip ?? ([0, -Math.min(o.thing.h * 0.45, 90)] as const);
+      // Somebody is carried with a hand at their side, not over their nose.
+      return o.layer.acts ? ([-(o.thing.face?.half ?? o.thing.w * 0.4) * 0.9, grip[1]] as const) : grip;
+    };
     const hold = !has ? undefined : use ? drawIn(has, '', use.grip, use.angle, !!use.mirror) : drawIn(has, '', plain(has), tipOf(m.cur.action, m.u), mirrored(has.thing));
     items.push({ z: zActor(who), node: <ActorView key={`a${who}`} layer={a.layer} t={t} sceneSeconds={seconds} index={a.index + index * 31} aim={aimOf(stage, who, t)} held={hold} under={use?.under} worn={use?.at} second={other ? drawIn(other, 'b', plain(other), 0, mirrored(other.thing)) : undefined} /> });
     // What the work throws up: water, crumbs, notes in the air.
     if (!a.shape.being) doingsOf(stage, who, t, style.ink ?? '#1b1b1b', lineWeight(style)).forEach((d, n) => items.push({ z: zActor(who) + (d.over && !fxBeneath(d.action) ? 0.35 : -0.15), node: <Fx key={`f${who}-${n}`} doing={d} /> }));
   });
+  // What happens to somebody or something by itself: it burns, leaks, rings, sees stars.
+  const inkNow = { ink: style.ink ?? '#1b1b1b', lw: lineWeight(style), floor: stage.feet };
+  stage.objects.forEach((o) => {
+    if (o.being !== undefined) return;
+    const on = goingOn(o.layer.moves, t, seconds);
+    if (!on.length) return;
+    const mk = markOf(stage, o, t);
+    const up = o.thing.sits === 'float' ? 0.5 : 0;
+    on.forEach((q) => items.push({ z: q.what === 'explode' ? 9500 : zOf(o) + 0.2, node: <Happen key={`e${o.index}${q.what}`} it={{ ...q, ...inkNow, x: mk.x, y: mk.y + up * o.thing.h * mk.k, w: o.thing.w * mk.k, h: o.thing.h * mk.k, k: stage.scale, seed: o.index }} /> }));
+  });
+  stage.actors.forEach((a, who) => goingOn(a.layer.fx, t, seconds).forEach((q) => {
+    const self = stage.objects.find((o) => o.being === who);
+    const k = a.layer.h / 820;
+    const z = q.what === 'explode' ? 9500 : zActor(who) + 0.36;
+    if (self) {
+      const mk = markOf(stage, self, t);
+      items.push({ z, node: <Happen key={`e${who}a${q.what}`} it={{ ...q, ...inkNow, x: mk.x, y: mk.y, w: self.thing.w * mk.k, h: self.thing.h * mk.k, k, seed: who }} /> });
+      return;
+    }
+    const face = faceOf(stage, who, t);
+    const unit = k * a.shape.tall;
+    const box = OVERHEAD.has(q.what) ? { y: face[1] + 96 * unit, w: 178 * unit, h: 226 * unit, head: true } : { y: stage.feet, w: 300 * unit, h: Math.max(200, stage.feet - face[1] + 110 * unit) };
+    items.push({ z, node: <Happen key={`e${who}a${q.what}`} it={{ ...q, ...inkNow, x: face[0], k, seed: who, ...box }} /> });
+  }));
   stage.actors.forEach((a, who) => {
     const at = bedOf(stage, who, t);
     if (at) items.push({ z: a.layer.y + (a.layer.h * 800) / 820 + 0.2, node: <Blanket key={`q${who}`} bed={at.bed} flat={at.flat} stage={stage} t={t} style={style} light={light} /> });
@@ -314,6 +382,7 @@ export const StageView: React.FC<{
     const holder = m.by !== undefined ? stage.actors[m.by] : undefined;
     const under = stage.objects.find((o) => o.id !== a.inside && Math.abs(o.layer.x - m.x) < (o.thing.w * o.k) / 2 + 20 && m.y < o.layer.y - 24 && m.y > o.layer.y - o.thing.h * o.k - 40);
     const z = settled ? zOf(box) - 0.2 : holder ? holder.layer.y + (holder.layer.h * 800) / 820 + 0.1 : under ? zOf(under) + 0.3 : m.up > 60 && m.up < 900 ? 9000 : m.y + 0.4;
+    goingOn(a.layer.fx, t, seconds).forEach((q) => items.push({ z: z + 0.2, node: <Happen key={`e${a.index}b${q.what}`} it={{ ...q, ...inkNow, ...beastBox(stage, i, t, OVERHEAD.has(q.what)), k: stage.scale, seed: a.index }} /> }));
     items.push({ z, node: <Creature key={`b${a.index}`} a={a} m={m} t={t} style={style} light={light} seed={a.index + index * 31} seconds={seconds} shadow={!settled && !holder} /> });
   });
   scene.layers.forEach((l, i) => {
@@ -344,7 +413,7 @@ export const StageView: React.FC<{
             <div style={world}>{each(behind, 0)}</div>
             {desk ? <Planes planes={[desk]} cam={cam} /> : null}
             {onDesk.length ? <div style={world}>{each(onDesk, behind.length + 2)}</div> : null}
-            {place?.near.length ? <Planes planes={place.near} cam={cam} again={stage.roams ? () => mirror().near : undefined} /> : null}
+            {near.length ? <Planes planes={near} cam={cam} again={stage.roams ? () => mirror().near : undefined} /> : null}
           </Drawn>
           </AbsoluteFill>
         </Lit>

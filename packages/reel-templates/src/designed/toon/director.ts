@@ -10,7 +10,7 @@ import { shapeOf } from './Actor';
 import { aliveBounds, aliveOf, liveliness, placed, stanceOf, topAlive } from './alive';
 import { homemade } from './Homemade';
 import { LIBRARY, nameOf, thingFor } from './library';
-import { block, dress, findProp, idOf, SEATS, staysPut, type Prop, FLAT, rimOf, surfaceOf } from './rehearse';
+import { block, dress, findProp, idOf, LIES, SEATS, staysPut, type Prop, FLAT, rimOf, surfaceOf } from './rehearse';
 import { planShots, stayWith } from './shots';
 import { MOUNTS } from './mounts';
 import { SKILLS } from './skills';
@@ -126,7 +126,7 @@ export interface Stage {
 }
 
 const LAMPS = new Set(['lamp', 'ceiling-lamp', 'floor-lamp', 'desk-lamp', 'light-switch', 'bulb', 'candle', 'torch', 'lantern']);
-const HOLDERS = new Set(['bin', 'waste-basket', 'box', 'bucket', 'basket', 'suitcase', 'shopping-bag', 'fridge', 'post-box', 'envelope', 'bowl', 'pot', 'cauldron', 'blender', 'mug', 'glass', 'jar', 'sink', 'oven', 'washing-machine', 'toaster', 'microwave', 'piggy-bank']);
+const HOLDERS = new Set(['bin', 'waste-basket', 'box', 'bucket', 'basket', 'suitcase', 'shopping-bag', 'fridge', 'post-box', 'envelope', 'bowl', 'pot', 'cauldron', 'blender', 'mug', 'glass', 'jar', 'sink', 'washbasin', 'oven', 'washing-machine', 'toaster', 'microwave', 'piggy-bank']);
 const takesThings = (o: Obj): boolean => HOLDERS.has(kindOf(o.layer)) || surfaceOf(o.layer.thing) !== undefined || ['pan', 'plate', 'chopping-board', 'baking-tray', 'campfire', 'fireplace', 'pond', 'river'].includes(kindOf(o.layer));
 /** Doing these with a thing means it is already in your hand. */
 const WITH = new Set(['read', 'scroll', 'drink', 'eat', 'carry', 'hold-out', 'write', 'stir', 'chop', 'shake', 'wave', 'celebrate', 'cheer', 'lift', 'talk', 'check-watch']);
@@ -503,7 +503,7 @@ export function find(stage: Stage, name: string | undefined, from?: number): { o
 function topOf(stage: Stage, o: Obj, t: number): Pt {
   const m = markOf(stage, o, t);
   if (o.being !== undefined) return [m.x, m.y - o.thing.h * m.k * topAlive(stage.actors[o.being]!.layer)];
-  const seat = /sofa|bed|armchair|bench/.test(kindOf(o.layer)) ? 0.5 : /chair/.test(kindOf(o.layer)) ? 0.5 : 1;
+  const seat = /sofa|bed|bench|chair/.test(kindOf(o.layer)) ? 0.5 : kindOf(o.layer) === 'climbing-rope' ? 0.42 : 1;
   return [m.x, m.y - o.thing.h * m.k * seat];
 }
 
@@ -557,6 +557,12 @@ function perform(stage: Stage, who: number, a: Act, next: number, after: Act | u
       last.segs.push({ t, kind: 'held', from: base(stage, last, t), to: [0, 0], dur: 0.14, by: who });
       has = last;
     }
+  }
+  // "Prods the cat with a broom": in the hand for it, whatever the move is.
+  const said = a.tool && !SKILLS[a.action] ? find(stage, a.tool, who).obj : undefined;
+  if (said && !has && said !== named.obj && said.being === undefined && !staysPut(said) && segAt(said, t).kind !== 'held') {
+    said.segs.push({ t: a.at <= 0.05 ? -1 : t, kind: 'held', from: base(stage, said, t), to: [0, 0], dur: a.at <= 0.05 ? 0 : 0.14, by: who });
+    has = said;
   }
   const put = (r: Omit<Reach, 't'>) => stage.reaches.set(reachKey(who, a), { t, ...r });
   const target = named.obj;
@@ -717,6 +723,12 @@ function perform(stage: Stage, who: number, a: Act, next: number, after: Act | u
   if (a.action === 'write' && target && target !== has) {
     // A pen appears for as long as it takes to write on the thing.
     const pen = stage.objects.find((o) => o.id === `${actor.id}-pen`);
+    if (pen && has && has !== pen && !staysPut(has)) {
+      // The phone goes to the other hand for it.
+      has.segs.push({ t, kind: 'held', from: [0, 0], to: [0, 0], dur: 0, by: who, off: true }, { t: t + dur, kind: 'held', from: [0, 0], to: [0, 0], dur: 0, by: who });
+      has.segs.sort((p, q) => p.t - q.t);
+      has = undefined;
+    }
     if (pen && !has) {
       pen.segs.push({ t: t + 0.02, kind: 'held', from: [0, 0], to: [0, 0], dur: 0, by: who });
       pen.changes.push({ t: t + 0.02, what: 'alpha', to: 1, over: 0.01 }, { t: t + dur, what: 'alpha', to: 0, over: 0.01 });
@@ -779,10 +791,30 @@ const armsOf = (stage: Stage): Arms => (who, t) => {
   return { p: onScreen(a.layer, f, [b.chest[0] + 42, b.chest[1] + 176], a.shape.tall), flip: f.moment.flip };
 };
 export const petAt = (stage: Stage, i: number, t: number) => beastAt(stage.animals[i]!, t, stage.seconds, armsOf(stage));
+export const petHead = (stage: Stage, i: number, t: number) => beastHead(stage.animals[i]!, t, stage.seconds, armsOf(stage));
+export const petBounds = (stage: Stage, i: number, t: number) => beastBounds(stage.animals[i]!, t, stage.seconds, armsOf(stage));
 export function beast(stage: Stage, i: number, t = 0): Pt {
   return beastHead(stage.animals[i]!, t, stage.seconds, armsOf(stage)).p;
 }
 const petIn = (stage: Stage, who: number, t: number): number => stage.animals.findIndex((a) => a.steps.some((s) => s.kind === 'held') && beastAt(a, t, stage.seconds, armsOf(stage)).by === who);
+
+/** The gull on the left and the rat on the crate on the left are two pictures, not one: the one on
+ *  the floor moves along until it covers neither the crate nor anybody else. */
+function elbowRoom(stage: Stage, a: Stage['animals'][number], others: Stage['animals']): void {
+  const low = (q: typeof a) => q.home[1] > stage.feet - 40 && !q.inside && !/^(hand|hands|arms|lap)/.test(word(q.layer.place));
+  if (!low(a) || (a.acts[0]?.target && a.acts[0].at < 0.1 && !['wave', 'look', 'stare', 'talk', 'speak'].includes(a.acts[0].action)) || word(a.layer.place).startsWith('under')) return;
+  const half = (q: typeof a) => (extentOf(q.c).w * q.k) / 2;
+  const taken: Pt[] = others.filter(low).map((q) => [q.home[0], half(q) * 0.9]);
+  for (const o of stage.objects) {
+    if (o.being !== undefined || o.thing.sits === 'wall' || o.thing.sits === 'float' || o.layer.y < stage.feet - 40 || segAt(o, 0).kind === 'held' || o.thing.w * o.k > 640) continue;
+    if (stage.animals.some((q) => q !== a && Math.abs(q.home[0] - o.layer.x) < (o.thing.w * o.k) / 2 && word(q.layer.place).includes(o.id))) taken.push([o.layer.x, (o.thing.w * o.k) / 2]);
+  }
+  const mine = half(a) * 0.9;
+  const free = (x: number) => taken.every(([at, wide]) => Math.abs(at - x) > wide + mine);
+  if (free(a.home[0])) return;
+  const spot = Array.from({ length: 24 }, (_, i) => a.home[0] + (i % 2 ? -1 : 1) * 36 * (1 + (i >> 1))).find((x) => x > 90 && x < 990 && free(x));
+  if (spot !== undefined) a.home[0] = spot;
+}
 
 /** An animal that starts on somebody (a spider on a living shelf) stays on them while they move. */
 function rideOn(stage: Stage, a: Stage['animals'][number]): void {
@@ -882,6 +914,25 @@ function lots(l: ObjectLayer, thing: Thing, k: number, n: number, index: number)
     const own = l.colors?.length ? [l.colors[i % l.colors.length]!, ...l.colors.slice(1)] : ['note', 'balloon', 'book', 'gift'].includes(kindOf(l)) ? [NOTES[Math.floor(rnd(i + 300) * NOTES.length)]!] : undefined;
     out.push({ index: index + i / 100, thing, k: k * size, id: `${idOf(l)}${i ? `-${i + 1}` : ''}`, fixed: true, layer: { ...l, many: undefined, says: said[i], colors: own, x, y, rotate, moves: l.moves?.map((m) => ({ ...m, at: m.at + i * Math.min(0.09, 1.6 / n) })) } });
   };
+  if (!['wall', 'air', 'floor', 'front', 'ahead'].includes(where)) {
+    // On the desk, on the shelf: papers in a stack, anything else in a small pyramid.
+    const lies = LIES.has(kindOf(l)) && !l.says;
+    const size = lies ? 1 : Math.min(1, 150 / w, 190 / h);
+    const cols = lies ? 1 : clamp(Math.ceil(Math.sqrt(n * 1.5)), 2, Math.max(2, Math.floor(430 / (w * size))));
+    const step = Math.min(9, 190 / n);
+    let row = 0;
+    let col = 0;
+    for (let i = 0; i < n && row < (lies ? 99 : 5); i++) {
+      const here = Math.max(1, cols - row);
+      const dx = lies ? (rnd(i) - 0.5) * w * 0.16 : (col - (Math.min(here, n - i + col) - 1) / 2) * w * size * 0.98;
+      one(i, l.x + dx, 0, lies ? 0 : (rnd(i + 50) - 0.5) * 5, size);
+      const p = out[i]!;
+      if (i) p.heap = { of: out[0]!, dx: dx - (lies ? (rnd(0) - 0.5) * w * 0.16 : -(Math.min(cols, n) - 1) / 2 * w * size * 0.98), dy: lies ? -i * step : -row * h * size * 0.96 };
+      else Object.assign(p, { fixed: false, span: lies ? w * 1.2 : Math.min(cols, n) * w * size });
+      if (++col >= here) { row++; col = 0; }
+    }
+    return out;
+  }
   if (where === 'wall' || where === 'air') {
     // A loose grid over the wall, denser the more there are.
     const cols = Math.max(2, Math.round(Math.sqrt((n * 1000) / 800)));
@@ -980,6 +1031,8 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   scene.layers.forEach((l: Layer, index) => {
     if (l.kind === 'character') cast.push({ layer: { ...l, ...(l.actions ? { actions: l.actions.map((q) => ({ ...q })) } : {}) }, index });
   });
+  // A pot plant has no back to lie on: it tips over, and is down already when the scene starts with it.
+  for (const { layer } of cast) if (layer.being) for (const a of layer.actions ?? []) if (a.action === 'lie') Object.assign(a, { action: 'collapse', at: a.at <= 0.1 ? -2 : a.at });
   const human = cast.find((c) => !c.layer.being)?.layer;
   if (human) for (const c of cast) if (c.layer.being) c.layer.among = true;
   const scale = cast[0] ? (human ?? cast[0].layer).h / 820 : 1.02;
@@ -993,7 +1046,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
     const thing = known ?? LIBRARY.box!;
     const layer: ObjectLayer = known ? { ...l } : { ...l, thing: 'box', says: undefined, size: (l.size ?? 1) * 0.72 };
     const k = scale * (layer.size ?? 1) * (thing.h > 330 || thing.w > 420 ? 1 : world_);
-    if ((l.many ?? 1) > 1) {
+    if ((l.many ?? 1) > 1 && !word(l.place).startsWith('hand')) {
       props.push(...lots(layer, thing, k, Math.min(60, Math.round(l.many!)), index));
       return;
     }
@@ -1064,12 +1117,24 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
     if (animals.some((q) => q.id === a.id)) a.id = `${a.id}-${animals.length + 1}`;
     animals.push(a);
   });
+  // What an animal turns up with is in proportion to it: chips as big as the gull hide the gull.
+  for (const p of props) {
+    const a = p.hand ? animals.find((q) => q.id === p.hand) : undefined;
+    if (!a) continue;
+    const size = extentOf(a.c);
+    p.k = Math.min(p.k, Math.max(0.3 * p.k, (0.56 * Math.max(size.w, size.h) * a.k) / Math.max(p.thing.w, p.thing.h)));
+  }
   const race = roam(scene.background.world ?? '', cast.map((c) => c.layer), animals, scene.seconds);
   const roams = race !== undefined;
   block(cast.map((c) => c.layer), ids, props, scene.seconds, animals.map((a) => ({ id: a.id, x: a.home[0], half: (extentOf(a.c).w * a.k) / 2 })));
   cast.forEach((c, i) => actors.push({ ...c, id: ids[i]!, shape: shapeOf(c.layer, body) }));
   const made = new Map<Prop, Obj>();
   for (const p of props) {
+    if (p.heap) {
+      const { of, dx, dy } = p.heap;
+      Object.assign(p.layer, { x: of.layer.x + dx, y: of.layer.y + dy });
+      Object.assign(p, { on: of.on, flat: of.flat });
+    }
     const at: Pt = [p.layer.x, p.layer.y];
     const host = p.on?.being !== undefined ? { who: p.on.being, dx: p.layer.x - p.on.layer.x, dy: p.layer.y - p.on.layer.y } : undefined;
     const o: Obj = { layer: p.layer, index: p.index, id: p.id, thing: p.thing, k: p.k, being: p.being, segs: [{ t: -10, kind: 'rest', from: at, to: at, dur: 0, rot: p.layer.rotate ?? 0, host }], changes: [] };
@@ -1112,6 +1177,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   animals.forEach((a) => {
     settleIn(a, world);
     rideOn(stage, a);
+    if (!race) elbowRoom(stage, a, animals.slice(0, animals.indexOf(a)));
     if (a.inside) objects.find((o) => o.id === a.inside)?.changes.push({ t: -5, what: 'on', to: 1, over: 0.01 });
     const by = /^(hand|hands|arms|lap)/.test(word(a.layer.place)) ? Math.max(0, ids.findIndex((id) => word(a.layer.place).endsWith(id))) : -1;
     if (by >= 0 && actors[by] && holdable(a)) carry(a, -1, by, a.home, a.flip);
@@ -1490,7 +1556,9 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
     const cx = (hi + lo) / 2;
     all = [cx - wideFace / 2, faces[1], cx + wideFace / 2, faces[3]];
   }
-  const want = (SIZES[size] ?? SIZES.medium!) / k;
+  // A rat and a gull by themselves are filmed as rats and gulls are, not as small people in a big place.
+  const small = beasts.length > 0 && !staying.length;
+  const want = (small ? { full: 2.3, medium: 3.2 }[size as 'full'] ?? SIZES[size] ?? 2.2 : SIZES[size] ?? SIZES.medium!) / k;
   const room = zone.bottom - zone.top;
   // People and animals together: heads high and low, so the words go between or below them.
   // Up on a wall or a table there are no feet to stand at the bottom of the picture.
@@ -1684,7 +1752,7 @@ function during(stage: Stage, i: number, t: number): Cam {
     case 'drift': cam.z *= 1 + 0.025 * p; cam.c[0] += (16 / f.z) * (p - 0.5) * (i % 2 ? -1 : 1) * 2; break;
     case 'pan': cam.c[0] += (150 / f.z) * (easeIO(p) - 0.5); break;
     case 'rise': cam.c[1] += (150 / f.z) * (1 - easeIO(p * 1.3)); break;
-    case 'sink': cam.c[1] -= (150 / f.z) * (1 - easeIO(p * 1.3)); break;
+    case 'sink': case 'washbasin': cam.c[1] -= (150 / f.z) * (1 - easeIO(p * 1.3)); break;
     case 'handheld':
       cam.c[0] += (Math.sin(t * 1.7) * 7 + Math.sin(t * 4.3) * 3) / f.z;
       cam.c[1] += (Math.cos(t * 1.3) * 6 + Math.sin(t * 5.1) * 2) / f.z;

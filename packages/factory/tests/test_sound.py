@@ -442,3 +442,22 @@ def test_a_reel_neither_starts_nor_ends_in_silence(factory, tmp_path):
     edge = int(0.15 * rate)
     assert abs(level(x[:edge]) - middle) < 6
     assert abs(level(x[-edge:]) - middle) < 6
+
+
+def test_a_fire_is_heard_until_it_is_put_out():
+    cues = [
+        {"at": 0.5, "what": "fire", "loud": 0.45, "until": 2.0},
+        {"at": 0.9, "what": "fire", "loud": 0.45, "until": 2.6},  # the second candle
+        {"at": 0.5, "what": "catch fire", "loud": 0.6},
+        {"at": 2.0, "what": "spray", "loud": 0.5},
+    ]
+    layers = director._act_events(cues, 10.0, 4.0)
+    beds = [(la.word, la.start, la.end) for la in layers if la.end is not None]
+    assert beds == [("fire", 10.5, 12.6)]
+    assert "spray" in [la.word for la in layers if la.end is None]
+
+
+def test_every_sound_of_the_stage_can_be_made(factory):
+    for word, _trim in director.ACT_SOUND.values():
+        path, rec = factory.line.shelf.get(word, page_id=None, reel_id="r")
+        assert path is not None, (word, rec)

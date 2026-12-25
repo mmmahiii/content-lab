@@ -6,7 +6,7 @@
  */
 import type { CharacterLayer, ObjectLayer } from '../schema';
 import { bonesOf, frameAt, inFigure, momentOf, onScreen, palmOf, sorted, type Act, type Aim, type Moment } from './acting';
-import { aimOf, faceOf, find, floorLine, heldBy, kindOf, markOf, mirrored, tipOf, type Stage, type StageObject } from './director';
+import { aimOf, faceOf, find, floorLine, ghostOf, heldBy, kindOf, markOf, mirrored, tipOf, type Stage, type StageObject } from './director';
 import type { Doing } from './Fx';
 import { FX } from './Fx';
 import { LIBRARY, nameOf, thingFor } from './library';
@@ -130,7 +130,7 @@ export function equip(cast: CharacterLayer[], ids: string[], props: Array<Prop &
         if (brush && !brush.layer.colors?.length) brush.layer.colors = [layer.accent ?? '#ff6b5e'];
       }
       if (bare(a.action, on)) busy = true;
-      else if (skill?.tool && !props.some((p) => suits(a.action, nameOf(p.layer.thing) ?? '') && (!p.hand || p.hand === id) && !/-kit$/.test(p.id) && !staysPut(p)) && ![...given].some((g) => suits(a.action, g))) {
+      else if (skill?.tool && !suits(a.action, nameOf(findProp(props, a.tool)?.layer.thing) ?? '') && !props.some((p) => suits(a.action, nameOf(p.layer.thing) ?? '') && (!p.hand || p.hand === id) && !/-kit$/.test(p.id) && !staysPut(p)) && ![...given].some((g) => suits(a.action, g))) {
         const wood = nameOf(on?.layer.thing) ?? '';
         const tool = a.action === 'hammer' && (FELLED.has(wood) || wood === 'log') ? 'axe' : skill.tool;
         given.add(tool);
@@ -202,7 +202,12 @@ export function playSkill(stage: Stage, who: number, a: Act, t: number, until: n
   const fits = (o: StageObject | undefined): o is StageObject => !!o && suits(a.action, kindOf(o.layer));
   let target = named.obj;
   let tool: StageObject | undefined;
-  if (fits(target) && !(has && has !== target && fits(has))) {
+  // The jug they said, not the first thing in the kitchen that pours.
+  const said = a.tool ? find(stage, a.tool, who).obj : undefined;
+  if (fits(said) && !(lastSeg(said, t).kind === 'held' && lastSeg(said, t).by !== who)) {
+    tool = said;
+    if (target === said) target = undefined;
+  } else if (fits(target) && !(has && has !== target && fits(has))) {
     tool = target;
     target = undefined;
   } else if (fits(has)) tool = has;
@@ -362,6 +367,11 @@ function workAt(stage: Stage, who: number, a: Act, job: Job, t: number): Pt | un
   const actor = stage.actors[who]!;
   if (job.who !== undefined) {
     const face = faceOf(stage, job.who, t);
+    const body = ghostOf(stage, job.who);
+    if (body && skill.on === 'middle') {
+      const m = markOf(stage, body, t);
+      return [m.x, m.y - (body.thing.h * m.k) / 2];
+    }
     if (skill.on === 'over') return [face[0], face[1] - 190 * u];
     return skill.on === 'top' || !skill.on ? face : [face[0], face[1] + 190 * u];
   }
@@ -386,7 +396,7 @@ function workAt(stage: Stage, who: number, a: Act, job: Job, t: number): Pt | un
   // A tree is felled at the trunk, on the side they are on.
   if (FELLED.has(kindOf(o.layer)) && a.action === 'hammer') return [m.x - at.flip * 26 * m.k, Math.max(m.y - h_(o, m) * 0.4, floorLine(stage) - 470 * u)];
   // On something wide they work on the part in front of them.
-  const x = half > 90 * u ? clamp(me + at.flip * ((skill.gap ?? 150) + (skill.on === 'middle' ? 0 : stepBack((floorLine(stage) - m.y + h_(o, m)) / u))) * u, m.x - half * 0.78, m.x + half * 0.78) : m.x;
+  const x = half > 90 * u && a.action !== 'spray' ? clamp(me + at.flip * ((skill.gap ?? 150) + (skill.on === 'middle' ? 0 : stepBack((floorLine(stage) - m.y + h_(o, m)) / u))) * u, m.x - half * 0.78, m.x + half * 0.78) : m.x;
   const h = lerp(o.thing.h, o.thing.w, flat) * m.k;
   const top = m.y - h * (SOFT_TOP[kindOf(o.layer)] ?? 1);
   if (skill.on === 'foot') return [x, floorLine(stage)];
@@ -395,6 +405,11 @@ function workAt(stage: Stage, who: number, a: Act, job: Job, t: number): Pt | un
   if (skill.on === 'over') return [x, Math.max(top - 104 * u, low ? floorLine(stage) - 440 * u : -1e4)];
   if (skill.on === 'middle') return [x, clamp(m.y - h / 2, floorLine(stage) - 610 * u, floorLine(stage) - 250 * u) * (h > 500 * u ? 1 : 0) + (m.y - h / 2) * (h > 500 * u ? 0 : 1)];
   return [x, Math.max(top, low ? floorLine(stage) - 470 * u : -1e4)];
+}
+/** How wide what they work on is, px. */
+function girth(stage: Stage, job: Job): number {
+  const o = job.target ?? (job.who === undefined ? undefined : ghostOf(stage, job.who));
+  return o ? o.thing.w * o.k : job.who === undefined ? 0 : 200 * unit(stage, job.who);
 }
 const h_ = (o: StageObject, m: { k: number }): number => o.thing.h * m.k;
 /** Things you work inside of, below the rim, or whose top is not their highest point. */
@@ -432,6 +447,8 @@ export function workAim(stage: Stage, who: number, a: Act, t: number): Aim | und
     const d = lands?.tip ? along(lands, k, lands.tip) : [0, 0];
     if (skill.on) {
       to = [site[0] + wander[0] - d[0]!, site[1] + wander[1] - d[1]!];
+      // It is aimed at the thing from beside it, not held inside it.
+      if (a.action === 'spray' && job && spot) to[0] = Math.max(112, to[0] - girth(stage, job) / 2 / unit(stage, who) - 74);
       firm = easy;
       fix = spot ? 1 : 0;
     }
@@ -481,7 +498,7 @@ export function doingsOf(stage: Stage, who: number, t: number, ink: string, lw: 
     if (act.action === 'decorate' && job.target) { const o = markOf(stage, job.target, t); work = [o.x, o.y - job.target.thing.h * (kindOf(job.target.layer) === 'cake' ? 0.57 : 0.94) * o.k]; }
     const len = job.until - job.t;
     const tool = job.tool;
-    const wide = job.target ? job.target.thing.w * job.target.k : undefined;
+    const wide = job.target || job.who !== undefined ? girth(stage, job) : undefined;
     const u = now ? into(m) : act.action === 'dig' ? Math.floor(len / 1.7) * 1.7 + 0.01 : act.action === 'hammer' ? Math.floor(len * 1.7) / 1.7 - 0.21 : len;
     const tip = now && tool && heldBy(stage, who, t) === tool ? onTool(stage, who, tool, t).p : front;
     out.push({ ...body, action: act.action, u, tip, work, wide, kind: tool ? kindOf(tool.layer) : undefined, color: act.action === 'paint' ? tool?.layer.colors?.[0] ?? a.layer.accent : tool?.layer.colors?.[0], over: now });

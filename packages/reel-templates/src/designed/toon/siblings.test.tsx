@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { ActorView } from './Actor';
 import { Beast } from './Beast';
 import { beastPose, CREATURES } from './creatures';
+import { Happen, HAPPENS } from './Happen';
 import { inkOf, Kit } from './kit';
 
 /**
@@ -40,6 +41,11 @@ it('never gives two parts of a person the same key', () => {
       }
     }
   }
+  expect([...twice]).toEqual([]);
+});
+
+it('never gives two flames or two puffs of smoke the same key', () => {
+  for (const what of HAPPENS) for (const u of [0.05, 0.4, 1.1, 2.7]) renderToStaticMarkup(<Happen it={{ what, u, left: 9, x: 500, y: 700, w: 200, h: 220, floor: 1580, k: 1, ink: '#222222', lw: 1, seed: 3 }} />);
   expect([...twice]).toEqual([]);
 });
 

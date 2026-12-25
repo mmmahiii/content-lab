@@ -7,7 +7,10 @@ import type { DesignedReelProps, Scene } from '../schema';
 import { momentOf, sorted } from './acting';
 import { brokenFor, kindOf, reachOf, setStage, type Stage, type StageObject } from './director';
 import { PACE, STEPS } from './poses';
+import { spansOf } from './Happen';
+import { nameOf } from './library';
 import { isStaged } from './Stage';
+import { jobOf } from './work';
 import { stepOf } from './Beast';
 import { beastAt } from './zoo';
 
@@ -18,6 +21,8 @@ export interface Cue {
   what: string;
   /** How loud beside the others, 0..1. */
   loud: number;
+  /** Goes on until then (a fire), seconds into the scene; otherwise it is over in a moment. */
+  until?: number;
 }
 
 const SOFT_GROUND = new Set(['park', 'field', 'forest', 'garden', 'camp', 'farm', 'beach', 'desert', 'snow', 'underwater', 'space', 'sky', 'dream']);
@@ -70,6 +75,54 @@ function things(stage: Stage, o: StageObject, out: Cue[]): void {
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
+/** What happens by itself, and what that sounds like: once, every so often, or all the while. */
+function happenings(stage: Stage, out: Cue[]): void {
+  const told = [
+    ...stage.objects.filter((o) => o.being === undefined).map((o) => ({ fx: o.layer.moves, kind: kindOf(o.layer) })),
+    ...stage.actors.map((a) => ({ fx: a.layer.fx, kind: nameOf(a.layer.being) ?? '' })),
+    ...stage.animals.map((a) => ({ fx: a.layer.fx, kind: '' })),
+  ];
+  for (const { fx, kind } of told) {
+    for (const { what, from, until } of spansOf(fx)) {
+      const to = Math.min(until, stage.seconds);
+      const fresh = from >= 0; // or it was going on before we came in
+      const every = (gap: number, sound: string, loud: number): void => { for (let at = fresh ? from + 0.05 : 0.2; at < to - 0.1; at += gap) out.push({ at, what: sound, loud }); };
+      if (what === 'burn') {
+        if (fresh) out.push({ at: from, what: 'catch fire', loud: 0.6 });
+        out.push({ at: Math.max(0, from), what: 'fire', loud: 0.45, until: to });
+      } else if (what === 'spark') every(0.7, 'zap', 0.55);
+      else if (what === 'leak') every(1.1, 'drip', 0.5);
+      else if (what === 'ring') every(1.9, kind.includes('phone') ? 'phone ring' : kind.includes('alarm') || kind.includes('clock') ? 'alarm' : kind.includes('doorbell') ? 'doorbell' : 'ding', 0.6);
+      else if (fresh && what === 'explode') out.push({ at: from, what: 'boom', loud: 1 });
+      else if (fresh && what === 'splash') out.push({ at: from, what: 'splash', loud: 0.7 });
+      else if (fresh && what === 'confetti') out.push({ at: from, what: 'party popper', loud: 0.7 });
+      else if (fresh && what === 'sparkle') out.push({ at: from, what: 'twinkle', loud: 0.5 });
+      else if (fresh && what === 'idea') out.push({ at: from, what: 'ding', loud: 0.4 });
+    }
+  }
+}
+
+/** Work that is heard each time the hand comes round: when first, how often, and what. */
+const WORK: Record<string, [number, number, string, number]> = {
+  hammer: [0.544, 0.588, 'hammer', 0.7],
+  chop: [0.088, 0.294, 'chop', 0.6],
+  saw: [0.17, 0.698, 'slide', 0.6],
+  sweep: [0.26, 1.053, 'brush', 0.55],
+  wipe: [0.2, 0.98, 'flap', 0.4],
+  'roll-out': [0.3, 1.2, 'slide', 0.3],
+  pour: [0.35, 2, 'pour', 0.6],
+  water: [0.35, 2, 'pour', 0.5],
+  whisk: [0.1, 1.1, 'whisk', 0.5],
+  spray: [0.15, 0.5, 'spray', 0.5],
+  swing: [0.44, 1.5, 'throw', 0.8],
+  kick: [0.41, 99, 'thud', 0.6],
+  punch: [0.158, 0.526, 'punch', 0.55],
+  photograph: [0.6, 1.8, 'camera', 0.7],
+  selfie: [0.7, 1.8, 'camera', 0.6],
+  toast: [0.4, 99, 'glass', 0.6],
+  cast: [0.58, 2, 'twinkle', 0.5],
+};
+
 /** Moves that make their own noise, and how long after they start it comes. */
 const NOISES: Record<string, Array<[number, string, number]>> = {
   jump: [[0.62, 'land', 0.6]],
@@ -86,7 +139,6 @@ const NOISES: Record<string, Array<[number, string, number]>> = {
   clap: [[0.2, 'clap', 0.6], [0.55, 'clap', 0.6], [0.9, 'clap', 0.6], [1.25, 'clap', 0.6]],
   eat: [[0.55, 'crunch', 0.6]],
   drink: [[0.7, 'sip', 0.5]],
-  chop: [[0.3, 'chop', 0.7], [0.65, 'chop', 0.7], [1, 'chop', 0.7]],
 };
 
 function people(stage: Stage, ground: string, out: Cue[]): void {
@@ -99,6 +151,13 @@ function people(stage: Stage, ground: string, out: Cue[]): void {
       const reach = reachOf(stage, who, act);
       const kind = reach?.id ? kindOf(stage.objects.find((o) => o.id === reach.id)?.layer ?? ({ thing: '' } as never)) : '';
       for (const [after, what, loud] of NOISES[act.action] ?? []) if (from + after < to) out.push({ at: from + after, what, loud });
+      const work = WORK[act.action];
+      const job = work && jobOf(stage, who, act);
+      if (work && job && (act.action !== 'punch' || job.target || job.who !== undefined)) {
+        // The pose counts from when they get there; the scene's own first move is under way already.
+        const began = (reach?.touch ?? from) - (i ? 0 : 0.3);
+        for (let at = began + work[0]; at < Math.min(to, job.until) - 0.05; at += work[1]) if (at >= 0) out.push({ at, what: work[2], loud: work[3] });
+      }
       if (act.action === 'knock') for (const d of [0, 0.17, 0.34]) out.push({ at: (reach?.touch ?? from + 0.4) + d, what: 'knock', loud: 0.8 });
       if (act.action === 'write') out.push({ at: reach?.touch ?? from + 0.3, what: kind === 'blackboard' ? 'chalk' : kind === 'whiteboard' ? 'marker' : 'writing', loud: 0.55 });
       if (act.action === 'type') out.push({ at: reach?.touch ?? from + 0.3, what: 'typing', loud: 0.55 });
@@ -150,13 +209,14 @@ export function cuesOf(scene: Scene, body?: string): Cue[] {
   const ground = SOFT_GROUND.has(scene.background.world ?? '') ? 'soft step' : 'step';
   people(stage, ground, out);
   animals(stage, ground, out);
+  happenings(stage, out);
   const heard: Cue[] = [];
   for (const c of out.filter((q) => q.at >= 0 && q.at < scene.seconds - 0.05).sort((a, b) => a.at - b.at || b.loud - a.loud)) {
     // Two people in step, or five stars thrown at once, are one sound and not five.
     if (!heard.some((h) => h.what === c.what && c.at - h.at < (c.what === 'throw' || c.what === 'pop' ? 0.24 : 0.06))) heard.push(c);
   }
   return heard
-    .map((c) => ({ at: Math.round(c.at * 1000) / 1000, what: c.what, loud: Math.round(c.loud * 100) / 100 }));
+    .map((c) => ({ at: Math.round(c.at * 1000) / 1000, what: c.what, loud: Math.round(c.loud * 100) / 100, ...(c.until === undefined ? {} : { until: Math.round(c.until * 1000) / 1000 }) }));
 }
 
 export const cuesFor = (props: Pick<DesignedReelProps, 'scenes' | 'direction'>): Cue[][] => props.scenes.map((s) => cuesOf(s, props.direction.style?.body));

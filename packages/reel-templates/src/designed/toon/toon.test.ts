@@ -190,6 +190,24 @@ describe('sounds', () => {
     expect(cuesOf(scene([person('jo', 540, [{ at: 0, action: 'talk' }])]))).toEqual([]);
   });
 
+  it('are heard for what happens by itself, for as long as it goes on', () => {
+    const toaster = thing('toaster', 'toaster', 540, 1240, { place: 'table', moves: [{ at: -1, do: 'smoke' }, { at: 1, do: 'burn' }, { at: 3, do: 'off' }] });
+    const list = cuesOf(scene([thing('table', 'table', 540, 1600), toaster, thing('phone', 'phone', 760, 1240, { place: 'table', moves: [{ at: 0.5, do: 'ring', seconds: 1 }] })], 'kitchen', 4));
+    const fire = list.find((c) => c.what === 'fire')!;
+    expect([fire.at, fire.until]).toEqual([1, 3]);
+    expect(at(list, 'catch fire')).toEqual([1]);
+    expect(at(list, 'phone ring')).toEqual([0.55]);
+    expect(list.map((c) => c.what)).not.toContain('smoke');
+  });
+
+  it('are heard each time the hammer comes down', () => {
+    const jo = person('jo', 400, [{ at: 0, action: 'idle' }, { at: 0.5, action: 'hammer', target: 'crate' }]);
+    const hits = at(cuesOf(scene([jo, thing('crate', 'crate', 760, 1600)], 'workshop', 4)), 'hammer');
+    expect(hits.length).toBeGreaterThan(2);
+    expect(hits[0]).toBeGreaterThan(0.9);
+    expect(hits[1]! - hits[0]!).toBeCloseTo(0.588, 2);
+  });
+
   it('looks at whoever is here, not at the spot somebody left or has not reached yet', () => {
     const middle = (stage: Stage, t: number) => {
       const c = cameraAt(stage, t);

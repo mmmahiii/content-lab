@@ -553,6 +553,67 @@ def smash(rng: np.random.Generator) -> np.ndarray:
     return out
 
 
+def zap(rng: np.random.Generator) -> np.ndarray:
+    """A loose wire: a handful of dry snaps close together, each with a rasp of mains buzz."""
+
+    n = int(0.5 * SR)
+    out = np.zeros((n, 2))
+    at = 0.0
+    for _ in range(int(rng.integers(3, 6))):
+        i = int(at * SR)
+        length = min(int(rng.uniform(0.03, 0.09) * SR), n - i)
+        t = np.arange(length) / SR
+        rasp = np.clip(np.sin(2 * np.pi * 100 * t + rng.uniform(0, 6)) * 6, 0, 1)
+        snap = _band(rng.standard_normal(length) * np.exp(-t / 0.004), 1200, 5500, order=6)
+        buzz = _band(rng.standard_normal(length) * rasp * np.exp(-t / 0.03), 700, 3800, order=6)
+        x = snap / (np.max(np.abs(snap)) + 1e-9) + 0.45 * buzz / (np.max(np.abs(buzz)) + 1e-9)
+        pan = rng.uniform(0.35, 0.65)
+        gain = rng.uniform(0.5, 1.0)
+        out[i : i + length, 0] += x * gain * (1 - pan) * 2
+        out[i : i + length, 1] += x * gain * pan * 2
+        at += rng.uniform(0.04, 0.12)
+        if at > 0.4:
+            break
+    return out
+
+
+def boom(rng: np.random.Generator) -> np.ndarray:
+    """Something going up in a puff of smoke: a deep thump, the blast, bits raining down."""
+
+    n = int(1.6 * SR)
+    t = np.arange(n) / SR
+    pitch = 52 + 130 * np.exp(-t / 0.06)
+    thump = np.sin(2 * np.pi * np.cumsum(pitch) / SR) * np.exp(-t / 0.12)
+    sides = []
+    for _ in range(2):
+        blast = _band(rng.standard_normal(n), 180, 1500)  # what a phone's speaker can play
+        blast *= np.clip(t / 0.004, 0, 1) * np.exp(-t / 0.19)
+        bits = np.zeros(n)
+        at = _events(n, 70, rng)
+        bits[at] = rng.lognormal(0, 0.6, len(at)) * np.exp(-t[at] / 0.5) * (t[at] > 0.12)
+        bits = _band(bits, 900, 5000, order=2)
+        sides.append(
+            thump * 0.55
+            + blast / (np.max(np.abs(blast)) + 1e-9) * 1.3
+            + bits / (np.max(np.abs(bits)) + 1e-9) * 0.16
+        )
+    return np.tanh(_stereo(*sides) * 1.3)
+
+
+def spray(rng: np.random.Generator) -> np.ndarray:
+    """One squeeze of a spray bottle: the trigger, then a short breath of mist."""
+
+    n = int(0.34 * SR)
+    t = np.arange(n) / SR
+    env = np.clip((t - 0.02) / 0.025, 0, 1) * np.exp(-np.clip(t - 0.05, 0, None) / 0.07)
+    click = _band(rng.standard_normal(n) * np.exp(-t / 0.002), 900, 5000)
+    click /= np.max(np.abs(click)) + 1e-9
+    mist = [_band(rng.standard_normal(n), 1800, 5200, order=6) * env for _ in range(2)]
+    return _stereo(
+        *(0.25 * click + 0.6 * m / (np.max(np.abs(m)) + 1e-9) for m in mist),
+    )
+
+
 def splat(rng: np.random.Generator) -> np.ndarray:
     """Something soft and wet meeting the floor: a dull slap, then the drops round it."""
 
@@ -641,6 +702,9 @@ RECIPES: dict[str, Recipe] = {
     "egg crack": Recipe("hit", egg_crack, "Egg cracking"),
     "smash": Recipe("hit", smash, "China smashing on the floor"),
     "splat": Recipe("hit", splat, "Something soft hitting the floor"),
+    "zap": Recipe("hit", zap, "Sparks from a loose wire"),
+    "boom": Recipe("hit", boom, "Something blowing up"),
+    "spray": Recipe("hit", spray, "One squeeze of a spray bottle"),
     "step": Recipe("hit", footstep, "Footstep on a hard floor"),
     "soft step": Recipe("hit", lambda r: footstep(r, soft=True), "Footstep on grass"),
     "clap": Recipe("hit", clap, "One clap"),

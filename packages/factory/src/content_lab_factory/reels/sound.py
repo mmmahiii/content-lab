@@ -1055,6 +1055,24 @@ ACT_SOUND: dict[str, tuple[str, float]] = {
     "writing": ("writing", -6.0),
     "step": ("step", -5.0),
     "soft step": ("soft step", -6.0),
+    "fire": ("fire", -9.0),
+    "catch fire": ("whoosh-medium-soft", -4.0),
+    "zap": ("zap", -7.0),
+    "boom": ("boom", 0.0),
+    "drip": ("drip", -7.0),
+    "splash": ("splash", -3.0),
+    "phone ring": ("phone ring", -6.0),
+    "doorbell": ("doorbell", -5.0),
+    "ding": ("tone-ding-mid", -8.0),
+    "twinkle": ("shimmer-short-soft", -7.0),
+    "party popper": ("party popper", -3.0),
+    "camera": ("camera", -5.0),
+    "hammer": ("impact-medium-firm", -4.0),
+    "punch": ("impact-medium-soft", -4.0),
+    "brush": ("foley-paper-slide", -7.0),
+    "whisk": ("whisk", -6.0),
+    "pour": ("pour", -6.0),
+    "spray": ("spray", -8.0),
 }
 _STEPS = {"step", "soft step"}
 _ACTS_PER_SECOND = 2.2  # beyond this a scene is a racket; shoes don't count
@@ -1064,6 +1082,8 @@ def _act_events(cues: list[dict[str, Any]], start: float, seconds: float) -> lis
     """What happens in a drawn scene, on the frame it happens."""
 
     known = [c for c in cues if c.get("what") in ACT_SOUND and 0 <= float(c["at"]) < seconds]
+    lasting = [c for c in known if c.get("until")]
+    known = [c for c in known if not c.get("until")]
     big = sorted((c for c in known if c["what"] not in _STEPS), key=lambda c: -float(c["loud"]))
     kept: list[dict[str, Any]] = []
     for c in big:
@@ -1074,6 +1094,14 @@ def _act_events(cues: list[dict[str, Any]], start: float, seconds: float) -> lis
             kept.append(c)
     kept += [c for c in known if c["what"] in _STEPS]
     out: list[Layer] = []
+    for word in dict.fromkeys(c["what"] for c in lasting):  # ten candles are one fire
+        same = [c for c in lasting if c["what"] == word]
+        name, trim = ACT_SOUND[word]
+        gain = ACT_PEAK_DB + trim + 20 * math.log10(max(0.05, max(float(c["loud"]) for c in same)))
+        first = start + min(float(c["at"]) for c in same)
+        last = start + min(seconds, max(float(c["until"]) for c in same))
+        if last - first >= 0.2:
+            out.append(Layer(name, first, gain, end=last, act=True))
     for c in sorted(kept, key=lambda c: float(c["at"])):
         word, trim = ACT_SOUND[c["what"]]
         gain = ACT_PEAK_DB + trim + 20 * math.log10(max(0.05, min(1.0, float(c["loud"]))))

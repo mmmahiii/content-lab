@@ -1169,7 +1169,7 @@ BOARD_DESIGNER = "claude-sonnet-5-5"
 BOARD_ROOMS = (6000, 4500, 3400)
 CHEAP_BOARD_TOKENS = 8000
 # Left for what comes after: drawing new things, the read by a stranger, a cheap second design.
-AFTER_DESIGN_GBP = 0.008
+AFTER_DESIGN_GBP = 0.005
 
 
 def board_designer(writer: Any, budget: float, prompt: str) -> tuple[str | None, int]:
@@ -1181,7 +1181,9 @@ def board_designer(writer: Any, budget: float, prompt: str) -> tuple[str | None,
     model = str(getattr(writer, "model", ""))
     if not model.startswith("claude-"):
         return None, DESIGN_OUTPUT_TOKENS
-    asked = input_allowance(DESIGN_INPUT_TOKENS, storyboard.SYSTEM, prompt, Board)
+    # Lists of names and a schema run at fewer characters a token than prose: 7,000 were
+    # expected for REEL_0045 and 10,900 were counted.
+    asked = round(1.5 * input_allowance(DESIGN_INPUT_TOKENS, storyboard.SYSTEM, prompt, Board))
     for room in BOARD_ROOMS:
         most = writer.estimate_gbp(input_tokens=asked, output_tokens=room, model=BOARD_DESIGNER)
         if most <= budget - AFTER_DESIGN_GBP:
@@ -1269,7 +1271,7 @@ def design_reel(
                     came_back = ensemble.bring_back(document, script.get("known_cast") or {})
                     if came_back:
                         seed["back"] = ", ".join(came_back)
-                    document = storyboard.compile_board(document, reel_id=reel_id)
+                    document = storyboard.compile_board(document, reel_id=reel_id, script=scenes, subject=str(script.get("subject") or ""))  # fmt: skip
                     propmaker.furnish(document, special=special, shelf=props or propmaker.Shelf(), writer=writer, reel_id=reel_id, look=look)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
                 return _themed(document, seed), provider, seed
@@ -1522,7 +1524,7 @@ def procedural_design(
             "texture": "none",
             "furniture": "none",
         }
-        return storyboard.compile_board(board)
+        return storyboard.compile_board(board, reel_id=reel_id, script=scenes, subject=subject)
     transitions = rng.sample(TRANSITIONS[1:], 4)
     out_scenes = []
     for i, s in enumerate(scenes):
@@ -2858,6 +2860,8 @@ def _police_layer(
             out["expression"] = raw["expression"]
         if staging.thing_name(raw.get("prop")):
             out["prop"] = staging.thing_name(raw["prop"])
+        if fx := _happenings(raw, seconds):
+            out["fx"] = fx
         if raw.get("comes"):
             out["comes"] = round(_num(raw["comes"], 0, max(seconds - 0.4, 0), 0), 2)
         for key in ("color", "accent"):
@@ -2962,7 +2966,11 @@ def _police_layer(
                 item["to"] = _num(a["to"], -500, W + 500, 540)
             if a.get("target"):
                 item["target"] = staging.key(a["target"])[:40]
+            if a.get("tool"):
+                item["tool"] = staging.key(a["tool"])[:40]
             acts.append(item)
+        if fx := _happenings(raw, seconds):
+            out["fx"] = fx
         out["actions"] = acts or [{"at": 0, "action": "idle"}]
         out["expression"] = _pick(raw.get("expression"), CHAR_EXPRESSIONS, "neutral")
         out["facing"] = "left" if raw.get("facing") == "left" else "right"
@@ -3038,6 +3046,7 @@ def _police_being(raw: dict[str, Any], out: dict[str, Any]) -> None:
         out["size"] = _num(raw["size"], 0.5, 1.6, 1)
     if raw.get("place"):
         out["place"] = staging.key(raw["place"])[:60]
+    _droop(raw, out)
     if raw.get("limbs") in ("all", "arms", "none"):
         out["limbs"] = raw["limbs"]
     on = staging.key(raw.get("accessory"))
@@ -3046,6 +3055,15 @@ def _police_being(raw: dict[str, Any], out: dict[str, Any]) -> None:
     for name in ("accent", "shoe_color"):
         if _colour(raw.get(name)):
             out[name] = _colour(raw.get(name))
+
+
+def _droop(raw: dict[str, Any], out: dict[str, Any]) -> None:
+    """How far a plant hangs its head, and when it stands up again (scriptwise.py)."""
+
+    if raw.get("sag"):
+        out["sag"] = _num(raw["sag"], 0, 1, 0)
+        if raw.get("perks") is not None:
+            out["perks"] = _num(raw["perks"], 0, 60, 0)
 
 
 def _still_art(art: str) -> str:
@@ -3101,19 +3119,40 @@ def _police_object(
         out["says"] = " ".join(str(raw["says"]).split())[: 900 if many > 1 else 60]
     if raw.get("on") is not None:
         out["on"] = bool(raw["on"])
+    _droop(raw, out)
     moves = []
     for m in (raw.get("moves") or [])[:6]:
         if not isinstance(m, dict) or m.get("do") not in storyboard.THING_MOVES:
             continue
-        move = {"at": round(_num(m.get("at", 0), 0, seconds, 0), 2), "do": m["do"]}
+        # Burning since before the scene began: only what lasts may start that early.
+        since = -1 if m["do"] in staging.HAPPENS else 0
+        move = {"at": round(_num(m.get("at", 0), since, seconds, 0), 2), "do": m["do"]}
         for name_, lo, hi in (("x", -700, W + 700), ("y", -400, H), ("seconds", 0.1, 6)):
             if m.get(name_) is not None:
                 move[name_] = _num(m[name_], lo, hi, 0)
         moves.append(move)
     if moves:
         out["moves"] = moves
+    acts = []
+    for a in (raw.get("acts") or [])[:8]:
+        if isinstance(a, dict) and (does := staging.action_name(a.get("action"))):
+            face = {"expression": a["expression"]} if a.get("expression") in CHAR_EXPRESSIONS else {}  # fmt: skip
+            acts.append({"at": round(_num(a.get("at", 0), 0, seconds, 0), 2), "action": does} | face)  # fmt: skip
+    if acts:
+        out["acts"] = acts
     _motion(raw, out, seconds, "none")
     return out
+
+
+def _happenings(raw: dict[str, Any], seconds: float) -> list[dict[str, Any]]:
+    """Steam from the ears, a question mark: what happens to somebody by itself."""
+
+    return [
+        {"at": round(_num(m.get("at", 0), -1, seconds, 0), 2), "do": m["do"]}
+        | ({"seconds": _num(m["seconds"], 0.1, 20, 2)} if m.get("seconds") else {})
+        for m in (raw.get("fx") or [])[:6]
+        if isinstance(m, dict) and m.get("do") in staging.HAPPENS
+    ]
 
 
 def _screen_layer(

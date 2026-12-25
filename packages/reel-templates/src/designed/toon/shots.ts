@@ -9,6 +9,7 @@ import { awayAt, find, hostOf, reachOf, type Stage } from './director';
 import { BEAST_PACE } from './creatures';
 import { PACE } from './poses';
 import { SKILLS } from './skills';
+import { jobOf } from './work';
 
 const STRONG = new Set(['shock', 'cry', 'laugh', 'facepalm', 'scream', 'shout', 'yawn', 'whisper', 'pray', 'sigh', 'think', 'sleep']);
 const FELT = new Set(['surprised', 'sad', 'angry', 'scared', 'love', 'excited', 'embarrassed', 'worried', 'tired', 'proud']);
@@ -79,6 +80,14 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
       if (paceOf(a.layer, act.action)) {
         const m = momentOf(a.layer, Math.max(act.at, end - 0.02), D);
         const from = momentOf(a.layer, act.at, D);
+        const x = (t: number) => a.layer.x + a.layer.w / 2 + momentOf(a.layer, t, D).moved;
+        if ((x(act.at) < 0 || x(act.at) > 1080) && x(end - 0.02) > 60 && x(end - 0.02) < 1020) {
+          // Somebody turns up: the picture is of them the moment they are in it, with whoever they walk in on.
+          let t = act.at;
+          while (t < end && (x(t) < 40 || x(t) > 1040)) t += 0.05;
+          beats.push({ at: Math.max(0, Math.min(t + wait - 0.1, D - 0.75)), shot: { size: 'full', on: crowd ? 'all' : a.id, move: 'drift' }, weight: 5.6 });
+          return;
+        }
         if (Math.abs(m.moved - from.moved) > 150) beats.push({ at, shot: { size: 'full', on: a.id, move: 'follow' }, weight: 2 + bias });
         return;
       }
@@ -173,11 +182,10 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
   // Strongest beats first; anything too near a shot already there gives way.
   const placed: Array<Beat> = [];
   for (const b of beats.filter((q) => q !== early).sort((a, c) => c.weight - a.weight || a.at - c.at)) {
-    if (b.at < MIN_HOLD || b.at > D - 0.6) continue;
-    if (b.at < 0.35) continue;
+    if (b.at < 0.35 || b.at > D - 0.6 || (b.at < MIN_HOLD && b.weight < 4)) continue;
     // Something important a moment too soon after another cut waits for it, not for ever.
     const before = placed.filter((q) => q.at <= b.at && b.at - q.at < MIN_HOLD).sort((q, r) => r.at - q.at)[0];
-    const at = before && b.weight >= 4 ? before.at + MIN_HOLD : b.at;
+    const at = before && b.weight >= 4 ? before.at + MIN_HOLD : Math.max(b.at, MIN_HOLD);
     if (at - b.at > 0.5 || at > D - 0.5 || placed.some((q) => Math.abs(q.at - at) < MIN_HOLD - 1e-6)) continue;
     placed.push({ ...b, at });
   }
@@ -231,6 +239,17 @@ export function planShots(stage: Stage, scene: Scene): Shot[] {
     const during = out.filter((q, i) => q.at < s.t + 0.45 && (out[i + 1]?.at ?? D) > s.t + 0.1);
     for (const q of during) if (!q.on?.split('+').includes(o.id) && q.size !== 'wide') Object.assign(q, { size: 'full', on: 'all' });
   }));
+  // Sprayed, combed, watered: whoever is doing it to them belongs in the picture too.
+  out.forEach((q, i) => {
+    if (q.enter === 'snap' || !['close', 'medium'].includes(q.size ?? 'medium')) return;
+    const until = out[i + 1]?.at ?? D;
+    const by = stage.actors.find((a, who) => a.id !== q.on && sorted(a.layer).some((act) => {
+      const job = jobOf(stage, who, act);
+      if (!job || SKILLS[act.action]?.shot !== 'touch' || act.at > q.at + 0.3 || job.until < Math.min(until, q.at + 0.8)) return false;
+      return (job.target?.id ?? stage.actors[job.who ?? -1]?.id ?? stage.animals[job.animal ?? -1]?.id) === q.on;
+    }));
+    if (by) Object.assign(q, { size: 'medium', on: `${by.id}+${q.on}` });
+  });
   // Nobody acts out of sight for a whole scene.
   const seen = (id: string) => out.some((s) => s.on?.split('+').includes(id) || s.on === 'all' || (s.on === 'both' && !stage.animals.some((a) => a.id === id)) || s.size === 'wide');
   if (crowd && [...stage.actors, ...stage.animals].some((a) => !seen(a.id))) {
