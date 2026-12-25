@@ -511,7 +511,7 @@ const PLACES: Record<string, Place> = {
     plane(0.45, s.hills(1230, 220, '#dbe9f6', 4)),
     plane(0.66, [0, 1, 2, 3, 4].map((i) => <React.Fragment key={i}>{s.put('pine', 10 + i * 270, 1390, 0.86 + 0.4 * s.r(i), { shadow: false, colors: ['#5f8f8a', '#ffffff'] })}</React.Fragment>)),
     plane(0.93, s.ground('#f4f9ff', 1420), s.put('snowman', 900, 1510, 0.94, { colors: [s.col(2, '#e8343f')] }), s.put('pine', 70, 1500, 1.24, { colors: ['#3f7f6a', '#ffffff'] })),
-  ], near: [{ depth: 1.4, node: <>{Array.from({ length: 26 }, (_, i) => <circle key={i} cx={(s.r(i) * 1500 + 60 * Math.sin(s.t + i)) - 200} cy={((s.r(i + 50) * 2100 + s.t * (150 + 90 * s.r(i + 80))) % 2100) - 100} r={5 + 9 * s.r(i + 20)} fill="#fff" opacity={0.9} />)}</> }] }) },
+  ], near: [{ depth: 1.4, node: <g data-ink>{Array.from({ length: 26 }, (_, i) => <circle key={i} cx={(s.r(i) * 1500 + 60 * Math.sin(s.t + i)) - 200} cy={((s.r(i + 50) * 2100 + s.t * (150 + 90 * s.r(i + 80))) % 2100) - 100} r={5 + 9 * s.r(i + 20)} fill="#fff" opacity={0.9} />)}</g> }] }) },
   playground: { indoor: false, draw: (s) => ({ planes: [
     plane(0.25, s.openSky(s.col(0, '#a9dcff'), 1400)),
     plane(0.6, s.hills(1300, 120, '#9fd08a', 4), s.put('tree', 160, 1330, 0.6), s.put('tree', 960, 1330, 0.66, { seed: 4 })),

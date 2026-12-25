@@ -106,15 +106,23 @@ def render_plates(
     return media
 
 
-def stage_cues(
-    props: dict[str, Any], folder: Path, *, timeout: int = 40
-) -> list[list[dict[str, Any]]]:
+def stage_cues(props: dict[str, Any], folder: Path) -> list[list[dict[str, Any]]]:
     """What happens in each drawn scene and when (a mug lands, a door opens), asked of the same
     stage that draws it. Nothing is drawn; [] when it can't be worked out."""
 
+    return list(_ask_stage(props, folder).get("cues") or [])
+
+
+def stage_shots(props: dict[str, Any], folder: Path) -> list[list[dict[str, Any]] | None]:
+    """When the camera moves to another view in each scene; None for scenes of words alone."""
+
+    return list(_ask_stage(props, folder).get("shots") or [])
+
+
+def _ask_stage(props: dict[str, Any], folder: Path, *, timeout: int = 40) -> dict[str, Any]:
     node = node_binary()
     if node is None or not CUES.exists():
-        return []
+        return {}
     path = folder / "cues-job.json"
     path.write_text(json.dumps({"props": props}), encoding="utf-8")
     try:
@@ -130,10 +138,10 @@ def stage_cues(
         )
         found = json.loads(proc.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
-        return []
+        return {}
     finally:
         path.unlink(missing_ok=True)
-    return list(found.get("cues") or []) if found.get("ok") else []
+    return found if found.get("ok") else {}
 
 
 def _run_node(
@@ -184,9 +192,15 @@ def _run_node(
 
 
 def draw_frames(
-    props: dict[str, Any], folder: Path, frames: Sequence[int], out: Path, *, timeout: int = 300
+    props: dict[str, Any],
+    folder: Path,
+    frames: Sequence[int],
+    out: Path,
+    *,
+    size: tuple[int, int] = (360, 640),
+    timeout: int = 300,
 ) -> list[Path]:
-    """Single frames of the reel at 360x640, exactly as the full render will draw them."""
+    """Single frames of the reel, small, exactly as the full render will draw them."""
 
     out.mkdir(parents=True, exist_ok=True)
     stills = [{"frame": f, "out": str(out / f"full-{i}.jpg")} for i, f in enumerate(frames)]
@@ -196,7 +210,7 @@ def draw_frames(
         path = out / f"{i + 1}.jpg"
         try:
             with Image.open(still["out"]) as image:
-                image.convert("RGB").resize((360, 640), Image.Resampling.BICUBIC).save(
+                image.convert("RGB").resize(size, Image.Resampling.BICUBIC).save(
                     path, quality=92
                 )
         except OSError as exc:

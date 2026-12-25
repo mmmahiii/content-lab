@@ -341,7 +341,7 @@ def test_a_usable_first_go_is_kept_when_there_is_no_money_for_another(factory, m
     lines = ["things i said", "one two three", "one two three", "four", "five"]
     asked = tries(monkeypatch, factory, deck, (lines, None))
     monkeypatch.setattr(
-        type(factory.spend), "spent_on", lambda self, reel: 0.1 if asked else 0.0
+        type(factory.spend), "spent_on", lambda self, reel, purpose=None: 0.1 if asked and not purpose else 0.0
     )
     _, drawn = builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
     assert [s.text for s in drawn.scenes] == lines

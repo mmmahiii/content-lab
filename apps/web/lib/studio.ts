@@ -255,8 +255,24 @@ export interface StudioTemplate {
   example: string;
 }
 
+/** How finely animation is drawn. Changes the drawing's finish and nothing else. */
+export interface QualityLevel {
+  id: string;
+  name: string;
+  look: string;
+  /** What a whole reel usually costs at this level, and how much of that is the level's own. */
+  typical_gbp: number;
+  extra_gbp: number;
+  /** The most this level can add to one reel, on top of the usual limit. */
+  most_extra_gbp: number;
+  minutes_each: number | null;
+  extra_minutes: number;
+  status: 'built';
+}
+
 export interface KindsResponse {
   kinds: KindInfo[];
+  qualities?: QualityLevel[];
   templates: StudioTemplate[];
   page_kind: CreationKind | null;
   spend: { spent_gbp: number; cap_gbp: number; paused: boolean; reel_cap_gbp: number };

@@ -55,7 +55,7 @@ export const Hand: React.FC<{ at: [number, number]; angle: number; kind: HandSha
   return (
     <g transform={`translate(${at[0].toFixed(1)} ${at[1].toFixed(1)}) rotate(${angle.toFixed(1)}) scale(${(mirror ? -1 : 1) * size} ${size})`} strokeLinecap="round" strokeLinejoin="round">
       {lw > 0 ? (
-        <g stroke={line} fill={line}>
+        <g data-ink stroke={line} fill={line}>
           <path d={p.palm} strokeWidth={lw * 2} />
           {p.fingers ? <path d={p.fingers} strokeWidth={finger + lw * 2} fill="none" /> : null}
           <path d={p.thumb} strokeWidth={finger + 1 + lw * 2} fill="none" />
@@ -65,7 +65,7 @@ export const Hand: React.FC<{ at: [number, number]; angle: number; kind: HandSha
       <path d={p.palm} fill={skin} />
       <path d="M-15 -4 C-19 8 -19 20 -14 27 C-10 30 -6 31 -3 31 C-10 20 -9 8 -5 -4Z" fill={dark} opacity={0.35} />
       {p.lines ? <path d={p.lines} stroke={dark} strokeWidth={2.6} fill="none" /> : null}
-      <path d={p.thumb} stroke={dark} strokeWidth={finger + 3.4} fill="none" opacity={0.5} />
+      <path data-shade d={p.thumb} stroke={dark} strokeWidth={finger + 3.4} fill="none" opacity={0.5} />
       <path data-shape="" d={p.thumb} stroke={skin} strokeWidth={finger + 0.6} fill="none" />
     </g>
   );

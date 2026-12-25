@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error plain JavaScript, shared with the render script
-import { isRealChip, openBrowser, tabs } from './machine.mjs';
+import { isRealChip, openBrowser, tabs, tooSlow } from './machine.mjs';
 
 const INTEL = 'ANGLE (Intel, Intel(R) UHD Graphics (0x00009B41) Direct3D11 vs_5_0 ps_5_0, D3D11)';
 const PRETEND = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)';
@@ -70,4 +70,13 @@ describe('drawing on this computer', () => {
     platform('linux');
     expect((await openBrowser(renderer(INTEL), null)).chip).toBe('');
   });
+});
+
+it('keeps a higher quality movie to computers with a graphics chip', () => {
+  const movie = { props: { quality: '3d' } };
+  expect(tooSlow(movie, '')).toContain('needs a graphics chip');
+  expect(tooSlow(movie, INTEL)).toBe('');
+  expect(tooSlow({ props: {} }, '')).toBe('');
+  expect(tooSlow({ ...movie, stills: [] }, '')).toBe('');
+  expect(tooSlow({ ...movie, slow: true }, '')).toBe('');
 });

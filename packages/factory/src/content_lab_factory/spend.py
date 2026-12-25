@@ -50,6 +50,14 @@ _FALLBACK_LLM = LLM_PRICES_USD["claude-opus-5-5"]
 _FALLBACK_IMAGE_USD = 0.134
 
 
+# Mahi, 2026-12-24: the AI-filmed 3D level may go over the per-reel limit, that level only. It has
+# this limit of its own, which nothing else may use, so a reel that goes wrong can't run away. The
+# rest of a filmed reel (script, voice, design) keeps the usual limit; the month's cap and the
+# pause button count for all of it.
+FILM_PURPOSE = "film_reel"
+FILM_CAP_GBP = 2.00
+
+
 class SpendBlocked(RuntimeError):
     """A paid call was refused: paused, or over the monthly cap."""
 
@@ -156,12 +164,12 @@ class SpendGuard:
     # calls can't all pass against the same remaining budget. record() and release() end a hold.
     RESERVATION_TTL_S = 15 * 60
 
-    def reserved_gbp(self, subject: str | None = None) -> float:
+    def reserved_gbp(self, subject: str | None = None, purpose: str | None = None) -> float:
         return float(
             self.db.scalar(
                 "SELECT COALESCE(SUM(gbp), 0) FROM spend_holds"
-                " WHERE expires >= ? AND (? IS NULL OR subject = ?)",
-                (time.time(), subject, subject),
+                " WHERE expires >= ? AND (? IS NULL OR subject = ?) AND (? IS NULL OR purpose = ?)",
+                (time.time(), subject, subject, purpose, purpose),
             )
         )
 
@@ -220,7 +228,34 @@ class SpendGuard:
         if not self.is_reel(subject):
             return float("inf")
         assert subject is not None
-        return self.reel_cap_gbp - self.spent_on(subject) - self.reserved_gbp(subject)
+        # Filming has its own limit and never eats into this one.
+        spent = self.spent_on(subject) - self.spent_on(subject, FILM_PURPOSE)
+        held = self.reserved_gbp(subject) - self.reserved_gbp(subject, FILM_PURPOSE)
+        return self.reel_cap_gbp - spent - held
+
+    def _film_left(self, subject: str | None) -> float:
+        """Money this reel may still spend on being filmed: none unless that was picked for it."""
+
+        if not self.is_reel(subject):
+            return 0.0
+        brief = self.db.get_setting(f"reel_brief:{subject}") or {}
+        if brief.get("quality") != "filmed":
+            return 0.0
+        used = self.spent_on(str(subject), FILM_PURPOSE) + self.reserved_gbp(subject, FILM_PURPOSE)
+        return FILM_CAP_GBP - used
+
+    def check_film(self, price_gbp: float, subject: str) -> None:
+        """Refuse before the first penny if the whole film can't be paid for."""
+
+        self.release(
+            self.authorize(
+                provider="gemini",
+                model=None,
+                purpose=FILM_PURPOSE,
+                estimate_gbp=price_gbp,
+                subject=subject,
+            )
+        )
 
     def reel_left_gbp(self, subject: str) -> float:
         with self.db.tx():
@@ -347,7 +382,14 @@ class SpendGuard:
                     + (f", £{reserved:.2f} in calls still running" if reserved else "")
                     + "), so paid calls are stopped until next month or until the cap is raised."
                 )
-            elif self._reel_left(subject) < estimate_gbp:
+            elif purpose == FILM_PURPOSE and self._film_left(subject) < estimate_gbp:
+                reason = "film_cap"
+                message = (
+                    f"Filming {subject} could cost {_pence(estimate_gbp)} more, over the"
+                    f" {_pence(FILM_CAP_GBP)} limit for AI-filmed reels"
+                    f" ({_pence(max(self._film_left(subject), 0.0))} left)."
+                )
+            elif purpose != FILM_PURPOSE and self._reel_left(subject) < estimate_gbp:
                 reason = "reel_cap"
                 left = max(self._reel_left(subject), 0.0)
                 message = (
@@ -460,9 +502,10 @@ class SpendGuard:
             (month or self.month(),),
         )
 
-    def spent_on(self, subject: str) -> float:
+    def spent_on(self, subject: str, purpose: str | None = None) -> float:
         value = self.db.scalar(
-            "SELECT COALESCE(SUM(cost_gbp), 0) FROM spend WHERE subject = ? AND status != 'blocked'",
-            (subject,),
+            "SELECT COALESCE(SUM(cost_gbp), 0) FROM spend WHERE subject = ? AND status != 'blocked'"
+            " AND (? IS NULL OR purpose = ?)",
+            (subject, purpose, purpose),
         )
         return float(value or 0)

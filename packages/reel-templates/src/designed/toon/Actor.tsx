@@ -6,6 +6,7 @@
 import React, { useMemo } from 'react';
 import { combine, enter, exit, lifecycle, toStyle } from '../motion';
 import type { CharacterLayer } from '../schema';
+import { useFinish } from '../light/Lit';
 import { PLAIN_EYES } from './PlainEye';
 import { BODIES, lineWeight, useVisualStyle } from '../Style';
 import { aliveBounds, aliveOf } from './alive';
@@ -67,6 +68,7 @@ export const ActorView: React.FC<{
   second?: (angle: number) => React.ReactNode;
 }> = ({ layer, t, sceneSeconds, index, aim, held, under, worn, second }) => {
   const drawn = useVisualStyle();
+  const moulded = useFinish()?.moulded; // no outlines, but a face still has its brows and mouth
   const light = useLight();
   const life = lifecycle(t, sceneSeconds, layer);
   const lw = lineWeight(drawn);
@@ -97,7 +99,7 @@ export const ActorView: React.FC<{
         {layer.shadow !== false && !f.tucked && f.moment.posture !== 'ride' && <GroundShadow f={f} b={m.being && m.being.limbs !== 'all' ? { ...b, aL: [b.pelvis[0] - m.being.w * 0.42, 0], aR: [b.pelvis[0] + m.being.w * 0.42, 0] } : b} light={light} flip={flip} tall={m.tall} />}
         <Trails f={f} since={since} flip={flip} />
         <g transform={`translate(0 800) scale(${flip * m.tall * (1 - bounce * 0.7) * turnOf(f.twirl)} ${m.tall * (1 + bounce)}) translate(0 ${-800 - f.air}) rotate(${f.spin} 0 520)`}>
-          {m.being ? <BeingBody layer={layer} being={m.being} f={f} b={b} m={m} L={L} inks={inks} index={index} held={held} since={since} style={drawn} flip={flip} /> : <Body layer={layer} f={f} b={b} m={m} L={L} inks={inks} sway={sway} index={index} held={held} under={under} worn={worn} second={second} face={drawn.face} fw={clamp(lw || 0.7, 0.7, 1.3)} since={since} />}
+          {m.being ? <BeingBody layer={layer} being={m.being} f={f} b={b} m={m} L={L} inks={inks} index={index} held={held} since={since} style={drawn} flip={flip} /> : <Body layer={layer} f={f} b={b} m={m} L={L} inks={inks} sway={sway} index={index} held={held} under={under} worn={worn} second={second} face={drawn.face} fw={clamp(lw || (moulded ? 1.1 : 0.7), 0.7, 1.3)} since={since} />}
         </g>
         <Marks layer={layer} f={f} b={m.being ? { ...b, head: [b.head[0], Math.min(b.head[1], aliveBounds(f, m.being)[1] + 96)] } : b} since={since} flip={flip} tall={m.tall} />
       </svg>
@@ -248,10 +250,10 @@ const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     const q = tube(line, w0, w1, L.from, from, to, inward);
     return (
       <g key={key}>
-        {inks.w > 0 ? <path d={inward ? q.edge : q.body} fill="none" stroke={inks.edge(fill)} strokeWidth={inks.w * 2} strokeLinejoin="round" strokeLinecap="round" /> : inward ? <path d={q.edge} fill="none" stroke={shade(fill, 0.3)} strokeWidth={5} opacity={0.35} /> : null}
+        {inks.w > 0 ? <path data-ink d={inward ? q.edge : q.body} fill="none" stroke={inks.edge(fill)} strokeWidth={inks.w * 2} strokeLinejoin="round" strokeLinecap="round" /> : inward ? <path d={q.edge} fill="none" stroke={shade(fill, 0.3)} strokeWidth={5} opacity={0.35} /> : null}
         <path d={q.body} fill={fill} />
-        <path d={q.dark} fill={shade(fill)} opacity={0.75} />
-        {L.rim ? <path d={q.rim} fill={L.rim} opacity={0.75} /> : null}
+        <path data-shade d={q.dark} fill={shade(fill)} opacity={0.75} />
+        {L.rim ? <path data-shade d={q.rim} fill={L.rim} opacity={0.75} /> : null}
       </g>
     );
   };
@@ -392,7 +394,7 @@ const Torso: React.FC<{ /** Sitting in something: nothing below the hips. */ cut
         <path d={`M${-x(54)} 180 L${-x(92)} 330 Q0 352 ${x(92)} 330 L${x(54)} 180Z`} fill={c.bottom} stroke={inks.edge(c.bottom)} strokeWidth={inks.w * 1.4} strokeLinejoin="round" />
       ) : (
         <g>
-          {inks.w > 0 ? <path d={hips} fill="none" stroke={inks.edge(c.bottom)} strokeWidth={inks.w * 1.2} strokeLinejoin="round" /> : null}
+          {inks.w > 0 ? <path data-ink d={hips} fill="none" stroke={inks.edge(c.bottom)} strokeWidth={inks.w * 1.2} strokeLinejoin="round" /> : null}
           <path d={hips} fill={c.bottom} />
         </g>
       )}
@@ -407,9 +409,9 @@ const Torso: React.FC<{ /** Sitting in something: nothing below the hips. */ cut
         {outfit === 'stripes' ? [20, 62, 104, 146, 188].map((y) => <path key={y} d={`M-120 ${y} Q0 ${y + 16} 120 ${y}`} stroke={mix(c.white, c.top, 0.08)} strokeWidth={17} fill="none" />) : null}
         {outfit === 'pyjamas' ? [-40, -10, 20, 50].map((v) => <path key={v} d={`M${v} -40 V230`} stroke={tintUp(fill, 0.4)} strokeWidth={6} fill="none" />) : null}
         {/* the side turned from the light */}
-        <path d={L.from < 0 ? 'M140 -60 L140 500 L6 500 C44 250 50 120 40 -60Z' : 'M-140 -60 L-140 500 L-6 500 C-44 250 -50 120 -40 -60Z'} fill={dark} opacity={0.6} />
+        <path data-shade d={L.from < 0 ? 'M140 -60 L140 500 L6 500 C44 250 50 120 40 -60Z' : 'M-140 -60 L-140 500 L-6 500 C-44 250 -50 120 -40 -60Z'} fill={dark} opacity={0.6} />
         <path d="M-60 -34 Q0 30 60 -34 L60 -60 L-60 -60Z" fill={dark} opacity={0.55} />
-        {L.rim ? <path d={L.from < 0 ? `M-120 -60 L-120 380 L${-waist - 2} 380 C${-waist + 8} 200 ${-x(66)} 90 ${-x(66)} -20Z` : `M120 -60 L120 380 L${waist + 2} 380 C${waist - 8} 200 ${x(66)} 90 ${x(66)} -20Z`} fill={L.rim} opacity={0.7} /> : null}
+        {L.rim ? <path data-shade d={L.from < 0 ? `M-120 -60 L-120 380 L${-waist - 2} 380 C${-waist + 8} 200 ${-x(66)} 90 ${-x(66)} -20Z` : `M120 -60 L120 380 L${waist + 2} 380 C${waist - 8} 200 ${x(66)} 90 ${x(66)} -20Z`} fill={L.rim} opacity={0.7} /> : null}
         {outfit !== 'dress' && !floor ? <path d={`M${-waist} 196 Q-20 206 -14 188 M${waist} 176 Q24 190 20 170 M${-x(66)} 44 Q-46 60 -40 84`} {...fold} /> : <path d="M-34 150 Q-44 240 -60 340 M4 150 Q4 250 0 350 M36 150 Q48 240 58 340" {...fold} />}
       </g>
       <Outfit outfit={outfit} c={c} fill={fill} line={line} dark={dark} thin={thin} x={x} inks={inks} waist={waist} hem={hem} bottom={bottom} />
@@ -594,7 +596,7 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
       // Shut: a smile closes eyes upwards, sleep and sadness close them downwards.
       const up = (f.cheek > 0.3 && f.knit < 0.6) || (s === 1 && f.wink > 0.5);
       return (
-        <g key={`eye${s}`}>
+        <g key={`eye${s}`} data-ink>
           <path d={up ? pathOf('M', x - w, eyeY + 5, 'Q', x, eyeY - 15, x + w, eyeY + 5) : pathOf('M', x - w, eyeY, 'Q', x, eyeY + 12, x + w, eyeY)} stroke={lines} strokeWidth={6.4 * fw} fill="none" strokeLinecap="round" />
           {lashes && !up ? <path d={pathOf('M', x + s * w * 0.9, eyeY + 1, 'l', s * 9, 5)} stroke={lines} strokeWidth={4.4 * fw} strokeLinecap="round" /> : null}
         </g>
@@ -608,7 +610,7 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
       const [rx, ry] = [10.5 * near, 23 * Math.max(0.2, open)];
       const [ex, ey] = [x + gx * 0.7, eyeY - 4 + gy * 0.8];
       return (
-        <g key={`eye${s}`}>
+        <g key={`eye${s}`} data-ink>
           <ellipse cx={ex} cy={ey} rx={rx} ry={ry} fill={lines} />
           {open > 0.5 ? <path d={pathOf('M', ex + 1, ey - ry * 0.1, 'L', ex + rx * 0.35, ey - ry * 1.02, 'L', ex + rx * 1.1, ey - ry * 0.5, 'Z')} fill={c.skin} /> : null}
         </g>
@@ -618,7 +620,7 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
       const r = 25 * near;
       const gid = `${id}g${s}`;
       return (
-        <g key={`eye${s}`}>
+        <g key={`eye${s}`} data-ink>
           <clipPath id={gid}><rect x={x - r - 4} y={eyeY - 6 - r + 2 * r * (1 - Math.min(1, open)) * 0.8} width={2 * r + 8} height={2 * r + 8} /></clipPath>
           <circle cx={x - s * 5} cy={eyeY - 6} r={r} fill={dark} stroke={lines} strokeWidth={4 * fw} />
           <g clipPath={`url(#${gid})`}>
@@ -630,7 +632,7 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
     }
     if (simple) {
       return (
-        <g key={`eye${s}`}>
+        <g key={`eye${s}`} data-ink>
           <ellipse cx={x + gx * 0.8} cy={eyeY + gy} rx={8.4 * near} ry={Math.max(2.5, 10.5 * open)} fill={lines} />
           {open > 0.5 ? <circle cx={x + gx * 0.8 + 2.4} cy={eyeY + gy - 4} r={2.7} fill="#fff" /> : null}
         </g>
@@ -640,7 +642,7 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
     const r = (big ? 13.5 : 12) * (1 - 0.14 * f.wide);
     const eid = `${id}e${s}`;
     return (
-      <g key={`eye${s}`}>
+      <g key={`eye${s}`} data-ink>
         <clipPath id={eid}>
           <path d={shape} />
         </clipPath>
@@ -680,7 +682,7 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
     if (face === 'googly') return <path d={pathOf('M', x - 4, y - 6, 'C', x + d * 24, y - 10, x + d * 26, y + 14, x - 4, y + 10)} fill={c.skin} stroke={line} strokeWidth={Math.max(4, inks.w)} strokeLinecap="round" />;
     const kind = Math.floor(q(4) * 3);
     if (kind === 0) return <path d={pathOf('M', x - d * 2, y - 13, 'Q', x + d * 15, y + 2, x + d * 7, y + 8, 'Q', x, y + 12, x - d * 8, y + 7)} stroke={shade(c.skin, 0.34)} strokeWidth={5.4 * fw} fill="none" strokeLinecap="round" strokeLinejoin="round" />;
-    if (kind === 1) return <g><ellipse cx={x} cy={y + 3} rx={12} ry={9} fill={shade(c.skin, 0.16)} /><ellipse cx={x - L.from * -3} cy={y - 0.5} rx={5} ry={3} fill={tintUp(c.skin, 0.35)} /></g>;
+    if (kind === 1) return <g data-ink><ellipse cx={x} cy={y + 3} rx={12} ry={9} fill={shade(c.skin, 0.16)} /><ellipse cx={x - L.from * -3} cy={y - 0.5} rx={5} ry={3} fill={tintUp(c.skin, 0.35)} /></g>;
     return <path d={pathOf('M', x - 9, y + 5, 'Q', x, y + 12, x + 9, y + 5)} stroke={shade(c.skin, 0.34)} strokeWidth={5.4 * fw} fill="none" strokeLinecap="round" />;
   };
 
@@ -728,17 +730,17 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
         <path d={skull} />
       </clipPath>
       <g clipPath={`url(#${id})`}>
-        {bare ? null : <path d={L.from < 0 ? 'M100 -100 L100 110 L-30 110 C40 92 66 40 54 -100Z' : 'M-100 -100 L-100 110 L30 110 C-40 92 -66 40 -54 -100Z'} fill={dark} opacity={0.62} />}
+        {bare ? null : <path data-shade d={L.from < 0 ? 'M100 -100 L100 110 L-30 110 C40 92 66 40 54 -100Z' : 'M-100 -100 L-100 110 L30 110 C-40 92 -66 40 -54 -100Z'} fill={dark} opacity={0.62} />}
         {/* the shadow hair throws on the forehead */}
         {bare || layer.hair === 'bald' ? null : <path d={`M-90 -100 H90 V-30 Q${yaw * 16} -46 -90 -18Z`} fill={dark} opacity={0.5} />}
-        {L.rim && !bare ? <path d={L.from < 0 ? 'M-100 -100 V110 H-60 C-74 60 -76 0 -68 -60Z' : 'M100 -100 V110 H60 C74 60 76 0 68 -60Z'} fill={L.rim} opacity={0.75} /> : null}
+        {L.rim && !bare ? <path data-shade d={L.from < 0 ? 'M-100 -100 V110 H-60 C-74 60 -76 0 -68 -60Z' : 'M100 -100 V110 H60 C74 60 76 0 68 -60Z'} fill={L.rim} opacity={0.75} /> : null}
         {layer.blush === false ? null : (
           <g fill="#ff6f6f" opacity={0.2 + 0.2 * clamp(f.cheek, 0, 1) + (f.knit > 0.6 && f.lid < 0.3 ? 0.1 : 0)}>
             <ellipse cx={fx(-50, 2)} cy={fy(24, 5)} rx={16} ry={11} />
             <ellipse cx={fx(50, 2)} cy={fy(24, 5)} rx={16} ry={11} />
           </g>
         )}
-        {!bare && q(6) > 0.78 && layer.age !== 'old' ? <g fill={shade(c.skin, 0.3)}>{[[-56, 14], [-46, 20], [-60, 24], [44, 14], [54, 20], [42, 24]].map(([x, y], i) => <circle key={i} cx={fx(x!, 3)} cy={fy(y!, 5)} r={2.7} />)}</g> : null}
+        {!bare && q(6) > 0.78 && layer.age !== 'old' ? <g data-ink fill={shade(c.skin, 0.3)}>{[[-56, 14], [-46, 20], [-60, 24], [44, 14], [54, 20], [42, 24]].map(([x, y], i) => <circle key={i} cx={fx(x!, 3)} cy={fy(y!, 5)} r={2.7} />)}</g> : null}
         {layer.beard === 'stubble' ? beardShape(layer.beard, hairDark, yaw, pitch) : null}
         {!bare && layer.age === 'old' ? <path d={pathOf('M', fx(-28), fy(-62), 'q', 28, -6, 56, 0, 'M', fx(-32), fy(30), 'q', -8, 8, -7, 20, 'M', fx(32), fy(30), 'q', 8, 8, 7, 20)} stroke={shade(c.skin, 0.22)} strokeWidth={3.2} fill="none" strokeLinecap="round" /> : null}
       </g>
