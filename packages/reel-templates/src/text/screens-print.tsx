@@ -380,7 +380,9 @@ export const Ranking: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accen
   const count = rows.length;
   const top = 250 + title.height + 60;
   const room = SAFE.bottom - top - (closing ? 140 : 0);
-  const h = Math.min(236, room / Math.max(1, count));
+  // A verdict that says something goes under the name, big enough to read, not beside it.
+  const under = rows.some((m) => (m.extras?.[0] ?? '').length > 14);
+  const h = Math.min(under ? 300 : 236, room / Math.max(1, count));
   const num = face('archivo-black');
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
@@ -398,7 +400,8 @@ export const Ranking: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accen
         const fill = winner ? accent : mix(paper, ink, now ? 0.16 : 0.07);
         const on = readable(ink, fill);
         const aside = m.extras?.[0];
-        const f = fit(m.text, ui(800), { w: aside ? 480 : 730, h: h - 28, max: 82, min: 16, lead: 1.08 });
+        const below = under && aside ? fit(aside, ui(600), { w: 720, h: (h - 18) * 0.42, max: 60, min: 26, lead: 1.1 }) : null;
+        const f = fit(m.text, ui(800), { w: aside && !below ? 480 : 730, h: below ? (h - 18) * 0.46 : h - 28, max: 82, min: 16, lead: 1.08 });
         const punch = now ? 1 + 0.05 * (1 - easeOut(clamp01(s / 0.4))) : 1;
         return (
           <div key={i} data-scene={mine} style={{ position: 'absolute', left: SAFE.left - 10, top: y, width: INNER + 20, height: h - 18, transform: `scale(${punch})` }}>
@@ -410,8 +413,11 @@ export const Ranking: React.FC<Moment> = ({ deck, index, s, t, paper, ink, accen
                   {f.lines.map((l, k) => (
                     <div key={k} style={{ whiteSpace: 'nowrap' }}>{l.map((w) => w.text).join(' ')}</div>
                   ))}
+                  {below?.lines.map((l, k) => (
+                    <div key={`b${k}`} style={{ whiteSpace: 'nowrap', fontWeight: 600, fontSize: below.size, lineHeight: 1.1, opacity: 0.9 }}>{l.map((w) => w.text).join(' ')}</div>
+                  ))}
                 </div>
-                {aside ? <div style={{ fontWeight: 600, fontSize: fit(aside, ui(600), { w: 236, h: h - 40, max: 54, min: 26 }).size, maxWidth: 236, textAlign: 'right', lineHeight: 1.12, opacity: 0.85 }}>{aside}</div> : null}
+                {aside && !below ? <div style={{ fontWeight: 600, fontSize: fit(aside, ui(600), { w: 236, h: h - 40, max: 54, min: 26 }).size, maxWidth: 236, textAlign: 'right', lineHeight: 1.12, opacity: 0.85 }}>{aside}</div> : null}
               </div>
             ) : null}
           </div>

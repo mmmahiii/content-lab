@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import facts, looks, storyline
+from content_lab_factory.reels import clear, facts, looks, storyline
 from content_lab_factory.reels.planner import PlanContext, PlannedBeat, PlannedShot, ReelPlan
 from content_lab_factory.reels.spec import (
     BeatSpec,
@@ -244,6 +244,14 @@ SYSTEM = (
     "Write one short text reel about required_topic. It is drawn as the screen described, so the "
     "words must read like the real thing, not like a caption about it. Follow the screen's voice "
     "and craft closely, unless direction, which is the owner's own wish, asks for something else. "
+    "Plain meaning comes before the screen, the joke and everything else: someone scrolling reads "
+    "each line once, fast, and knows what it says. Write the way people talk, in short everyday "
+    "words. Say who or what in full and what it did. One idea a line. No riddles, no wordplay to "
+    "work out, no clipped fragments that leave the point out, no phrase that sounds clever but "
+    "means little. If the screen's own jargon gets in the way of the topic, drop the jargon. "
+    "If the topic promises a list, a ranking or an answer, give exactly that, in order. When there "
+    "are fewer scenes than the topic needs, make the first line promise only what fits; when there are more, widen what it promises a "
+    "little instead of padding or making entries up. "
     "Settle premise first: one particular person, thing or moment, and the turn at the end. Then "
     "write exactly one line per scene in order, within that scene's max_words and 105 "
     "characters. Every line belongs to that one premise. The first shows the topic and alone "
@@ -264,7 +272,8 @@ SYSTEM = (
     "Choose a DIFFERENT underlying event, object, fact and answer from every "
     "previous reel. Never just rephrase a previous idea. No invented facts, fake "
     "quotes, hashtags or emoji. subject is a short label that doesn't spoil a quiz. Give a post "
-    "caption and a separate short pinned question without labels."
+    "caption and a separate short pinned question without labels. Both are about what the lines "
+    "really show: never promise more, contradict them or move the explanation to the comments."
 )
 MAX_TOKENS = 1600
 
@@ -392,8 +401,14 @@ def compose(
             effort="low",
         )
 
-    copy = ask(prompt)
-    plan, drawn, broken, weak = _planned(deck, ctx, copy)
+    def attempt(request: str) -> tuple[Copy, ReelPlan | None, CardDeck, list[str], list[str]]:
+        copy = ask(request)
+        plan, drawn, broken, weak = _planned(deck, ctx, copy)
+        if plan is not None and not broken:
+            weak += clear.unclear(writer, drawn, plan, premise=copy.premise, subject=ctx.seed)
+        return copy, plan, drawn, broken, weak
+
+    copy, plan, drawn, broken, weak = attempt(prompt)
     if broken or weak:
         # One more go, told exactly what was wrong. A usable first go is kept if this fails.
         again = json.dumps(
@@ -402,7 +417,7 @@ def compose(
             ensure_ascii=False,
         )
         try:
-            second = _planned(deck, ctx, ask(again))
+            _, *second = attempt(again)
         except (SpendBlocked, WriterUnavailable):
             second = None
         if second and (len(second[2]), len(second[3])) <= (len(broken), len(weak)):
@@ -421,8 +436,9 @@ def _planned(
     if broken:
         return None, drawn, broken, weak
     beats = []
-    for scene in drawn.scenes:
-        scene.seconds = round(max(scene.seconds, looks.reading_seconds(scene, deck.screen)), 1)
+    for i, scene in enumerate(drawn.scenes):
+        needed = looks.reading_seconds(scene, deck.screen, first=i == 0)
+        scene.seconds = round(max(scene.seconds, needed), 1)
         beats.append(
             PlannedBeat(
                 role=scene.kind,
