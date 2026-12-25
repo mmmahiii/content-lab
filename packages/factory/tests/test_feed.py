@@ -136,6 +136,18 @@ def test_each_npc_searches_its_own_subject_and_waits_its_turn(factory, live):
     assert len(seen_ids) == len(set(seen_ids)) > 3 * feed.WATCH_PER_SESSION
 
 
+def test_it_keeps_searching_when_little_turns_up(factory, live, monkeypatch):
+    monkeypatch.setattr(feed, "interests", lambda *_: [f"idea {n}" for n in range(12)])
+    live.videos = []
+    scroll(factory)
+    assert len(card(factory)["searched"]) == feed.MOST_SEARCHES
+    assert "nothing new" in card(factory)["error"]
+    live.videos = [video(n) for n in range(9)]
+    scroll(factory, force=True)
+    assert len(card(factory)["searched"]) == feed.SEARCHES_PER_SESSION
+    assert card(factory)["error"] is None
+
+
 def test_an_npc_takes_its_pages_in_turn(factory, live):
     for _ in range(2):
         scroll(factory, "Pip", force=True)
