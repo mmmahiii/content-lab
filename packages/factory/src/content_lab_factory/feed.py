@@ -33,8 +33,8 @@ from content_lab_factory.eyes import READER_MODEL, Format, HookStyle
 from content_lab_factory.factory import Factory
 from content_lab_factory.pilot.pages import page_niche
 from content_lab_factory.providers import gemini
-from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.providers.llm import WriterUnavailable, input_allowance
+from content_lab_factory.spend import SpendBlocked, llm_cost_usd
 
 SOURCE = "feed"
 SWITCH = "feed_on"
@@ -56,7 +56,7 @@ SECONDS = range(5, 61)
 KEEP_NUMBERS = timedelta(days=30)
 REGIONS = ("GB", "US", "CA", "AU", "IE", "NZ")
 BUDGET_USED = "This NPC has used its share of today's learning budget. It carries on tomorrow."
-LESSONS_RESERVE_GBP = 0.0015  # the lessons at the end of a session must fit too
+LESSONS_RESERVE_GBP = 0.0015  # the dearest lessons at the end of a session still fit
 MIN_FOR_LESSONS = 5
 MIN_EVIDENCE = 2
 
@@ -413,6 +413,20 @@ def _left(f: Factory, npc_id: str) -> float:
     return min(f.spend.learning_left(), share - f.spend.learning_today(npc_id))
 
 
+def _ask(f: Factory, npc: dict[str, Any], **request: Any) -> Any:
+    """One question to the reader model, only if its dearest answer fits this NPC's share."""
+
+    size = input_allowance(
+        request["estimate_input_tokens"], request["system"], request["prompt"], request["output"]
+    )
+    dearest = f.spend.to_gbp(
+        llm_cost_usd(READER_MODEL, input_tokens=size, output_tokens=request["max_tokens"])
+    )
+    if dearest > _left(f, npc["id"]):
+        raise SpendBlocked(BUDGET_USED, reason="learning")
+    return f.writer.structured(model=READER_MODEL, effort="low", **request)
+
+
 def _watch(
     f: Factory, watcher: Watcher, npc: dict[str, Any], page: dict[str, Any], video: dict[str, Any]
 ) -> bool:
@@ -534,16 +548,16 @@ def interests(f: Factory, npc: dict[str, Any], page: dict[str, Any], now: dateti
     if not f.writer.enabled:
         return plain
     try:
-        answer = f.writer.structured(
+        answer = _ask(
+            f,
+            npc,
             purpose="feed_interests",
             system=INTERESTS_SYSTEM,
             prompt=dumps(facts),
             output=Interests,
             subject=f"FEED_{npc['id']}_INTERESTS",
             max_tokens=2000,
-            effort="low",
             estimate_input_tokens=600,
-            model=READER_MODEL,
         )
     except (SpendBlocked, WriterUnavailable):
         return plain
@@ -563,7 +577,9 @@ def pick(
     if not videos or not f.writer.enabled:
         return videos
     try:
-        answer = f.writer.structured(
+        answer = _ask(
+            f,
+            npc,
             purpose="feed_pick",
             system=PICK_SYSTEM,
             prompt=dumps(
@@ -576,9 +592,7 @@ def pick(
             output=Picks,
             subject=f"FEED_{npc['id']}_PICK",
             max_tokens=1500,
-            effort="low",
             estimate_input_tokens=500 + 30 * len(videos),
-            model=READER_MODEL,
         )
     except WriterUnavailable:
         return videos
@@ -588,7 +602,7 @@ def pick(
 # ---- lessons -----------------------------------------------------------------------------
 
 
-def _notes(f: Factory, npc: dict[str, Any], limit: int = 40) -> list[dict[str, Any]]:
+def _notes(f: Factory, npc: dict[str, Any], limit: int = 24) -> list[dict[str, Any]]:
     """What this NPC watched lately, and the phone recordings on its own subject."""
 
     cut = (datetime.now(UTC) - KEEP_NUMBERS).isoformat()
@@ -615,7 +629,9 @@ def refresh_lessons(f: Factory, npc: dict[str, Any]) -> list[dict[str, Any]]:
     if len(notes) < MIN_FOR_LESSONS or not f.writer.enabled:
         return lessons(f, npc["id"])
     keys = ("topic", "first_frame", "hook_text", "develops", "ending", "why_it_works", "lesson")
-    answer = f.writer.structured(
+    answer = _ask(
+        f,
+        npc,
         purpose="feed_lessons",
         system=LESSONS_SYSTEM,
         prompt=dumps(
@@ -633,10 +649,8 @@ def refresh_lessons(f: Factory, npc: dict[str, Any]) -> list[dict[str, Any]]:
         ),
         output=Lessons,
         subject=f"FEED_{npc['id']}_LESSONS",
-        max_tokens=3000,
-        effort="low",
+        max_tokens=2500,
         estimate_input_tokens=800 + 220 * len(notes),
-        model=READER_MODEL,
     )
     kept = []
     for item in answer.lessons:

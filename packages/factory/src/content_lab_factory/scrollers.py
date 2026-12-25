@@ -35,6 +35,12 @@ def owner(db: Database, page_id: str | None) -> str:
     return next((n["id"] for n in npcs(db) if page_id in n["page_ids"]), "")
 
 
+def may_use(reading: dict[str, Any], npc_id: str) -> bool:
+    """What one NPC watched never reaches another's reels. Screenshots belong to everyone."""
+
+    return (reading.get("npc") or npc_id) == npc_id
+
+
 def digest(db: Database, npc_id: str) -> dict[str, Any]:
     return dict(db.get_setting(f"feed_lessons:{npc_id}") or {}) if npc_id else {}
 

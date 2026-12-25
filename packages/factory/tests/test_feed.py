@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 
 from content_lab_factory import feed, scrollers, server
 from content_lab_factory.reels.planner import PlanContext
+from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.studio.hookdrop import HookDrop
 from content_lab_factory.studio.routes import studio
 
 KEY = "fake-youtube-key-1234567890"
@@ -203,6 +205,16 @@ def test_own_videos_reach_only_that_npcs_scripts(factory, live, monkeypatch):
     assert not factory.eyes.borrowed("x", niche="visionary", npc=nova)
 
 
+def test_a_comics_video_basil_saw_never_shapes_pips_reels(factory, live):
+    scroll(factory, watcher=watcher(seen(topic="comics", first_frame="a mask on the floor")))
+    basil, pip = ids(factory)["Basil"], ids(factory)["Pip"]
+    drop = HookDrop(factory.db)
+    for npc, found in ((basil, True), (pip, False)):
+        assert bool(factory.eyes.hooks_for("", niche="comics", npc=npc)) is found
+        assert bool(factory.eyes.openings_for("", niche="comics", npc=npc)) is found
+        assert bool(drop.rows(["comics"], npc=npc)) is found
+
+
 def test_a_video_off_the_subject_counts_as_outside(factory, live):
     scroll(factory, watcher=watcher(seen(related=False)))
     assert {r["reading"]["niche"] for r in factory.eyes.list()} == {"lawnmowers"}
@@ -362,3 +374,13 @@ def test_routes(factory, live, monkeypatch):
     learning = api.get("/studio/learning").json()
     assert learning["cost"]["eyes"] > 0
     assert [bool(n["report"]) for n in learning["npcs"]][:2] == [True, False]
+
+
+def test_a_question_that_could_pass_an_npcs_share_is_never_asked(factory, live, monkeypatch):
+    npc = scrollers.npcs(factory.db)[0]
+    ask = Mock()
+    monkeypatch.setattr(factory, "writer", SimpleNamespace(enabled=True, structured=ask))
+    monkeypatch.setattr(factory.spend, "learning_today", lambda npc_id="": 0.0099)
+    with pytest.raises(SpendBlocked, match="share"):
+        feed.pick(factory, npc, npc["pages"][0], [{"title": "one"}])
+    ask.assert_not_called()  # others still have budget; this NPC doesn't

@@ -1099,7 +1099,7 @@ class ReelLine:
 
         niche = template.niche or self.page_niche(reel.get("page_id")) or ""
         kin = set(self.mix_templates(reel.get("page_id"))) if niche else None
-        return {"niche": niche, "kin": kin}
+        return {"niche": niche, "kin": kin, "npc": scrollers.owner(self.db, reel.get("page_id"))}
 
     def _all_drawn(self, ctx: PlanContext, template: TemplateSpec) -> bool:
         """An animation reel the browser will draw: it never shows a picture or a clip."""

@@ -14,6 +14,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
+from content_lab_factory import scrollers
 from content_lab_factory.db import Database
 from content_lab_factory.eyes import weight
 from content_lab_factory.pilot.pages import page_niche
@@ -137,14 +138,15 @@ def _observations(db: Database, page: Page) -> Iterator[tuple[set[str], str, str
     page_id = page.get("id") if isinstance(page, dict) else page
     if page and not niche:
         return
-    for row in HookDrop(db).rows([niche] if niche else None):
+    npc = scrollers.owner(db, page_id) if page_id else None
+    for row in HookDrop(db).rows([niche] if niche else None, npc=npc):
         reading = row["reading"]
         if reading.get("is_reel") is False:
             continue
         if (
             niche
             and reading.get("niche")
-            and not re.search(rf"\b{re.escape(niche)}\b", reading["niche"], re.I)
+            and not re.search(rf"\b{re.escape(niche)}\b", reading["niche"], re.IGNORECASE)
         ):
             continue
         score = weight(reading, created_at=row["created_at"])
