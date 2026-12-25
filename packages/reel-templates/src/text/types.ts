@@ -73,6 +73,8 @@ export interface ScreenInfo {
   extras_max: number;
   title: string;
   words: number;
+  /** Seconds a new line takes to settle (letters flipping, paper printing) before it can be read. */
+  settle: number;
   voice: string;
   /** How to shape the story in this look (read by the writer only). */
   craft: string;

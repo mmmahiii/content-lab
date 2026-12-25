@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from content_lab_factory import server
-from content_lab_factory.reels import builder, looks
+from content_lab_factory.reels import builder, clear, looks
 from content_lab_factory.reels import line as line_module
 from content_lab_factory.reels.planner import PlanContext
 from content_lab_factory.reels.spec import CardDeck
@@ -42,6 +42,8 @@ def answer(deck: CardDeck, lines: list[str] | None = None, extras=None):
     asked: list[dict] = []
 
     def respond(**args):
+        if args["purpose"].startswith("clear_"):
+            return None  # no second reader here: see the tests at the end
         asked.append(args)
         fields = {
             "premise": "A kettle and its owner",
@@ -70,8 +72,8 @@ def test_every_starter_saves_as_a_template_that_can_be_read(name):
     spec = builder.template(deck)
     assert spec.cards == deck
     assert looks.contrast(deck.ink, deck.paper) >= 4.5
-    for scene in deck.scenes:
-        assert scene.seconds >= looks.reading_seconds(scene, deck.screen) - 0.06
+    for i, scene in enumerate(deck.scenes):
+        assert scene.seconds >= looks.reading_seconds(scene, deck.screen, i == 0) - 0.06
         assert len(looks.bare(scene.text).split()) <= looks.screens()[deck.screen]["words"]
 
 
@@ -276,6 +278,8 @@ def test_group_chat_tells_the_writer_who_is_speaking(factory):
     sent = {}
 
     def structured(**kw):
+        if kw["purpose"].startswith("clear_"):
+            return None
         sent.update(json.loads(kw["prompt"]))
         return builder.LookCopy(
             premise="p", subject="Dinner", subject_visuals=["phone"], lines=[f"line number {i}" for i in range(6)],
@@ -294,6 +298,8 @@ def tries(monkeypatch, factory, deck, *goes):
     asked: list[dict] = []
 
     def respond(**args):
+        if args["purpose"].startswith("clear_"):
+            return None
         lines, extras = goes[min(len(asked), len(goes) - 1)]
         return answer(deck, lines, extras)[0](**args) if not asked.append(args) else None
 
@@ -398,3 +404,104 @@ def test_the_writer_is_told_how_each_look_works(factory, monkeypatch, screen):
     assert sent["screen"]["craft"] == looks.screens()[screen]["craft"]
     # A scene is only asked for small words when its design has some.
     assert [("extras" in s) for s in sent["scenes"]] == [bool(s.extras) for s in deck.scenes]
+
+
+def second_reader(monkeypatch, factory, deck, writes, reads):
+    """A writer whose lines are read by a stranger. Each read is (scenes not got, matches)."""
+
+    seen: list[dict] = []
+    wrote: list[dict] = []
+
+    def respond(**args):
+        if args["purpose"] == "clear_read":
+            seen.append(args)
+            missed = reads[len(wrote) - 1][0]
+            return clear.Read(
+                lines=[
+                    clear.LineRead(line=i, told_me="an airport?", at_once=i not in missed)
+                    for i in range(1, len(deck.scenes) + 1)
+                ],
+                whole_reel="something about flights",
+            )
+        if args["purpose"] == "clear_match":
+            seen.append(args)
+            _, understood, post = reads[len(wrote) - 1]
+            return clear.Match(problem="It never says who.", understood=understood, post_matches=post)
+        wrote.append(args)
+        return answer(deck, writes[len(wrote) - 1])[0](**args)
+
+    monkeypatch.setattr(factory.writer, "structured", respond)
+    return wrote, seen
+
+
+CRYPTIC = ["Now boarding: worst", "Gate 5: the Hulk", "Last call: Stark", "Gate closed: Thanos"]
+PLAIN = ["Three snaps, *ranked*", "Thanos wiped out half", "Hulk brought them back", "Stark won it"]
+
+
+def test_lines_a_stranger_has_to_decode_are_rewritten_once(factory, monkeypatch):
+    deck = deck_for("flap")
+    wrote, seen = second_reader(
+        monkeypatch, factory, deck, [CRYPTIC, PLAIN], [({2, 4}, False, False), (set(), True, True)]
+    )
+    _, drawn = builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    assert [s.text for s in drawn.scenes] == PLAIN
+    fixes = json.loads(wrote[1]["prompt"])["fix_these_and_keep_what_works"]
+    assert len(fixes) == 4 and "Scene 2" in fixes[0] and "caption" in fixes[3]
+    assert {a["model"] for a in seen} == {"claude-haiku-5-5"}
+    # The stranger never sees what the reel was meant to say.
+    assert "A kettle and its owner" not in seen[0]["prompt"]
+    assert "A kettle and its owner" in seen[1]["prompt"]
+
+
+def test_a_clear_reel_is_written_once_and_the_clearer_try_wins(factory, monkeypatch):
+    deck = deck_for("flap")
+    wrote, _ = second_reader(monkeypatch, factory, deck, [PLAIN], [(set(), True, True)])
+    builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    assert len(wrote) == 1
+    wrote, _ = second_reader(
+        monkeypatch, factory, deck, [PLAIN, CRYPTIC], [({3}, True, True), ({1, 2, 3}, False, True)]
+    )
+    _, drawn = builder.compose(factory.writer, deck, PlanContext(seed="REEL_0001"))
+    assert [s.text for s in drawn.scenes] == PLAIN and len(wrote) == 2
+
+
+@pytest.mark.parametrize(
+    ("topic", "best", "never"),
+    [
+        ("ranking every infinity gauntlet wielder from worst to best", "ranking", "flap"),
+        ("tea vs coffee", "versus", "receipt"),
+        ("why your roast potatoes go soggy", "marker", "terminal"),
+        ("leftover rice turned into crispy cakes", "paper", "switches"),
+        ("trying to sleep on a Sunday", "terminal", "ranking"),
+    ],
+)
+def test_the_look_suits_the_topic(topic, best, never):
+    groups = looks.suiting(topic)
+    assert best in groups[0]
+    assert not any(never in g for g in groups)
+    assert {s for g in groups for s in g} <= set(looks.screens())
+
+
+def test_create_picks_a_look_that_suits_and_keeps_big_batches_varied(factory, monkeypatch):
+    factory.templates.ensure_looks()
+    page = factory.db.one("SELECT id FROM pages LIMIT 1") or factory.pages.create(handle="@x")
+    store = NpcStore(
+        db=factory.db, pages=factory.pages, templates=factory.templates, line=factory.line,
+        spend=factory.spend,
+    )  # fmt: skip
+    monkeypatch.setattr(factory.writer.claude, "enabled", True)
+    topic = "ranking every Batman villain"
+    one = store.suited_templates(page["id"], topic, 1)
+    assert [t["spec"]["cards"]["screen"] for t in one] == ["ranking"]
+    many = {t["spec"]["cards"].get("screen", "paper") for t in store.suited_templates(page["id"], topic, 5)}
+    assert many == {"ranking", *looks.PLAIN}
+
+
+def test_flipping_letters_do_not_eat_the_reading_time():
+    scene = deck_for("flap").scenes[1].model_copy(update={"text": "HULK BROUGHT EVERYONE BACK"})
+    plain = looks.reading_seconds(scene, "slam")
+    assert looks.reading_seconds(scene, "flap") == pytest.approx(plain + 0.8)
+    assert looks.reading_seconds(scene, "flap", first=True) == pytest.approx(plain)
+    longer = scene.model_copy(update={"text": "HULK BROUGHT 1000000 BACK"})
+    short = scene.model_copy(update={"text": "HULK BROUGHT THEM BACK"})
+    assert looks.reading_seconds(longer, "slam") > looks.reading_seconds(short, "slam")

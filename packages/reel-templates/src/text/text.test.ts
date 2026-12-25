@@ -24,8 +24,8 @@ describe('starters', () => {
     expect(new Set(STARTERS.map((s) => s.deck.screen))).toEqual(new Set(SCREENS.map((s) => s.id)));
   });
   it.each(STARTERS.map((s) => [s.id, s.deck] as const))('%s can be read in time', (_id, deck) => {
-    for (const scene of deck.scenes)
-      expect(scene.seconds + 0.1).toBeGreaterThanOrEqual(readingSeconds(scene, deck.screen));
+    for (const [i, scene] of deck.scenes.entries())
+      expect(scene.seconds + 0.1).toBeGreaterThanOrEqual(readingSeconds(scene, deck.screen, i === 0));
     expect(TEXT_FONTS[deck.font]).toBeTruthy();
     expect(contrast(deck.ink, deck.paper)).toBeGreaterThanOrEqual(4.5);
   });

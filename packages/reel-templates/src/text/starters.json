@@ -15,7 +15,7 @@
      "label": "",
      "text": "things my flatmate thinks i haven't noticed",
      "fixed": false,
-     "seconds": 2.7
+     "seconds": 2.9
     },
     {
      "layout": "poster",
@@ -39,7 +39,7 @@
      "label": "",
      "text": "he named the mouse. so we're keeping the mouse",
      "fixed": false,
-     "seconds": 3.2
+     "seconds": 3.3
     },
     {
      "layout": "poster",
@@ -82,7 +82,7 @@
      "label": "",
      "text": "yes at 6",
      "fixed": false,
-     "seconds": 1.6,
+     "seconds": 1.8,
      "side": "me"
     },
     {
@@ -343,7 +343,7 @@
      "label": "",
      "text": "Movement detected in the kitchen",
      "fixed": false,
-     "seconds": 2.2,
+     "seconds": 2.4,
      "extras": [
       "Doorbell cam"
      ]
@@ -354,7 +354,7 @@
      "label": "",
      "text": "did you leave the oven on",
      "fixed": false,
-     "seconds": 2.2,
+     "seconds": 2.4,
      "extras": [
       "Neighbour Pat"
      ]
@@ -365,7 +365,7 @@
      "label": "",
      "text": "Oven has been on for 3 hours",
      "fixed": false,
-     "seconds": 2.3,
+     "seconds": 2.5,
      "extras": [
       "Oven"
      ]
@@ -376,7 +376,7 @@
      "label": "",
      "text": "i've made a lasagne. your spare key works",
      "fixed": false,
-     "seconds": 2.8,
+     "seconds": 3.0,
      "extras": [
       "Neighbour Pat"
      ]
@@ -405,7 +405,7 @@
      "label": "",
      "text": "is it normal for a sourdough starter to",
      "fixed": false,
-     "seconds": 3.8,
+     "seconds": 4.4,
      "extras": [
       "smell like nail polish",
       "double in an hour",
@@ -418,7 +418,7 @@
      "label": "",
      "text": "how to calm down a sourdough starter",
      "fixed": false,
-     "seconds": 3.5,
+     "seconds": 4.2,
      "extras": [
       "put it in the fridge",
       "without hurting it",
@@ -509,7 +509,7 @@
      "label": "",
      "text": "i said i'd be there at eight",
      "fixed": false,
-     "seconds": 2.2
+     "seconds": 2.3
     },
     {
      "layout": "poster",
@@ -567,7 +567,7 @@
      "label": "",
      "text": "Every kitchen has *one good knife* and a drawer of regret",
      "fixed": false,
-     "seconds": 3.2
+     "seconds": 3.3
     },
     {
      "layout": "poster",
@@ -575,7 +575,7 @@
      "label": "",
      "text": "Everyone in the house knows which one it is",
      "fixed": false,
-     "seconds": 2.8
+     "seconds": 2.9
     },
     {
      "layout": "poster",
@@ -798,7 +798,7 @@
      "label": "",
      "text": "plant (doomed)",
      "fixed": false,
-     "seconds": 1.7,
+     "seconds": 1.9,
      "extras": [
       "£9.00"
      ]
@@ -809,7 +809,7 @@
      "label": "",
      "text": "a second candle",
      "fixed": false,
-     "seconds": 1.7,
+     "seconds": 2.0,
      "extras": [
       "£14.00"
      ]
@@ -962,7 +962,7 @@
      "label": "",
      "text": "why does your pasta never taste like the restaurant",
      "fixed": false,
-     "seconds": 2.8,
+     "seconds": 3.1,
      "extras": [
       "hungry_hana"
      ]
@@ -1014,7 +1014,7 @@
      "label": "",
      "text": "there are two types of people and it's about how they load a dishwasher",
      "fixed": false,
-     "seconds": 4.0
+     "seconds": 4.2
     },
     {
      "layout": "poster",
@@ -1022,7 +1022,7 @@
      "label": "",
      "text": "type one is an architect. everything has a place",
      "fixed": false,
-     "seconds": 2.8
+     "seconds": 3.0
     },
     {
      "layout": "poster",
@@ -1030,7 +1030,7 @@
      "label": "",
      "text": "type two throws it in like a raccoon with a deadline",
      "fixed": false,
-     "seconds": 3.2
+     "seconds": 3.4
     },
     {
      "layout": "poster",
@@ -1079,7 +1079,7 @@
      "label": "",
      "text": "opening 14 tabs for no reason",
      "fixed": false,
-     "seconds": 2.3
+     "seconds": 2.5
     },
     {
      "layout": "poster",
@@ -1087,7 +1087,7 @@
      "label": "",
      "text": "warning: nap detected at 14:00",
      "fixed": false,
-     "seconds": 2.4
+     "seconds": 2.5
     },
     {
      "layout": "poster",
@@ -1135,7 +1135,7 @@
      "label": "",
      "text": "Last call for *lunch*",
      "fixed": false,
-     "seconds": 2.2
+     "seconds": 2.3
     },
     {
      "layout": "poster",
@@ -1309,7 +1309,7 @@
      "label": "",
      "text": "walk past the vegetables",
      "fixed": false,
-     "seconds": 2.1,
+     "seconds": 2.2,
      "extras": [
       "12:05"
      ]
