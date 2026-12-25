@@ -16,7 +16,11 @@ KEY = "fake-youtube-key-1234567890"
 def video(n, views=500_000, seconds="PT30S", channel=None, **extra):
     return {
         "id": f"video{n:04}",
-        "snippet": {"channelId": channel or f"ch{n}", "channelTitle": f"Channel {n}"},
+        "snippet": {
+            "channelId": channel or f"ch{n}",
+            "channelTitle": f"Channel {n}",
+            "title": f"Title {n}",
+        },
         "contentDetails": {"duration": seconds},
         "statistics": {"viewCount": str(views), "likeCount": "900", "commentCount": "80"},
         "status": {"madeForKids": False},
@@ -49,6 +53,7 @@ def seen(**changes):
         **{
             "skip": "no",
             "related": True,
+            "language": "English",
             "topic": "lawnmowers",
             "hook_text": "this one bit me",
             "first_line": "",
@@ -134,6 +139,31 @@ def test_each_npc_searches_its_own_subject_and_waits_its_turn(factory, live):
     scroll(factory, None, watcher=w, now=now + timedelta(hours=6))
     seen_ids = [c.args[0] for c in w.watch.call_args_list]
     assert len(seen_ids) == len(set(seen_ids)) > 3 * feed.WATCH_PER_SESSION
+
+
+def test_it_chooses_from_the_titles_before_paying_to_watch(factory, live, monkeypatch):
+    monkeypatch.setattr(type(factory.writer), "enabled", property(lambda self: True))
+    monkeypatch.setattr(feed, "interests", lambda *_: ["pasta", "leftovers", "crispy"])
+    monkeypatch.setattr(feed, "refresh_lessons", lambda *_: [])
+    asked = Mock(return_value=feed.Picks(numbers=[4, 2, 2, 999]))
+    monkeypatch.setattr(factory.writer, "structured", asked)
+    w = watcher()
+    scroll(factory, watcher=w)
+    assert '"Title 3"' in asked.call_args.kwargs["prompt"]
+    chosen = [c.args[0] for c in w.watch.call_args_list]
+    assert chosen[:2] == ["video0003", "video0001"] and len(chosen) == 3  # and one from outside
+
+
+def test_other_languages_and_outside_only_patterns_teach_nothing(factory, live, monkeypatch):
+    scroll(factory, watcher=watcher(seen(language="Hindi")))
+    assert card(factory)["watched"] == 0
+    assert {r["reading"]["skipped"] for r in factory.eyes.list()} == {"not in English"}
+    scroll(factory, "Nova", watcher=watcher(seen(related=False)))
+    monkeypatch.setattr(type(factory.writer), "enabled", property(lambda self: True))
+    item = {"lesson": "x", "next_reels": "", "example": "", "seen_in": [1, 2, 3]}
+    monkeypatch.setattr(factory.writer, "structured", lambda **_: feed.Lessons(lessons=[item]))
+    nova = next(n for n in scrollers.npcs(factory.db) if n["name"] == "Nova")
+    assert feed.refresh_lessons(factory, nova) == []
 
 
 def test_it_keeps_searching_when_little_turns_up(factory, live, monkeypatch):
@@ -253,12 +283,12 @@ def test_lessons_need_several_videos_and_reach_only_their_npcs_scripts(factory, 
             {"lesson": "say hello", "next_reels": "", "example": "one did", "seen_in": [1, 1, 1]},
         ]
     )
-    searches = feed.Interests(searches=["crispy", "pasta", "leftovers"])
-    monkeypatch.setattr(
-        factory.writer,
-        "structured",
-        lambda **kw: lessons if kw["output"] is feed.Lessons else searches,
-    )
+    answers = {
+        feed.Lessons: lessons,
+        feed.Interests: feed.Interests(searches=["crispy", "pasta", "leftovers"]),
+        feed.Picks: feed.Picks(numbers=list(range(1, 60))),
+    }
+    monkeypatch.setattr(factory.writer, "structured", lambda **kw: answers[kw["output"]])
     live.videos = [video(n) for n in range(4)]
     scroll(factory)
     assert not card(factory)["lessons"] and card(factory)["needed"] == 1  # too few for a pattern
