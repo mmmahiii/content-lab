@@ -4,7 +4,8 @@
  *
  *   node packages/reel-templates/render/cues.mjs <job.json>     { "props": DesignedReelProps }
  *
- * Prints { "ok": true, "cues": [[{ at, what, loud }], ...one list per scene] }. The same stage
+ * Prints { "ok": true, "cues": [[{ at, what, loud }], ...one list per scene], "shots": [[{ at,
+ * enter }] or null, ...] } (cues.ts says what they are). The same stage
  * that places every hand and mug in the picture is asked, so the two can't drift apart.
  */
 import { readFileSync } from 'node:fs';
@@ -34,8 +35,8 @@ async function load() {
 
 try {
   const { props } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-  const { cuesFor } = await load();
-  process.stdout.write(`${JSON.stringify({ ok: true, cues: cuesFor(props) })}\n`);
+  const { cuesFor, shotsFor } = await load();
+  process.stdout.write(`${JSON.stringify({ ok: true, cues: cuesFor(props), shots: shotsFor(props) })}\n`);
 } catch (err) {
   process.stdout.write(`${JSON.stringify({ ok: false, error: String(err && err.stack ? err.stack : err).slice(0, 2000) })}\n`);
   process.exitCode = 1;

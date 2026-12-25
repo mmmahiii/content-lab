@@ -18,6 +18,7 @@ def test_partial_evidence_and_failed_checks():
         "New detail every 2s": "Failed",
         "Worth sharing": "Passed",
         "Point comes across": "Not checked",
+        "Facts": "Not checked",
         "Text contrast": "Not checked",
     }
     # The finished drawing's check wins over the script's score, and a failed check says so.

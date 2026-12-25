@@ -13,7 +13,7 @@ export const PlainEye: React.FC<{ look: string; x: number; y: number; r: number;
   if (look === 'ovals') {
     const [rx, ry] = [r * 0.52, r * 1.12 * lid];
     return (
-      <g>
+      <g data-ink>
         <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill={ink} />
         {open > 0.5 ? <path d={pathOf('M', cx + rx * 0.1, cy - ry * 0.1, 'L', cx + rx * 0.35, cy - ry * 1.02, 'L', cx + rx * 1.1, cy - ry * 0.5, 'Z')} fill={skin} /> : null}
       </g>
@@ -22,14 +22,14 @@ export const PlainEye: React.FC<{ look: string; x: number; y: number; r: number;
   if (look === 'googly') {
     const big = r * 1.2;
     return (
-      <g>
+      <g data-ink>
         <ellipse cx={x} cy={y} rx={big} ry={big * lid} fill="#ffffff" stroke={ink} strokeWidth={w} />
         <circle cx={x + s * -2 + gx * big * 0.45} cy={y + gy * big * 0.4} r={Math.min(big * lid * 0.8, big * 0.36)} fill="#140d12" />
       </g>
     );
   }
   return (
-    <g>
+    <g data-ink>
       <ellipse cx={cx} cy={cy} rx={r * 0.46} ry={Math.max(2.5, r * 0.58 * lid)} fill={ink} />
       {open > 0.5 ? <circle cx={cx + r * 0.13} cy={cy - r * 0.22} r={r * 0.15} fill="#fff" /> : null}
     </g>

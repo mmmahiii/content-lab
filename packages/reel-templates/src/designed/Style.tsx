@@ -88,11 +88,12 @@ const ON_SHEET: React.CSSProperties = { position: 'absolute', left: -FULL.x, top
  * A filter is worked out for its whole area on every frame, empty or not, so one that covers
  * only what is drawn costs a fraction of one that covers the frame, and looks the same.
  */
-export const Drawn: React.FC<{ style: VisualStyle; t: number; part: 'place' | 'front' | 'piece'; className?: string; children: React.ReactNode }> = ({
+export const Drawn: React.FC<{ style: VisualStyle; t: number; part: 'place' | 'front' | 'piece'; className?: string; /** How far out of focus it is, in px. */ soft?: number; children: React.ReactNode }> = ({
   style,
   t,
   part,
   className,
+  soft,
   children,
 }) => {
   const id = useId();
@@ -113,7 +114,7 @@ export const Drawn: React.FC<{ style: VisualStyle; t: number; part: 'place' | 'f
   // Sketchy lines are redrawn a few times a second, so they breathe.
   const seed = style.line === 'sketch' ? 1 + (Math.floor(t * 6) % 3) : 1;
   const washed = style.fill === 'watercolour';
-  const css = [live ? `url("#${id}")` : '', colouring(style)].filter(Boolean).join(' ') || undefined;
+  const css = [live ? `url("#${id}")` : '', colouring(style), soft ? `blur(${soft}px)` : ''].filter(Boolean).join(' ') || undefined;
   return (
     <AbsoluteFill className={className} style={{ transform: part === 'piece' ? undefined : bleed(style) }}>
       {live ? (

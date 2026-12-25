@@ -8,7 +8,8 @@
  * reel's media, "out": output .mp4, "concurrency"?: n, "browser"?: path, "cache"?: folder,
  * "stills"?: [{ "frame": n, "out": .jpg }] to draw only those frames, not the movie,
  * "composition"?: 'DesignedReel' (default) or 'TextReel', "sounds"?: folder served at /sounds,
- * "audio"?: keep the composition's own sounds }
+ * "audio"?: keep the composition's own sounds,
+ * "slow"?: draw a higher quality even without a graphics chip }
  *
  * The page loads media and fonts from a tiny local web server (Chrome won't read file://),
  * and the browser bundle is cached by a hash of the composition's source, so only the first
@@ -20,7 +21,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openBrowser, tabs } from './machine.mjs';
+import { openBrowser, tabs, tooSlow } from './machine.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkg = path.resolve(here, '..');
@@ -137,6 +138,8 @@ async function main() {
   const inputProps = { ...job.props, assetBase: `http://127.0.0.1:${server.address().port}` };
 
   const draw = async ({ browser: puppeteerInstance, chromiumOptions, chip }) => {
+    const why = tooSlow(job, chip);
+    if (why) throw new Error(why);
     const common = {
       puppeteerInstance,
       chromiumOptions,

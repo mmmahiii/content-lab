@@ -15,7 +15,8 @@ from statistics import median
 from typing import Any
 
 from content_lab_factory.db import Database
-from content_lab_factory.reels import looks
+from content_lab_factory.reels import looks, quality
+from content_lab_factory.spend import FILM_CAP_GBP
 
 # The last few reels: enough to even out one slow one, few enough to notice a faster app.
 RECENT = 5
@@ -76,8 +77,9 @@ def _current(recipe: dict[str, Any]) -> bool:
     return bool(updated) and datetime.fromisoformat(updated) >= CURRENT_SINCE
 
 
-def _finished(db: Database, kind: str) -> list[dict[str, Any]]:
-    """The latest paid-for reels of this kind the current app made a video of, newest first."""
+def _finished(db: Database, kind: str, level: str | None = None) -> list[dict[str, Any]]:
+    """The latest paid-for reels of this kind (and drawing quality) the current app made a video
+    of, newest first."""
 
     found = []
     for row in db.all(
@@ -85,7 +87,15 @@ def _finished(db: Database, kind: str) -> list[dict[str, Any]]:
         "ORDER BY id DESC LIMIT 100"
     ):
         recipe = row["recipe"] or {}
-        if _current(recipe) and _kind(recipe.get("design") or {}) == kind:
+        design = recipe.get("design") or {}
+        at = quality.known(design.get("quality"))
+        if level and at != level:
+            continue
+        # A film costs ten times a drawing, so neither may stand for the other. One that
+        # couldn't be filmed is typical of nothing.
+        if at == quality.FILMED and (level != at or design.get("quality_failed")):
+            continue
+        if _current(recipe) and _kind(design) == kind:
             found.append(row)
         if len(found) == RECENT:
             break
@@ -95,6 +105,17 @@ def _finished(db: Database, kind: str) -> list[dict[str, Any]]:
 def typical_cost(db: Database, kind: str) -> float:
     costs = [row["cost_gbp"] for row in _finished(db, kind)]
     return round(median(costs), 3) if costs else START_COST_GBP.get(kind, 0.07)
+
+
+def film_extra(db: Database) -> float:
+    """What filming usually adds to the price of an animation reel."""
+
+    films = [
+        film["cost_gbp"]
+        for row in _finished(db, "animation", quality.FILMED)
+        if (film := row["recipe"]["design"].get("film") or {}).get("cost_gbp")
+    ]
+    return round(median(films), 2) if films else quality.FILM_TYPICAL_GBP
 
 
 def _span(db: Database, row: dict[str, Any]) -> tuple[datetime, datetime] | None:
@@ -114,17 +135,19 @@ def _span(db: Database, row: dict[str, Any]) -> tuple[datetime, datetime] | None
     return (min(starts), max(ends)) if starts and ends else None
 
 
-def minutes_each(db: Database, kind: str) -> float | None:
-    """Minutes of waiting per finished reel. Reels made side by side, of any kind, share
+def minutes_each(db: Database, kind: str, level: str = quality.STANDARD) -> float | None:
+    """Minutes of waiting per finished reel drawn at this quality. Reels made side by side, of any kind, share
     their time, so adding the kinds of a batch together never counts a minute twice."""
 
     spans = {
-        row["id"]: (span, k)
+        row["id"]: (span, (k, q))
         for k in START_COST_GBP
-        for row in _finished(db, k)
+        for q in quality.LEVELS
+        for row in _finished(db, k, q)
         if (span := _span(db, row))
     }
-    mine = [span for span, k in spans.values() if k == kind]
+    wanted = (kind, level)
+    mine = [span for span, k in spans.values() if k == wanted]
     if not mine:
         return None
     moments = sorted({at for span, _ in spans.values() for at in span})
@@ -132,8 +155,27 @@ def minutes_each(db: Database, kind: str) -> float | None:
     for begin, end in pairwise(moments):
         busy = [k for (start, stop), k in spans.values() if start <= begin and stop >= end]
         if busy:
-            total += (end - begin).total_seconds() * busy.count(kind) / len(busy)
+            total += (end - begin).total_seconds() * busy.count(wanted) / len(busy)
     return round(total / 60 / len(mine), 1)
+
+
+def levels(db: Database) -> list[dict[str, Any]]:
+    """What each drawing quality costs and how long it takes, for choosing one before making."""
+
+    cost, usual = typical_cost(db, "animation"), minutes_each(db, "animation")
+    out = []
+    for key, level in quality.LEVELS.items():
+        timed = minutes_each(db, "animation", key)
+        if timed is None and usual is not None:
+            timed = round(usual + level["extra_minutes"], 1)
+        extra = film_extra(db) if key == quality.FILMED else 0.0
+        out.append(
+            {"id": key, "name": level["name"], "look": level["look"]}
+            | {"typical_gbp": round(cost + extra, 3), "extra_gbp": extra}
+            | {"most_extra_gbp": FILM_CAP_GBP if extra else 0.0}
+            | {"minutes_each": timed, "extra_minutes": level["extra_minutes"], "status": "built"}
+        )
+    return out
 
 
 def _model(name: str) -> str:
@@ -204,6 +246,18 @@ def made_with(db: Database, row: dict[str, Any]) -> dict[str, Any] | None:
         add("Look", f"{what}{by}" + (f" in the style “{look}”" if look else ""))
     else:
         add("Look", "Old classic layout")
+
+    if animation and design.get("quality"):
+        name = quality.LEVELS[quality.known(design["quality"])]["name"]
+        failed = design.get("quality_failed")
+        if failed and design["quality"] == quality.FILMED:
+            got = quality.LEVELS[quality.known(design.get("drawn_at"))]["name"]
+            add("Drawing quality", f"{got}, because the AI film could not be made")
+        else:
+            add("Drawing quality", f"Standard, because {name} could not be drawn" if failed else name)
+        if film := design.get("film"):
+            stand_in = " (a free stand-in, not a real film)" if film.get("stand_in") else ""
+            add("Filmed by AI", f"{film['scenes']} scenes, {film['seconds']} seconds{stand_in}")
 
     if animation and "still_scenes" in design:
         still, scenes = len(design["still_scenes"]), len(recipe["beats"])

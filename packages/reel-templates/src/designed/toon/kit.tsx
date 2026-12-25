@@ -144,7 +144,7 @@ export class Kit {
     const edge = this.ink.w > 0 ? this.ink.edge(this.lit(color)) : undefined;
     return (
       <>
-        {edge ? <path d={d} fill="none" stroke={edge} strokeWidth={w + this.ink.w * 1.6} strokeLinecap="round" strokeLinejoin="round" /> : null}
+        {edge ? <path data-ink d={d} fill="none" stroke={edge} strokeWidth={w + this.ink.w * 1.6} strokeLinecap="round" strokeLinejoin="round" /> : null}
         {this.s(d, color, w)}
       </>
     );
@@ -179,8 +179,8 @@ export class Kit {
     return (
       <>
         <rect x={x} y={y} width={w} height={h} rx={q} fill={flat} />
-        <path d={right ? rr(lx, y, side, h, 0, q, q, 0) : rr(lx, y, side, h, q, 0, 0, q)} fill={shade(flat, 0.16)} />
-        {h > 26 ? <path d={rr(x + q * 0.6 + 3, y + 4, w - q * 1.2 - 6, Math.min(7, h * 0.12), 3, 3, 3, 3)} fill="#fffaf0" opacity={0.28} /> : null}
+        <path data-shade d={right ? rr(lx, y, side, h, 0, q, q, 0) : rr(lx, y, side, h, q, 0, 0, q)} fill={shade(flat, 0.16)} />
+        {h > 26 ? <path data-shade d={rr(x + q * 0.6 + 3, y + 4, w - q * 1.2 - 6, Math.min(7, h * 0.12), 3, 3, 3, 3)} fill="#fffaf0" opacity={0.28} /> : null}
         {this.ink.w > 0 && line > 0 ? <rect x={x} y={y} width={w} height={h} rx={q} fill="none" {...this.line(fill, line)} /> : null}
       </>
     );

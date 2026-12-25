@@ -6,6 +6,15 @@ function price(gbp: number) {
   return `${Number((gbp * 100).toFixed(2))}p`;
 }
 
+const FACT = {
+  confirmed: 'Backed by a source',
+  known: 'Well known, no source found',
+  fixed: 'Was wrong or doubtful, so the script was changed',
+  unsure: 'No source found, check it yourself',
+  wrong: 'Wrong',
+  not_read: 'Wikipedia couldn’t be reached, check it yourself',
+};
+
 export function ReelChecks({ report }: { report?: ReelReport }) {
   if (!report) return <p className="text-sm text-fg-muted">No check results recorded.</p>;
   return (
@@ -18,7 +27,7 @@ export function ReelChecks({ report }: { report?: ReelReport }) {
               className={
                 result === 'Failed'
                   ? 'font-semibold text-danger'
-                  : result === 'Weak'
+                  : result === 'Weak' || result === 'Unconfirmed'
                     ? 'font-semibold'
                     : 'text-fg-muted'
               }
@@ -31,6 +40,34 @@ export function ReelChecks({ report }: { report?: ReelReport }) {
       <p className="text-xs text-fg-muted">
         Opening and pacing come from script review. Contrast uses sampled video frames.
       </p>
+      {report.facts?.length ? (
+        <details className="border-t border-line pt-2">
+          <summary className="cursor-pointer font-medium">
+            Facts looked up ({report.facts.length})
+          </summary>
+          <ul className="my-2 space-y-2 text-xs">
+            {report.facts.map((fact, i) => (
+              <li key={i}>
+                <p>{fact.claim}</p>
+                <p className="text-fg-muted">
+                  {FACT[fact.status]}
+                  {fact.actually && (fact.status === 'fixed' || fact.status === 'wrong')
+                    ? `. Really: ${fact.actually}`
+                    : ''}
+                  {fact.url ? (
+                    <>
+                      {' · '}
+                      <a href={fact.url} target="_blank" rel="noreferrer" className="underline">
+                        {fact.source}
+                      </a>
+                    </>
+                  ) : null}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       {report.steps.length ? (
         <details className="border-t border-line pt-2">
           <summary className="cursor-pointer font-medium">Time and cost by step</summary>

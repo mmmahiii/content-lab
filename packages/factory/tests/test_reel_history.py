@@ -69,6 +69,16 @@ def test_reels_made_side_by_side_share_their_time(factory):
     assert history.minutes_each(db, "animation") == 14
 
 
+def test_a_finer_drawing_is_timed_on_its_own(factory):
+    db = factory.db
+    _reel(db, "REEL_0001", start=0, minutes=6)
+    levels = {x["id"]: x["minutes_each"] for x in history.levels(db)}
+    assert levels["best"] == 6 + history.quality.LEVELS["best"]["extra_minutes"]
+    _reel(db, "REEL_0002", start=60, minutes=11, quality="best")
+    assert history.minutes_each(db, "animation") == 6
+    assert {x["id"]: x["minutes_each"] for x in history.levels(db)}["best"] == 11
+
+
 def test_a_mixed_batch_adds_up_to_the_time_it_took(factory):
     db = factory.db
     _reel(db, "REEL_0001", start=0, minutes=6)
