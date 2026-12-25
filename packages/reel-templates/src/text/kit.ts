@@ -1,7 +1,7 @@
 /** Colour, text fitting, timing and sound rules shared by every text screen. */
 import { cssFamily } from '../designed/fonts';
 import { clamp01 } from '../designed/motion';
-import { TEXT_FONTS, type TextDeck, type TextScene } from './types';
+import { screenInfo, TEXT_FONTS, type TextDeck, type TextScene } from './types';
 
 export const W = 1080;
 export const H = 1920;
@@ -207,16 +207,19 @@ export const lettersAt = (text: string, p: number) => Math.round(plain(text).len
 
 /** Seconds a scene needs to be read once. The factory uses the same sums (reels/looks.py) to
  * lengthen a scene when a new reel's words need it. */
-export function readingSeconds(scene: TextScene, screen: string | undefined): number {
-  const count = (text: string) => text.split(/\s+/).filter(Boolean).length;
+export function readingSeconds(scene: TextScene, screen: string | undefined, first = false): number {
+  // Long words and numbers (names, amounts) take half as long again.
+  const count = (text: string) =>
+    plain(text).split(/\s+/).filter(Boolean).reduce((n, w) => n + (w.length >= 8 || /\d/.test(w) ? 1.5 : 1), 0);
+  const settle = first ? 0 : (screenInfo(screen).settle);
   const extra = (scene.extras ?? []).reduce((n, e) => n + count(e), 0);
   let need = 0.5 + count(scene.text) / 4;
   if (screen === 'quiz' && extra) need = (0.8 + (count(scene.text) + extra) / 4) / 0.68;
-  else need += extra / 12;
-  if (screen === 'texts' && scene.act === 'rethink') need += rethink(scene).send - extra / 12;
+  else need += extra / 8;
+  if (screen === 'texts' && scene.act === 'rethink') need += rethink(scene).send - extra / 8;
   else if (screen === 'texts') need += 0.35;
   else if (screen === 'notes' || screen === 'terminal' || screen === 'search') need += Math.min(0.5, plain(scene.text).length / 100);
-  return Math.min(9, Math.round(need * 10) / 10);
+  return Math.min(9, Math.round((need + settle) * 10) / 10);
 }
 
 /** Quiz answers are written right-one-first and shuffled the same way every time. */

@@ -53,6 +53,48 @@ def starters() -> list[dict[str, Any]]:
     return [row["deck"] for row in rows]
 
 
+# Which looks suit a topic, best first. The looks that dress words up as something else (a
+# departure board, a computer, a receipt, a settings page) only suit topics from ordinary life:
+# on anything else the viewer has to decode them.
+PLAIN = ("paper", "marker", "comment", "post", "magazine", "slam")
+STORY = ("notes", "texts", "lockscreen", "search", "lyrics", "sticky", "diary")
+DRESSED = ("flap", "terminal", "receipt", "switches", "reviews")
+SHAPES = (
+    (r"\brank(?:s|ed|ing|ings)?\b|\bworst to best\b|\bbest to worst\b|\btier list\b|\btop \d+\b",
+     ("ranking",)),
+    (r"\bvs\b|\bversus\b|\bwould you rather\b|\bthis or that\b|\bwhich is better\b|\bpick a side\b",
+     ("versus",)),
+    (r"\bquiz\b|\btrivia\b|\btest your\b|\bguess the\b", ("quiz",)),
+    (r"\breview(?:s|ed|ing)?\b", ("reviews",)),
+)  # fmt: skip
+EVERYDAY = (
+    r"\b(?:i|i'm|im|me|my|we|our|you|your|mum|mom|dad|flatmates?|housemates?|roommates?|"
+    r"neighbours?|neighbors?|boss|coworkers?|landlords?|partner|mornings?|bedtime|sleep|"
+    r"mondays?|sundays?|weekends?|chores?|laundry|commut(?:e|ing)|overthinking|procrastinat\w+|"
+    r"adulthood|hangovers?|groceries|gym)\b"
+)
+EXPLAINS = (
+    r"^(?:why|how|what|when|where|who|is|are|can|could|does|do|did)\b|"
+    r"\b(?:trick|tricks|mistakes?|tips?|reasons?|myths?|facts?|explained|guide|rules?|history|"
+    r"truth about|secrets?)\b"
+)
+
+
+def suiting(topic: str) -> list[tuple[str, ...]]:
+    """Groups of looks that suit a topic, the best group first. Free and always the same, so the
+    preview on Create shows what will be made."""
+
+    said = topic.casefold().replace("’", "'")
+    for pattern, best in SHAPES:
+        if re.search(pattern, said):
+            return [best, PLAIN]
+    if re.search(EXPLAINS, said) and not re.search(r"\b(?:i|i'm|im|my|me|we|our)\b", said):
+        return [PLAIN]
+    if re.search(EVERYDAY, said):
+        return [PLAIN + STORY + DRESSED]
+    return [PLAIN + STORY]
+
+
 def bare(text: str) -> str:
     """The words without the stars that mark an emphasised word."""
 
@@ -163,33 +205,44 @@ def rethink_seconds(scene: CardScene) -> float:
     return 0.15 + len(draft) / 24 + 0.4 + 0.12 + len(draft) / 70 + 0.55
 
 
-def reading_seconds(scene: CardScene, screen: str) -> float:
-    """How long this scene needs to be read once, comfortably."""
+def _weight(text: str) -> float:
+    """Words to read. Long words and numbers (names, amounts) take half as long again."""
 
-    words = len(re.findall(r"\S+", scene.text))
+    return sum(
+        1.5 if len(w) >= 8 or any(c.isdigit() for c in w) else 1.0
+        for w in re.findall(r"\S+", bare(text))
+    )
+
+
+def reading_seconds(scene: CardScene, screen: str, first: bool = False) -> float:
+    """How long this scene needs to be read once, comfortably, after its words have settled.
+    The first scene is already in place on the opening frame."""
+
+    words = _weight(scene.text)
+    settle = 0.0 if first else float(screens()[screen]["settle"])
     need = 0.5 + words / WORDS_A_SECOND
     if screen == "quiz" and scene.extras:
         # Read the question and the answers, guess, then see the right one (at 68%).
-        words += sum(len(e.split()) for e in scene.extras)
+        words += sum(_weight(e) for e in scene.extras)
         need = (0.8 + words / WORDS_A_SECOND) / 0.68
     elif scene.extras:
-        need += sum(len(e.split()) for e in scene.extras) / (WORDS_A_SECOND * 3)
+        need += sum(_weight(e) for e in scene.extras) / (WORDS_A_SECOND * 2)
     if screen == "texts" and scene.act == "rethink":
         # The first go is read while it is typed.
-        need = 0.5 + len(scene.text.split()) / WORDS_A_SECOND + rethink_seconds(scene)
+        need = 0.5 + words / WORDS_A_SECOND + rethink_seconds(scene)
     elif screen == "texts":
         need += 0.35  # the typing dots
     elif screen in ("notes", "terminal", "search"):
         need += min(0.5, len(bare(scene.text)) / 100)  # typed as you read
-    return min(LONGEST, need)
+    return min(LONGEST, need + settle)
 
 
 def paced(deck: CardDeck) -> CardDeck:
     """A copy whose scenes stay up at least long enough to read this reel's own words."""
 
     out = deck.model_copy(deep=True)
-    for scene in out.scenes:
-        scene.seconds = round(max(scene.seconds, reading_seconds(scene, deck.screen)), 1)
+    for i, scene in enumerate(out.scenes):
+        scene.seconds = round(max(scene.seconds, reading_seconds(scene, deck.screen, i == 0)), 1)
     return out
 
 

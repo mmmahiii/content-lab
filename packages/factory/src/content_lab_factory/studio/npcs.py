@@ -21,6 +21,7 @@ from typing import Any
 
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.pilot.pages import KITCHEN_DNA, MIX, PageError, PageStore
+from content_lab_factory.reels import looks
 from content_lab_factory.reels.history import film_extra, typical_cost
 from content_lab_factory.reels.quality import FILMED
 from content_lab_factory.reels.templates import TemplateStore
@@ -532,6 +533,21 @@ class NpcStore:
             drawn, key=lambda t: (last.get(t["id"], 0), zlib.crc32(f"{page_id}{t['id']}".encode()))
         )
 
+    def suited_templates(self, page_id: str, topic: str, count: int) -> list[dict[str, Any]]:
+        """The looks this topic is easy to follow in, longest-rested first. A batch bigger than
+        the best few goes on to other looks that say things plainly, so it doesn't all match."""
+
+        rows = self.batch_templates(page_id, topic)
+        chosen: list[dict[str, Any]] = []
+        for group in looks.suiting(topic):
+            if len(chosen) >= count:
+                break
+            chosen += [
+                t for t in rows
+                if (t["spec"].get("cards") or {}).get("screen", "paper") in group and t not in chosen
+            ]
+        return chosen or rows
+
     def kinds_for(self, page_id: str) -> dict[str, int]:
         # Every kind is listed, so the screen can show what isn't built yet.
         return {
@@ -581,7 +597,7 @@ class NpcStore:
         if count > animations:
             chosen = (
                 [self.templates.require(t) for t in template_ids]
-                if template_ids else self.batch_templates(page_id, topic)
+                if template_ids else self.suited_templates(page_id, topic, count - animations)
             )
             if not chosen or any(t["status"] != "active" or template_kind(self.db, t) != "text"
                                  for t in chosen):

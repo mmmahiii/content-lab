@@ -364,7 +364,7 @@ export function Builder({
   };
   const drafted = current.act === 'rethink' && current.side === 'me';
   const hardToRead = !pictures && contrast(deck.ink, deck.paper) < 4.5;
-  const rushed = deck.scenes.filter((s) => readingSeconds(s, deck.screen) > s.seconds + 0.25);
+  const rushed = deck.scenes.filter((s, i) => readingSeconds(s, deck.screen, i === 0) > s.seconds + 0.25);
   const several: TextDeck[] =
     deck.vary && !pictures ? [deck, ...[1, 2, 3].map((n) => variation<TextDeck>(deck, n))] : [];
   return (
@@ -1029,9 +1029,9 @@ export function Builder({
                   size="sm"
                   onClick={() =>
                     update({
-                      scenes: deck.scenes.map((s) => ({
+                      scenes: deck.scenes.map((s, i) => ({
                         ...s,
-                        seconds: Math.max(s.seconds, readingSeconds(s, deck.screen)),
+                        seconds: Math.max(s.seconds, readingSeconds(s, deck.screen, i === 0)),
                       })),
                     })
                   }
