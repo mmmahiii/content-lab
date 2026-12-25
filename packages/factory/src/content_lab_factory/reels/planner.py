@@ -12,7 +12,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
@@ -26,8 +26,21 @@ from content_lab_factory.spend import SpendBlocked
 SOUND_WORDS = list(_SOUND_WORDS)
 
 
+def _blanks(data: Any, **blanks: Any) -> Any:
+    """An answer with its side notes filled in. The writer is told to leave some of these empty and
+    sometimes leaves them out, which must not cost a scene or the whole script."""
+
+    return {**blanks, **data} if isinstance(data, dict) else data
+
+
 class PlannedShot(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _notes_left_out(cls, data: Any) -> Any:
+        return _blanks(data, setting_tags=[], cast_roles=[], mood_tags=[])
+
     setting: str = Field(description="The place, concretely (e.g. 'hotel suite, morning light')")
     setting_tags: list[str] = Field(description="2-4 short tags for the place, e.g. 'hotel suite'")
     dish: str = Field(
@@ -64,6 +77,12 @@ class PlannedCut(BaseModel):
 
 class PlannedBeat(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _text_left_out(cls, data: Any) -> Any:
+        return _blanks(data, text="")
+
     role: str
     seconds: float
     text: str = Field(description="On-screen text for this beat ('' when the beat has none)")
@@ -81,6 +100,15 @@ class PlannedBeat(BaseModel):
 
 class ReelPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _notes_left_out(cls, data: Any) -> Any:
+        return _blanks(
+            data, hashtags=[], pinned_comment="", alt_text="", cover_text="",
+            music_mood="no music", posting_note="",
+        )  # fmt: skip
+
     subject: str = Field(
         min_length=1, pattern=r"\S", description="Concrete subject in 1-4 plain words, a name not a shot (e.g. 'side-project ideas', 'crispy potatoes')"
     )
@@ -1139,7 +1167,7 @@ def police(
         if len(beat["cuts"]) > spec.cuts and spec.text not in ("hook", "none"):
             source = [PlannedCut.model_validate(c) for c in beat["cuts"]]
             beat["cuts"] = [c.model_dump() for c in _fit_cut_text(source, spec.cuts)]
-        _police_cuts(beat, spec)
+        _police_cuts(beat, spec, split_opening=template.freeform)
     # Food reels: every shot names its dish, so pictures are matched on the food, not just
     # the kitchen and mood. A shot left blank takes the reel's main dish.
     if template.niche == "cooking" or template.faceless:
@@ -1266,7 +1294,7 @@ def _clean(text: str) -> str:
     return text
 
 
-def _police_cuts(beat: dict[str, Any], spec: Any) -> None:
+def _police_cuts(beat: dict[str, Any], spec: Any, *, split_opening: bool = False) -> None:
     """Exactly the template's number of cuts; the beat's text and its cuts' text agree."""
 
     cuts = [dict(c) for c in beat.get("cuts") or []]
@@ -1288,8 +1316,13 @@ def _police_cuts(beat: dict[str, Any], spec: Any) -> None:
         for c in cuts:
             c["text"] = ""
     elif spec.text == "hook":
-        # The hook beat opens on the hook, word for word.
-        if not cuts[0]["text"] or _norm(cuts[0]["text"]) != _norm(beat["text"]):
+        # The hook beat opens on the hook, word for word. A drawn reel may spread its opening
+        # over several cuts: putting those lines back together made one too long to pass, and
+        # again after every repair (REEL_0047).
+        spread = " ".join(c["text"] for c in cuts if c["text"])
+        if split_opening and cuts[0]["text"] and _norm(spread) == _norm(beat["text"]):
+            pass
+        elif not cuts[0]["text"] or _norm(cuts[0]["text"]) != _norm(beat["text"]):
             rest = [c["text"] for c in cuts[1:] if c["text"]]
             cuts[0]["text"] = beat["text"]
             if rest and any(_norm(r) in _norm(beat["text"]) for r in rest):

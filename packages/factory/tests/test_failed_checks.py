@@ -1,0 +1,198 @@
+"""The three reels of 25 December 2026 that were stopped although nothing was wrong with them."""
+
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from test_facts import Writer as FactsWriter
+from test_facts import run, verdict
+from test_sharpen import BLANK, GOOD, Writer, _plan
+
+from content_lab_factory.providers.llm import (
+    ANSWER_TOOL,
+    AnswerUnreadable,
+    ClaudeWriter,
+    WriterUnavailable,
+    salvage,
+)
+from content_lab_factory.reels import canvas, facts
+from content_lab_factory.reels.facts import Claim, Claims, Rewrites, Verdict, Verdicts
+from content_lab_factory.reels.planner import PlanContext, ReelPlan, police
+from content_lab_factory.spend import SpendBlocked
+
+# ---- REEL_0047: an opening line spread over two cuts was glued into one that was too long
+
+
+LINES = ["someone left their draft", "one sentence. three years old"]
+
+
+def split_opening(text=""):
+    data = _plan().model_dump()
+    cut = data["beats"][0]["cuts"][0]
+    data["beats"][0] |= {"text": text, "cuts": [cut | {"text": line} for line in LINES]}
+    return ReelPlan.model_validate(data)
+
+
+def test_an_opening_spread_over_two_cuts_stays_that_way_and_passes_first_time():
+    class Opening(Writer):
+        def structured(self, **kw):
+            given = super().structured(**kw)
+            return split_opening() if kw["output"] is ReelPlan else given
+
+    writer = Opening([], GOOD)
+    plan = writer.write()
+    assert "rewrite_script" not in writer.purposes() and plan.review.passed
+    # The line cleans the plan again before drawing it.
+    for _ in range(2):
+        plan, findings = police(plan, canvas.fit(BLANK, plan), PlanContext())
+        assert [c.text for c in plan.beats[0].cuts] == LINES
+        assert not [f for f in findings if f.severity == "blocker"]
+
+
+def test_an_opening_that_disagrees_with_its_cuts_still_shows_the_written_opening():
+    plan = split_opening("the most valuable thing i own")
+    clean, _ = police(plan, canvas.fit(BLANK, plan), PlanContext())
+    assert clean.beats[0].cuts[0].text == "the most valuable thing i own"
+
+
+def test_one_opening_cut_that_is_really_too_long_is_still_sent_back():
+    plan = split_opening()
+    plan.beats[0].cuts[0].text = "someone left their draft here one very long sentence ago"
+    plan.beats[0].text = " ".join(c.text for c in plan.beats[0].cuts)
+    _, findings = police(plan, canvas.fit(BLANK, plan), PlanContext())
+    assert "voice" in [f.check for f in findings if f.severity == "blocker"]
+
+
+# ---- REEL_0046: a script that couldn't be read ended the reel and left no trace
+
+
+NOTES = ["posting_note", "music_mood", "hashtags", "pinned_comment", "alt_text", "cover_text"]
+
+
+def test_a_script_without_its_side_notes_is_still_a_script():
+    data = _plan().model_dump()
+    for name in NOTES:
+        del data[name]
+    for beat in data["beats"]:
+        del beat["text"], beat["shot"]["mood_tags"]
+    plan = salvage(ReelPlan, data)
+    assert plan and len(plan.beats) == 3 and plan.beats[0].cuts == _plan().beats[0].cuts
+    assert plan.posting_note == "" and plan.music_mood == "no music"
+    # The writer is still asked for them.
+    assert set(NOTES) <= set(ReelPlan.model_json_schema()["required"])
+
+
+def reply(data):
+    return SimpleNamespace(
+        content=[SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=data)],
+        usage=SimpleNamespace(input_tokens=100, output_tokens=50),
+        model="claude-sonnet-5-5",
+        stop_reason="tool_use",
+    )
+
+
+def ask(factory, *replies, purpose="plan_reel"):
+    client = Mock()
+    client.beta.messages.create.side_effect = list(replies)
+    writer = ClaudeWriter(
+        spend=factory.spend, model="claude-sonnet-5-5", enabled=True, client=client
+    )
+    call = {"purpose": purpose, "system": "s", "prompt": "p", "output": ReelPlan}
+    return client.beta.messages.create, lambda: writer.structured(**call, subject="REEL_0001")
+
+
+def unreadable():
+    data = _plan().model_dump(exclude_none=True)
+    del data["concept"]
+    return reply(data)
+
+
+def test_an_unreadable_script_is_saved_and_asked_for_once_more(factory):
+    create, go = ask(factory, unreadable(), reply(_plan().model_dump(exclude_none=True)))
+    assert go().hook == _plan().hook and create.call_count == 2
+    [event] = factory.db.events_for("REEL_0001")
+    assert event["kind"] == "unreadable_answer"
+    assert "concept: Field required" in event["detail"]["problems"]
+    assert _plan().hook in event["detail"]["reply"]
+    # Both answers were paid for, and both count against the reel.
+    rows = factory.db.all("SELECT cost_gbp FROM spend WHERE subject = 'REEL_0001'")
+    assert len(rows) == 2 and all(r["cost_gbp"] > 0 for r in rows)
+
+
+def test_it_is_asked_for_once_more_and_no_further(factory):
+    create, go = ask(factory, unreadable(), unreadable())
+    with pytest.raises(WriterUnavailable, match="no usable answer"):
+        go()
+    assert create.call_count == 2 and len(factory.db.events_for("REEL_0001")) == 2
+
+
+def test_no_money_for_a_second_script_reports_the_first_problem(factory, monkeypatch):
+    create, go = ask(factory, unreadable())
+    real, calls = factory.spend.authorize, []
+
+    def authorize(**kw):
+        calls.append(kw)
+        if len(calls) > 1:
+            raise SpendBlocked("over the reel limit", reason="reel_cap")
+        return real(**kw)
+
+    monkeypatch.setattr(factory.spend, "authorize", authorize)
+    with pytest.raises(AnswerUnreadable):
+        go()
+    assert create.call_count == 1 and factory.spend.reserved_gbp() == 0
+
+
+# ---- REEL_0048: true rice advice was stopped for want of one quotation covering all of it
+
+
+RICE = "cooked rice can carry spores that survive the cooking. cool it within an hour, eat it within a day"
+SPORES = "spores of Bacillus cereus, which can survive cooking"
+COOL = "put it in the fridge within one hour and eat it within 24 hours"
+
+
+def claim(says):
+    return Claim(line=1, claim=says, serious=True, look_up=[])
+
+
+def offline(_):
+    raise OSError("no route")
+
+
+def test_rice_advice_is_backed_fact_by_fact():
+    writer = FactsWriter(
+        Claims(claims=[claim("Spores in rice survive cooking"), claim("Cool rice within an hour")]),
+        Verdicts(verdicts=[verdict("true", SPORES), verdict("true", COOL, claim=2)]),
+    )
+    _, check = run(writer, [RICE], fetch=offline)
+    assert check.rating == "Passed" and not check.findings()
+    assert {f.source for f in check.facts} == {facts.FOOD_SOURCE}
+    assert "several claims" in writer.calls[0]["system"]
+
+
+@pytest.mark.parametrize(
+    ("words", "rating"),
+    [
+        (f"{SPORES}\n{COOL}", "Passed"),
+        (f"{SPORES}\nrice keeps for a week in the fridge", "Failed"),
+        ("", "Failed"),
+    ],
+)
+def test_every_quotation_has_to_be_real(words, rating):
+    writer = FactsWriter(
+        Claims(claims=[claim("Rice carries spores and should be cooled within an hour")]),
+        Verdicts(verdicts=[Verdict(claim=1, verdict="true", source_words=words, actually="")]),
+        Rewrites(correct_after_all=[1], rewrites=[]),
+    )
+    _, check = run(writer, [RICE], fetch=offline)
+    assert check.rating == rating
+    assert check.facts[0].unmatched_words == ("" if rating == "Passed" else words)
+
+
+def test_one_unbacked_safety_claim_still_stops_the_reel():
+    writer = FactsWriter(
+        Claims(claims=[claim("Cool rice within an hour"), claim("Rice keeps for a week")]),
+        Verdicts(verdicts=[verdict("true", COOL), verdict("unsure", "", claim=2)]),
+        Rewrites(correct_after_all=[2], rewrites=[]),
+    )
+    _, check = run(writer, [RICE], fetch=offline)
+    assert [s for s, _ in check.findings()] == ["blocker"]

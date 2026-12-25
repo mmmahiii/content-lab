@@ -166,7 +166,7 @@ def overview() -> dict[str, Any]:
             for p in f.pages.list()
         ],
         "recent_activity": f.db.all(
-            "SELECT at, subject, kind, detail FROM events WHERE kind != 'reel_step' ORDER BY id DESC LIMIT 15"
+            "SELECT at, subject, kind, detail FROM events WHERE kind NOT IN ('reel_step', 'unreadable_answer') ORDER BY id DESC LIMIT 15"
         ),
     }
 
@@ -850,7 +850,7 @@ def get_reel(reel_id: str) -> dict[str, Any]:
         "report": report.detail(f.db, row),
         "made_with": history.made_with(f.db, row),
         "events": f.db.all(
-            "SELECT at, kind, detail FROM events WHERE subject=? AND kind!='reel_step' "
+            "SELECT at, kind, detail FROM events WHERE subject=? AND kind NOT IN ('reel_step', 'unreadable_answer') "
             "ORDER BY id DESC LIMIT 100", (reel_id,),
         ),
         "results": f.db.all("SELECT * FROM results WHERE reel_id = ? ORDER BY id DESC", (reel_id,)),

@@ -45,6 +45,15 @@ class AnswerCutOff(WriterUnavailable):
     """The answer hit its token limit part way through, so none of it could be read."""
 
 
+class AnswerUnreadable(WriterUnavailable):
+    """An answer came back, but not in a form the app can use."""
+
+
+# A script is worth asking for twice: without one there is no reel, and one stray answer used to
+# end it (REEL_0046).
+SCRIPTS = ("plan_reel", "rewrite_script")
+KEPT_CHARS = 20_000
+
 # Claude thinks before it answers and the thinking counts towards max_tokens, so a short
 # answer can still be cut off. Reel 38's video check and reel 42's "does it get the point
 # across" check were both lost this way without anyone knowing. Ask small calls once more
@@ -130,6 +139,13 @@ class ClaudeWriter:
         }
         try:
             return self._ask(**request, max_tokens=max_tokens)
+        except AnswerUnreadable as exc:
+            if purpose not in SCRIPTS:
+                raise
+            try:
+                return self._ask(**request, max_tokens=max_tokens)
+            except SpendBlocked:
+                raise exc from None
         except AnswerCutOff:
             if max_tokens > CUT_OFF_RETRY_LIMIT:
                 raise
@@ -188,7 +204,7 @@ class ClaudeWriter:
             ),
         }
         # Claude rejects the nested reel plan even below its optional-field limits.
-        by_tool = purpose in ("plan_reel", "rewrite_script") or too_complex(output)
+        by_tool = purpose in SCRIPTS or too_complex(output)
         try:
             if by_tool:
                 response = self.client.beta.messages.create(
@@ -256,8 +272,35 @@ class ClaudeWriter:
         if parsed is None and getattr(response, "stop_reason", None) == "max_tokens":
             raise AnswerCutOff("Claude returned an incomplete answer")
         if parsed is None:
-            raise WriterUnavailable("Claude returned no usable answer")
+            if purpose in SCRIPTS:
+                self._keep_unreadable(response, output, purpose, subject)
+            raise AnswerUnreadable("Claude returned no usable answer")
         return parsed  # type: ignore[no-any-return]
+
+
+    def _keep_unreadable(
+        self, response: Any, output: type[BaseModel], purpose: str, subject: str | None
+    ) -> None:
+        """Save what came back and why it couldn't be read, so the cause can be found."""
+
+        reply, problems = [], []
+        for block in getattr(response, "content", None) or ():
+            data = getattr(block, "input", None)
+            reply.append(data if data is not None else str(getattr(block, "text", "") or ""))
+            if isinstance(data, dict):
+                try:
+                    output.model_validate(data)
+                except ValidationError as exc:
+                    problems += [
+                        f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:20]
+                    ]
+        detail = {
+            "purpose": purpose,
+            "stop_reason": str(getattr(response, "stop_reason", None) or ""),
+            "problems": problems,
+            "reply": json.dumps(reply, ensure_ascii=False, default=str)[:KEPT_CHARS],
+        }
+        self.spend.db.log_event(subject or "writer", "unreadable_answer", detail)
 
 
 def input_allowance(estimate: int, system: str, prompt: str, output: type[BaseModel]) -> int:
