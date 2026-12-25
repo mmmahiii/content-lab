@@ -251,8 +251,9 @@ def find(
     region: str,
     now: datetime,
     reach: tuple[int, timedelta] = OUTSIDE_REACH,
+    order: str = "viewCount",
 ) -> list[dict[str, Any]]:
-    """The most watched recent short videos on a topic that went beyond their own followers.
+    """Recent short videos on a topic that went beyond their own followers.
 
     A stranger's video has no "usual" for us to compare with. Its follower count is the next
     best thing: more views than followers means people who had never heard of it watched."""
@@ -265,7 +266,7 @@ def find(
             "part": "id",
             "type": "video",
             "videoDuration": "short",
-            "order": "viewCount",
+            "order": order,
             "publishedAfter": after,
             "regionCode": region,
             "relevanceLanguage": "en",
@@ -790,11 +791,12 @@ def _session(
         key, region = f.config.env["YOUTUBE_API_KEY"], rng.choice(REGIONS)
         piles, wanted = [], WATCH_PER_SESSION - OUTSIDE_PER_SESSION
         for x in own:
+            # Closest to the subject first: the most watched ones only share a word with it.
             # Enough to choose from: most titles turn out not to be the page's kind.
             if len(piles) >= SEARCHES_PER_SESSION and sum(map(len, piles)) >= 5 * wanted:
                 break
             state["searched"].append(x)
-            piles.append(find(f, key, x, region, now, OWN_REACH))
+            piles.append(find(f, key, x, region, now, OWN_REACH, "relevance"))
         state["recent"] = [*state["searched"], surprise, *(state.get("recent") or [])][:40]
         # Take turns between searches, so one busy subject can't fill the whole session.
         turns = [p[i] for i in range(max(map(len, piles), default=0)) for p in piles if i < len(p)]
