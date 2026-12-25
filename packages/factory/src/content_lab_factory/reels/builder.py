@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import looks, storyline
+from content_lab_factory.reels import facts, looks, storyline
 from content_lab_factory.reels.planner import PlanContext, PlannedBeat, PlannedShot, ReelPlan
 from content_lab_factory.reels.spec import (
     BeatSpec,
@@ -461,6 +461,56 @@ def _planned(
     if reason:
         broken.append(reason)
     return plan, drawn, broken, weak
+
+
+def check_facts(
+    writer: ClaudeWriter,
+    deck: CardDeck,
+    ctx: PlanContext,
+    plan: ReelPlan,
+    drawn: CardDeck,
+    *,
+    fetch: facts.Fetch | None = None,
+) -> tuple[ReelPlan, CardDeck]:
+    """The same reel with its facts looked up, and any wrong ones put right in its design."""
+
+    def lines_of(reel: tuple[ReelPlan, CardDeck]) -> list[facts.Line]:
+        words, design = reel
+        shown = [t for s in design.scenes for t in (s.text, *s.extras)]
+        post = [*words.captions, words.pinned_comment]
+        return [facts.Line("screen", t) for t in shown] + [facts.Line("post", t) for t in post]
+
+    def edit(
+        reel: tuple[ReelPlan, CardDeck], swaps: dict[str, str]
+    ) -> tuple[ReelPlan, CardDeck] | None:
+        words, design = reel
+
+        def new(text: str) -> str:
+            return swaps.get(text.strip(), text)
+
+        copy = LookCopy(
+            premise="",
+            subject=words.subject,
+            subject_visuals=words.subject_visuals,
+            lines=[new(s.text) for s in design.scenes],
+            extras=[[new(e) for e in s.extras] for s in design.scenes],
+            caption=new(words.captions[0]),
+            comment=new(words.pinned_comment),
+        )
+        again, filled, broken, _ = _planned(deck, ctx, copy)
+        return None if broken or again is None else (again, filled)
+
+    (plan, drawn), result = facts.settle(
+        writer,
+        (plan, drawn),
+        lines_of=lines_of,
+        edit=edit,
+        topic=str(ctx.brief.get("topic") or deck.name),
+        fixed=frozenset(t for s in deck.scenes if s.fixed for t in (s.text, *s.extras)),
+        subject=ctx.seed,
+        fetch=fetch,
+    )
+    return plan.model_copy(update={"facts": result}), drawn
 
 
 def card_cut(deck: CardDeck, index: int, text: str) -> Cut:

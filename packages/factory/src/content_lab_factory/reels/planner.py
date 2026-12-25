@@ -17,7 +17,8 @@ from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import canvas, ideas, storyline, writing
+from content_lab_factory.reels import canvas, facts, ideas, storyline, writing
+from content_lab_factory.reels.facts import FactCheck
 from content_lab_factory.reels.spec import TemplateSpec
 from content_lab_factory.sounds import WORDS as _SOUND_WORDS
 from content_lab_factory.spend import SpendBlocked
@@ -139,6 +140,8 @@ class ReelPlan(BaseModel):
     line_edits: SkipJsonSchema[list[writing.LineEdit]] = Field(default_factory=list)
     # The idea picked before the script was written, for the reel's page.
     idea: SkipJsonSchema[ideas.ChosenIdea | None] = None
+    # What the script states as true and what the sources say (see facts.py).
+    facts: SkipJsonSchema[FactCheck | None] = None
     concept: str = Field(description="The reel's idea in one sentence")
     hook: str = Field(description="Opening line, empty for a purely visual opening")
     beats: list[PlannedBeat]
@@ -610,6 +613,76 @@ def plan_reel(
         # A review or repair failure cannot turn the last draft into an approval.
         plan.review = writing.rejection(f"Script review unavailable. {reason}")
         return plan, "claude"
+
+
+def fact_lines(plan: ReelPlan) -> list[facts.Line]:
+    """Everything a viewer reads or hears, then the notes the pictures are drawn from."""
+
+    out = [facts.Line("screen", plan.hook)]
+    for beat in plan.beats:
+        for cut in beat.cuts:
+            out += [facts.Line("screen", cut.kicker), facts.Line("screen", cut.text)]
+        if not any(cut.text for cut in beat.cuts):
+            out.append(facts.Line("screen", beat.text))
+        out.append(facts.Line("said", beat.say))
+    out.append(facts.Line("screen", plan.cover_text))
+    out += [facts.Line("post", text) for text in (*plan.captions, plan.pinned_comment)]
+    notes = [plan.concept, plan.story, plan.intention, plan.payoff, plan.first_frame, plan.alt_text]
+    notes += [text for beat in plan.beats for text in (beat.shot.setting, beat.shot.action)]
+    return out + [facts.Line("note", text) for text in notes]
+
+
+def _swap_lines(value: Any, swaps: dict[str, str]) -> Any:
+    if isinstance(value, str):
+        return swaps.get(value.strip(), value)
+    if isinstance(value, list):
+        return [_swap_lines(v, swaps) for v in value]
+    if isinstance(value, dict):
+        return {k: _swap_lines(v, swaps) for k, v in value.items()}
+    return value
+
+
+def check_facts(
+    plan: ReelPlan,
+    template: TemplateSpec,
+    ctx: PlanContext,
+    *,
+    writer: ClaudeWriter,
+    subject: str | None = None,
+    fixed: frozenset[str] = frozenset(),
+    fetch: facts.Fetch | None = None,
+) -> ReelPlan:
+    """A finished, policed plan with its facts looked up and any wrong ones put right."""
+
+    def edit(old: ReelPlan, swaps: dict[str, str]) -> ReelPlan | None:
+        new = type(old).model_validate(_swap_lines(old.model_dump(), swaps))
+        clean, findings = police(new, canvas.fit(template, new), ctx)
+        if any(f.severity == "blocker" for f in findings):
+            return None
+        if template.cards is None:
+            return clean
+        # Cleaning also tidies the owner's fixed words, which stay word for word.
+        from content_lab_factory.reels.builder import keep_fixed
+
+        return keep_fixed(template.cards, clean)
+
+    checked, result = facts.settle(
+        writer,
+        plan,
+        lines_of=fact_lines,
+        edit=edit,
+        topic=str(ctx.brief.get("topic") or plan.subject),
+        hints=plan.fact_checks,
+        fixed=fixed,
+        subject=subject,
+        fetch=fetch,
+    )
+    return checked.model_copy(update={"facts": result})
+
+
+def fact_findings(plan: ReelPlan) -> list[Finding]:
+    found = plan.facts.findings() if plan.facts else []
+    return [Finding("facts", severity, message) for severity, message in found]
 
 
 # What narration, design, editing and checks can still cost once the script is done.

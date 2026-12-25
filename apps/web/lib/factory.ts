@@ -375,7 +375,18 @@ export interface ScriptPattern {
 }
 
 export interface ReelReport {
-  checks: Record<string, 'Passed' | 'Weak' | 'Failed' | 'Not checked' | 'No text'>;
+  checks: Record<
+    string,
+    'Passed' | 'Weak' | 'Failed' | 'Not checked' | 'No text' | 'No facts' | 'Unconfirmed'
+  >;
+  /** What the script states as true, and what the sources said. */
+  facts?: {
+    claim: string;
+    status: 'confirmed' | 'known' | 'fixed' | 'unsure' | 'wrong' | 'not_read';
+    actually: string;
+    source: string;
+    url: string;
+  }[];
   steps: { name: string; seconds: number | null; cost_gbp: number; interrupted: boolean }[];
 }
 
