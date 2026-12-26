@@ -65,15 +65,21 @@ class ScriptReview(BaseModel):
         )
 
     @property
-    def passed(self) -> bool:
+    def good_enough(self) -> bool:
+        """Every check works (a 0 is a broken promise), with at most three minor weaknesses. The
+        reviewer may still suggest something: worth one rewrite, never a reason to lose the reel
+        (REEL_0050 and REEL_0056 were stopped by a suggestion alone)."""
+
         scores = self.scores
-        # Every check works (a 0 is a broken promise); at most three minor weaknesses.
         return (
             all(n in (1, 2) for n in scores)
             and sum(scores) >= 2 * len(scores) - 3
-            and not self.problem.strip()
             and not self.unsure_facts
         )
+
+    @property
+    def passed(self) -> bool:
+        return self.good_enough and not self.problem.strip()
 
 
 def niche(template: TemplateSpec, ctx: PlanContext) -> str:
@@ -688,10 +694,11 @@ def review_prompt(
                 "reaction": plan.reaction,
                 "first_frame": plan.first_frame,
                 "seconds": [round(float(b.seconds), 1) for b in plan.beats],
-                "payoff": plan.payoff,
-                "logic": plan.logic,
                 "references": plan.fact_checks,
             }
+            # Optional notes. Shown empty, they read as a reel without an ending (REEL_0050).
+            | ({"payoff": plan.payoff} if plan.payoff.strip() else {})
+            | ({"logic": plan.logic} if any(plan.logic) else {})
         )
     )
 

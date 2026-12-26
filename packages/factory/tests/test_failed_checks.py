@@ -1,11 +1,13 @@
-"""The three reels of 25 December 2026 that were stopped although nothing was wrong with them."""
+"""Reels of 25 and 26 December 2026 that were stopped although their scripts were usable."""
 
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 from test_facts import Writer as FactsWriter
 from test_facts import run, verdict
+from test_repair import FIX, Repairer
 from test_sharpen import BLANK, GOOD, Writer, _plan
 
 from content_lab_factory.providers.llm import (
@@ -17,7 +19,7 @@ from content_lab_factory.providers.llm import (
 )
 from content_lab_factory.reels import canvas, facts
 from content_lab_factory.reels.facts import Claim, Claims, Rewrites, Verdict, Verdicts
-from content_lab_factory.reels.planner import PlanContext, ReelPlan, police
+from content_lab_factory.reels.planner import PlanContext, ReelPlan, Repair, police
 from content_lab_factory.spend import SpendBlocked
 
 # ---- REEL_0047: an opening line spread over two cuts was glued into one that was too long
@@ -197,3 +199,72 @@ def test_one_unbacked_safety_claim_still_stops_the_reel():
     )
     _, check = run(writer, [RICE], fetch=offline)
     assert [s for s, _ in check.findings()] == ["blocker"]
+
+
+# ---- REEL_0050 and REEL_0056: scripts that scored well enough were stopped by a suggestion
+
+
+HINT = "Consider ending with a closing line"
+FAIR = GOOD.model_copy(update={"payoff": 1, "glance": 1, "problem": HINT})
+FUZZY = FAIR.model_copy(update={"lands": 1})
+
+
+def stopped(plan):
+    return [f for f in police(plan, canvas.fit(BLANK, plan), PlanContext())[1] if f.severity == "blocker"]
+
+
+def test_a_suggestion_earns_one_rewrite_and_then_the_reel_is_made():
+    writer = Repairer([FIX], FAIR, FAIR)
+    plan = writer.write()
+    assert plan.payoff == "it was mum" and not stopped(plan)
+    assert [c["model"] for c in writer.calls if c["purpose"] == "rewrite_script"] == [
+        "claude-sonnet-5-5"
+    ]
+    _, findings = police(plan, canvas.fit(BLANK, plan), PlanContext())
+    assert [(f.severity, HINT in f.message) for f in findings if f.check == "script"] == [
+        ("warning", True)
+    ]
+
+
+@pytest.mark.parametrize("after", [FUZZY, GOOD.model_copy(update={"payoff": 0})])
+def test_a_rewrite_that_does_worse_is_dropped(after):
+    plan = Repairer([FIX], FAIR, after).write()
+    assert plan.beats == _plan().beats and plan.review == FAIR and not stopped(plan)
+
+
+@pytest.mark.parametrize("why", [SpendBlocked("limit", reason="reel_cap"), AnswerUnreadable("no")])
+def test_a_usable_script_survives_a_rewrite_that_never_came(why):
+    class Broke(Repairer):
+        def structured(self, **kw):
+            if kw["purpose"] == "rewrite_script":
+                raise why
+            return super().structured(**kw)
+
+    plan = Broke([], FAIR).write()
+    assert plan.review == FAIR and not stopped(plan)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        GOOD.model_copy(update={"lands": 0, "problem": "No point"}),
+        FUZZY.model_copy(update={"voice": 1}),
+        FAIR.model_copy(update={"unsure_facts": ["a week"]}),
+    ],
+)
+def test_a_script_that_really_fails_is_still_stopped(bad):
+    plan = Repairer([FIX, FIX], bad, bad, bad).write()
+    assert stopped(plan)
+
+
+def test_the_reviewer_is_not_shown_an_empty_ending_note():
+    writer = Writer([], GOOD)
+    writer.write()
+    prompt = next(c["prompt"] for c in writer.calls if c["purpose"] == "review_script")
+    assert '"payoff"' not in prompt and '"logic"' not in prompt
+
+
+def test_scenes_written_out_as_text_are_read():
+    fixed = salvage(Repair, {"scenes": json.dumps([{"keep": 1}, {"keep": 2}]), "hook": "hi"})
+    assert [s.keep for s in fixed.scenes] == [1, 2] and fixed.hook == "hi"
+    assert salvage(Repair, {"scenes": "not a list"}) is None

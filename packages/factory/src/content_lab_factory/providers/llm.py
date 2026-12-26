@@ -446,12 +446,34 @@ def salvage(output: type[T], data: dict[str, Any], *, rounds: int = 40) -> T | N
             loc = list(err.get("loc") or ())
             if err.get("type") == "missing":
                 loc = loc[:-1]
+            elif err.get("type") in ("list_type", "model_type", "dict_type"):
+                changed = _unwrap(data, _resolved(data, loc))
+                if changed:
+                    break
             changed = _drop(data, _resolved(data, loc)) or changed
             if changed:
                 break  # locations shift once a list item goes; re-validate first
         if not changed:
             return None
     return None
+
+
+def _unwrap(data: Any, path: list[Any]) -> bool:
+    """A list or object written out as JSON text (REEL_0056's rewrite) becomes the real thing."""
+
+    if not path:
+        return False
+    parent = data
+    for part in path[:-1]:
+        parent = parent[part]
+    try:
+        value = json.loads(parent[path[-1]])
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(value, list | dict):
+        return False
+    parent[path[-1]] = value
+    return True
 
 
 def _resolved(data: Any, loc: list[Any]) -> list[Any]:

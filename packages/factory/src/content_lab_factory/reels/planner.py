@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
-from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
+from content_lab_factory.providers.llm import AnswerUnreadable, ClaudeWriter, WriterUnavailable
 from content_lab_factory.reels import canvas, facts, ideas, storyline, writing
 from content_lab_factory.reels.facts import FactCheck
 from content_lab_factory.reels.spec import TemplateSpec
@@ -697,6 +697,7 @@ def plan_reel(
     retried_voice = False
     sent_back: list[str] = []
     repaired = False  # by the script model, which then fixes flat lines in the same go
+    best: ReelPlan | None = None  # the best draft that can be made even if none passes outright
     try:
         for attempt in range(3):
             # At most two low-cost edits. Only the latest draft goes back to the writer.
@@ -759,9 +760,16 @@ def plan_reel(
                 retried_count = True
                 continue
             plan.review, voice_failed = _review(plan, shaped, ctx, writer, editor, subject)
-            if plan.review.passed or retried_voice:
+            if plan.review.good_enough and (
+                best is None or sum(plan.review.scores) >= sum(best.review.scores)
+            ):
+                best = plan
+            # One rewrite acts on a suggestion. A second would come from the cheapest model.
+            if plan.review.passed or retried_voice or (attempt and best):
                 break
             retried_voice = voice_failed
+        if best and not (plan.review and plan.review.passed):
+            return best, "claude"
         if template.freeform and not repaired and plan.review and plan.review.passed:
             plan = _sharpen(plan, template, ctx, writer, script_model, editor, subject)
         return plan, "claude"
@@ -774,6 +782,8 @@ def plan_reel(
                 raise SpendBlocked(reason, reason=exc.reason) from exc
         if plan is None:
             raise
+        if best and isinstance(exc, SpendBlocked | AnswerUnreadable):
+            return best, "claude"  # only the rewrite of a usable script is missing
         # A review or repair failure cannot turn the last draft into an approval.
         plan.review = writing.rejection(f"Script review unavailable. {reason}")
         return plan, "claude"
@@ -1113,7 +1123,11 @@ def police(
     """Check and repair a plan. Blockers stop the reel before spending on visuals."""
 
     findings: list[Finding] = []
-    if plan.review and not plan.review.passed and not plan.unsure_facts:
+    if plan.review and plan.review.good_enough and plan.review.problem.strip():
+        findings.append(
+            Finding("script", "warning", f"The script's reviewer suggests: {plan.review.problem}")
+        )
+    elif plan.review and not plan.review.passed and not plan.unsure_facts:
         reason = plan.review.problem or "The script did not pass the writing check"
         if plan.review.unsure_facts:
             reason += ". Check these claims: " + ", ".join(plan.review.unsure_facts)
