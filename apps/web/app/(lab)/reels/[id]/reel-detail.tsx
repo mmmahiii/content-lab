@@ -8,11 +8,13 @@ import {
   Download,
   ExternalLink,
   Loader2,
+  RefreshCw,
   RotateCcw,
   Send,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Fragment, useState } from 'react';
 
 import { updatedLabel } from '@/components/lab/nav';
@@ -24,6 +26,7 @@ import { Card, CardTitle, Notice, PageHeader, Pill, Skeleton } from '@/component
 import { useToast } from '@/components/ui/toast';
 import { NpcAvatar } from '@/components/npc/avatar';
 import type { NpcLook } from '@/lib/studio';
+import { useRedoPreview } from '../redo-bar';
 import {
   FACTORY_BASE,
   REEL_KIND_LABELS,
@@ -32,6 +35,7 @@ import {
   gbp,
   pence,
   inProgress,
+  redoReels,
   sendJson,
   timeAgo,
   formatNumber,
@@ -84,6 +88,8 @@ function describeReelEvent(event: ActivityEvent): string {
       return 'Approved';
     case 'killed':
       return 'Killed';
+    case 'redone':
+      return `Redone as ${String(d.as)}`;
     case 'ready':
       return 'Put back for review';
     case 'posted':
@@ -115,6 +121,8 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
 
 export function ReelDetailView({ id }: { id: string }) {
   const notify = useToast();
+  const router = useRouter();
+  const [redoing, setRedoing] = useState(false);
   const [polling, setPolling] = useState(true);
   const [posting, setPosting] = useState<string | null>(null);
   const [numbers, setNumbers] = useState<string | null>(null);
@@ -122,6 +130,8 @@ export function ReelDetailView({ id }: { id: string }) {
     `/reels/${id}`,
     polling ? 3000 : undefined,
   );
+  // The price is worked out before the button shows: an AI-filmed reel costs about £1 again.
+  const { preview: again } = useRedoPreview(data && !inProgress(data.status) ? [id] : []);
   if (data && polling && !inProgress(data.status)) setPolling(false);
 
   if (error && !data) return <Notice tone="danger">{error}</Notice>;
@@ -137,6 +147,18 @@ export function ReelDetailView({ id }: { id: string }) {
       reload();
     } catch (err) {
       notify((err as Error).message, 'danger');
+    }
+  };
+
+  const redo = async () => {
+    setRedoing(true);
+    try {
+      const { made } = await redoReels([id]);
+      notify('Making it again with the same choices', 'success');
+      router.push(`/reels/${made[0].id}`);
+    } catch (err) {
+      notify((err as Error).message, 'danger');
+      setRedoing(false);
     }
   };
 
@@ -156,7 +178,7 @@ export function ReelDetailView({ id }: { id: string }) {
         <ArrowLeft className="h-4 w-4" /> Reels
       </Link>
       <PageHeader
-        title={plan?.hook || data.id}
+        title={plan?.hook || data.topic || data.id}
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             <Pill tone={REEL_STATUS_TONES[data.status]}>{REEL_STATUS_LABELS[data.status]}</Pill>
@@ -176,11 +198,27 @@ export function ReelDetailView({ id }: { id: string }) {
               </>
             ) : null}
             · {pence(data.cost_gbp)} · {timeAgo(data.created_at)}
+            {data.redo_of ? (
+              <Link href={`/reels/${data.redo_of}`} className="hover:text-fg hover:underline">
+                · Redo of {data.redo_of}
+              </Link>
+            ) : null}
+            {data.redone_as ? (
+              <Link href={`/reels/${data.redone_as}`} className="hover:text-fg hover:underline">
+                · Redone as {data.redone_as}
+              </Link>
+            ) : null}
           </span>
         }
         actions={
           busy ? null : (
             <>
+              {again?.ready.length ? (
+                <Button size="sm" variant="ghost" onClick={redo} disabled={redoing}>
+                  <RefreshCw className="h-4 w-4" />{' '}
+                  {redoing ? 'Starting…' : `Redo, about ${pence(again.estimate_gbp.typical_gbp)}`}
+                </Button>
+              ) : null}
               {data.status === 'ready' ? (
                 <>
                   <Button size="sm" variant="ghost" onClick={() => setStatus('killed')}>

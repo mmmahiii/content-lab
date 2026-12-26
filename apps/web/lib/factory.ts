@@ -345,7 +345,24 @@ export interface ReelSummary {
   created_at: string;
   updated_at: string;
   has_video: boolean;
+  topic?: string | null;
+  redone_as?: string | null;
+  redo_of?: string | null;
 }
+
+export interface RedoPreview {
+  ready: string[];
+  skipped: { id: string; why: string }[];
+  estimate_gbp: { typical_gbp: number; most_gbp: number };
+}
+
+/** Make these reels again with the choices they were first made with. */
+export const redoReels = (ids: string[]) =>
+  sendJson<{ made: { id: string; redo_of: string }[]; skipped: RedoPreview['skipped'] }>(
+    '/reels/redo',
+    'POST',
+    { reel_ids: ids },
+  );
 
 export interface QaFinding {
   check: string;
