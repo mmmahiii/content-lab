@@ -66,6 +66,8 @@ export interface FeedView {
   youtube_key: boolean;
   gemini_key: boolean;
   on: boolean;
+  /** Hits against ordinary videos. Off until the owner accepts the risk. */
+  comparing: boolean;
   paused: boolean;
   spent_today_gbp: number;
   daily_limit_gbp: number;
@@ -120,8 +122,7 @@ export function ScrollCard() {
       </CardTitle>
       <p className="text-sm text-fg-muted">
         Each NPC scrolls YouTube for popular short videos like the ones it makes, plus one from a
-        random subject for fresh ideas. It also compares hits with ordinary videos from the same
-        channel. What it learns goes only into its own reels.
+        random subject for fresh ideas. What it learns goes only into its own reels.
       </p>
       {!ready ? (
         <p className="mt-3 text-sm">
@@ -161,11 +162,35 @@ export function ScrollCard() {
           <Notice tone="danger">{problem}</Notice>
         </div>
       ) : null}
+      {ready ? (
+        <div className="mt-4 rounded-xl border border-line p-4 text-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <b className="flex-1 basis-40">Compare hits with ordinary videos</b>
+            <Button
+              size="sm"
+              variant="glass"
+              disabled={busy}
+              onClick={() => send('/feed', 'PUT', { comparing: !data.comparing })}
+            >
+              {data.comparing ? 'Turn off comparing' : 'Turn on comparing'}
+            </Button>
+          </div>
+          <p className="mt-2 text-fg-muted">
+            Uses public view counts to find a channel’s hit, then learns what it does that the
+            channel’s ordinary videos don’t.
+          </p>
+          <p className="mt-1 text-xs text-fg-subtle">
+            YouTube’s rules don’t clearly allow or forbid this. If YouTube objected, it could limit
+            or remove your key, or close the Google account behind it.
+          </p>
+        </div>
+      ) : null}
       <div className="mt-4 space-y-4">
         {data.npcs.map((npc) => (
           <NpcScroll
             key={npc.id}
             npc={npc}
+            comparing={data.comparing}
             progress={scrolling?.npc_id === npc.id ? scrolling : null}
             onScroll={ready ? () => send('/feed/scroll', 'POST', { npc_id: npc.id }) : undefined}
             blocked={blocked}
@@ -199,11 +224,13 @@ export function ScrollCard() {
 
 function NpcScroll({
   npc,
+  comparing,
   progress,
   onScroll,
   blocked,
 }: {
   npc: ScrollingNpc;
+  comparing: boolean;
   progress: FeedView['scrolling'];
   onScroll?: () => void;
   blocked: boolean;
@@ -282,7 +309,7 @@ function NpcScroll({
         )}
       </div>
 
-      <Compared npc={npc} heading={heading} />
+      {comparing ? <Compared npc={npc} heading={heading} /> : null}
 
       {npc.recent.length ? (
         <details className="mt-4 text-sm">

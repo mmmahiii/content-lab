@@ -6,6 +6,12 @@ from content_lab_factory import winners
 from content_lab_factory.db import dumps, now_iso
 
 
+@pytest.fixture(autouse=True)
+def on(request):
+    if "factory" in request.fixturenames:
+        request.getfixturevalue("factory").db.set_setting(winners.SWITCH, True)
+
+
 def add(factory, hit, plain, npc="NPC_001"):
     n = factory.db.scalar("SELECT COUNT(*) FROM sightings")
     for did, does in ((winners.HIT, hit), (winners.ORDINARY, plain)):
@@ -58,4 +64,13 @@ def test_its_guesses_beat_luck_only_when_there_is_something_to_learn(real, low, 
 def test_half_a_pair_counts_for_nothing(factory):
     add(factory, ["surprise"], [])
     factory.db.execute("DELETE FROM sightings WHERE id LIKE '%ordinary'")
+    assert winners.report(factory.db, "NPC_001")["pairs"] == 0
+
+
+def test_switched_off_nothing_from_pairs_is_shown_or_used(factory):
+    for _ in range(9):
+        add(factory, ["surprise"], [])
+    assert winners.advice(factory.db, "NPC_001")
+    factory.db.set_setting(winners.SWITCH, False)
+    assert not winners.advice(factory.db, "NPC_001")
     assert winners.report(factory.db, "NPC_001")["pairs"] == 0

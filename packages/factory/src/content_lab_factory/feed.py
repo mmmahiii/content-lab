@@ -9,7 +9,7 @@ one from start to end (Google's own YouTube link support; nothing is downloaded)
 how it opens, how it develops and one lesson to borrow. The lessons belong to the NPC that
 watched, reach only its own pages' scripts, and remember which platforms they were seen on.
 
-It also watches some of them in pairs: a hit, and an ordinary video from the same channel. What
+If the owner turns it on, it also watches some of them in pairs: a hit, and an ordinary video from the same channel. What
 the hits do and their twins don't is the best evidence there is (see winners.py).
 
 YouTube's rules shape the storage: we never calculate our own scores from its numbers, only
@@ -412,6 +412,8 @@ def in_pairs(
     """Hits followed by their ordinary twins, for as many of these videos as there is room for."""
 
     out: list[dict[str, Any]] = []
+    if not winners.is_on(f.db):
+        return out
     for video in videos[:TRY_FOR_PAIRS]:
         if len(out) >= 2 * PAIRS_PER_SESSION:
             break
@@ -831,6 +833,8 @@ def forget_old(f: Factory, now: datetime) -> None:
         reading = {
             **row["reading"],
             **dict.fromkeys(("page_handle", "views", "likes", "comments", "pair", "did"), ""),
+            # The length came from YouTube too.
+            "does": [d for d in row["reading"].get("does") or [] if d != winners.SHORT],
         }
         f.db.execute(
             "UPDATE sightings SET link=NULL, reading=? WHERE id=?", (dumps(reading), row["id"])
@@ -1034,6 +1038,7 @@ def overview(f: Factory) -> dict[str, Any]:
         "youtube_key": bool(f.config.env.get("YOUTUBE_API_KEY")),
         "gemini_key": bool(f.config.gemini_key),
         "on": is_on(f),
+        "comparing": winners.is_on(f.db),
         "paused": f.spend.paused,
         "spent_today_gbp": round(f.spend.learning_today(), 5),
         "daily_limit_gbp": f.spend.LEARNING_DAILY_GBP,

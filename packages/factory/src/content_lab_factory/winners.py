@@ -7,9 +7,11 @@ This module counts, over all pairs, which things the hits do and their ordinary 
 sure that is, and how often it would have guessed the hit before being told. Every new pair
 sharpens it.
 
-It works from our own notes. YouTube's numbers only put a channel's videos in order of views,
-which its rules allow; no score or ratio is made from them, and which twin was the hit is
-forgotten after 30 days with the rest of YouTube's data (see feed.forget_old).
+It is OFF until the owner turns it on, because YouTube's rules leave it unclear. They accept
+sorting videos by views and forbid making new "derived data" from its numbers without an audit.
+We only sort: no score or ratio is made, which twin was the hit is forgotten after 30 days with
+the rest of YouTube's data (see feed.forget_old), and the counts are never stored. Still, "this
+one was the hit" could be read as derived data.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from content_lab_factory.db import Database
 
+SWITCH = "feed_compare"
 HIT, ORDINARY = "hit", "ordinary"
 MEMORY = timedelta(days=30)
 SURE, SURE_PAIRS = 0.99, 8  # reaches scripts. With 17 things checked, 0.95 would fool us often
@@ -83,6 +86,10 @@ SAID = {
 Pair = tuple[dict[str, Any], dict[str, Any]]  # the hit's notes, its ordinary twin's notes
 
 
+def is_on(db: Database) -> bool:
+    return bool(db.get_setting(SWITCH, False))
+
+
 def habits(seen: Habits, seconds: int) -> list[str]:
     return [k for k in Habits.model_fields if getattr(seen, k)] + (
         [SHORT] if seconds <= SHORT_SECONDS else []
@@ -90,8 +97,11 @@ def habits(seen: Habits, seconds: int) -> list[str]:
 
 
 def pairs(db: Database, npc_id: str, now: datetime | None = None) -> list[Pair]:
-    """Every complete pair this NPC watched in the last 30 days, oldest first."""
+    """Every complete pair this NPC watched in the last 30 days, oldest first. None while off,
+    so nothing learned from pairs is shown or used."""
 
+    if not is_on(db):
+        return []
     cut = ((now or datetime.now(UTC)) - MEMORY).isoformat(timespec="seconds")
     found: dict[str, dict[str, Any]] = {}
     for row in db.all(

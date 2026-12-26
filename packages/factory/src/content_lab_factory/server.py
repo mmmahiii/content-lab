@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from content_lab_factory import feed, instagram, own_results, scrollers
+from content_lab_factory import feed, instagram, own_results, scrollers, winners
 from content_lab_factory.assets.bank import AssetError
 from content_lab_factory.assets.kinds import KINDS, TAG_GROUPS
 from content_lab_factory.assets.maker import MAKEABLE
@@ -1513,7 +1513,8 @@ def _scroll(npc_id: str | None = None, *, force: bool = False) -> None:
 
 
 class FeedSwitch(BaseModel):
-    on: bool
+    on: bool | None = None
+    comparing: bool | None = None
 
 
 @app.get("/feed")
@@ -1523,7 +1524,9 @@ def feed_overview() -> dict[str, Any]:
 
 @app.put("/feed")
 def switch_feed(body: FeedSwitch) -> dict[str, Any]:
-    factory().db.set_setting(feed.SWITCH, body.on)
+    for key, value in ((feed.SWITCH, body.on), (winners.SWITCH, body.comparing)):
+        if value is not None:
+            factory().db.set_setting(key, value)
     return feed_overview()
 
 

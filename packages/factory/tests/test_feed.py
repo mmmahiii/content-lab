@@ -439,6 +439,7 @@ def test_a_hit_is_paired_with_an_ordinary_video_from_the_same_channel(factory, l
 
 
 def test_an_ordinary_twin_is_only_ever_compared_with(factory, live, monkeypatch):
+    factory.db.set_setting(winners.SWITCH, True)
     twin = {"seconds": 30, "title": "", "handle": "x", "views": "", "likes": "", "comments": ""}
     monkeypatch.setattr(
         feed, "ordinary_twin", lambda f, k, v, now: {**twin, "id": v["id"] + "x", "outside": False}
@@ -465,6 +466,7 @@ def test_an_ordinary_twin_is_only_ever_compared_with(factory, live, monkeypatch)
 
 
 def test_no_twin_is_paid_for_when_the_hit_is_an_advert(factory, live, monkeypatch):
+    factory.db.set_setting(winners.SWITCH, True)
     monkeypatch.setattr(feed, "ordinary_twin", lambda f, k, v, now: {**v, "id": v["id"] + "x"})
     w = watcher(seen(skip="advert"))
     scroll(factory, watcher=w)
@@ -472,6 +474,7 @@ def test_no_twin_is_paid_for_when_the_hit_is_an_advert(factory, live, monkeypatc
 
 
 def test_a_twin_about_something_else_is_no_twin(factory, live, monkeypatch):
+    factory.db.set_setting(winners.SWITCH, True)
     monkeypatch.setattr(feed, "ordinary_twin", lambda f, k, v, now: {**v, "id": v["id"] + "x"})
     w = watcher()
     w.watch.side_effect = lambda i, _: (
@@ -488,3 +491,17 @@ def test_youtubes_numbers_never_become_a_score():
     numbers = {"likes": "900000", "comments": "90000"}
     assert weight({**numbers, "platform": "youtube"}, created_at=now) == 1.0
     assert weight(numbers, created_at=now) > 2
+
+
+def test_comparing_is_off_until_the_owner_turns_it_on(factory, live, monkeypatch):
+    look = Mock(return_value=None)
+    monkeypatch.setattr(feed, "ordinary_twin", look)
+    scroll(factory)
+    look.assert_not_called()
+    api = TestClient(server.app)
+    was = api.get("/feed").json()
+    assert was["comparing"] is False
+    now = api.put("/feed", json={"comparing": True}).json()
+    assert now["comparing"] is True and now["on"] == was["on"]
+    scroll(factory, force=True)
+    look.assert_called()

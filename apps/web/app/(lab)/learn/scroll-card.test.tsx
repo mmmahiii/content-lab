@@ -35,6 +35,7 @@ const view: FeedView = {
   youtube_key: true,
   gemini_key: true,
   on: true,
+  comparing: false,
   paused: false,
   spent_today_gbp: 0.004,
   daily_limit_gbp: 0.03,
@@ -97,7 +98,11 @@ it('shows what hits do differently, how sure it is and how well it guesses', asy
     guessed: 13,
     guesses: 20,
   };
-  serve({ ...view, npcs: [npc('NPC_001', 'Basil', { compared }), npc('NPC_002', 'Nova')] });
+  serve({
+    ...view,
+    comparing: true,
+    npcs: [npc('NPC_001', 'Basil', { compared }), npc('NPC_002', 'Nova')],
+  });
   render(<ScrollCard />);
   const basil = within(await screen.findByRole('region', { name: 'Basil' }));
   expect(basil.getByText(/used in scripts: it was the hit 11 of 12 times/)).toBeTruthy();
@@ -117,6 +122,17 @@ it('sends one NPC to scroll and shows how far it is', async () => {
     'disabled',
     true,
   );
+});
+
+it('compares hits only once the owner turns it on, and says what it risks', async () => {
+  serve(view);
+  render(<ScrollCard />);
+  const turnOn = await screen.findByRole('button', { name: 'Turn on comparing' });
+  expect(screen.getByText(/close the Google account/)).toBeTruthy();
+  expect(screen.queryByText(/No pairs compared yet/)).toBeNull();
+  fireEvent.click(turnOn);
+  await screen.findByRole('button', { name: 'Turn off comparing' });
+  expect(screen.getAllByText(/No pairs compared yet/)).toHaveLength(2);
 });
 
 it('can be turned off', async () => {
