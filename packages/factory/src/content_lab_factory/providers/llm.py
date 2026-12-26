@@ -409,7 +409,7 @@ def _tool_answer(response: Any, output: type[T]) -> T | None:
                     data = json.loads(data)
                 except ValueError:
                     return None
-            return salvage(output, data) if isinstance(data, dict) else None
+            return salvage(output, _unwrapped(output, data)) if isinstance(data, dict) else None
     # Without a forced call the model may still write the answer as JSON text.
     text = "".join(
         str(getattr(b, "text", ""))
@@ -426,6 +426,16 @@ def _tool_answer(response: Any, output: type[T]) -> T | None:
     if isinstance(data, dict) and isinstance(data.get("input"), dict) and len(data) <= 2:
         data = data["input"]  # {"name": "answer", "input": {...}} written out as text
     return salvage(output, data) if isinstance(data, dict) else None
+
+
+def _unwrapped(output: type[BaseModel], data: dict[str, Any]) -> dict[str, Any]:
+    """The answer itself when it came inside one extra layer, e.g. {"repair": {...}} (REEL_0057)."""
+
+    if len(data) == 1:
+        [(name, inner)] = data.items()
+        if name not in output.model_fields and isinstance(inner, dict):
+            return inner
+    return data
 
 
 def salvage(output: type[T], data: dict[str, Any], *, rounds: int = 40) -> T | None:

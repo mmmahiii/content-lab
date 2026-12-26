@@ -764,8 +764,10 @@ def plan_reel(
                 best is None or sum(plan.review.scores) >= sum(best.review.scores)
             ):
                 best = plan
-            # One rewrite acts on a suggestion. A second would come from the cheapest model.
-            if plan.review.passed or retried_voice or (attempt and best):
+            # One rewrite is enough to act on a suggestion. A weaker script gets the last, cheap
+            # one too, and so does a drawn reel that broke a rule twice.
+            enough = attempt and best and best.review.strong
+            if plan.review.passed or enough or (retried_voice and not template.freeform):
                 break
             retried_voice = voice_failed
         # A rewrite that settles the suggestion wins unless it is clearly worse: one mark less may
@@ -1129,9 +1131,13 @@ def police(
     """Check and repair a plan. Blockers stop the reel before spending on visuals."""
 
     findings: list[Finding] = []
-    if plan.review and plan.review.good_enough and plan.review.problem.strip():
+    if plan.review and plan.review.good_enough and not plan.review.passed:
         findings.append(
-            Finding("script", "warning", f"The script's reviewer suggests: {plan.review.problem}")
+            Finding(
+                "script",
+                "warning",
+                f"The script's reviewer had doubts. {writing.complaint(plan.review)}",
+            )
         )
     elif plan.review and not plan.review.passed and not plan.unsure_facts:
         reason = plan.review.problem or "The script did not pass the writing check"
