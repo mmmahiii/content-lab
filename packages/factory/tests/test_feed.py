@@ -505,3 +505,11 @@ def test_comparing_is_off_until_the_owner_turns_it_on(factory, live, monkeypatch
     assert now["comparing"] is True and now["on"] == was["on"]
     scroll(factory, force=True)
     look.assert_called()
+
+
+def test_two_hits_from_one_channel_make_one_pair(factory, live, monkeypatch):
+    factory.db.set_setting(winners.SWITCH, True)
+    monkeypatch.setattr(feed, "ordinary_twin", lambda f, k, v, now: {**v, "id": "usual"})
+    hits = [{"id": f"hit{n}", "uploads": c} for n, c in enumerate(["a", "a", "b"])]
+    made = feed.in_pairs(factory, KEY, hits, datetime.now(UTC))
+    assert [v["id"] for v in made if v["did"] == winners.HIT] == ["hit0", "hit2"]

@@ -414,14 +414,18 @@ def in_pairs(
     out: list[dict[str, Any]] = []
     if not winners.is_on(f.db):
         return out
+    channels: set[str | None] = set()
     for video in videos[:TRY_FOR_PAIRS]:
         if len(out) >= 2 * PAIRS_PER_SESSION:
             break
+        if video.get("uploads") and video["uploads"] in channels:
+            continue  # one pair a channel, or two hits could share the same ordinary twin
         try:
             twin = ordinary_twin(f, key, video, now)
         except FeedError:
             continue  # a channel that hides its videos: the hit is still worth watching alone
         if twin:
+            channels.add(video.get("uploads"))
             pair = sighting_id(video["id"])
             out += [
                 {**video, "pair": pair, "did": winners.HIT},
