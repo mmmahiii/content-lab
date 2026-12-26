@@ -768,7 +768,13 @@ def plan_reel(
             if plan.review.passed or retried_voice or (attempt and best):
                 break
             retried_voice = voice_failed
-        if best and not (plan.review and plan.review.passed):
+        # A rewrite that settles the suggestion wins unless it is clearly worse: one mark less may
+        # only be a second read of the same script (see _sharpen).
+        if best and not (
+            plan.review
+            and plan.review.passed
+            and sum(plan.review.scores) >= sum(best.review.scores) - 1
+        ):
             return best, "claude"
         if template.freeform and not repaired and plan.review and plan.review.passed:
             plan = _sharpen(plan, template, ctx, writer, script_model, editor, subject)

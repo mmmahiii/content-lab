@@ -208,6 +208,14 @@ HINT = "Consider ending with a closing line"
 FAIR = GOOD.model_copy(update={"payoff": 1, "glance": 1, "problem": HINT})
 FUZZY = FAIR.model_copy(update={"lands": 1})
 
+SINGLE = GOOD.model_copy(update={"payoff": 1})
+CLEAN_BUT_WORSE = FUZZY.model_copy(update={"problem": ""})
+
+
+def test_a_rewrite_that_settles_the_suggestion_wins_even_one_mark_down():
+    plan = Repairer([FIX], GOOD.model_copy(update={"problem": HINT}), SINGLE).write()
+    assert plan.payoff == "it was mum" and plan.review == SINGLE
+
 
 def stopped(plan):
     return [f for f in police(plan, canvas.fit(BLANK, plan), PlanContext())[1] if f.severity == "blocker"]
@@ -226,10 +234,11 @@ def test_a_suggestion_earns_one_rewrite_and_then_the_reel_is_made():
     ]
 
 
-@pytest.mark.parametrize("after", [FUZZY, GOOD.model_copy(update={"payoff": 0})])
+@pytest.mark.parametrize("after", [FUZZY, GOOD.model_copy(update={"payoff": 0}), CLEAN_BUT_WORSE])
 def test_a_rewrite_that_does_worse_is_dropped(after):
-    plan = Repairer([FIX], FAIR, after).write()
-    assert plan.beats == _plan().beats and plan.review == FAIR and not stopped(plan)
+    first = GOOD.model_copy(update={"problem": HINT}) if after is CLEAN_BUT_WORSE else FAIR
+    plan = Repairer([FIX], first, after).write()
+    assert plan.beats == _plan().beats and plan.review == first and not stopped(plan)
 
 
 @pytest.mark.parametrize("why", [SpendBlocked("limit", reason="reel_cap"), AnswerUnreadable("no")])
