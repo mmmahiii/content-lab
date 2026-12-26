@@ -272,13 +272,16 @@ class SpendGuard:
     # day. Mahi approved it on 2026-12-23. Screenshots pasted by hand don't count.
     LEARNING_DAILY_GBP = 0.03
 
-    def learning_today(self) -> float:
+    def learning_today(self, npc_id: str = "") -> float:
+        """Spent on learning since midnight, by everyone or by one NPC."""
+
         day = datetime.now(self.tz).replace(hour=0, minute=0, second=0, microsecond=0)
         return float(
             self.db.scalar(
                 "SELECT COALESCE(SUM(cost_gbp), 0) FROM spend WHERE status != 'blocked'"
-                " AND (subject LIKE 'FEED%' OR subject LIKE 'IG%') AND at >= ?",
-                (day.astimezone(UTC).isoformat(timespec="seconds"),),
+                " AND (subject LIKE 'FEED%' OR subject LIKE 'IG%') AND at >= ?"
+                " AND (? = '' OR subject LIKE 'FEED_' || ? || '_%')",
+                (day.astimezone(UTC).isoformat(timespec="seconds"), npc_id, npc_id),
             )
         )
 

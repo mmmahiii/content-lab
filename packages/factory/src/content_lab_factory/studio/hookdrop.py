@@ -23,6 +23,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from content_lab_factory import scrollers
 from content_lab_factory.db import Database, dumps, now_iso
 
 MAX_SHAPE_PERCENT = 40
@@ -239,7 +240,7 @@ class HookDrop:
             return {}
 
     # ---- what it learned ------------------------------------------------------------------
-    def rows(self, niches: list[str] | None = None, since: str | None = None) -> list[dict[str, Any]]:
+    def rows(self, niches: list[str] | None = None, since: str | None = None, npc: str | None = None) -> list[dict[str, Any]]:
         rows = self.db.all(
             "SELECT id, source, reading, created_at FROM sightings WHERE status = 'read'"
             + (" AND created_at > ?" if since else "")
@@ -249,7 +250,7 @@ class HookDrop:
         out = []
         for r in rows:
             reading = r["reading"] if isinstance(r["reading"], dict) else _loads(r["reading"])
-            if not reading.get("hook_text"):
+            if not reading.get("hook_text") or (npc is not None and not scrollers.may_use(reading, npc)):
                 continue
             n = (reading.get("niche") or "").lower()
             if niches and n and not any(x and x in n for x in niches):
@@ -257,10 +258,10 @@ class HookDrop:
             out.append({**r, "reading": {**reading, "hook_style": style_of(reading)}})
         return out
 
-    def digest(self, niches: list[str] | None = None, *, next_count: int = 20, since: str | None = None) -> dict[str, Any]:
+    def digest(self, niches: list[str] | None = None, *, next_count: int = 20, since: str | None = None, npc: str | None = None) -> dict[str, Any]:
         """What the hooks taught, compared with before, and how the next videos will open."""
 
-        all_rows = self.rows(niches)
+        all_rows = self.rows(niches, npc=npc)
         cut = since or (datetime.now(UTC) - timedelta(hours=24)).isoformat()
         new = [r for r in all_rows if (r["created_at"] or "") > cut]
         old = [r for r in all_rows if (r["created_at"] or "") <= cut]

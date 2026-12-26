@@ -6,8 +6,11 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from content_lab_factory import feed, server
+from content_lab_factory import feed, scrollers, server
 from content_lab_factory.reels.planner import PlanContext
+from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.studio.hookdrop import HookDrop
+from content_lab_factory.studio.routes import studio
 
 KEY = "fake-youtube-key-1234567890"
 
@@ -15,7 +18,11 @@ KEY = "fake-youtube-key-1234567890"
 def video(n, views=500_000, seconds="PT30S", channel=None, **extra):
     return {
         "id": f"video{n:04}",
-        "snippet": {"channelId": channel or f"ch{n}", "channelTitle": f"Channel {n}"},
+        "snippet": {
+            "channelId": channel or f"ch{n}",
+            "channelTitle": f"Channel {n}",
+            "title": f"Title {n}",
+        },
         "contentDetails": {"duration": seconds},
         "statistics": {"viewCount": str(views), "likeCount": "900", "commentCount": "80"},
         "status": {"madeForKids": False},
@@ -46,7 +53,9 @@ class YouTube:
 def seen(**changes):
     return feed.Watched(
         **{
-            "worth_learning": True,
+            "skip": "no",
+            "related": True,
+            "language": "English",
             "topic": "lawnmowers",
             "hook_text": "this one bit me",
             "first_line": "",
@@ -62,22 +71,34 @@ def seen(**changes):
     )
 
 
-def watcher(result=None):
-    tokens = {"input": 3000, "output": 400, "thought": 0}
-    return SimpleNamespace(watch=Mock(side_effect=lambda _: (result or seen(), tokens)))
+def watcher(result=None, tokens_in=3000):
+    tokens = {"input": tokens_in, "output": 400, "thought": 0}
+    return SimpleNamespace(watch=Mock(side_effect=lambda *_: (result or seen(), tokens)))
 
 
 @pytest.fixture
 def live(factory, monkeypatch):
     factory.config.env.update(YOUTUBE_API_KEY=KEY, GEMINI_API_KEY="fake-gemini-key")
     monkeypatch.setattr(server, "factory", lambda: factory)
-    tube = YouTube([video(n) for n in range(12)])
+    studio()  # Basil cooks, Nova animates founders, Pip runs two comics pages
+    tube = YouTube([video(n) for n in range(40)])
     monkeypatch.setattr(feed, "_youtube", tube)
     return tube
 
 
-def scroll(factory, **kw):
-    return feed.scroll_due(factory, watcher=kw.pop("watcher", None) or watcher(), **kw)
+def ids(factory):
+    return {n["name"]: n["id"] for n in scrollers.npcs(factory.db)}
+
+
+def scroll(factory, who="Basil", **kw):
+    npc_id = ids(factory)[who] if who else None
+    return feed.scroll_due(
+        factory, npc_id=npc_id, watcher=kw.pop("watcher", None) or watcher(), **kw
+    )
+
+
+def card(factory, who="Basil"):
+    return next(n for n in feed.overview(factory)["npcs"] if n["name"] == who)
 
 
 def test_only_videos_that_reached_strangers_are_kept(factory, live):
@@ -99,21 +120,119 @@ def test_only_videos_that_reached_strangers_are_kept(factory, live):
     assert [v["id"] for v in found] == ["video0001"]
 
 
-def test_a_session_watches_random_topics_and_waits_its_turn(factory, live):
+def test_each_npc_searches_its_own_subject_and_waits_its_turn(factory, live):
     now = datetime.now(UTC)
+    w = watcher(tokens_in=300)  # short ones, so a day's share covers two sessions
+    everyone = set(ids(factory).values())
+    assert scroll(factory, None, watcher=w, now=now, rng=random.Random(1)) == everyone
+    assert w.watch.call_count == 3 * feed.WATCH_PER_SESSION
+    basil, nova = card(factory), card(factory, "Nova")
+    assert set(basil["searched"]) <= {
+        "cooking",
+        "easy recipes",
+        "budget meals",
+        "dinner ideas",
+        "faceless",
+    }
+    assert not set(basil["searched"]) & set(nova["searched"])
+    assert basil["watched"] == nova["watched"] == feed.WATCH_PER_SESSION
+    assert "home cooking" in w.watch.call_args_list[0].args[1]
+    assert not scroll(factory, None, watcher=w, now=now + timedelta(hours=5))
+    scroll(factory, None, watcher=w, now=now + timedelta(hours=6))
+    seen_ids = [c.args[0] for c in w.watch.call_args_list]
+    assert len(seen_ids) == len(set(seen_ids)) > 3 * feed.WATCH_PER_SESSION
+
+
+def test_it_chooses_from_the_titles_before_paying_to_watch(factory, live, monkeypatch):
+    monkeypatch.setattr(type(factory.writer), "enabled", property(lambda self: True))
+    monkeypatch.setattr(feed, "interests", lambda *_: ["pasta", "leftovers", "crispy"])
+    monkeypatch.setattr(feed, "refresh_lessons", lambda *_: [])
+    asked = Mock(return_value=feed.Picks(numbers=[4, 2, 2, 999]))
+    monkeypatch.setattr(factory.writer, "structured", asked)
     w = watcher()
-    assert scroll(factory, watcher=w, now=now, rng=random.Random(1)) == {"lawnmowers"}
-    assert w.watch.call_count == feed.WATCH_PER_SESSION
-    assert len(set(live.queries)) == feed.TOPICS_PER_SESSION
-    row = factory.eyes.list()[0]
-    assert row["source"] == "feed" and row["reading"]["first_frame"] == "a mower already smoking"
-    assert not scroll(factory, watcher=w, now=now + timedelta(hours=2))
-    assert w.watch.call_count == feed.WATCH_PER_SESSION
-    scroll(factory, watcher=w, now=now + timedelta(hours=3))
-    ids = [c.args[0] for c in w.watch.call_args_list]
-    assert len(ids) == len(set(ids)) == 10  # never the same video twice
-    first, second = set(live.queries[:3]), set(live.queries[3:])
-    assert not {q for q in first & second if q != "cooking #shorts"}
+    scroll(factory, watcher=w)
+    assert '"Title 3"' in asked.call_args.kwargs["prompt"]
+    chosen = [c.args[0] for c in w.watch.call_args_list]
+    assert chosen[:2] == ["video0003", "video0001"] and len(chosen) == 3  # and one from outside
+
+
+def test_other_languages_and_outside_only_patterns_teach_nothing(factory, live, monkeypatch):
+    scroll(factory, watcher=watcher(seen(language="Hindi")))
+    assert card(factory)["watched"] == 0
+    assert {r["reading"]["skipped"] for r in factory.eyes.list()} == {"not in English"}
+    scroll(factory, "Nova", watcher=watcher(seen(related=False)))
+    monkeypatch.setattr(type(factory.writer), "enabled", property(lambda self: True))
+    item = {"lesson": "x", "next_reels": "", "example": "", "seen_in": [1, 2, 3]}
+    monkeypatch.setattr(factory.writer, "structured", lambda **_: feed.Lessons(lessons=[item]))
+    nova = next(n for n in scrollers.npcs(factory.db) if n["name"] == "Nova")
+    assert feed.refresh_lessons(factory, nova) == []
+
+
+def test_it_keeps_searching_when_little_turns_up(factory, live, monkeypatch):
+    monkeypatch.setattr(feed, "interests", lambda *_: [f"idea {n}" for n in range(12)])
+    live.videos = []
+    scroll(factory)
+    assert len(card(factory)["searched"]) == feed.MOST_SEARCHES
+    assert "nothing new" in card(factory)["error"]
+    live.videos = [video(n) for n in range(9)]
+    scroll(factory, force=True)
+    assert len(card(factory)["searched"]) == feed.SEARCHES_PER_SESSION
+    assert card(factory)["error"] is None
+
+
+def test_an_npc_takes_its_pages_in_turn(factory, live):
+    for _ in range(2):
+        scroll(factory, "Pip", force=True)
+    asked = [q for q in live.queries if q in ("marvel #shorts", "dc #shorts")]
+    state = factory.db.get_setting(f"feed_state:{ids(factory)['Pip']}")
+    assert (
+        state["sessions"] == 2
+        and state["page_id"] == scrollers.npcs(factory.db)[2]["pages"][1]["id"]
+    )
+    assert len(asked) <= 2
+
+
+def test_own_videos_reach_only_that_npcs_scripts(factory, live, monkeypatch):
+    scroll(factory, watcher=watcher(seen(first_frame="a pan already on fire")))
+    rows = [r["reading"] for r in factory.eyes.list()]
+    mine = [r for r in rows if not r["outside"]]
+    assert len(mine) == 5 and {r["niche"] for r in mine} == {"cooking"}
+    assert [r["niche"] for r in rows if r["outside"]] == ["lawnmowers"]
+    assert factory.eyes.openings_for("", niche="cooking")
+    assert not factory.eyes.openings_for("", niche="comics")
+    basil, nova = ids(factory)["Basil"], ids(factory)["Nova"]
+    assert factory.eyes.borrowed("x", niche="cooking", npc=basil)
+    assert not factory.eyes.borrowed("x", niche="visionary", npc=nova)
+
+
+def test_a_comics_video_basil_saw_never_shapes_pips_reels(factory, live):
+    scroll(factory, watcher=watcher(seen(topic="comics", first_frame="a mask on the floor")))
+    basil, pip = ids(factory)["Basil"], ids(factory)["Pip"]
+    drop = HookDrop(factory.db)
+    for npc, found in ((basil, True), (pip, False)):
+        assert bool(factory.eyes.hooks_for("", niche="comics", npc=npc)) is found
+        assert bool(factory.eyes.openings_for("", niche="comics", npc=npc)) is found
+        assert bool(drop.rows(["comics"], npc=npc)) is found
+
+
+def test_a_video_off_the_subject_counts_as_outside(factory, live):
+    scroll(factory, watcher=watcher(seen(related=False)))
+    assert {r["reading"]["niche"] for r in factory.eyes.list()} == {"lawnmowers"}
+    assert all(r["outside"] for r in card(factory)["recent"])
+
+
+def test_searches_are_written_once_a_week_from_the_page(factory, live, monkeypatch):
+    monkeypatch.setattr(type(factory.writer), "enabled", property(lambda self: True))
+    asked = Mock(return_value=feed.Interests(searches=[f"crispy idea {n}" for n in range(24)]))
+    monkeypatch.setattr(factory.writer, "structured", asked)
+    npc = scrollers.npcs(factory.db)[0]
+    now = datetime(2026, 12, 22, tzinfo=UTC)
+    first = feed.interests(factory, npc, npc["pages"][0], now)
+    assert first[0] == "crispy idea 0" and len(first) == 24
+    feed.interests(factory, npc, npc["pages"][0], now + timedelta(days=2))
+    assert asked.call_count == 1 and asked.call_args.kwargs["subject"].startswith("FEED_NPC_001_")
+    feed.interests(factory, npc, npc["pages"][0], now + timedelta(days=7))
+    assert asked.call_count == 2
 
 
 def test_the_switch_the_pause_and_missing_keys_stop_it(factory, live):
@@ -131,18 +250,23 @@ def test_the_switch_the_pause_and_missing_keys_stop_it(factory, live):
 
 def test_a_day_never_costs_more_than_the_limit(factory, live):
     now = datetime.now(UTC)
-    for n in range(40):
+    for n in range(20):
         live.videos = [video(n * 20 + i) for i in range(20)]
         scroll(factory, force=True, now=now + timedelta(minutes=n))
+    share = factory.spend.LEARNING_DAILY_GBP / 3
+    assert share / 2 < factory.spend.learning_today() <= share  # the rest is for the others
+    assert "budget" in card(factory)["error"]
+    for n in range(20, 40):
+        live.videos = [video(n * 20 + i) for i in range(60)]
+        scroll(factory, None, force=True, now=now + timedelta(minutes=n))
     assert 0.02 < factory.spend.learning_today() <= factory.spend.LEARNING_DAILY_GBP
-    assert "budget" in feed.overview(factory)["error"]
 
 
 def test_unwatchable_videos_are_not_paid_for_twice(factory, live):
     live.videos = [video(1), video(2)]
     broken = SimpleNamespace(watch=Mock(side_effect=RuntimeError(KEY)))
     scroll(factory, watcher=broken)
-    view = feed.overview(factory)
+    view = card(factory)
     assert view["error"] and KEY not in str(view)
     scroll(factory, watcher=broken, force=True)
     assert broken.watch.call_count == 2
@@ -158,35 +282,49 @@ def test_links_and_numbers_are_forgotten_after_30_days(factory, live):
         assert row["reading"]["lesson"]
 
 
-def test_lessons_need_several_videos_and_reach_every_script(factory, live, monkeypatch):
+def test_lessons_need_several_videos_and_reach_only_their_npcs_scripts(factory, live, monkeypatch):
     monkeypatch.setattr(type(factory.writer), "enabled", property(lambda self: True))
-    answer = feed.Lessons(
+    lessons = feed.Lessons(
         lessons=[
-            {"lesson": "start mid-trouble", "example": "smoke first", "seen_in": [1, 2, 3, 99]},
-            {"lesson": "say hello", "example": "one did", "seen_in": [1, 1, 1]},
+            {
+                "lesson": "start mid-trouble",
+                "next_reels": "open on the burnt pan",
+                "example": "smoke first",
+                "seen_in": [1, 2, 3, 99],
+            },
+            {"lesson": "say hello", "next_reels": "", "example": "one did", "seen_in": [1, 1, 1]},
         ]
     )
-    monkeypatch.setattr(factory.writer, "structured", Mock(return_value=answer))
+    answers = {
+        feed.Lessons: lessons,
+        feed.Interests: feed.Interests(searches=["crispy", "pasta", "leftovers"]),
+        feed.Picks: feed.Picks(numbers=list(range(1, 60))),
+    }
+    monkeypatch.setattr(factory.writer, "structured", lambda **kw: answers[kw["output"]])
+    live.videos = [video(n) for n in range(4)]
     scroll(factory)
-    assert not feed.lessons(factory)  # five videos are too few to call anything a pattern
+    assert not card(factory)["lessons"] and card(factory)["needed"] == 1  # too few for a pattern
+    live.videos = [video(n) for n in range(10)]
     scroll(factory, force=True)
-    assert [(x["lesson"], x["seen_in"]) for x in feed.lessons(factory)] == [
-        ("start mid-trouble", 3)
+    basil = card(factory)
+    assert [(x["lesson"], x["next_reels"], x["seen_in"]) for x in basil["lessons"]] == [
+        ("start mid-trouble", "open on the burnt pan", 3)
     ]
-    assert feed.lessons(factory)[0]["platforms"] == ["youtube"]
+    assert basil["looks_for"] == ["crispy", "pasta", "leftovers"]
+    assert not card(factory, "Nova")["lessons"]
     fixed = factory.eyes.fix(factory.eyes.list()[0]["id"], {"likes": "5"})["reading"]
-    assert fixed["lesson"] and fixed["platform"] == "youtube" and fixed["likes"] == "5"
-    others = factory.line._feed_openings(None, "REEL_9999")
-    assert len(others) == 2 and others[0]["why"] == "open after the thing has gone wrong"
-    assert not others[0]["hook"]  # no words to copy
-    assert not factory.eyes.borrowed("x", niche="lawnmowers")
-    ideas = PlanContext(feed_openings=others, feed_lessons=["start mid-trouble"]).ideas()
-    assert "start mid-trouble" in ideas and "a mower already smoking" in ideas
+    assert fixed["lesson"] and fixed["npc"] and fixed["platform"] == "youtube"
+    kitchen, founders = (scrollers.npcs(factory.db)[n]["pages"][0]["id"] for n in (0, 1))
+    advice = scrollers.advice(factory.db, kitchen)
+    assert advice == ["start mid-trouble (seen on: youtube)"]
+    assert not scrollers.advice(factory.db, founders) and not scrollers.advice(factory.db, None)
+    assert "start mid-trouble" in PlanContext(feed_lessons=advice).ideas()
 
 
 def test_adverts_and_the_like_teach_nothing(factory, live):
-    assert not scroll(factory, watcher=watcher(seen(worth_learning=False)))
-    assert not factory.eyes.borrowed("x") and feed.overview(factory)["watched_total"] == 0
+    assert not scroll(factory, watcher=watcher(seen(skip="advert")))
+    assert not factory.eyes.borrowed("x", npc=ids(factory)["Basil"])
+    assert card(factory)["watched"] == 0 and card(factory)["skipped"] == feed.WATCH_PER_SESSION
 
 
 def test_the_request_gemini_gets(monkeypatch):
@@ -195,10 +333,11 @@ def test_the_request_gemini_gets(monkeypatch):
         output_text=seen().model_dump_json(),
         usage=SimpleNamespace(total_input_tokens=9, total_output_tokens=8, total_thought_tokens=7),
     )
-    result, tokens = feed.Watcher("k", client).watch("abc123")
+    result, tokens = feed.Watcher("k", client).watch("abc123", "a cooking page")
     assert result.lesson and tokens == {"input": 9, "output": 8, "thought": 7}
     sent = client.interactions.create.call_args.kwargs
     assert sent["input"][0]["uri"] == "https://www.youtube.com/watch?v=abc123"
+    assert sent["input"][1]["text"].endswith("a cooking page")
     # The SDK's own types accept the request as written.
     from google.genai._gaos.types.interactions.textresponseformat import TextResponseFormat
     from google.genai._gaos.types.interactions.videocontent import VideoContent
@@ -223,9 +362,25 @@ def test_routes(factory, live, monkeypatch):
     monkeypatch.setattr(feed, "watcher_for", lambda _: watcher())
     api = TestClient(server.app)
     assert api.put("/feed", json={"on": False}).json()["on"] is False
-    view = api.post("/feed/scroll").json()
-    assert view["watched_total"] == 5 and view["recent"][0]["link"].startswith(
-        "https://www.youtube.com/"
-    )
+    basil = ids(factory)["Basil"]
+    assert api.post("/feed/scroll", json={"npc_id": "NPC_999"}).status_code == 404
+    started = api.post("/feed/scroll", json={"npc_id": basil}).json()
+    assert started["scrolling"]["npc_id"] == basil
+    view = api.get("/feed").json()
+    assert view["scrolling"] is None
+    assert [n["watched"] for n in view["npcs"]] == [feed.WATCH_PER_SESSION, 0, 0]
+    assert view["npcs"][0]["recent"][0]["link"].startswith("https://www.youtube.com/")
     assert KEY not in str(view)
-    assert api.get("/studio/learning").json()["cost"]["eyes"] > 0
+    learning = api.get("/studio/learning").json()
+    assert learning["cost"]["eyes"] > 0
+    assert [bool(n["report"]) for n in learning["npcs"]][:2] == [True, False]
+
+
+def test_a_question_that_could_pass_an_npcs_share_is_never_asked(factory, live, monkeypatch):
+    npc = scrollers.npcs(factory.db)[0]
+    ask = Mock()
+    monkeypatch.setattr(factory, "writer", SimpleNamespace(enabled=True, structured=ask))
+    monkeypatch.setattr(factory.spend, "learning_today", lambda npc_id="": 0.0099)
+    with pytest.raises(SpendBlocked, match="share"):
+        feed.pick(factory, npc, npc["pages"][0], [{"title": "one"}])
+    ask.assert_not_called()  # others still have budget; this NPC doesn't

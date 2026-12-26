@@ -281,7 +281,7 @@ class PlanContext:
     # How those reels OPEN (what frame one shows, why it works), so the writer learns the
     # picture, not just the words (Mahi 2026-12-22: "I know what it's about in a split second").
     feed_openings: list[dict[str, str]] = field(default_factory=list)
-    # What videos that spread to strangers have in common, on any subject (see feed.py).
+    # What the NPC that runs this page learned from videos like its own (see feed.py).
     feed_lessons: list[str] = field(default_factory=list)
     # A batch brief: {"topic": str, "themes": [str], "kind": "text"|"animation"|"real"}.
     brief: dict[str, Any] = field(default_factory=dict)

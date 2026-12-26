@@ -24,6 +24,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from content_lab_factory import scrollers
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.media import sha256_file
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
@@ -594,13 +595,15 @@ class EyesStore:
         *,
         niche: str = "",
         kin: set[str] | None = None,
+        npc: str | None = None,
     ) -> list[str]:
         """Real hooks that are working, closest first: this template's matches, then the
         strongest overall. With a niche, only reels from that niche (or matched to one of
-        its templates, `kin`) count, so a cooking page never studies couples hooks."""
+        its templates, `kin`) count, so a cooking page never studies couples hooks. With an
+        ``npc``, nothing another NPC watched counts either."""
 
         out: list[str] = []
-        for r in self._ranked(template_id, niche, kin):
+        for r in self._ranked(template_id, niche, kin, npc):
             hook = r["reading"]["hook_text"].strip()
             if hook and hook not in out:
                 out.append(hook)
@@ -609,7 +612,13 @@ class EyesStore:
         return out
 
     def _ranked(
-        self, template_id: str, niche: str, kin: set[str] | None, *, wordless: bool = False
+        self,
+        template_id: str,
+        niche: str,
+        kin: set[str] | None,
+        npc: str | None = None,
+        *,
+        wordless: bool = False,
     ) -> list[dict[str, Any]]:
         """Read sightings with a hook (or, if ``wordless``, just a telling first frame), this
         template's first, strongest first, in scope."""
@@ -618,6 +627,7 @@ class EyesStore:
             r
             for r in self.list(limit=2000)
             if r["status"] == "read"
+            and (npc is None or scrollers.may_use(r["reading"], npc))
             and (r["reading"].get("hook_text") or (wordless and r["reading"].get("first_frame")))
         ]
         rows.sort(key=lambda r: -r["weight"])
@@ -635,9 +645,12 @@ class EyesStore:
             ]
         return [*mine, *rest]
 
-    def borrowed(self, seed: str, *, niche: str = "", limit: int = 2) -> list[dict[str, str]]:
+    def borrowed(
+        self, seed: str, *, niche: str = "", npc: str = "", limit: int = 2
+    ) -> list[dict[str, str]]:
         """Openings from completely different subjects, a different few for every reel. Only
-        the picture and the move are passed on, so there are no words to copy."""
+        the picture and the move are passed on, so there are no words to copy. What one NPC
+        watched never reaches another's reels."""
 
         try:
             rows = [
@@ -646,6 +659,7 @@ class EyesStore:
                 if r["status"] == "read"
                 and r["reading"].get("lesson")
                 and r["reading"].get("first_frame")
+                and scrollers.may_use(r["reading"], npc)
                 and not (niche and niche in (r["reading"].get("niche") or "").lower())
             ][:60]
             return [
@@ -661,7 +675,13 @@ class EyesStore:
             return []
 
     def openings_for(
-        self, template_id: str, limit: int = 5, *, niche: str = "", kin: set[str] | None = None
+        self,
+        template_id: str,
+        limit: int = 5,
+        *,
+        niche: str = "",
+        kin: set[str] | None = None,
+        npc: str | None = None,
     ) -> list[dict[str, str]]:
         """How the strongest reels open: hook, what frame one shows and why it works. The
         eyes already read the first frame of every screenshot; until now only the hook's
@@ -672,7 +692,7 @@ class EyesStore:
             # hook was picked (two niches can share a hook's words).
             out: list[dict[str, str]] = []
             seen: set[str] = set()
-            for r in self._ranked(template_id, niche, kin, wordless=True):
+            for r in self._ranked(template_id, niche, kin, npc, wordless=True):
                 reading = r["reading"]
                 hook = (reading.get("hook_text") or "").strip()
                 frame = (reading.get("first_frame") or "").strip()

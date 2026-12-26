@@ -21,13 +21,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from content_lab_factory import feed, instagram, own_results
+from content_lab_factory import feed, instagram, own_results, scrollers
 from content_lab_factory.assets.bank import AssetError
 from content_lab_factory.assets.kinds import KINDS, TAG_GROUPS
 from content_lab_factory.assets.maker import MAKEABLE
@@ -1444,12 +1444,11 @@ def stop_watching(handle: str) -> dict[str, Any]:
     return watchlist()
 
 
-def _scroll(force: bool = False) -> None:
-    from content_lab_factory.studio.routes import learn_watchlist
+def _scroll(npc_id: str | None = None, *, force: bool = False) -> None:
+    from content_lab_factory.studio.routes import learn_quietly, studio
 
-    topics = feed.scroll_due(factory(), force=force)
-    if topics:
-        learn_watchlist(topics)
+    studio()  # the NPCs exist from here on, even if nobody has opened their screen yet
+    learn_quietly(feed.scroll_due(factory(), npc_id=npc_id, force=force))
 
 
 class FeedSwitch(BaseModel):
@@ -1467,9 +1466,18 @@ def switch_feed(body: FeedSwitch) -> dict[str, Any]:
     return feed_overview()
 
 
+class ScrollNow(BaseModel):
+    npc_id: str | None = None
+
+
 @app.post("/feed/scroll")
-def scroll_now() -> dict[str, Any]:
-    _scroll(force=True)
+def scroll_now(body: ScrollNow, tasks: BackgroundTasks) -> dict[str, Any]:
+    """Start scrolling and answer at once: a session takes a minute or more."""
+
+    if body.npc_id and body.npc_id not in {n["id"] for n in scrollers.npcs(factory().db)}:
+        raise _not_found("NPC")
+    feed.expect(factory(), body.npc_id)
+    tasks.add_task(_scroll, body.npc_id, force=True)
     return feed_overview()
 
 

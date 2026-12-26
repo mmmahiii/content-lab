@@ -66,7 +66,7 @@ export function LearnView() {
     <>
       <PageHeader
         title="Learning"
-        subtitle="Feed the NPCs in bulk: paste hooks or screenshots of reels straight into the box (Ctrl+V), as many as you like, as often as you like. The NPCs learn straight away, and each one tells you what it learned and how its next videos change."
+        subtitle="Each NPC studies videos like its own and shows what it learned and what changes in its next reels. You can also paste hooks or screenshots of reels into the box (Ctrl+V), as many as you like."
         actions={<Pill tone="approved">Works</Pill>}
       />
       {data.error && !d ? <Notice tone="danger">{data.error}</Notice> : null}
@@ -144,7 +144,7 @@ export function LearnView() {
 
           {!result && d ? (
             <Card>
-              <CardTitle>Each NPC&apos;s latest lesson</CardTitle>
+              <CardTitle>How each NPC&apos;s next videos open</CardTitle>
               <div className="space-y-5">
                 {d.npcs.map((n) => (
                   <div key={n.id} className="rounded-xl border border-line p-4">

@@ -152,7 +152,11 @@ def page_facts(store: NpcStore, eyes: Any, page: dict[str, Any]) -> tuple[dict[s
     never = [*(dna.get("off_limits") or []), *(brain.get("never") or [])]
     openings = (
         eyes.openings_for(
-            "", 5, niche=niche, kin={t["id"] for t in store.templates_for(page_id, None)}
+            "",
+            5,
+            niche=niche,
+            kin={t["id"] for t in store.templates_for(page_id, None)},
+            npc=owner["id"] if owner else "",
         )
         if eyes is not None and niche
         else []

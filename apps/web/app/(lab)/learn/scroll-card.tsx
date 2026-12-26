@@ -1,34 +1,58 @@
 'use client';
 
-import { Loader2, Play } from 'lucide-react';
+import { ArrowRight, Loader2, Play } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 
 import { Card, CardTitle, Notice, Pill } from '@/components/lab/ui';
+import { NpcAvatar } from '@/components/npc/avatar';
 import { Button } from '@/components/ui/button';
 import { pence, sendJson, timeAgo, useFactory } from '@/lib/factory';
+import type { NpcLook } from '@/lib/studio';
+
+export interface ScrollingNpc {
+  id: string;
+  name: string;
+  look: NpcLook;
+  pages: { handle: string; about: string }[];
+  looks_for: string[];
+  last_at: string | null;
+  searched: string[];
+  error: string | null;
+  spent_today_gbp: number;
+  share_gbp: number;
+  watched: number;
+  skipped: number;
+  lessons: {
+    lesson: string;
+    next_reels: string;
+    example: string;
+    seen_in: number;
+    platforms?: string[];
+  }[];
+  lessons_from: number;
+  /** How many more useful videos before it can call anything a pattern. */
+  needed: number;
+  recent: {
+    id: string;
+    link: string | null;
+    at: string;
+    topic: string | null;
+    outside: boolean;
+    first_frame: string | null;
+    lesson: string | null;
+  }[];
+}
 
 export interface FeedView {
   youtube_key: boolean;
   gemini_key: boolean;
   on: boolean;
   paused: boolean;
-  last_at: string | null;
-  topics: string[];
-  error: string | null;
   spent_today_gbp: number;
   daily_limit_gbp: number;
-  watched_total: number;
-  lessons: { lesson: string; example: string; seen_in: number; platforms?: string[] }[];
-  lessons_from: number;
-  recent: {
-    id: string;
-    link: string | null;
-    at: string;
-    topic: string | null;
-    first_frame: string | null;
-    lesson: string | null;
-  }[];
+  scrolling: { npc_id: string; done: number; total: number } | null;
+  npcs: ScrollingNpc[];
 }
 
 const PLATFORMS: Record<string, string> = {
@@ -38,11 +62,14 @@ const PLATFORMS: Record<string, string> = {
 };
 const platformName = (id: string) => PLATFORMS[id] ?? 'an unknown app';
 
-/** The app scrolling by itself: what it just watched and what that taught the script writer. */
+/** Every NPC scrolling through its own kind of video: who watched what, and what changes. */
 export function ScrollCard() {
-  const { data, error, reload } = useFactory<FeedView>('/feed', 30000);
+  const [fast, setFast] = useState(false);
+  const { data, error, reload } = useFactory<FeedView>('/feed', fast ? 3000 : 30000);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const scrolling = data?.scrolling ?? null;
+  if (data && fast !== Boolean(scrolling)) setFast(Boolean(scrolling));
 
   async function send(path: string, method: string, body: unknown) {
     setBusy(true);
@@ -67,15 +94,15 @@ export function ScrollCard() {
       : data.paused
         ? 'Paused with the factory'
         : 'Off';
+  const blocked = busy || data.paused || Boolean(scrolling);
   return (
     <Card>
       <CardTitle hint={<Pill tone={running ? 'approved' : 'neutral'}>{state}</Pill>}>
-        Scrolling by itself
+        Who is learning what
       </CardTitle>
       <p className="text-sm text-fg-muted">
-        Every few hours the app looks up random topics on YouTube and watches short videos that
-        reached more people than follow their channel. What they do well becomes ideas for every
-        script, whatever your page is about.
+        Each NPC scrolls YouTube for popular short videos like the ones it makes, plus one from a
+        random subject for fresh ideas. What it learns goes only into its own reels.
       </p>
       {!ready ? (
         <p className="mt-3 text-sm">
@@ -83,18 +110,18 @@ export function ScrollCard() {
           <Link href="/settings" className="underline">
             {data.youtube_key ? 'Gemini' : 'YouTube'} key in Settings
           </Link>{' '}
-          and it starts by itself.
+          first.
         </p>
       ) : (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="glass"
-            disabled={busy || data.paused}
+            disabled={blocked || !data.npcs.length}
             onClick={() => send('/feed/scroll', 'POST', {})}
           >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-            Scroll now
+            <Play className="h-4 w-4" />
+            Everyone scroll now
           </Button>
           <Button
             size="sm"
@@ -102,68 +129,30 @@ export function ScrollCard() {
             disabled={busy}
             onClick={() => send('/feed', 'PUT', { on: !data.on })}
           >
-            {data.on ? 'Turn off' : 'Turn on'}
+            {data.on ? 'Turn off automatic scrolling' : 'Turn on automatic scrolling'}
           </Button>
           <span className="text-xs text-fg-subtle">
-            {pence(data.spent_today_gbp)} of {pence(data.daily_limit_gbp)} used today ·{' '}
-            {data.watched_total} videos watched
-            {data.last_at ? ` · last scroll ${timeAgo(data.last_at)}` : ''}
-            {data.topics.length ? ` (${data.topics.join(', ')})` : ''}
+            {pence(data.spent_today_gbp)} of {pence(data.daily_limit_gbp)} used today, shared
+            equally
           </span>
         </div>
       )}
-      {problem || data.error ? (
+      {problem ? (
         <div className="mt-3">
-          <Notice tone="danger">{problem || data.error}</Notice>
+          <Notice tone="danger">{problem}</Notice>
         </div>
       ) : null}
-      {data.lessons.length ? (
-        <div className="mt-4 border-t border-line pt-3">
-          <h3 className="mb-2 text-sm font-semibold">
-            What spreads right now{' '}
-            <span className="font-normal text-fg-subtle">
-              from the last {data.lessons_from} videos
-            </span>
-          </h3>
-          <ul className="space-y-2 text-sm">
-            {data.lessons.map((l) => (
-              <li key={l.lesson}>
-                {l.lesson}{' '}
-                <span className="text-xs text-fg-subtle">
-                  Seen in {l.seen_in} videos
-                  {l.platforms?.length
-                    ? ` on ${l.platforms.map(platformName).join(', ')}`
-                    : ''}. {l.example}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {data.recent.length ? (
-        <details className="mt-4 border-t border-line pt-3 text-sm">
-          <summary className="cursor-pointer font-semibold">Just watched</summary>
-          <ul className="mt-2 space-y-3">
-            {data.recent.map((r) => (
-              <li key={r.id}>
-                <b>{r.topic}</b>{' '}
-                {r.link ? (
-                  <a
-                    href={r.link}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-fg-subtle underline"
-                  >
-                    Watch on YouTube
-                  </a>
-                ) : null}
-                <p className="text-fg-muted">Opens on: {r.first_frame}</p>
-                <p className="text-fg-muted">Lesson: {r.lesson}</p>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
+      <div className="mt-4 space-y-4">
+        {data.npcs.map((npc) => (
+          <NpcScroll
+            key={npc.id}
+            npc={npc}
+            progress={scrolling?.npc_id === npc.id ? scrolling : null}
+            onScroll={ready ? () => send('/feed/scroll', 'POST', { npc_id: npc.id }) : undefined}
+            blocked={blocked}
+          />
+        ))}
+      </div>
       <p className="mt-4 text-[11px] text-fg-subtle">
         Videos and numbers come from YouTube. By using this you agree to{' '}
         <a
@@ -186,5 +175,126 @@ export function ScrollCard() {
         . The lessons are our own notes, not YouTube’s.
       </p>
     </Card>
+  );
+}
+
+function NpcScroll({
+  npc,
+  progress,
+  onScroll,
+  blocked,
+}: {
+  npc: ScrollingNpc;
+  progress: FeedView['scrolling'];
+  onScroll?: () => void;
+  blocked: boolean;
+}) {
+  const heading = 'mb-1.5 text-xs font-bold text-fg-muted';
+  return (
+    <section aria-label={npc.name} className="rounded-xl border border-line p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <NpcAvatar look={npc.look} size={44} />
+        <div className="min-w-0 flex-1 basis-40">
+          <Link href={`/npcs/${npc.id}`} className="font-bold hover:underline">
+            {npc.name}
+          </Link>
+          <p className="text-xs text-fg-subtle">
+            {npc.pages.map((p) => p.handle).join(', ')} ·{' '}
+            {progress
+              ? `watching video ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`
+              : npc.last_at
+                ? `scrolled ${timeAgo(npc.last_at)}`
+                : 'hasn’t scrolled yet'}
+          </p>
+        </div>
+        {onScroll ? (
+          <Button
+            size="sm"
+            variant="glass"
+            disabled={blocked}
+            onClick={onScroll}
+            aria-label={`${npc.name}, scroll now`}
+          >
+            {progress ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+            {progress ? 'Scrolling' : 'Scroll now'}
+          </Button>
+        ) : null}
+      </div>
+      {npc.error && !progress ? <p className="mt-3 text-xs text-danger">{npc.error}</p> : null}
+
+      <div className="mt-4">
+        <h3 className={heading}>What {npc.name} learned</h3>
+        {npc.lessons.length ? (
+          <ul className="space-y-3 text-sm">
+            {npc.lessons.map((l) => (
+              <li key={l.lesson}>
+                <p>{l.lesson}</p>
+                {l.next_reels ? (
+                  <p className="mt-0.5 flex gap-1.5 text-fg-muted">
+                    <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 text-accent" />
+                    <span>
+                      <b className="text-fg">Next reels:</b> {l.next_reels}
+                    </span>
+                  </p>
+                ) : null}
+                <p className="mt-0.5 text-xs text-fg-subtle">
+                  {l.seen_in < 3 ? 'Early sign, seen' : 'Seen'} in {l.seen_in} of {npc.lessons_from}{' '}
+                  videos
+                  {l.platforms?.length
+                    ? ` on ${l.platforms.map(platformName).join(', ')}`
+                    : ''}. {l.example}
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-fg-muted">
+            {npc.watched
+              ? npc.needed
+                ? `Nothing certain yet. ${npc.needed} more useful video${npc.needed === 1 ? '' : 's'} and ${npc.name} can look for patterns.`
+                : 'No pattern shared by several videos yet.'
+              : 'Nothing yet.'}
+          </p>
+        )}
+      </div>
+
+      {npc.recent.length ? (
+        <details className="mt-4 text-sm">
+          <summary className="cursor-pointer text-xs font-bold text-fg-muted">
+            What {npc.name} watched ({npc.watched} useful
+            {npc.skipped ? `, ${npc.skipped} skipped as adverts or similar` : ''})
+          </summary>
+          <ul className="mt-2 space-y-3">
+            {npc.recent.map((r) => (
+              <li key={r.id}>
+                <b>{r.topic}</b>{' '}
+                <span className="text-xs text-fg-subtle">
+                  {r.outside ? 'outside its subject ' : ''}
+                  {r.link ? (
+                    <a href={r.link} target="_blank" rel="noreferrer" className="underline">
+                      Watch on YouTube
+                    </a>
+                  ) : null}
+                </span>
+                <p className="text-fg-muted">Opens on: {r.first_frame}</p>
+                <p className="text-fg-muted">Idea to borrow: {r.lesson}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+
+      {npc.looks_for.length ? (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-xs font-bold text-fg-muted">
+            What {npc.name} searches for
+          </summary>
+          <p className="mt-2 text-fg-muted">{npc.looks_for.join(', ')}</p>
+          {npc.searched.length ? (
+            <p className="mt-1 text-xs text-fg-subtle">Last time: {npc.searched.join(', ')}</p>
+          ) : null}
+        </details>
+      ) : null}
+    </section>
   );
 }
