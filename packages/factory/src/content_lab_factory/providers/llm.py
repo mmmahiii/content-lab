@@ -459,7 +459,7 @@ def salvage(output: type[T], data: dict[str, Any], *, rounds: int = 40) -> T | N
 
 
 def _unwrap(data: Any, path: list[Any]) -> bool:
-    """A list or object written out as JSON text (REEL_0056's rewrite) becomes the real thing."""
+    """A list or object written out as JSON text becomes the real thing, if the text is sound."""
 
     if not path:
         return False
