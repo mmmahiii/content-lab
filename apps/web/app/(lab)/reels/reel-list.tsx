@@ -6,6 +6,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Card, Notice, PageHeader, Pill, Skeleton } from '@/components/lab/ui';
+import { useToast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
 import {
   FACTORY_BASE,
@@ -21,6 +22,9 @@ import {
 
 import { MakeReelsDialog } from './make-dialog';
 import { RedoBar } from './redo-bar';
+
+/** The most reels one redo takes (the server's limit too). */
+const REDO_MOST = 50;
 
 const FILTERS: { value: string; label: string }[] = [
   { value: '', label: 'All' },
@@ -136,13 +140,17 @@ function ReelCardLink({ reel, selected }: { reel: ReelSummary; selected: boolean
 }
 
 export function ReelList() {
+  const notify = useToast();
   const [status, setStatus] = useState('');
   const [making, setMaking] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const all = useFactory<{ reels: ReelSummary[] }>('/reels', 4000);
   const reels = (all.data?.reels ?? []).filter((r) => !status || r.status === status);
-  const toggle = (id: string) =>
-    setSelected((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
+  const toggle = (id: string) => {
+    if (selected.includes(id)) setSelected(selected.filter((x) => x !== id));
+    else if (selected.length < REDO_MOST) setSelected([...selected, id]);
+    else notify(`You can redo up to ${REDO_MOST} reels at a time`, 'danger');
+  };
   // Reels already redone are left for ticking by hand.
   const pickable = reels.filter((r) => !inProgress(r.status) && !r.redone_as).map((r) => r.id);
   const working = (all.data?.reels ?? []).filter((r) => inProgress(r.status)).length;
@@ -203,8 +211,8 @@ export function ReelList() {
         <RedoBar
           selected={selected}
           onSelectAll={
-            pickable.some((id) => !selected.includes(id))
-              ? () => setSelected((now) => [...new Set([...now, ...pickable])].slice(0, 50))
+            selected.length < REDO_MOST && pickable.some((id) => !selected.includes(id))
+              ? () => setSelected((now) => [...new Set([...now, ...pickable])].slice(0, REDO_MOST))
               : undefined
           }
           onClear={() => setSelected([])}
