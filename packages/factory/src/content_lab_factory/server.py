@@ -40,14 +40,16 @@ from content_lab_factory.pilot.pages import MIX, PageError
 from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import builder, history, report
+from content_lab_factory.reels import builder, history, redo, report
 from content_lab_factory.reels.imports import ImportError_, import_video
 from content_lab_factory.reels.line import ReelError
+from content_lab_factory.reels.quality import FILMED
 from content_lab_factory.reels.spec import CardDeck
 from content_lab_factory.reels.templates import TemplateError, draft_from_english
 from content_lab_factory.render.text_reel import FONTS, SOUNDS
 from content_lab_factory.spend import SpendBlocked
 from content_lab_factory.studio.formats import template_kind
+from content_lab_factory.studio.npcs import estimate
 
 
 async def _daily_checks() -> None:
@@ -783,6 +785,56 @@ def make_reels(body: BatchIn) -> dict[str, Any]:
     return {"reel_ids": ids}
 
 
+class RedoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reel_ids: list[str] = Field(min_length=1, max_length=50)
+
+
+def _redo_price(ready: list[dict[str, Any]]) -> dict[str, float]:
+    f = factory()
+    cap = f.spend.reel_cap_gbp
+    prices = [
+        estimate(f.db, f.templates, plan, cap, level)
+        for level, plan in redo.price_plan(f.line, ready).items()
+    ]
+    return {k: round(sum(p[k] for p in prices), 2) for k in ("typical_gbp", "most_gbp")}
+
+
+@app.post("/reels/redo/preview")
+def redo_preview(body: RedoIn) -> dict[str, Any]:
+    """What redoing these reels would cost, and which of them can't be redone (free)."""
+
+    ready, skipped = redo.sort_out(factory().line, body.reel_ids)
+    return {
+        "ready": [r["id"] for r in ready],
+        "skipped": skipped,
+        "estimate_gbp": _redo_price(ready),
+    }
+
+
+@app.post("/reels/redo", status_code=202)
+def redo_reels(body: RedoIn) -> dict[str, Any]:
+    """Make these reels again with the choices they were first made with."""
+
+    f = factory()
+    if f.spend.paused:
+        raise HTTPException(409, "Everything is paused. Resume on the control panel first.")
+    ready, _ = redo.sort_out(f.line, body.reel_ids)
+    if FILMED in redo.price_plan(f.line, ready):
+        price = _redo_price(ready)["typical_gbp"]
+        left = max(f.spend.status().remaining_gbp - f.spend.reserved_gbp(), 0)
+        if price > left:
+            raise HTTPException(
+                409,
+                f"Redoing these would cost about £{price:.2f}, and £{left:.2f} of this month's"
+                " money is left. Pick fewer.",
+            )
+    try:
+        return redo.redo(f.line, body.reel_ids)
+    except ReelError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 def _reel_kinds() -> dict[str, str]:
     """What each template, and each reel's own order, says it is: text, animation or real."""
 
@@ -800,7 +852,12 @@ def _reel_kind(row: dict[str, Any], kinds: dict[str, str]) -> str | None:
     return made or kinds.get(row["id"]) or kinds.get(row["template_id"] or "")
 
 
-def _reel_summary(row: dict[str, Any], kinds: dict[str, str] | None = None) -> dict[str, Any]:
+def _reel_summary(
+    row: dict[str, Any],
+    kinds: dict[str, str] | None = None,
+    redone: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    redone = redo.links(factory().db) if redone is None else redone
     plan = row.get("plan") or {}
     qa = row.get("qa") or {}
     return {
@@ -810,6 +867,7 @@ def _reel_summary(row: dict[str, Any], kinds: dict[str, str] | None = None) -> d
         "status": row["status"],
         "kind": _reel_kind(row, _reel_kinds() if kinds is None else kinds),
         "hook": plan.get("hook"),
+        "topic": (factory().db.get_setting(f"reel_brief:{row['id']}") or {}).get("topic") or None,
         "plan_source": plan.get("source"),
         "postable": qa.get("postable"),
         "warnings": sum(1 for f in qa.get("findings", []) if f["severity"] == "warning"),
@@ -822,6 +880,8 @@ def _reel_summary(row: dict[str, Any], kinds: dict[str, str] | None = None) -> d
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "has_video": bool(row.get("package_dir")),
+        "redone_as": redone.get(row["id"]),
+        "redo_of": factory().db.get_setting(f"redo_of:{row['id']}"),
     }
 
 
@@ -833,7 +893,8 @@ def list_reels(
 ) -> dict[str, Any]:
     rows = factory().line.list(status=status, page_id=page_id, limit=limit)
     kinds = _reel_kinds()
-    return {"reels": [_reel_summary(r, kinds) for r in rows]}
+    redone = redo.links(factory().db)
+    return {"reels": [_reel_summary(r, kinds, redone) for r in rows]}
 
 
 @app.get("/reels/{reel_id}")

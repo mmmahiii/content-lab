@@ -1,0 +1,123 @@
+"""Make chosen reels again from the choices they were first made with.
+
+A redo is a new reel: the same page, topic, angle, kind, template, look and drawing quality,
+with a freshly written script. The first one stays as it was, so nothing is lost if the second
+is worse, and each keeps its own cost limit.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from content_lab_factory.db import Database
+from content_lab_factory.reels.line import ReelError, ReelLine
+from content_lab_factory.studio.formats import template_kind
+
+BUSY = ("queued", "planning", "rendering")
+# A post that went out keeps its place in the page's plan; anything else hands it to the redo.
+KEPT = ("approved", "posted")
+
+
+def links(db: Database) -> dict[str, str]:
+    """Each redone reel's newest redo."""
+
+    rows = db.all("SELECT key, value FROM settings WHERE key LIKE 'redo_of:%' ORDER BY key")
+    newest: dict[str, str] = {}
+    for row in rows:
+        new = row["key"].removeprefix("redo_of:")
+        old = str(db.get_setting(row["key"]))
+        newest[old] = max(new, newest.get(old, ""), key=lambda i: (len(i), i))
+    return newest
+
+
+def why_not(line: ReelLine, reel: dict[str, Any], redone: dict[str, str]) -> str | None:
+    """The reason this reel can't be made again, or None when it can."""
+
+    if reel["status"] in BUSY:
+        return "is still being made"
+    newer = line.get(redone.get(reel["id"], ""))
+    if newer and newer["status"] in BUSY:
+        return f"is already being redone as {newer['id']}"
+    brief = line.db.get_setting(f"reel_brief:{reel['id']}") or {}
+    if reel["template_id"]:
+        row = line.templates.get(reel["template_id"]) or brief.get("card_template")
+        if row is None:
+            return "used a template that no longer exists"
+        kind = brief.get("kind") or template_kind(line.db, row)
+    elif not brief:
+        return "wasn't made from choices saved here"
+    else:
+        kind = brief.get("kind")
+    if kind == "real":
+        return "is real-life video, which is not built yet"
+    if reel["page_id"]:
+        page = line.db.one("SELECT * FROM pages WHERE id = ?", (reel["page_id"],))
+        if page is None:
+            return "belongs to a page that no longer exists"
+        if page["status"] == "paused":
+            return f"belongs to {page['handle']}, which is paused"
+        if page["dna_status"] != "approved":
+            return f"belongs to {page['handle']}, whose Page DNA isn't approved"
+    return None
+
+
+def sort_out(
+    line: ReelLine, reel_ids: list[str]
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """The reels that can be redone, in the order asked for, and why the others can't."""
+
+    redone = links(line.db)
+    ready, skipped = [], []
+    for reel_id in dict.fromkeys(reel_ids):
+        reel = line.get(reel_id)
+        why = "no longer exists" if reel is None else why_not(line, reel, redone)
+        if why:
+            skipped.append({"id": reel_id, "why": why})
+        else:
+            ready.append(reel)
+    return ready, skipped
+
+
+def price_plan(line: ReelLine, reels: list[dict[str, Any]]) -> dict[str, list[tuple[str | None, int]]]:
+    """What there is to make at each drawing quality, for the usual batch estimate."""
+
+    plan: dict[str, list[tuple[str | None, int]]] = {}
+    for reel in reels:
+        brief = line.db.get_setting(f"reel_brief:{reel['id']}") or {}
+        template = None if brief.get("kind") == "animation" else reel["template_id"]
+        level = "" if template else str(brief.get("quality") or "")
+        plan.setdefault(level, []).append((template, 1))
+    return plan
+
+
+def redo(line: ReelLine, reel_ids: list[str], *, run: bool = True) -> dict[str, Any]:
+    """Queue each reel again. Two presses at once can't make the same redo twice."""
+
+    made: list[dict[str, str]] = []
+    with line.db.tx():
+        ready, skipped = sort_out(line, reel_ids)
+        for reel in ready:
+            brief = line.db.get_setting(f"reel_brief:{reel['id']}")
+            template = line.templates.get(reel["template_id"]) if reel["template_id"] else None
+            if brief and brief.get("card_template") and template and template["status"] == "active":
+                # Edits made to the design since then are wanted; an archived one stays as it was.
+                brief = {**brief, "card_template": template}
+            new = line.add(template_id=reel["template_id"], page_id=reel["page_id"], brief=brief)
+            line.db.set_setting(f"redo_of:{new}", reel["id"])
+            line.db.log_event(reel["id"], "redone", {"as": new})
+            if reel["status"] not in KEPT:
+                line.db.execute(
+                    "UPDATE planned_posts SET reel_id = ? WHERE reel_id = ? AND status = 'made'",
+                    (new, reel["id"]),
+                )
+            made.append({"id": new, "redo_of": reel["id"]})
+        if len(made) > 1:
+            batch = [m["id"] for m in made]
+            for reel_id in batch:
+                line.db.set_setting(f"batch:{reel_id}", batch)
+    if run:
+        for m in made:
+            line.start(m["id"])
+    if not made and skipped:
+        raise ReelError("; ".join(f"{s['id']} {s['why']}" for s in skipped))
+    return {"made": made, "skipped": skipped}

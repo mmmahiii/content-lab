@@ -251,23 +251,43 @@ class ReelLine:
         for n, reel_id in enumerate(batch):
             if len(batch) > 1:
                 self.db.set_setting(f"batch:{reel_id}", batch)
-            if brief:
-                one = {k: v for k, v in brief.items() if k != "angles"}
-                if angles:
-                    one["angle"] = angles[n % len(angles)]
-                self.db.set_setting(f"reel_brief:{reel_id}", one)
+            one = {k: v for k, v in (brief or {}).items() if k != "angles"}
+            if brief and angles:
+                one["angle"] = angles[n % len(angles)]
             chosen = self._next_in_mix(page_id, seed=reel_id) if template_id == MIX else template_id
-            stamp = now_iso()
-            self.db.execute(
-                "INSERT INTO reels(id, page_id, template_id, status, for_date, created_at, updated_at)"
-                " VALUES (?, ?, ?, 'queued', ?, ?, ?)",
-                (reel_id, page_id, chosen, for_date or self.today(), stamp, stamp),
+            self.add(
+                template_id=chosen, page_id=page_id, brief=one, for_date=for_date, reel_id=reel_id
             )
-            self.db.log_event(reel_id, "queued", {"template_id": chosen, "page_id": page_id})
             ids.append(reel_id)
             if run:
-                self._pool.submit(self._run_safely, reel_id)
+                self.start(reel_id)
         return ids
+
+    def add(
+        self,
+        *,
+        template_id: str | None,
+        page_id: str | None,
+        brief: dict[str, Any] | None,
+        for_date: str | None = None,
+        reel_id: str | None = None,
+    ) -> str:
+        """Put one reel in the queue without starting it."""
+
+        reel_id = reel_id or self.db.next_id("REEL")
+        if brief:
+            self.db.set_setting(f"reel_brief:{reel_id}", brief)
+        stamp = now_iso()
+        self.db.execute(
+            "INSERT INTO reels(id, page_id, template_id, status, for_date, created_at, updated_at)"
+            " VALUES (?, ?, ?, 'queued', ?, ?, ?)",
+            (reel_id, page_id, template_id, for_date or self.today(), stamp, stamp),
+        )
+        self.db.log_event(reel_id, "queued", {"template_id": template_id, "page_id": page_id})
+        return reel_id
+
+    def start(self, reel_id: str) -> None:
+        self._pool.submit(self._run_safely, reel_id)
 
     def page_niche(self, page_id: str | None) -> str | None:
         """The page's kind (see :func:`pilot.pages.page_niche`)."""

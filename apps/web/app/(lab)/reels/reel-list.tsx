@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Clapperboard, Loader2 } from 'lucide-react';
+import { AlertTriangle, Check, Clapperboard, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 
@@ -12,7 +12,6 @@ import {
   REEL_KIND_LABELS,
   REEL_STATUS_LABELS,
   REEL_STATUS_TONES,
-  gbp,
   pence,
   inProgress,
   timeAgo,
@@ -21,6 +20,7 @@ import {
 } from '@/lib/factory';
 
 import { MakeReelsDialog } from './make-dialog';
+import { RedoBar } from './redo-bar';
 
 const FILTERS: { value: string; label: string }[] = [
   { value: '', label: 'All' },
@@ -32,17 +32,57 @@ const FILTERS: { value: string; label: string }[] = [
   { value: 'killed', label: 'Killed' },
 ];
 
-export function ReelCard({ reel }: { reel: ReelSummary }) {
+export function ReelCard({
+  reel,
+  selected = false,
+  onSelect,
+}: {
+  reel: ReelSummary;
+  selected?: boolean;
+  onSelect?: () => void;
+}) {
+  const card = <ReelCardLink reel={reel} selected={selected} />;
+  if (!onSelect || inProgress(reel.status)) return card;
+  return (
+    <div className="relative">
+      {card}
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={selected}
+        aria-label={`Select ${reel.id}`}
+        onClick={onSelect}
+        className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center"
+      >
+        <span
+          className={cn(
+            'flex h-6 w-6 items-center justify-center rounded-md border-2 backdrop-blur',
+            selected ? 'border-fg bg-fg text-ink' : 'border-white/70 bg-ink/70 text-transparent',
+          )}
+        >
+          <Check className="h-4 w-4" />
+        </span>
+      </button>
+    </div>
+  );
+}
+
+function ReelCardLink({ reel, selected }: { reel: ReelSummary; selected: boolean }) {
   const busy = inProgress(reel.status);
   return (
     <Link href={`/reels/${reel.id}`} className="group">
-      <Card className="h-full overflow-hidden p-0 transition-colors group-hover:border-line-strong">
+      <Card
+        className={cn(
+          'h-full overflow-hidden p-0 transition-colors group-hover:border-line-strong',
+          selected && 'border-fg ring-2 ring-fg',
+        )}
+      >
         <div className="relative aspect-[9/16] bg-white/5">
           {reel.has_video ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={`${FACTORY_BASE}/reels/${reel.id}/cover?t=${encodeURIComponent(reel.updated_at)}`}
-              alt={reel.hook ?? reel.id}
+              alt={reel.hook ?? reel.topic ?? reel.id}
               loading="lazy"
               className="h-full w-full object-cover"
             />
@@ -66,7 +106,13 @@ export function ReelCard({ reel }: { reel: ReelSummary }) {
             <span>{timeAgo(reel.created_at)}</span>
           </div>
           {reel.status === 'needs_look' && <p className="text-xs text-amber-600">{reel.error}</p>}
-          <p className="line-clamp-2 text-sm font-semibold leading-snug">{reel.hook ?? '…'}</p>
+          {reel.redone_as ? (
+            <p className="text-xs text-fg-muted">Redone as {reel.redone_as}</p>
+          ) : null}
+          {reel.redo_of ? <p className="text-xs text-fg-muted">Redo of {reel.redo_of}</p> : null}
+          <p className="line-clamp-2 text-sm font-semibold leading-snug">
+            {reel.hook ?? reel.topic ?? '…'}
+          </p>
           <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-fg-muted">
             {reel.kind && REEL_KIND_LABELS[reel.kind] ? (
               <Pill tone="neutral">{REEL_KIND_LABELS[reel.kind]}</Pill>
@@ -92,15 +138,20 @@ export function ReelCard({ reel }: { reel: ReelSummary }) {
 export function ReelList() {
   const [status, setStatus] = useState('');
   const [making, setMaking] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
   const all = useFactory<{ reels: ReelSummary[] }>('/reels', 4000);
   const reels = (all.data?.reels ?? []).filter((r) => !status || r.status === status);
+  const toggle = (id: string) =>
+    setSelected((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
+  // Reels already redone are left for ticking by hand.
+  const pickable = reels.filter((r) => !inProgress(r.status) && !r.redone_as).map((r) => r.id);
   const working = (all.data?.reels ?? []).filter((r) => inProgress(r.status)).length;
 
   return (
     <>
       <PageHeader
         title="Reels"
-        subtitle="Every reel the factory has made. Open one to watch it, see exactly how it was built, and approve or kill it. Approved reels come with a ready-to-post package."
+        subtitle="Every reel the factory has made. Open one to watch it, see exactly how it was built, and approve or kill it. Tick reels to redo them with the same choices."
         actions={
           <Button size="sm" variant="accent" onClick={() => setMaking(true)}>
             <Clapperboard className="h-4 w-4" /> Make reels
@@ -140,9 +191,30 @@ export function ReelList() {
       ) : null}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {reels.map((reel) => (
-          <ReelCard key={reel.id} reel={reel} />
+          <ReelCard
+            key={reel.id}
+            reel={reel}
+            selected={selected.includes(reel.id)}
+            onSelect={() => toggle(reel.id)}
+          />
         ))}
       </div>
+      {selected.length ? (
+        <RedoBar
+          selected={selected}
+          onSelectAll={
+            pickable.some((id) => !selected.includes(id))
+              ? () => setSelected((now) => [...new Set([...now, ...pickable])].slice(0, 50))
+              : undefined
+          }
+          onClear={() => setSelected([])}
+          onDone={() => {
+            setSelected([]);
+            setStatus(''); // the new reels show under All while they are made
+            all.reload();
+          }}
+        />
+      ) : null}
       <MakeReelsDialog open={making} onClose={() => setMaking(false)} onQueued={all.reload} />
     </>
   );

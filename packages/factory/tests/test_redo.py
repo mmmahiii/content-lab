@@ -1,0 +1,153 @@
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from content_lab_factory import server
+from content_lab_factory.reels import redo
+from content_lab_factory.reels.line import ReelError
+
+
+@pytest.fixture()
+def client(factory, monkeypatch):
+    monkeypatch.setattr(server, "factory", lambda: factory)
+    monkeypatch.setattr(factory.line, "start", lambda reel_id: None)  # nothing is made here
+    return TestClient(server.app)
+
+
+def _page(factory, status="active", dna="approved"):
+    factory.db.execute(
+        "INSERT INTO pages(id, handle, platform, status, dna, dna_status, created_at, updated_at)"
+        " VALUES ('PAGE_900', '@test', 'instagram', ?, '{}', ?, 'now', 'now')",
+        (status, dna),
+    )
+    return "PAGE_900"
+
+
+def _failed(factory, *, page=None, template=None, **brief):
+    [reel_id] = factory.line.queue(
+        template_id=template, page_id=page, brief=brief or None, run=False
+    )
+    factory.db.execute(
+        "UPDATE reels SET status = 'failed', error = 'no credit' WHERE id = ?", (reel_id,)
+    )
+    return reel_id
+
+
+def _text_template(factory):
+    return factory.line.mix_templates(None)[0]
+
+
+def _brief(factory, reel_id):
+    return factory.db.get_setting(f"reel_brief:{reel_id}")
+
+
+def test_a_redo_keeps_every_choice(factory, client):
+    page, template = _page(factory), _text_template(factory)
+    drawn = _failed(
+        factory, page=page, kind="animation", topic="a cracked laptop", themes=["work"],
+        angle="POV hook", quality="3d", style="STYLE_1",
+    )  # fmt: skip
+    text = _failed(factory, page=page, template=template, kind="text", topic="onions")
+    res = client.post("/reels/redo", json={"reel_ids": [drawn, text]})
+    assert res.status_code == 202
+    made = {m["redo_of"]: m["id"] for m in res.json()["made"]}
+    assert set(made) == {drawn, text}
+    for old, new in made.items():
+        before, after = factory.line.require(old), factory.line.require(new)
+        assert _brief(factory, new) == _brief(factory, old)
+        assert (after["page_id"], after["template_id"]) == (page, before["template_id"])
+        assert after["status"] == "queued" and before["status"] == "failed"
+    rows = {r["id"]: r for r in client.get("/reels").json()["reels"]}
+    assert rows[drawn]["redone_as"] == made[drawn]
+    assert rows[made[drawn]]["redo_of"] == drawn
+    assert rows[drawn]["topic"] == "a cracked laptop"  # it failed before it had a hook
+
+
+def test_a_reel_without_saved_choices_repeats_its_template(factory, client):
+    old = _failed(factory, template=_text_template(factory))
+    [made] = client.post("/reels/redo", json={"reel_ids": [old]}).json()["made"]
+    assert factory.line.require(made["id"])["template_id"] == factory.line.require(old)["template_id"]
+
+
+def test_a_second_press_does_not_make_it_twice(factory, client):
+    old = _failed(factory, kind="animation", topic="a kite")
+    assert client.post("/reels/redo", json={"reel_ids": [old, old]}).status_code == 202
+    again = client.post("/reels/redo", json={"reel_ids": [old]})
+    assert again.status_code == 409 and "already being redone" in again.json()["detail"]
+    new = redo.links(factory.db)[old]
+    factory.db.execute("UPDATE reels SET status = 'failed' WHERE id = ?", (new,))
+    assert client.post("/reels/redo", json={"reel_ids": [old]}).status_code == 202
+
+
+def test_only_the_reels_that_cannot_be_redone_are_left_out(factory, client):
+    page = _page(factory, status="paused")
+    paused = _failed(factory, page=page, kind="animation", topic="rain")
+    fine = _failed(factory, kind="animation", topic="sun")
+    [busy] = factory.line.queue(template_id=None, brief={"kind": "animation"}, run=False)
+    ids = [paused, fine, busy, "REEL_9999"]
+    preview = client.post("/reels/redo/preview", json={"reel_ids": ids}).json()
+    assert preview["ready"] == [fine]
+    assert {s["id"] for s in preview["skipped"]} == {paused, busy, "REEL_9999"}
+    count = len(factory.line.list())
+    res = client.post("/reels/redo", json={"reel_ids": ids}).json()
+    assert [m["redo_of"] for m in res["made"]] == [fine]
+    assert len(factory.line.list()) == count + 1
+
+
+def test_an_imported_video_cannot_be_redone(factory):
+    old = _failed(factory, kind="animation", topic="x")
+    factory.db.execute("DELETE FROM settings WHERE key = ?", (f"reel_brief:{old}",))
+    with pytest.raises(ReelError, match="choices"):
+        redo.redo(factory.line, [old], run=False)
+
+
+def test_the_price_follows_each_reels_quality(factory, client):
+    plain = _failed(factory, kind="animation", topic="a")
+    filmed = _failed(factory, kind="animation", topic="b", quality="filmed")
+
+    def price(*ids):
+        body = client.post("/reels/redo/preview", json={"reel_ids": list(ids)}).json()
+        return body["estimate_gbp"]["typical_gbp"]
+
+    assert price(filmed) > 0.5 > price(plain) > 0
+    assert price(plain, filmed) == pytest.approx(price(plain) + price(filmed), abs=0.011)
+
+
+def test_nothing_is_redone_while_paused_or_over_the_months_money(factory, client, monkeypatch):
+    filmed = _failed(factory, kind="animation", topic="b", quality="filmed")
+    before = len(factory.line.list())
+    monkeypatch.setattr(factory.spend, "reserved_gbp", lambda: 10_000.0)
+    assert "money is left" in client.post(
+        "/reels/redo", json={"reel_ids": [filmed]}
+    ).json()["detail"]
+    monkeypatch.setattr(type(factory.spend), "paused", True)
+    assert client.post("/reels/redo", json={"reel_ids": [filmed]}).status_code == 409
+    assert len(factory.line.list()) == before
+
+
+def test_an_edited_design_is_used_but_an_archived_one_stays_as_it_was(factory):
+    factory.templates.ensure_looks()
+    row = next(t for t in factory.templates.text_templates(status="active") if t["spec"].get("cards"))
+    old = _failed(factory, template=row["id"], kind="text", topic="x")
+    factory.templates.update(row["id"], name="Edited")
+    [first] = redo.redo(factory.line, [old], run=False)["made"]
+    assert _brief(factory, first["id"])["card_template"]["name"] == "Edited"
+    factory.templates.update(row["id"], status="archived", name="Later")
+    factory.db.execute("UPDATE reels SET status = 'failed' WHERE id = ?", (first["id"],))
+    [second] = redo.redo(factory.line, [old], run=False)["made"]
+    assert _brief(factory, second["id"])["card_template"]["name"] == row["name"]
+
+
+@pytest.mark.parametrize(("status", "moves"), [("failed", True), ("posted", False)])
+def test_a_planned_post_follows_its_redo(factory, status, moves):
+    old = _failed(factory, kind="animation", topic="x", planned_post="POST_1")
+    factory.db.execute("UPDATE reels SET status = ? WHERE id = ?", (status, old))
+    factory.db.execute(
+        "INSERT INTO planned_posts(id, page_id, position, topic, kind, status, made_by, reel_id,"
+        " created_at, updated_at) VALUES ('POST_1','P',1,'x','animation','made','you',?,'n','n')",
+        (old,),
+    )
+    [made] = redo.redo(factory.line, [old], run=False)["made"]
+    now = factory.db.one("SELECT reel_id FROM planned_posts")["reel_id"]
+    assert now == (made["id"] if moves else old)
