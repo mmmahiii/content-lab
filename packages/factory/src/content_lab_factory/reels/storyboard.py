@@ -228,6 +228,12 @@ same place is `same`, and starts how the last one ended.
 `talk`, `shout` or `whisper`; then the mouth says the words being heard. Use it when the \
 words are theirs. If the script is one person telling us something ("I", "you"), they can say \
 it to us: `talk > camera`, mixed with things they do and pick up while talking.
+- ONE THING AT A TIME. A stranger, once, half listening, must be able to say what is happening. In \
+a scene are only the one or two people the line is about (a third only if they do something to them) \
+and the one to three things it needs; everyone else goes in `gone`. The thing the reel is about is \
+large, close to whoever uses it and never behind anybody. What the place is made of (ground, sand, \
+sea) comes with the place: never list it in `here`. Everybody is drawn at natural size, so when the \
+script imagines something tiny or huge, stage it as ordinary people with an ordinary thing.
 - CAMERA. A new shot every 1.2 to 2.2 seconds, cut on what happens: wide or full to see \
 where we are and the whole body, medium for hands at work, close or extreme for a face or a \
 small thing. Never the same size twice running. Leave `shots` out and it is cut for you.
@@ -389,9 +395,13 @@ def compile_board(
     about = " ".join([subject, *(f"{s.get('action') or ''} {s.get('setting') or ''}" for s in script)])  # fmt: skip
     scriptwise.among_plants(cast, told, about)
     mute = scriptwise.only_things(cast, told, subject, thing_move) if script else {}
+    if script:
+        _somebody_or_not(told, cast)
     for name in _strangers(told):
         cast.setdefault(name, casting.dress({"id": name}, _told_of(name, told), reel_id=reel_id))
     told = shorthand.carry_over(told)
+    if script:
+        _onlookers(told, script, cast)
     rated = bool(scriptwise.stars_in(" ".join(f"{s.get('action') or ''} {s.get('said') or ''}" for s in script)))  # fmt: skip
     for i, sc in enumerate(told):
         for it in sc["here"]:
@@ -447,7 +457,13 @@ def _strangers(scenes: list[dict[str, Any]]) -> list[str]:
                 found.append(staging.key(a["target"]))
     drawn = {staging.key(it.get("id")) for sc in scenes for it in sc["here"] if it.get("svg")}
     others = drawn | said_to_be | shorthand.NOBODY_NEW | _SURROUNDINGS
-    return [n for n in dict.fromkeys(found) if n and n not in others and not _known(n)]
+    return [
+        n
+        for n in dict.fromkeys(found)
+        if n and n not in others and not _known(n)
+        # "screen glowing" is a screen, not a girl of that name.
+        and (shorthand.head(n.replace("-", " ")) in _PEOPLE or not _known(n.split("-")[0]) or "-" not in n)
+    ]
 
 
 def _told_of(name: str, scenes: list[dict[str, Any]]) -> str:
@@ -559,13 +575,87 @@ def _sort_out(
             told = f"{words.replace('-', ' ')}, {it.pop('wears', '')}"
             cast[who] = casting.dress({"id": who}, told, reel_id=reel_id)
             lists["people"].append({**it, "id": who})
-        elif words not in _SURROUNDINGS or it.get("svg"):
+        elif (words not in _SURROUNDINGS and not _is_land(words)) or it.get("svg"):
             lists["things"].append({**it, "thing": it.get("thing") or name or it.get("id")})
     return sc | lists
 
 
 #: Every place has these; they are nothing to draw, and nothing to walk up to.
 _SURROUNDINGS = {"wall", "walls", "floor", "ceiling", "ground", "sky", "room", "air", "background"}
+#: What a place is made of. Listed as a thing it became a slab of "wet sand" standing in the desert.
+_LIE_OF_THE_LAND = {
+    "sand", "sea", "ocean", "shore", "shoreline", "tide", "waterline", "horizon", "mud", "grass", "lawn", "dirt",
+    "soil", "pavement", "tarmac", "beach", "land", "landscape", "scenery", "wind", "breeze", "gust", "darkness", "sunlight",
+}  # fmt: skip
+_WHERE_ABOUTS = re.compile(r"(?:\s+(?:far|near|left|right|centre|center|behind|below|beyond|ahead|nearby|outside))+$")
+
+
+def _is_land(name: Any) -> bool:
+    plain = _WHERE_ABOUTS.sub("", staging.key(name).replace("-", " "))
+    return bool(plain) and shorthand.head(plain) in _LIE_OF_THE_LAND
+
+
+#: Words for several people at once: then nobody is standing about by accident.
+_ALL_OF_THEM = re.compile(
+    r"\b(?:everyone|everybody|crowd|crew|team|family|friends|audience|queue|group|neighbours|neighbors|"
+    r"villagers|citizens|guests|customers|people|they all|all of them|the (?:two|three|four|five|others))\b"
+)
+
+
+def _onlookers(
+    scenes: list[dict[str, Any]], script: list[dict[str, Any]], cast: dict[str, dict[str, Any]]
+) -> None:
+    """Sends home whoever has nothing to do in a scene that has enough going on without them.
+
+    A `same` scene keeps everybody, so REEL_0058 ended up with four people in a row in front of
+    the one thing it was about, and nobody could tell who to look at."""
+
+    def called(it: dict[str, Any]) -> set[str]:
+        return {staging.key(it.get("id")), staging.key(it.get("name"))} - {""}
+
+    for i, sc in enumerate(scenes):
+        acts = [a for a in sc.get("acts") or [] if staging.key(a.get("do")) not in ("", "idle")]
+        busy = {staging.key(a.get("who")) for a in acts}
+        spec = scriptwise.of(sc, i, script)
+        told = f"{spec.get('action') or ''} {spec.get('said') or ''}".lower()
+        if not busy or busy & shorthand.NOBODY_NEW or _ALL_OF_THEM.search(told):
+            continue
+        involved = busy | {staging.key(a.get("target")) for a in acts}
+        involved |= {staging.key(s.get("on")) for s in sc.get("shots") or [] if isinstance(s, dict)}
+        involved |= {w for it in sc["here"] if (w := shorthand.holder(it.get("where")))}
+        people = [it for it in sc["here"] if any(n in cast and not cast[n].get("thing") for n in called(it))]  # fmt: skip
+        for it in list(people):
+            idle = not called(it) & involved and not (it.get("holding") or it.get("pose"))
+            if len(people) > 2 and idle and not any(re.search(rf"\b{re.escape(n.replace('-', ' '))}\b", told) for n in called(it)):  # fmt: skip
+                sc["here"] = [x for x in sc["here"] if x is not it]
+                people = [x for x in people if x is not it]
+
+
+#: What is done to a thing as easily as by somebody. Anything more (talking, waving) is a character.
+_KNOCKED_ABOUT = {"swing", "push", "pull", "shake", "lean", "roll", "tip", "slide", "sway", "wobble", "rock", "turn"}  # fmt: skip
+
+
+def _somebody_or_not(scenes: list[dict[str, Any]], cast: dict[str, dict[str, Any]]) -> None:
+    """A thing that is only pushed about stays a thing. A button carried in one scene grew a face
+    and legs in the next, because "swing" had been written next to its name."""
+
+    mine: dict[str, list[dict[str, Any]]] = {}
+    things = set()
+    for sc in scenes:
+        things |= {staging.key(it.get("id") or it.get("name")) for it in sc["here"]}
+        for a in sc["acts"]:
+            mine.setdefault(staging.key(a.get("who")), []).append(a)
+    for name, acts in mine.items():
+        if name not in things or name in cast or not staging.thing_name(name) or staging.creature_name(name):
+            continue
+        lively = [a for a in acts if staging.key(a.get("do")) not in ("", "idle") and not thing_move(a.get("do"))]  # fmt: skip
+        if all(_KNOCKED_ABOUT & set(staging.verb_forms(staging.key(a.get("do")))) for a in lively):
+            for a in lively:
+                a["do"] = "shake"
+                a.pop("target", None)
+                a.pop("feeling", None)
+
+
 _SEATS = {"sofa", "armchair", "chair", "office-chair", "stool", "bench", "bed"}
 _TABLES = {"table", "round-table", "desk"}
 _PAYS = {"pay", "tip", "buy"}
@@ -1093,7 +1183,14 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
 
     place, made = places.where(sc.get("place"))
     for t in (made or {}).pop("undrawn", []):
-        # A thing of the place that nobody has drawn gets a drawing like any other thing.
+        # A thing of the place that nobody has drawn gets a drawing like any other thing,
+        # unless it is the ground they stand on or already here under another name.
+        kind = shorthand.head(str(t.get("thing") or "")) or None
+        if _is_land(t.get("thing")) or any(
+            kind and kind in (shorthand.head(str(x.get("thing") or "")), staging.key(x.get("id")))
+            for x in things
+        ):
+            continue
         things.append({"id": staging.key(t["thing"]), **t, "where": t.pop("on", None)})
     _in_their_hands(present, animals, things, acts, cast)
     if made:

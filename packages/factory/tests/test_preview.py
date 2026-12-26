@@ -155,3 +155,42 @@ def test_feedback_names_the_scene_and_moment() -> None:
     assert "first two seconds" in text
     # A movie the decoder gave no times for still says what was wrong.
     assert "- Text runs off the screen." in frame_check.feedback([CLIPPED], [], [4.0])
+
+
+def test_a_reel_nobody_understood_is_drawn_again_and_told_why(factory, studio, monkeypatch) -> None:
+    """The stranger watches the drawn pictures; what they saw goes back to the designer."""
+
+    from content_lab_factory.providers.openai_llm import RoutedWriter
+    from content_lab_factory.reels import intent
+
+    def saw(lands: int) -> dict:
+        stranger = {"pictures": ["people in a desert"], "what_happens": "no idea", "point": "unclear"}
+        return {"stranger": stranger, "lands": lands, "missing": "show the laptop"}
+
+    answers = [saw(0), saw(2)]
+    good = frame_check.Preview([], [], reading())
+    studio["previews"] = [good, good]
+    monkeypatch.setattr(RoutedWriter, "enabled", True)
+    monkeypatch.setattr(intent, "check", lambda *a, **kw: answers.pop(0))
+    monkeypatch.setattr(line, "draw_frames", lambda props, folder, marks, out: [out for _ in marks])
+    monkeypatch.setattr(line, "plan_reel", _planned)
+    [rid] = factory.line.queue(template_id=None, run=False, brief={"kind": "animation", "angle": "x"})
+    row = factory.line.make(rid)
+    assert len(studio["designs"]) == 2, row.get("error")
+    assert "people in a desert" in studio["designs"][1] and "show the laptop" in studio["designs"][1]
+    design = row["recipe"]["design"]
+    assert design["intention_redesign"]["lands"] == 2
+    assert design["preview_redesign"]["kept"] == "second design"
+    assert studio["renders"] == 1
+
+
+def _planned(template, ctx, **_kw):
+    from content_lab_factory.reels.planner import draft_plan
+    from content_lab_factory.reels.writing import ScriptReview
+
+    plan = draft_plan(template, ctx)
+    plan.review = ScriptReview(
+        makes_sense=2, hook_clear=2, beats_follow=2, payoff=2, voice=2, problem="", unsure_facts=[]
+    )
+    plan.intention = "a laugh at an app that is all on the left"
+    return plan, "brief"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 from content_lab_factory.reels import design, intent, writing
@@ -9,31 +10,18 @@ from content_lab_factory.reels.planner import ReelPlan
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
 from content_lab_factory.reels.writing import BlindRead, ScriptReview
 
-REEL_41 = {
-    "scenes": [
-        {
-            "beat": 0,
-            "seconds": 3.3,
-            "background": {"kind": "world", "world": "office", "time": "night"},
-            "layers": [
-                {"kind": "svg", "markup": "<svg><rect/></svg>"},
-                {"kind": "text", "text": "that one's a good idea. it's coming down"},
-                {"kind": "character", "action": "point", "actions": [{"action": "sigh"}]},
-                {"kind": "captions", "text": "ignored"},
-            ],
-        }
-    ]
-}
+PLAN = SimpleNamespace(
+    intention="saying no to good ideas is the real work",
+    beats=[
+        SimpleNamespace(say="That one's a good idea.", shot=SimpleNamespace(action="she peels a note off")),
+        SimpleNamespace(say="It's coming down anyway.", shot=SimpleNamespace(action="she bins it")),
+    ],
+)
+PICTURES = [Path("a.png"), Path("b.png")]
 
 
-def test_the_stranger_sees_only_what_is_drawn_and_said() -> None:
-    seen = intent.drawn(REEL_41, ["that one's a good idea. it's coming down anyway."])
-    assert seen[0]["place"] == "office, night"
-    kinds = [x["kind"] for x in seen[0]["on_screen"]]
-    assert kinds == ["svg", "text", "character"]  # spoken captions are given as `said`
-    assert "no words" in seen[0]["on_screen"][0]["drawing"]
-    assert seen[0]["on_screen"][2]["actions"] == ["sigh"]
-    assert seen[0]["said"].endswith("anyway.")
+def look(writer, plan=PLAN):
+    return intent.check(writer, plan, PICTURES, [1.0, 4.0], subject="r", seconds=[3, 3])
 
 
 class Writer:
@@ -42,25 +30,53 @@ class Writer:
     def __init__(self, lands: int) -> None:
         self.lands, self.calls = lands, []
 
+    def estimate_gbp(self, **_kw) -> float:
+        return 0.001
+
     def structured(self, **kw):
         self.calls.append(kw)
-        if kw["output"] is BlindRead:
-            # The stranger never sees the intention.
-            assert "saying no" not in kw["prompt"]
-            return BlindRead(
-                what_happens="a woman points at a screen", point="unclear", why_watch=""
+        if kw["output"] is intent.Watched:
+            # The stranger sees the pictures and hears the voice; never what was meant, nor what
+            # the scenes were supposed to show.
+            assert "saying no" not in kw["prompt"] and "peels" not in kw["prompt"]
+            assert kw["images"] == PICTURES
+            assert "Picture 2 (scene 2, 4.0s), voice: It's coming down anyway." in kw["prompt"]
+            return intent.Watched(
+                pictures=["a woman stands there", "a red blob in the sky"],
+                what_happens="a woman points at a screen", point="unclear", why_watch="",
+                odd="the blob floats",
             )
         return intent.Match(lands=self.lands, missing="the note's words, her peeling it")
 
 
 def test_intention_check_reports_a_miss_with_what_to_show() -> None:
     w = Writer(0)
-    out = intent.check(w, "saying no to good ideas is the real work", REEL_41, [""], subject="r")
+    out = look(w)
     assert out and out["lands"] == 0 and out["stranger"]["point"] == "unclear"
-    assert [c["purpose"] for c in w.calls] == ["blind_read", "intention_check"]
+    assert [c["purpose"] for c in w.calls] == ["watch_reel", "intention_check"]
     note = intent.feedback("saying no to good ideas is the real work", out)
     assert "unclear" in note and "the note's words" in note
-    assert intent.check(SimpleNamespace(enabled=False), "x", REEL_41, [], subject="r") is None
+    assert "a red blob in the sky" in note and "the blob floats" in note
+    assert look(SimpleNamespace(enabled=False)) is None
+
+
+def test_no_check_is_bought_when_nothing_is_left() -> None:
+    w = Writer(2)
+    out = intent.check(w, PLAN, PICTURES, [1.0, 4.0], subject="r", seconds=[3, 3], budget=0.0)
+    assert out and out["lands"] is None and not w.calls
+
+
+def test_every_shot_is_looked_at_once_it_has_happened() -> None:
+    drawn = {"scenes": [{"seconds": 4, "cuts": [2]}, {"seconds": 3}]}
+    assert intent.marks(drawn, 10, 70) == [14, 34, 61]
+    many = {"scenes": [{"seconds": 1} for _ in range(30)]}
+    assert len(intent.marks(many, 30, 900)) == intent.MOST_PICTURES
+
+
+def test_a_reel_nobody_understands_weighs_more_than_a_small_fault() -> None:
+    assert intent.doubt({"lands": 0}) > intent.doubt({"lands": 1}) > intent.doubt({"lands": 2}) == 0
+    assert intent.lost({"lands": 1}, cheap=True) and not intent.lost({"lands": 1}, cheap=False)
+    assert not intent.lost(None, cheap=True) and not intent.lost({"lands": None}, cheap=True)
 
 
 def test_critic_checks_the_intention_lands() -> None:
@@ -75,6 +91,8 @@ def test_critic_checks_the_intention_lands() -> None:
         "unsure_facts": [],
     }
     assert not ScriptReview(**good, lands=0).passed
+    assert not ScriptReview(**good, lands=1).passed  # "nearly understood" isn't understood
+    assert ScriptReview(**good, lands=2).passed
     assert "intention" in ReelPlan.model_fields
     assert "intention" in writing.FREE_RULES
 
@@ -89,6 +107,23 @@ def test_blind_prompt_hides_the_notes() -> None:
     assert "SECRET" not in prompt and plan.beats[0].text in prompt
 
 
+def test_a_narrated_reel_is_read_without_its_stage_directions() -> None:
+    """The reader of REEL_0058 was told what every picture meant, so its riddles made sense."""
+
+    from content_lab_factory.reels import canvas
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+
+    template = canvas.open_canvas(canvas.blank_animation())
+    plan = draft_plan(template, PlanContext())
+    for b in plan.beats:
+        b.shot.action = "HER LAPTOP IS A TINY COUNTRY"
+        b.say = "Day one. A button that is much too heavy for her."
+    assert "TINY COUNTRY" not in writing.blind_prompt(plan, template)
+    for b in plan.beats:
+        b.say = ""
+    assert "TINY COUNTRY" in writing.blind_prompt(plan, template)  # told in pictures alone
+
+
 def test_long_subjects_are_not_printed_as_a_label() -> None:
     scenes = [{"beat": 0, "seconds": 3, "lines": ["try this"], "media": 0}]
     long = "founder peeling a good idea off a sticky-note wall"
@@ -101,19 +136,6 @@ def test_long_subjects_are_not_printed_as_a_label() -> None:
         subject_visuals=[long],
     )
     assert "subjectLabel" not in raw["direction"]
-
-
-def test_animals_and_counters_keep_what_makes_them_different() -> None:
-    scene = {
-        "beat": 0,
-        "layers": [
-            {"kind": "animal", "species": "cat"},
-            {"kind": "counter", "from": 100, "to": 0, "suffix": "%"},
-        ],
-    }
-    seen = intent.drawn({"scenes": [scene]}, [""])[0]["on_screen"]
-    assert seen[0]["species"] == "cat"
-    assert (seen[1]["from"], seen[1]["to"]) == (100, 0)
 
 
 def test_long_stranger_answers_are_kept() -> None:
@@ -153,7 +175,7 @@ def test_a_failed_check_is_reported_not_hidden() -> None:
                 raise WriterUnavailable("Claude returned an incomplete answer")
             return super().structured(**kw)
 
-    out = intent.check(Broken(0), "peel off the good idea", REEL_41, [""], subject="r")
+    out = look(Broken(0))
     assert out == {"lands": None, "why": "Claude returned an incomplete answer"}
     said = intent.warning({"intention_check": out}, "peel off the good idea")
     assert "Could not check" in said

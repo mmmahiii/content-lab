@@ -19,6 +19,7 @@ sanitised, numbers are clamped.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import itertools
 import json
@@ -1271,9 +1272,11 @@ def design_reel(
                     came_back = ensemble.bring_back(document, script.get("known_cast") or {})
                     if came_back:
                         seed["back"] = ", ".join(came_back)
+                    board = copy.deepcopy(document)
                     document = storyboard.compile_board(document, reel_id=reel_id, script=scenes, subject=str(script.get("subject") or ""))  # fmt: skip
                     propmaker.furnish(document, special=special, shelf=props or propmaker.Shelf(), writer=writer, reel_id=reel_id, look=look)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
+                    return _themed(document, seed) | {"board": board}, provider, seed
                 return _themed(document, seed), provider, seed
             except WriterUnavailable as exc:
                 reason = str(exc)

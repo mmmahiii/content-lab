@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from content_lab_factory.reels import ambience, intent, staging, storyboard
+from content_lab_factory.reels import ambience, staging, storyboard
 from content_lab_factory.reels import design as art
 
 DIRECTION = {
@@ -170,7 +170,7 @@ def test_the_catalogue_offers_what_can_really_be_drawn() -> None:
         assert word in text
 
 
-def test_a_first_time_viewer_is_told_what_is_drawn() -> None:
+def test_what_the_scene_says_is_drawn() -> None:
     scenes, _ = film(
         [{"id": "ada"}],
         [
@@ -187,11 +187,10 @@ def test_a_first_time_viewer_is_told_what_is_drawn() -> None:
         ],
         [beat("peels the note", "office")],
     )
-    seen = intent.drawn({"scenes": scenes}, ["I let it go."])[0]["on_screen"]
+    seen = scenes[0]["layers"]
     ada = next(la for la in seen if la["kind"] == "character")
-    assert "peel note (sad)" in ada["actions"]
+    assert any(a["action"] == "peel" and a["expression"] == "sad" for a in ada["actions"])
     assert any(la.get("says") == "DOG APP" for la in seen)
-    assert any(la.get("how_many") == 12 for la in seen)
 
 
 def test_a_move_by_any_other_name_is_still_made() -> None:
@@ -318,3 +317,62 @@ def test_an_opening_starts_with_the_doing_not_the_waiting() -> None:
     # A reaction still waits for the words that cause it.
     first, _ = _opening([idle, {"at": 1, "who": "ada", "do": "shock"}], None)
     assert layers(first, "character")[0]["actions"][0]["action"] == "idle"
+
+
+def _reel_58(told: str = "ada presses the button on the laptop", **scene):
+    """The kind of board that made REEL_0058 impossible to follow."""
+
+    board = art.Board.model_validate(
+        {
+            "direction": DIRECTION,
+            "cast": [{"id": "ada"}, {"id": "ben"}, {"id": "dee"}],
+            "scenes": [{"beat": 0, "place": "office", **scene}],
+        }
+    )
+    script = [beat(told, "office")]
+    doc = storyboard.compile_board(board.model_dump(by_alias=True, exclude_none=True), script=script)
+    return doc["scenes"][0]["layers"]
+
+
+def _named(layers):
+    return {la.get("id") or la.get("thing") for la in layers}
+
+
+def test_people_with_nothing_to_do_are_not_left_standing_about() -> None:
+    here = [{"id": n} for n in ("ada", "ben", "dee")] + [{"id": "laptop", "name": "laptop"}]
+    press = [{"at": 0, "who": "ada", "do": "press", "target": "laptop"}]
+    seen = _named(_reel_58(here=here, acts=press))
+    assert {"ada", "laptop"} <= seen and len({"ben", "dee"} & seen) == 1
+    # Said to be there, so they are there.
+    assert {"ada", "ben", "dee"} <= _named(_reel_58(here=here, acts=press, told="the crew watch ada"))
+
+
+def test_the_ground_is_not_a_thing() -> None:
+    here = [{"id": "ada"}, {"name": "wet sand"}, {"name": "low sea far left"}, {"name": "laptop"}]
+    seen = " ".join(str(la.get("thing")) for la in _reel_58(here=here))
+    assert "sand" not in seen and "sea" not in seen and "laptop" in seen
+
+
+def test_a_button_that_is_knocked_about_has_no_face() -> None:
+    here = [{"id": "ada"}, {"id": "red-button", "name": "red-button"}]
+    acts = [{"at": 0, "who": "red-button", "do": "swing", "feeling": "surprised"}]
+    button = next(la for la in _reel_58(here=here, acts=acts) if la.get("id") == "red-button")
+    assert button["kind"] == "object"
+    acts = [{"at": 0, "who": "red-button", "do": "talk"}]
+    button = next(la for la in _reel_58(here=here, acts=acts) if la.get("id") == "red-button")
+    assert button["kind"] == "character"
+
+
+def test_a_glowing_screen_is_not_a_girl() -> None:
+    here = [{"id": "ada"}, {"id": "screen-glowing", "pose": "stand"}]
+    assert not any(
+        la.get("id") == "screen-glowing" and la["kind"] == "character" for la in _reel_58(here=here)
+    )
+
+
+def test_a_homemade_bridge_stands_on_the_ground() -> None:
+    from content_lab_factory.reels import propmaker
+
+    art = {"svg": "<svg/>", "w": 10, "h": 10, "sits": "float"}
+    assert "sits" not in propmaker._drawn(art, "rope bridge")
+    assert propmaker._drawn(art, "paper kite")["sits"] == "float"

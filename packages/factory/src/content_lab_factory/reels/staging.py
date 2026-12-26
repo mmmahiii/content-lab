@@ -746,9 +746,24 @@ _PLACE_NAMES = {
 }
 
 
+_SHOWN_WORDS = re.compile(
+    r"[“\"][^“”\"]{1,80}[”\"]|(?<![\w'’])['‘][^'‘’]{1,60}['’](?!\w)"
+    r"|\b(?:label(?:l)?ed|marked|titled|named|called|reading|reads|saying|says)\s+[A-Z][\w-]*"
+    r"|\b(?!TV\b|UFO\b|ATM\b|DJ\b)[A-Z]{2,}(?:\s+[A-Z]{2,})*\b"
+)
+
+
+def unlabelled(text: Any) -> str:
+    """The text without the words that are written on things: a button labelled SHIP is a button,
+    and drawing the script's ship put an ocean liner behind REEL_0058's crew."""
+
+    text = str(text or "")
+    return text if text.isupper() else _SHOWN_WORDS.sub(" ", text)
+
+
 def _text(spec: dict[str, Any]) -> str:
     return " ".join(
-        str(spec.get(k) or "")
+        unlabelled(spec.get(k))
         for k in (("action", "setting") if spec.get("action") else ("picture",))
     ).lower()
 
@@ -770,6 +785,9 @@ _ALSO_DONE = {"sinks", "ducks", "cranes", "files", "irons", "boxes", "bins", "bo
 _AFTER_A_VERB = {"the", "a", "an", "his", "her", "its", "their", "it", "him", "them", "my", "your", "into", "onto", "in", "out", "over", "up", "down", "off", "away", "to", "at", "on", "under", "through", "around", "past", "back", "hard"}  # fmt: skip
 
 
+_WHATS_DONE_TO = {"the", "a", "an", "his", "her", "its", "their", "it", "him", "them", "my", "your"}
+
+
 def _is_done(word: str, low: str, at: int) -> bool:
     """ "She sprays the toaster" has no spray in it, "he sinks into the sofa" no sink, and
     where light falls there is no waterfall: that is what they do."""
@@ -787,9 +805,15 @@ def _is_done(word: str, low: str, at: int) -> bool:
         return does and bool(after) and follows
     if word not in _ALSO_DONE or not follows:
         return False
+    if after and after[0] in _WHATS_DONE_TO:
+        return True  # "a gust swings the bridge": whoever does it, there is no swing
     return bool(
         re.fullmatch(_SOMEONE, last) or last in THINGS or last in _ALSO or creature_name(last)
     )
+
+
+#: Then its buttons are on it, not a big red one on the floor.
+_ON_A_SCREEN = re.compile(r"\b(?:apps?|screens?|phones?|laptops?|tablets?|websites?|web ?pages?|logins?|checkout)\b")
 
 
 def things_in(text: str) -> list[tuple[int, str]]:
@@ -810,6 +834,8 @@ def things_in(text: str) -> list[tuple[int, str]]:
                 continue
             hit = next((THINGS.get(f) and f or _ALSO.get(f) for f in sorted(forms, key=len, reverse=True) if f in THINGS or f in _ALSO), None)  # fmt: skip
             if hit and n == 1 and _is_done(said, low, run[0][0]):
+                continue
+            if n == 1 and said in ("button", "buttons") and _ON_A_SCREEN.search(low):
                 continue
             if n == 1 and forms & _PART_OF and i:
                 owner = re.sub(r"[^a-z]", "", words[i - 1][1])
@@ -960,7 +986,7 @@ def named_place(setting: str) -> str | None:
 
 def wanted(spec: dict[str, Any]) -> dict[str, Any]:
     text = _text(spec)
-    action = str(spec.get("action") or spec.get("picture") or "").lower()
+    action = unlabelled(spec.get("action") or spec.get("picture")).lower()
     happens = events(action)
     beasts = creature_events(action)
     from content_lab_factory.reels import places
@@ -1427,10 +1453,18 @@ def _together(
     notes: list[str],
     beat: int,
 ) -> None:
-    together = [a for a in _acts_of(lead) if a["action"] in CONTACT]
+    # Hugging a phone takes one person.
+    things = {
+        key(la.get(k)) for la in sc["layers"] if la.get("kind") == "object" for k in ("id", "thing") if la.get(k)
+    }
+
+    def contacts(la: dict[str, Any]) -> list[dict[str, Any]]:
+        return [a for a in _acts_of(la) if a["action"] in CONTACT and key(a.get("target")) not in things]
+
+    together = contacts(lead)
     if not together:
         for la in people[1:]:
-            together = [a for a in _acts_of(la) if a["action"] in CONTACT]
+            together = contacts(la)
             if together:
                 lead, people = la, [la, *(p for p in people if p is not la)]
                 break
