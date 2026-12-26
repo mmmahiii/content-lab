@@ -306,3 +306,11 @@ def test_a_special_laptop_is_as_big_as_a_laptop() -> None:
 def test_sewing_is_done_with_a_needle() -> None:
     assert staging.action_name("sew") == "sew" == staging.action_name("stitch")
     assert staging.thing_name("needle") == "sewing-needle"
+
+
+def test_a_described_thing_nobody_could_draw_stays_what_it_was() -> None:
+    for writer in (None, Artist(True)):
+        doc = {"scenes": [{"layers": [{"kind": "object", "id": "workpiece", "thing": "laptop"}]}]}
+        special = {"workpiece": "a laptop with a cracked screen"}
+        propmaker.furnish(doc, special=special, shelf=propmaker.Shelf(), writer=writer)
+        assert doc["scenes"][0]["layers"][0]["thing"] == "laptop"

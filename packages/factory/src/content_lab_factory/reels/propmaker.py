@@ -150,12 +150,18 @@ def furnish(
     Never fails a reel: a thing that could not be drawn stays as it was."""
 
     scenes = document.get("scenes") or []
+    was: list[tuple[dict[str, Any], str, Any]] = []
     for sc in scenes:
         for la in sc.get("layers") or []:
             # "button: a brown button with two holes" is that one, not the library's red buzzer.
             called = staging.key(la.get("id"))[:40]
             for field in ("thing", "being"):
-                if la.get(field) and called in special and staging.key(la[field])[:40] not in special:
+                if (
+                    la.get(field)
+                    and called in special
+                    and staging.key(la[field])[:40] not in special
+                ):
+                    was.append((la, field, la[field]))
                     la[field] = called
     names = _wanted(scenes, special)
     if not names:
@@ -209,6 +215,9 @@ def furnish(
                 else:
                     la.update(_drawn(art, name))
         sc["layers"] = [*(sc.get("layers") or []), *extra]
+    for la, field, library in was:
+        if not la.get("markup"):
+            la[field] = library  # never drawn: the library's own is better than an empty box
     return drawn
 
 
