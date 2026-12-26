@@ -85,6 +85,9 @@ const seaBehind = (scene: Scene): number | undefined => {
   return made && !made.indoor && made.beyond?.includes('sea') && !['water', 'deck', 'ice'].includes(made.ground ?? '') ? 1376 : undefined;
 };
 
+/** Stuck to the front of something: a button on the laptop's screen, a note on the fridge's front. */
+const ON_ITS_FRONT = /-(screen|front|face|crack)$/;
+
 /** Put every object somewhere it could really be. */
 export function dress(scene: Scene, props: Prop[], feet: number): void {
   const front = scene.background.front && scene.background.front !== 'none' ? scene.background.front_y : undefined;
@@ -185,6 +188,17 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
       const face = on.thing.face;
       l.x = on.layer.x + (face?.half ?? on.thing.w * 0.42) * on.k + p.thing.w * p.k * 0.2;
       l.y = on.layer.y - on.thing.h * on.k * 0.02;
+      p.on = on;
+      p.fixed = true;
+      return;
+    }
+    if (on && on.being === undefined && ON_ITS_FRONT.test(where) && !ON_ITS_FRONT.test(nameOf(on.layer.thing) ?? '') && !LIES.has(nameOf(on.layer.thing) ?? '')) {
+      // A button sewn on "the laptop screen" is on the screen, not balanced along its top edge.
+      settle(on, depth + 1);
+      const h = on.thing.h * on.k;
+      p.k *= Math.min(1, (h * 0.3) / (p.thing.h * p.k), (on.thing.w * on.k * 0.5) / wide);
+      l.x = on.layer.x;
+      l.y = on.layer.y - h * 0.58 + (p.thing.h * p.k) / 2;
       p.on = on;
       p.fixed = true;
       return;

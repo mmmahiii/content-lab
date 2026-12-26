@@ -175,7 +175,7 @@ export const ALSO: Record<string, string> = {
   pushchair: 'pram', stroller: 'pram', buggy: 'pram',
   cane: 'walking-stick',
   crutches: 'crutch',
-  needle: 'syringe', injection: 'syringe',
+  needle: 'sewing-needle', 'needle-and-thread': 'sewing-needle', injection: 'syringe',
   'hair-dryer': 'hairdryer',
   makeup: 'lipstick',
   laundry: 'laundry-basket',
