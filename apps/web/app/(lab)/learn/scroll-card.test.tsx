@@ -26,6 +26,7 @@ const npc = (id: string, name: string, extra: Partial<ScrollingNpc> = {}): Scrol
   lessons: [],
   lessons_from: 0,
   needed: 5,
+  compared: { pairs: 0, sure: [], hints: [], guessed: 0, guesses: 0 },
   recent: [],
   ...extra,
 });
@@ -86,6 +87,24 @@ it('shows what each NPC learned and what changes in its reels', async () => {
   const nova = within(screen.getByRole('region', { name: 'Nova' }));
   expect(nova.queryByText('Start mid-trouble.')).toBeNull();
   expect(nova.getByText(/2 more useful videos and Nova can look/)).toBeTruthy();
+});
+
+it('shows what hits do differently, how sure it is and how well it guesses', async () => {
+  const compared = {
+    pairs: 25,
+    sure: [{ id: 'surprise', text: 'contain something viewers don’t expect', hit: 11, of: 12 }],
+    hints: [{ id: 'loops', text: 'loop', hit: 5, of: 6 }],
+    guessed: 13,
+    guesses: 20,
+  };
+  serve({ ...view, npcs: [npc('NPC_001', 'Basil', { compared }), npc('NPC_002', 'Nova')] });
+  render(<ScrollCard />);
+  const basil = within(await screen.findByRole('region', { name: 'Basil' }));
+  expect(basil.getByText(/used in scripts: it was the hit 11 of 12 times/)).toBeTruthy();
+  expect(basil.getByText(/not used yet: it was the hit 5 of 6 times/)).toBeTruthy();
+  expect(basil.getByText(/right 65% of 20 times/)).toBeTruthy();
+  const nova = within(screen.getByRole('region', { name: 'Nova' }));
+  expect(nova.getByText(/No pairs compared yet/)).toBeTruthy();
 });
 
 it('sends one NPC to scroll and shows how far it is', async () => {

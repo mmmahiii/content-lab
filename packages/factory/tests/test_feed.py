@@ -6,7 +6,8 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from content_lab_factory import feed, scrollers, server
+from content_lab_factory import feed, scrollers, server, winners
+from content_lab_factory.eyes import weight
 from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels.planner import PlanContext
 from content_lab_factory.spend import SpendBlocked
@@ -34,18 +35,25 @@ def video(n, views=500_000, seconds="PT30S", channel=None, **extra):
 class YouTube:
     def __init__(self, videos, followers=None):
         self.videos, self.followers, self.queries = videos, followers or {}, []
+        self.uploads = []
 
     def __call__(self, path, params, key):
         assert key == KEY
         if path == "search":
             self.queries.append(params["q"])
             return {"items": [{"id": {"videoId": v["id"]}} for v in self.videos]}
+        if path == "playlistItems":
+            return {"items": [{"contentDetails": {"videoId": v["id"]}} for v in self.uploads]}
         ids = params["id"].split(",")
         if path == "videos":
-            return {"items": [v for v in self.videos if v["id"] in ids]}
+            return {"items": [v for v in [*self.videos, *self.uploads] if v["id"] in ids]}
         return {
             "items": [
-                {"id": c, "statistics": self.followers.get(c, {"subscriberCount": "1000"})}
+                {
+                    "id": c,
+                    "statistics": self.followers.get(c, {"subscriberCount": "1000"}),
+                    "contentDetails": {"relatedPlaylists": {"uploads": "all" * bool(self.uploads)}},
+                }
                 for c in ids
             ]
         }
@@ -67,6 +75,7 @@ def seen(**changes):
             "ending": "cuts back to the smoke",
             "why_it_works": "trouble has already started",
             "lesson": "open after the thing has gone wrong",
+            **dict.fromkeys(winners.Habits.model_fields, False),
             **changes,
         }
     )
@@ -405,3 +414,65 @@ def test_nothing_is_watched_when_claude_cannot_choose(factory, live, monkeypatch
     assert not scroll(factory, watcher=w)
     w.watch.assert_not_called()
     assert "credit" in card(factory)["error"]
+
+
+def posted(n, views, days):
+    when = (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    item = video(n, views=views)
+    return {**item, "snippet": {**item["snippet"], "publishedAt": when}}
+
+
+def test_a_hit_is_paired_with_an_ordinary_video_from_the_same_channel(factory, live):
+    now = datetime.now(UTC)
+    hit = posted(1, 900_000, 30)
+    usual = [posted(100 + n, 5_000 + n, 20 + n) for n in range(9)]
+    live.videos, live.uploads = [hit], usual
+    found = feed.find(factory, KEY, "pasta", "GB", now)[0]
+    twin = feed.ordinary_twin(factory, KEY, found, now)
+    assert twin["id"] == "video0106"  # middling views; closest in time among those
+    live.uploads = usual[:5]  # too few to know what is usual
+    assert feed.ordinary_twin(factory, KEY, found, now) is None
+    live.uploads = [posted(200 + n, 2_000_000, 40) for n in range(9)]  # not a hit here
+    assert feed.ordinary_twin(factory, KEY, found, now) is None
+    live.uploads = [posted(300 + n, 5_000, 2) for n in range(9)]  # still collecting views
+    assert feed.ordinary_twin(factory, KEY, found, now) is None
+
+
+def test_an_ordinary_twin_is_only_ever_compared_with(factory, live, monkeypatch):
+    twin = {"seconds": 30, "title": "", "handle": "x", "views": "", "likes": "", "comments": ""}
+    monkeypatch.setattr(
+        feed, "ordinary_twin", lambda f, k, v, now: {**twin, "id": v["id"] + "x", "outside": False}
+    )
+    w = watcher()
+    w.watch.side_effect = lambda i, _: (
+        seen(first_frame="plain" if i.endswith("x") else "smoke", surprise=not i.endswith("x")),
+        {"input": 300, "output": 200, "thought": 0},
+    )
+    scroll(factory, watcher=w)
+    asked = [c.args[0] for c in w.watch.call_args_list]
+    assert asked[1] == asked[0] + "x" and "hit" not in str(w.watch.call_args_list).lower()
+    basil = card(factory)
+    assert basil["compared"]["pairs"] == feed.PAIRS_PER_SESSION and basil["skipped"] == 0
+    assert basil["watched"] == feed.WATCH_PER_SESSION - feed.PAIRS_PER_SESSION
+    npc = ids(factory)["Basil"]
+    frames = [
+        *factory.eyes.openings_for("", 20, niche="cooking", npc=npc),
+        *factory.eyes.borrowed("x", npc=npc, limit=20),
+    ]
+    assert frames and "plain" not in {o["first_frame"] for o in frames}
+    feed.forget_old(factory, datetime.now(UTC) + timedelta(days=31))
+    assert winners.pairs(factory.db, npc) == []  # which one was the hit is YouTube's data
+
+
+def test_no_twin_is_paid_for_when_the_hit_is_an_advert(factory, live, monkeypatch):
+    monkeypatch.setattr(feed, "ordinary_twin", lambda f, k, v, now: {**v, "id": v["id"] + "x"})
+    w = watcher(seen(skip="advert"))
+    scroll(factory, watcher=w)
+    assert not [c for c in w.watch.call_args_list if c.args[0].endswith("x")]
+
+
+def test_youtubes_numbers_never_become_a_score():
+    now = datetime.now(UTC).isoformat()
+    numbers = {"likes": "900000", "comments": "90000"}
+    assert weight({**numbers, "platform": "youtube"}, created_at=now) == 1.0
+    assert weight(numbers, created_at=now) > 2

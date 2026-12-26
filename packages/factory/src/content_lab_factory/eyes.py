@@ -185,11 +185,14 @@ def parse_count(raw: str | None) -> int | None:
 
 def weight(reading: dict[str, Any], *, created_at: str, now: datetime | None = None) -> float:
     """How much one sighting counts. Being picked by a person is worth 1; big numbers and a
-    lot of comments for the likes add up to 2 more. Older sightings fade."""
+    lot of comments for the likes add up to 2 more. Older sightings fade. YouTube doesn't let
+    apps turn its numbers into a score, so its videos all start equal."""
 
     likes = parse_count(reading.get("likes")) or 0
     comments = parse_count(reading.get("comments")) or 0
     shares = parse_count(reading.get("shares")) or 0
+    if reading.get("platform") == "youtube":
+        likes = comments = shares = 0
     engagement = likes + 3 * comments + 2 * shares
     w = 1.0 + min(1.5, math.log10(1 + engagement) / 4)
     if likes and comments / likes >= 0.02:

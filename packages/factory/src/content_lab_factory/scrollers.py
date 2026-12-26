@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from content_lab_factory import winners
 from content_lab_factory.db import Database
 
 
@@ -48,7 +49,8 @@ def digest(db: Database, npc_id: str) -> dict[str, Any]:
 def advice(db: Database, page_id: str | None) -> list[str]:
     """What this page's own NPC learned, as the script writer reads it."""
 
-    return [
+    npc_id = owner(db, page_id)
+    return winners.advice(db, npc_id) + [
         f"{x['lesson']} (seen on: {', '.join(x.get('platforms') or ['unknown'])})"
-        for x in digest(db, owner(db, page_id)).get("lessons", [])
+        for x in digest(db, npc_id).get("lessons", [])
     ]
