@@ -471,6 +471,18 @@ def test_no_twin_is_paid_for_when_the_hit_is_an_advert(factory, live, monkeypatc
     assert not [c for c in w.watch.call_args_list if c.args[0].endswith("x")]
 
 
+def test_a_twin_about_something_else_is_no_twin(factory, live, monkeypatch):
+    monkeypatch.setattr(feed, "ordinary_twin", lambda f, k, v, now: {**v, "id": v["id"] + "x"})
+    w = watcher()
+    w.watch.side_effect = lambda i, _: (
+        seen(related=not i.endswith("x")),
+        {"input": 300, "output": 200, "thought": 0},
+    )
+    scroll(factory, watcher=w)
+    assert w.watch.call_count == feed.WATCH_PER_SESSION
+    assert card(factory)["compared"]["pairs"] == 0
+
+
 def test_youtubes_numbers_never_become_a_score():
     now = datetime.now(UTC).isoformat()
     numbers = {"likes": "900000", "comments": "90000"}

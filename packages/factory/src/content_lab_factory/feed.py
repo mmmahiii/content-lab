@@ -569,8 +569,9 @@ def _watch(
         seen = seen.model_copy(update={"skip": "not in English"})
     topic = seen.topic.lower().strip()
     ordinary = video.get("did") == winners.ORDINARY
-    # Half a pair proves nothing, and neither does an advert or a hit for some other audience.
-    paired = seen.skip == "no" and (ordinary or seen.related)
+    # Both must be the page's kind: a Marvel hit beating a video about a game says nothing about
+    # how either was made. Half a pair, or an advert, proves nothing either.
+    paired = seen.skip == "no" and seen.related
     outside = video["outside"] or not seen.related
     reading = {
         "is_reel": True,
