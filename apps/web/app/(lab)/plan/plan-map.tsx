@@ -29,11 +29,16 @@ const PLAN: Section[] = [
     stage: 'Plan stages 1-2',
     parts: [
       { name: 'Drawn animation with moving characters', status: 'works', what: 'Seen in reels 40, 41, 42, 44 and 45: drawn, moving and narrated. No templates and no fixed story shape.', where: '/create' },
-      { name: 'How good the animation looks', status: 'unchecked', what: 'Characters, animals, objects, places and camera were rebuilt. The last test reel drew a plant as a cooking pot; that is fixed, but no new reel has been made with the fix.', where: '/create' },
+      { name: 'How good the animation looks', status: 'unchecked', what: 'Characters, animals, objects, places and camera were rebuilt. Reels 46 to 48 were wrongly stopped before drawing; that is fixed, but no animation has been made since.', where: '/create' },
       { name: 'Animation quality choice', status: 'unchecked', what: 'Standard is the default. Better, Much better and 3D look cost nothing extra but take a minute or two longer. The content stays the same.', where: '/create' },
       { name: 'AI-filmed 3D', status: 'partly', what: 'About £1.17 a reel. Only one 4-second scene has been filmed, and it had mistakes. Not ready for a full reel.', where: '/create' },
+      { name: 'Better model planning every reel’s scenes', status: 'not built', what: 'Weak spot: after the idea and script, the 10p limit usually leaves only enough for the cheaper model, which left things out of reel 45.' },
+      { name: 'Finished pictures checked against the script', status: 'not built', what: 'Weak spot: nothing checks that every scene shows all the script says.' },
+      { name: 'Actions it can’t draw yet', status: 'not built', what: 'For example breathing fire, worn capes and blankets, and animals riding things.' },
+      { name: 'A range of 3D quality, and Blender compared on one scene', status: 'not built', what: 'Several 3D levels, like the drawn ones, once the faults in the filmed test scene are fixed.' },
+      { name: 'Automatic quality choice in mass batches', status: 'not built', what: 'The system decides which reel gets which quality, balancing price and message. Needs real view numbers to do well.' },
       { name: 'Speed', status: 'works', what: 'Recent Standard reels took about 6 minutes, down from up to 23. Six still frames are checked before the full draw.', where: '/reels' },
-      { name: 'Text reel templates', status: 'unchecked', what: '21 moving looks, one live builder and a preview that is the finished reel. No real text reel has been made since the wording was last improved.', where: '/templates' },
+      { name: 'Text reel templates', status: 'unchecked', what: '21 moving looks and one live builder. Reel 49 was hard to follow, so designs now suit the topic, say the point plainly and leave more reading time. No real reel has tested this yet.', where: '/templates' },
       { name: 'Still-picture templates', status: 'unchecked', what: 'Their own template type, never used for a real reel. The 10p limit allows one or two new pictures, so scenes share them.', where: '/templates' },
       { name: 'Asset bank with permanent ids, tags, versions, rights and history', status: 'works', what: 'Every picture, sound and hook is a reusable part with a paper trail.', where: '/assets' },
       { name: 'Reuse, transform or create decision', status: 'unchecked', what: 'Sounds are reused well. An old picture is now reused only if it shows what the scene describes.', where: '/assets' },
@@ -45,6 +50,7 @@ const PLAN: Section[] = [
       { name: 'Per-reel hard limit (10p) and monthly cap (£100), pause everything', status: 'unchecked', what: 'Calls that would pass a limit are refused. The last test reel cost 9.75p. AI-filmed 3D has its own £2 limit.', where: '/control' },
       { name: 'Money left per account and spend graph', status: 'unchecked', what: 'What is left on each account, and what went where this month.', where: '/control' },
       { name: 'App updates itself after a merge', status: 'works', what: 'Waits for running reels, then updates within about a minute.' },
+      { name: 'Automatic checks for the app’s screens', status: 'not built', what: 'Weak spot: the green tick on GitHub covers making reels, not the screens. Turning the rest on needs your yes.' },
       { name: 'Daily backups and restore', status: 'works', what: 'Backing up and restoring both worked on a copy of the real data.', where: '/settings' },
       { name: 'Realistic live action', status: 'later', what: 'Switched off. For later, once pages are established: only proven winners get remade, on its own budget.' },
       { name: 'Reel families and A/B variants (hook A/B/C, captions, pacing)', status: 'not built', what: 'One concept, several variants tested against each other.' },
@@ -87,7 +93,7 @@ const PLAN: Section[] = [
     stage: 'Plan stages 4 and 7 (slim versions pulled forward)',
     parts: [
       { name: 'Eyes: read screenshots of winning reels', status: 'unchecked', what: 'Has read 10 cooking screenshots. Not yet shown to make better reels.', where: '/eyes' },
-      { name: 'Automatic learning from random short videos, like scrolling', status: 'unchecked', what: 'Not started: it needs a free YouTube key. Then it studies random popular YouTube Shorts every 3 hours, for up to 3p a day.', where: '/learn' },
+      { name: 'Automatic learning from short videos, like scrolling', status: 'working on', what: 'One scroll has run: 10 random videos, 4 useful, no lesson yet. Next: each NPC learns from videos like the ones it makes, plus one random video per scroll, for the same 3p a day.', where: '/learn' },
       { name: 'Learning from recordings of your own scrolling', status: 'unchecked', what: 'Record your phone screen while you scroll, drop the video in, and the app studies each reel in it. No real recording tried yet.', where: '/learn' },
       { name: 'Watching chosen Instagram pages', status: 'unchecked', what: 'An optional extra, not the main way it learns. No pages added yet.', where: '/settings' },
       { name: 'Ears: real sounds decided by what is on screen', status: 'works', what: 'Quiet real sounds that follow the scene. No computer-made music, ever.', where: '/ears' },
@@ -132,13 +138,16 @@ const PLAN: Section[] = [
     stage: 'Plan stages 7-8 and 11',
     parts: [
       { name: 'Trend layer and timing engine (TCVE)', status: 'not built', what: 'Is now the right moment for this reel?' },
-      { name: 'Automated posting and the portfolio scheduler', status: 'not built', what: 'You post by hand for now. Later, through Instagram’s official system, after you approve each reel.' },
+      { name: 'Automated posting and the portfolio scheduler', status: 'not built', what: 'You post by hand for now. Suggested order: YouTube, then Instagram, each reel after you approve it. TikTok stays by hand, because its rules don’t accept tools like this one.' },
       { name: 'TikTok, YouTube Shorts and Instagram Reels as one network', status: 'later', what: 'Posting starts on one platform first. How much to tailor for each is still open: probably one reel with light changes, and separate versions only where results differ.' },
       { name: 'Trial reels', status: 'not built', what: 'Test ideas on people who don’t follow the page.' },
       { name: 'Comment-to-message', status: 'not built', what: 'Someone comments a word and gets a message back. Useful once there is an audience.' },
       { name: 'Lane B: the side clipper (clips from long-form)', status: 'not built', what: 'Rights-aware clip allocator across pages.' },
       { name: 'Markets and languages (localisation)', status: 'not built', what: 'Same idea adapted per country, language and platform.' },
-      { name: 'Facts check before a reel is made', status: 'unchecked', what: 'In tests it caught 11 of 14 wrong facts, but also doubted 3 of 14 true ones. Check comic trivia yourself before posting. Jokes, stories and opinions are left alone.' },
+      { name: 'Facts check before a reel is made', status: 'unchecked', what: 'In tests it caught 11 of 14 wrong facts, but doubted 3 of 14 true ones and wrongly stopped reel 48. That is fixed, not tried on a real reel yet. Check comic trivia yourself before posting.' },
+      { name: 'Optional facts check', status: 'not built', what: 'A switch to turn it off. Suggested: on by default, with food safety always checked.' },
+      { name: 'Facts check for Quick Reel and for words added in drawings', status: 'not built', what: 'Weak spot: neither is checked today, and quiz answers spread over two lines can slip through.' },
+      { name: 'Live news, trends and events in scripts', status: 'not built', what: 'Scripts for any page know what is happening now. Suggested: only when it fits the page, with dated sources.' },
       { name: 'Information / entertainment halves', status: 'not built', what: 'Information pages need sources for every claim (Pip’s pages carry this warning).' },
     ],
   },
@@ -146,7 +155,7 @@ const PLAN: Section[] = [
     title: 'The product and money',
     stage: 'Plan stage 12',
     parts: [
-      { name: 'Quick Reel: hook-first interactive maker (seed of the product)', status: 'unchecked', what: 'Its own tab, unchanged.', where: '/make' },
+      { name: 'Quick Reel: hook-first interactive maker (seed of the product)', status: 'unchecked', what: 'Its own tab, unchanged. It has no real voice yet, because it needs switching to the narrator the other reels use.', where: '/make' },
       { name: 'Interactive reel creation app for other people', status: 'later', what: 'A separate startup, once the network earns.' },
       { name: 'Monetisation (affiliates, own products, sponsors, disclosed)', status: 'later', what: 'Once the network earns attention.' },
     ],
@@ -181,7 +190,7 @@ export function PlanMap() {
     <>
       <PageHeader
         title="The plan"
-        subtitle="Every part of the full plan, where it lives in the app, and how far along it is. “Works” means it was seen working in a real test reel or in the app; “Built, not checked yet” means nobody has confirmed it does its job. Updated 25 December 2026."
+        subtitle="Every part of the full plan, where it lives in the app, and how far along it is. “Works” means it was seen working in a real test reel or in the app; “Built, not checked yet” means nobody has confirmed it does its job. Updated 26 December 2026."
       />
       <div className="mb-5 flex flex-wrap gap-2">
         {(['all', ...Object.keys(BADGE)] as (Status | 'all')[]).map((k) => (
