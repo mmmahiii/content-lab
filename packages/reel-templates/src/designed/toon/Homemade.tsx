@@ -85,6 +85,24 @@ export function partsOf(inside: string): Part[] | undefined {
 
 const INK = /^(ink|currentcolor|black|#000|#000000|#111|#1[0-9a-f]1[0-9a-f]1[0-9a-f])$/i;
 
+/** Where a label goes. The artist often leaves a sliver for it (50 by 18 on a button 200 wide), and
+ * a word nobody can read on a phone says nothing: then it gets a plate of its own, big enough. */
+export function labelRoom(words: number[], [bx, by, bw, bh]: [number, number, number, number]) {
+  const [x = 0, y = 0, w = 0, h = 0] = words;
+  const wide = Math.max(w, bw * 0.6);
+  const tall = Math.max(h, Math.min(bh * 0.3, wide * 0.4));
+  if (wide * tall < w * h * 1.6) return { x, y, w, h, pad: 0, plate: false };
+  const within = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  return {
+    x: within(x + w / 2 - wide / 2, bx, bx + bw - wide),
+    y: within(y + h / 2 - tall / 2, by, by + bh - tall),
+    w: wide,
+    h: tall,
+    pad: wide * 0.06,
+    plate: true,
+  };
+}
+
 export function homemade(l: Pick<ObjectLayer, 'markup' | 'w' | 'h' | 'place' | 'words_at' | 'sits'>): Thing {
   const w = l.w && l.w > 10 ? l.w : 200;
   const h = l.h && l.h > 10 ? l.h : 200;
@@ -93,7 +111,7 @@ export function homemade(l: Pick<ObjectLayer, 'markup' | 'w' | 'h' | 'place' | '
   const [bx = 0, by = 0, bw = w, bh = h] = box.trim().split(/[\s,]+/).map(Number);
   const parts = partsOf(inside);
   const s = Math.min(w / (bw || w), h / (bh || h));
-  const at = l.words_at;
+  const at = l.words_at?.length === 4 ? labelRoom(l.words_at, [bx, by, bw, bh]) : undefined;
   const draw = (k: Kit) => {
     if (!parts) return <svg x={-w / 2} y={-h} width={w} height={h} viewBox={box} overflow="visible" dangerouslySetInnerHTML={{ __html: inside }} />;
     const pen = k.ink.w > 0 ? 1 / s : 0;
@@ -112,7 +130,8 @@ export function homemade(l: Pick<ObjectLayer, 'markup' | 'w' | 'h' | 'place' | '
             </g>
           );
         })}
-        {at ? k.words(k.says, at[0]!, at[1]!, at[2]!, at[3]!, { fill: '#1d1a22' }) : null}
+        {at?.plate && k.says && !k.plain ? <path d={rr(at.x, at.y, at.w, at.h, at.h * 0.2)} fill={k.lit('#fffaf0')} /> : null}
+        {at ? k.words(k.says, at.x + at.pad, at.y, at.w - 2 * at.pad, at.h, { fill: '#1d1a22' }) : null}
       </g>
     );
   };

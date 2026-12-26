@@ -158,3 +158,35 @@ def test_words_that_only_sound_like_things_are_not_drawn() -> None:
     assert (
         staging.things_in("She takes the lead, a fan of the orange dress, and sticks to it") == []
     )
+
+
+def test_what_is_written_on_a_thing_is_not_drawn() -> None:
+    """REEL_0058: a button labelled SHIP put an ocean liner in the scene, a gust that "swings the
+    bridge" a playground swing."""
+
+    def things(action: str) -> list[str]:
+        return [str(t) for t in staging.wanted({"action": action, "setting": "a desk"})["things"]]
+
+    assert not any("ship" in t for t in things("she presses a button labelled SHIP"))
+    assert not any("ship" in t for t in things("she presses the 'ship' button"))
+    assert any("ship" in t for t in things("a ship sails past the window"))
+    assert not any("swing" in t for t in things("a gust swings the bridge"))
+    assert any("swing" in t for t in things("a girl sits on a swing"))
+
+
+def test_buttons_of_an_app_are_on_its_screen() -> None:
+    def things(action: str) -> list[str]:
+        return staging.wanted({"action": action, "setting": ""})["things"]
+
+    assert "red-button" not in things("every button in the app is on the left of his phone")
+    assert "red-button" in things("she slams the button on the wall")
+
+
+def test_hugging_a_phone_brings_nobody_else() -> None:
+    leo = {"kind": "character", "id": "leo", "x": 120, "actions": [{"at": 0, "action": "hug", "target": "phone"}]}
+    maya = {"kind": "character", "id": "maya", "x": 120, "actions": [{"at": 0, "action": "wave"}]}
+    phone = {"kind": "object", "id": "phone", "thing": "phone", "place": "hand-of-leo", "x": 540}
+    raw = [{"beat": 0, "layers": [maya]}, {"beat": 1, "layers": [phone, leo]}]
+    spec = [{"action": "maya waves"}, {"action": "leo hugs his phone"}]
+    staging.stage(raw, spec, ["#ffffff"], [])
+    assert [la["id"] for la in raw[1]["layers"]] == ["phone", "leo"]

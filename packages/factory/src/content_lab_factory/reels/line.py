@@ -63,7 +63,7 @@ from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import sound as director
 from content_lab_factory.reels.clips import ClipSource, search_words, stock_query
-from content_lab_factory.reels.framing import frame_cuts
+from content_lab_factory.reels.framing import frame_cuts, heuristic_box
 from content_lab_factory.reels.planner import (
     Finding,
     PlanContext,
@@ -913,7 +913,9 @@ class ReelLine:
             )
         unclear = intent.warning(design_record, plan.intention)
         if unclear:
-            findings.append(Finding("intention", "warning", unclear))
+            missed = (intent.last(design_record) or {}).get("lands") == 0
+            needs_look = needs_look or missed
+            findings.append(Finding("intention", "blocker" if missed else "warning", unclear))
         sharing = sum(
             any(d.get("reason") == SHARED_FOR_BUDGET for d in v.decisions) for v in visuals
         )
@@ -2273,6 +2275,14 @@ class ReelLine:
                 return [(0.0, 0.0, 1.0, 1.0)] * len(wanted.get(key, [])), "clip"
             cache: dict[str, Any] = {}
             picture: Path | None = None
+            if (
+                visual.route == "background_only"
+                and not visual.source_asset
+                and is_animated(template)
+            ):
+                # The scene is still to be drawn: there is nothing in this picture to frame, and
+                # asking cost a drawn reel a quarter of a penny.
+                return [heuristic_box(*pair) for pair in wanted.get(key, [])], "rule of thumb"
             if visual.source_asset:
                 cache = dict(self.bank.require(visual.source_asset)["attrs"].get("framing") or {})
                 picture = self.bank.file_path(visual.source_asset)
@@ -2435,65 +2445,6 @@ class ReelLine:
             history.append((who, rec["text"]))
         return cuts, captions, records
 
-    def _check_intention(
-        self, plan, design, notes, designer, seed, record, scenes, kind, reel_id,
-        recent_looks, page, looks, ctx, timer, previous,
-    ):
-        """A stranger reads what is drawn; if the intention doesn't land, redesign once."""
-
-        said = [b.say for b in plan.beats]
-        result = intent.check(self.writer, plan.intention, design, said, subject=reel_id)
-        if not result:
-            return design, notes, designer, seed
-        record["intention_check"] = result
-        # A near miss from the cheap designer is worth another go too: it costs a third of a
-        # penny. The strong one's near miss is not swapped for the cheap one's second try.
-        cheap = seed.get("model") == art.CHEAP_DESIGNER
-        if result["lands"] > (1 if cheap else 0):
-            return design, notes, designer, seed
-        # The cheap designer's second go and what comes after it take about half a penny.
-        if self.maker.spend.reel_left_gbp(reel_id) < 0.005:
-            return design, notes, designer, seed
-        try:
-            raw, designer2, seed2 = timer.run(
-                "Design", art.design_reel,
-                writer=self.writer,
-                script=plan.model_dump()
-                | {
-                    "ideas": ctx.ideas(),
-                    "returning": self._returning(ctx, reel_id),
-                    "known_cast": self._known_cast(ctx, page, reel_id, kind),
-                    "drawing_feedback": intent.feedback(plan.intention, result),
-                },
-                scenes=scenes,
-                kind=kind,
-                reel_id=reel_id,
-                recent_looks=[r for r in recent_looks if r],
-                page=page,
-                budget=self.maker.spend.reel_left_gbp(reel_id),
-                looks=looks,
-                props=propmaker.Shelf(self.db),
-            )
-            if seed2.pop("fallback", None):
-                # The designer fell back to the built-in look (budget or provider): the
-                # first, real design is better than that.
-                record["intention_redesign"] = "fell back; kept the first design"
-                return design, notes, designer, seed
-            design2, notes2 = art.police_design(
-                raw, scenes, media_count=len(scenes), kind=kind,
-                subject=plan.subject, subject_visuals=plan.subject_visuals,
-                force_subject=bool(previous), looks=looks,
-            )
-        except Exception as exc:  # noqa: BLE001 - keep the first design
-            record["intention_redesign"] = f"failed: {exc}"[:200]
-            return design, notes, designer, seed
-        again = intent.check(self.writer, plan.intention, design2, said, subject=reel_id)
-        record["intention_redesign"] = again or {"lands": None}
-        if result["lands"] and (not again or again["lands"] <= result["lands"]):
-            record["intention_redesign"] = {**(again or {}), "kept": "the first design"}
-            return design, notes, designer, seed
-        return design2, [*notes2, "Redrawn so the point is visible"], designer2, seed2
-
     def _designed(
         self,
         plan: ReelPlan,
@@ -2606,7 +2557,7 @@ class ReelLine:
         seconds = [s["seconds"] for s in scenes]
 
         def draft(feedback: str = "", *, force_subject: bool = False) -> dict[str, Any]:
-            """One design, repaired by code and read by a stranger: everything but drawing it."""
+            """One design, repaired by code: everything but drawing it."""
 
             made: dict[str, Any] = {"record": {}}
             raw, designer, seed = timer.run(
@@ -2635,11 +2586,6 @@ class ReelLine:
                 subject=plan.subject, subject_visuals=plan.subject_visuals,
                 force_subject=force_subject, looks=looks,
             )
-            if kind == "animation" and plan.intention.strip():
-                design, notes, designer, seed = self._check_intention(
-                    plan, design, notes, designer, seed, made["record"], scenes, kind, reel_id,
-                    recent_looks, page, looks, ctx, timer, force_subject,
-                )
             made["record"].update(
                 name=design["direction"]["name"],
                 why=design["direction"].get("why", ""),
@@ -2649,7 +2595,11 @@ class ReelLine:
             )
             if weaker:
                 made["record"]["weaker"] = weaker
-            made.update(design=design, asked=(raw.get("direction") or {}).get("style"))
+            made.update(
+                design=design,
+                asked=(raw.get("direction") or {}).get("style"),
+                board=raw.get("board"),
+            )
             return made
 
         def prepare(made: dict[str, Any], name: str) -> None:
@@ -2686,22 +2636,38 @@ class ReelLine:
             made["key"] = digest.hexdigest()
 
         def preview(made: dict[str, Any]) -> frame_check.Preview | None:
-            """Draw and check six frames. None when they can't be drawn: the full render says why."""
+            """Draw and check six frames, and show an animation to somebody who has never heard of
+            it. None when they can't be drawn: the full render says why."""
 
             if track is None:
                 return None
             try:
                 props = made["props"]
                 marks = frame_check.preview_marks(props, track)
+                fps = props["fps"]
+                asks = kind == "animation" and bool(plan.intention.strip())
+                look_at = (
+                    intent.marks(made["design"], fps, int(props["durationInFrames"]))
+                    if asks and self.writer.enabled
+                    else []
+                )
                 self._bundle.wait()
                 with self._browser:
                     paths = timer.run(
-                        "Preview", draw_frames, props, made["plates"], marks, made["plates"] / "look"
+                        "Preview", draw_frames, props, made["plates"], [*marks, *look_at],
+                        made["plates"] / "look",
                     )
-                made["times"] = [m / props["fps"] for m in marks]
+                made["times"] = [m / fps for m in marks]
+                if look_at:
+                    made["watched"] = timer.run(
+                        "Preview", intent.check,
+                        self.writer, plan, paths[len(marks) :], [m / fps for m in look_at],
+                        subject=reel_id, seconds=[sc["seconds"] for sc in made["design"]["scenes"]],
+                        budget=self.maker.spend.reel_left_gbp(reel_id),
+                    )
                 return timer.run(
                     "Preview", frame_check.preview,
-                    paths, made["times"], track, plan, self._recent_frames(page_id, reel_id),
+                    paths[: len(marks)], made["times"], track, plan, self._recent_frames(page_id, reel_id),
                     self.writer, reel_id, budget=self.maker.spend.reel_left_gbp(reel_id),
                 )
             except (DesignedRenderError, OSError, KeyError, ValueError) as exc:
@@ -2720,14 +2686,23 @@ class ReelLine:
                 shutil.rmtree(made["plates"], ignore_errors=True)
                 return {"unchanged": True}
             seen = preview(made)
-            if seen is not None and seen.problems:
+            first = made.get("watched")
+            if first:
+                made["record"]["intention_check"] = first
+            lost = intent.lost(first, cheap=made["record"]["seed"].get("model") == art.CHEAP_DESIGNER)
+            if seen is not None and (seen.problems or lost):
                 wrong = [f.as_dict() for f in seen.problems]
-                self.db.log_event(reel_id, "preview_redesign", {"problems": wrong})
+                self.db.log_event(
+                    reel_id, "preview_redesign", {"problems": wrong, "not_understood": lost}
+                )
                 again = None
                 try:
                     if self.maker.spend.reel_left_gbp(reel_id) >= 0.01:
+                        said = [intent.feedback(plan.intention, first)] if lost and first else []
+                        if seen.problems:
+                            said.append(frame_check.feedback(seen.problems, made["times"], seconds))
                         again = draft(
-                            frame_check.feedback(seen.problems, made["times"], seconds),
+                            "\n\n".join(said),
                             force_subject=bool(previous)
                             or any(f.check == "subject" for f in seen.problems),
                         )
@@ -2741,8 +2716,19 @@ class ReelLine:
                     not again["record"].get("weaker") or made["record"].get("weaker")
                 ):
                     second = preview(again)
-                    if second is None or len(second.problems) <= len(seen.problems):
+                    understood = again.get("watched")
+                    if first:
+                        again["record"]["intention_check"] = first
+                        again["record"]["intention_redesign"] = understood or {"lands": None}
+                    if second is None or (
+                        len(second.problems) + intent.doubt(understood)
+                        <= len(seen.problems) + intent.doubt(first)
+                    ):
                         made, seen, kept = again, second, "second design"
+                    elif first:
+                        made["record"]["intention_redesign"] = (
+                            f"kept the first design; the second scored {(understood or {}).get('lands')}"
+                        )
                 # Either way the one redesign is spent.
                 made["record"]["preview_redesign"] = {"problems": wrong, "kept": kept}
             if previews is not None:
@@ -2755,6 +2741,12 @@ class ReelLine:
                 )
             if kind == "animation" and page and record["designer"] != "built-in":
                 ensemble.remember(self.db, page["id"], reel_id, design)
+            if made.get("board"):
+                # What the designer wrote, before code read it: without it nobody can tell whose
+                # mistake a wrong picture was (REEL_0045, REEL_0058).
+                (folder / "storyboard.json").write_text(
+                    json.dumps(made["board"], indent=1, ensure_ascii=False), encoding="utf-8"
+                )
             (folder / "design.json").write_text(
                 json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
             )

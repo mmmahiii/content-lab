@@ -984,11 +984,13 @@ def _review(
     )
     if review.clear_subject == 0 and not review.problem.strip():
         review.problem = f"Show {plan.subject} within two seconds and make the point clear on mute."
-    if blind is not None and review.lands == 0:
+    if blind is not None and review.lands < 2:
+        lost = f" What lost them: “{blind.confused_by}”." if blind.confused_by.strip() else ""
         review.problem = (
-            f"{review.problem} A stranger who saw only the reel said it's about: “{blind.what_happens}”"
-            f" and that it's for: “{blind.point}”. It should be: “{plan.intention}”. Change the"
-            " scenes and lines (not the intention) until a stranger would say that."
+            f"{review.problem} Someone who heard it once said it's about: “{blind.what_happens}”"
+            f" and that it's for: “{blind.point}”.{lost} It should be: “{plan.intention}”. Say in"
+            " the spoken lines, in plain whole sentences, who does what and what comes of it, until"
+            " they would say that."
         ).strip()
     return review, review.voice == 0
 

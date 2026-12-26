@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { partsOf } from './Homemade';
+import { labelRoom, partsOf } from './Homemade';
 
 describe('things drawn for one reel', () => {
   it('reads the simple shapes a drawing is made of', () => {
@@ -8,5 +8,18 @@ describe('things drawn for one reel', () => {
   });
   it('leaves anything it does not know to be drawn as it is', () => {
     expect(partsOf('<text>hi</text>')).toBeUndefined();
+  });
+});
+
+describe('labels', () => {
+  it('get room to be read when the artist left a sliver', () => {
+    const at = labelRoom([75, 70, 50, 18], [0, 0, 200, 170]);
+    expect(at.plate).toBe(true);
+    expect(at.w).toBeGreaterThanOrEqual(120);
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.x + at.w).toBeLessThanOrEqual(200);
+  });
+  it('stay where the artist put them when there is room', () => {
+    expect(labelRoom([20, 40, 160, 80], [0, 0, 200, 170])).toMatchObject({ x: 20, w: 160, plate: false });
   });
 });

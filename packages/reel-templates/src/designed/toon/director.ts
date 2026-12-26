@@ -200,7 +200,8 @@ export const mountOf = (stage: Stage, who: number, t: number): Obj | undefined =
 const FRAGILE = new Set(['mug', 'glass', 'plate', 'bowl', 'vase', 'tea-cup', 'wine-glass', 'jar', 'bulb', 'bottle', 'piggy-bank', 'mirror', 'picture', 'candle', 'cocktail', 'egg', 'juice', 'honey', 'fishbowl', 'flask', 'test-tube', 'potion', 'perfume', 'hand-mirror', 'crystal-ball', 'measuring-jug', 'snowball', 'pumpkin', 'watermelon', 'photo-frame', 'alarm-clock']);
 /** Seconds since it hit the floor and broke; undefined while it is in one piece. */
 export function brokenFor(o: Obj, t: number): number | undefined {
-  if (/^(broken|smashed|shattered|cracked)-/.test(word(o.layer.thing))) return 9;
+  // Cracked is still in one piece, and an artist who drew it broken has done so already.
+  if (!o.layer.markup && /^(broken|smashed|shattered|cracked-(egg|vase|plate|mirror))/.test(word(o.layer.thing))) return 9;
   if (!FRAGILE.has(kindOf(o.layer))) return undefined;
   for (const s of o.segs) {
     if (s.kind !== 'fall' || s.gone || s.to[1] - s.from[1] < 170) continue;

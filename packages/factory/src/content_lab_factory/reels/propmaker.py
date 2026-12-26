@@ -39,7 +39,7 @@ tall, drawn a little large, as cartoons do: a mug is 96 by 92, a guitar 170 by 4
 520, a car 860 by 340.
 - `face`: x, y and width of the plainest big area on it, where a face would go.
 - `words`: x, y, w, h of the area where something written on it would go, if it has one.
-- `sits`: stand, wall (it hangs) or float (it is in the air).
+- `sits`: stand, wall (it hangs) or float (it flies or hangs in the air; a bridge stands).
 No brands, logos or real people."""
 
 
@@ -174,14 +174,14 @@ def furnish(
                 if field == "prop":
                     # Held from the start: a thing of its own, in that hand.
                     who = la.get("id") or "lead"
-                    extra.append({"kind": "object", "id": name, "thing": name, "place": f"hand of {who}", "x": 540, "effect": "none", **_drawn(art)})  # fmt: skip
+                    extra.append({"kind": "object", "id": name, "thing": name, "place": f"hand of {who}", "x": 540, "effect": "none", **_drawn(art, name)})  # fmt: skip
                     la["prop"] = None
                 elif field == "being":
                     la.update(markup=art["svg"], mw=art["w"], mh=art["h"])
                     if len(art.get("face") or []) >= 3:
                         la["face_at"] = art["face"][:3]
                 else:
-                    la.update(_drawn(art))
+                    la.update(_drawn(art, name))
         sc["layers"] = [*(sc.get("layers") or []), *extra]
     return drawn
 
@@ -191,10 +191,20 @@ def _shelf_name(name: str, special: dict[str, str]) -> str:
     return name if not what else f"{name}:{staging.key(re.sub(r'[^a-zA-Z0-9 ]', '', what))[:80]}"
 
 
-def _drawn(art: dict[str, Any]) -> dict[str, Any]:
+#: What really is up in the air. A bridge that "floats" hung in the sky with everything put on it.
+_IN_THE_AIR = re.compile(
+    r"balloon|cloud|kite|drone|plane|airship|blimp|rocket|satellite|planet|moon|star|sun|comet|ufo|saucer|"
+    r"bubble|bird|butterfly|bee|ghost|spirit|halo|feather|snowflake|firework|parachute|helicopter|hologram|"
+    r"float|flying|hover|speech|thought|icon|heart|notification|island",
+    re.IGNORECASE,
+)
+
+
+def _drawn(art: dict[str, Any], name: str = "") -> dict[str, Any]:
     out = {"markup": art["svg"], "w": art["w"], "h": art["h"]}
     if len(art.get("words") or []) == 4:
         out["words_at"] = art["words"]
-    if art.get("sits") in ("wall", "float"):
-        out["sits"] = art["sits"]
+    sits = art.get("sits")
+    if sits == "wall" or (sits == "float" and _IN_THE_AIR.search(str(art.get("name") or name))):
+        out["sits"] = sits
     return out
