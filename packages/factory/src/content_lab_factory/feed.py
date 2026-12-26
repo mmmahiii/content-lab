@@ -9,8 +9,11 @@ one from start to end (Google's own YouTube link support; nothing is downloaded)
 how it opens, how it develops and one lesson to borrow. The lessons belong to the NPC that
 watched, reach only its own pages' scripts, and remember which platforms they were seen on.
 
+If the owner turns it on, it also watches some of them in pairs: a hit, and an ordinary video from the same channel. What
+the hits do and their twins don't is the best evidence there is (see winners.py).
+
 YouTube's rules shape the storage: we never calculate our own scores from its numbers, only
-compare them as they are; and links and numbers are forgotten after 30 days. Our own notes stay.
+sort by them and compare them as they are; and links and numbers are forgotten after 30 days. Our own notes stay.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from urllib.parse import urlencode
 
 from pydantic import BaseModel, Field
 
-from content_lab_factory import scrollers
+from content_lab_factory import scrollers, winners
 from content_lab_factory.db import dumps, now_iso
 from content_lab_factory.eyes import READER_MODEL, Format, HookStyle
 from content_lab_factory.factory import Factory
@@ -49,6 +52,10 @@ CHOOSE_FROM = 60  # titles
 MOST_SEARCHES = 7  # when the first ones find too little; YouTube gives 100 a day
 WATCH_PER_SESSION = 8  # about a whole day's share, so one good scroll a day
 OUTSIDE_PER_SESSION = 1
+PAIRS_PER_SESSION = 3
+TRY_FOR_PAIRS = 10  # channels looked up; each takes 2 of YouTube's 10,000 free units a day
+FEWEST_SHORTS = 10  # a channel needs a "usual" before anything can beat it
+SETTLED = timedelta(days=7)  # younger videos are still collecting views
 # One subject has far fewer hits than all of YouTube, so an NPC's own searches look further back.
 OWN_REACH = (20_000, timedelta(days=90))
 OUTSIDE_REACH = (100_000, timedelta(days=14))
@@ -57,6 +64,7 @@ KEEP_NUMBERS = timedelta(days=30)
 REGIONS = ("GB", "US", "CA", "AU", "IE", "NZ")
 BUDGET_USED = "This NPC has used its share of today's learning budget. It carries on tomorrow."
 LESSONS_RESERVE_GBP = 0.0015  # the dearest lessons at the end of a session still fit
+ORDINARY = "ordinary on purpose"  # watched to compare a hit with
 MIN_FOR_LESSONS = 5
 MIN_EVIDENCE = 2
 
@@ -98,7 +106,7 @@ class FeedError(Exception):
     """Safe, owner-facing messages only: provider errors can contain the key."""
 
 
-class Watched(BaseModel):
+class Watched(winners.Habits):
     """What one short video does, from its first frame to its last."""
 
     skip: Literal[
@@ -176,7 +184,9 @@ The page that wants to learn from it:
 
 LESSONS_SYSTEM = """You turn notes on short videos that spread far beyond their own followers \
 into lessons for the script writer of one page. Keep only patterns that several of these videos \
-share, and list the numbers of the videos that show each one. Prefer what the page's own kind of \
+share, and list the numbers of the videos that show each one. Videos marked ordinary did no better \
+than usual for their channel: they are there for contrast, so prefer what the others do and the \
+ordinary ones don't, and never list an ordinary one. Prefer what the page's own kind of \
 video does; videos marked outside are from other subjects and only lend their moves. Say what to \
 do and why viewers respond. Lessons are choices the writer may use, never a fixed structure or \
 template. Its viewers must understand every reel the first time they see it, so never suggest a \
@@ -302,13 +312,22 @@ def find(
     channels = sorted({str((v.get("snippet") or {}).get("channelId") or "") for v, _ in wanted})
     if not channels:
         return []
-    followers = {
-        c["id"]: _number(c.get("statistics") or {}, "subscriberCount")
-        for c in _youtube(
-            "channels", {"part": "statistics", "id": ",".join(channels), "maxResults": "50"}, key
+    owners = (
+        _youtube(
+            "channels",
+            {"part": "statistics,contentDetails", "id": ",".join(channels), "maxResults": "50"},
+            key,
         ).get("items")
         or []
+    )
+    followers = {
+        c["id"]: _number(c.get("statistics") or {}, "subscriberCount")
+        for c in owners
         if not (c.get("statistics") or {}).get("hiddenSubscriberCount")
+    }
+    uploads = {
+        c["id"]: ((c.get("contentDetails") or {}).get("relatedPlaylists") or {}).get("uploads")
+        for c in owners
     }
     out, seen_channels = [], set()
     order = {video_id: n for n, video_id in enumerate(ids)}
@@ -329,8 +348,89 @@ def find(
                 "views": str(views),
                 "likes": str(_number(v["statistics"], "likeCount") or ""),
                 "comments": str(_number(v["statistics"], "commentCount") or ""),
+                "uploads": uploads.get(channel) or "",
             }
         )
+    return out
+
+
+def ordinary_twin(f: Factory, key: str, video: dict[str, Any], now: datetime) -> dict | None:
+    """If this video is among its channel's most watched, an ordinary one from the same channel
+    and about the same time. None when it isn't a hit there, or the channel has no usual yet."""
+
+    if not video.get("uploads"):
+        return None
+    listed = _youtube(
+        "playlistItems",
+        {"part": "contentDetails", "playlistId": video["uploads"], "maxResults": "50"},
+        key,
+    )
+    ids = [
+        str((i.get("contentDetails") or {}).get("videoId") or "") for i in listed.get("items") or []
+    ]
+    ids = list(dict.fromkeys([video["id"], *ids]))[:50]
+    found = _youtube(
+        "videos", {"part": "snippet,contentDetails,statistics,status", "id": ",".join(ids)}, key
+    )
+    shorts = []
+    for v in found.get("items") or []:
+        snippet, views = v.get("snippet") or {}, _number(v.get("statistics") or {}, "viewCount")
+        seconds = _seconds((v.get("contentDetails") or {}).get("duration") or "")
+        posted = snippet.get("publishedAt")
+        if seconds in SECONDS and views is not None and posted:
+            shorts.append(
+                {
+                    **video,
+                    "id": v["id"],
+                    "seconds": seconds,
+                    "title": str(snippet.get("title") or "")[:120],
+                    "views": str(views),
+                    "likes": str(_number(v["statistics"], "likeCount") or ""),
+                    "comments": str(_number(v["statistics"], "commentCount") or ""),
+                    "posted": datetime.fromisoformat(posted),
+                }
+            )
+    # Only YouTube's own order, by views. How much further one went is never worked out.
+    shorts.sort(key=lambda v: -int(v["views"]))
+    place = next((n for n, v in enumerate(shorts) if v["id"] == video["id"]), None)
+    if place is None or len(shorts) < FEWEST_SHORTS or place >= len(shorts) // 5:
+        return None
+    third = len(shorts) // 3
+    middle = [
+        v
+        for v in shorts[third:-third]
+        if now - v["posted"] >= SETTLED
+        and not f.db.one("SELECT id FROM sightings WHERE id=?", (sighting_id(v["id"]),))
+    ]
+    when = shorts[place]["posted"]
+    return min(middle, key=lambda v: abs(v["posted"] - when), default=None)
+
+
+def in_pairs(
+    f: Factory, key: str, videos: list[dict[str, Any]], now: datetime
+) -> list[dict[str, Any]]:
+    """Hits followed by their ordinary twins, for as many of these videos as there is room for."""
+
+    out: list[dict[str, Any]] = []
+    if not winners.is_on(f.db):
+        return out
+    channels: set[str | None] = set()
+    for video in videos[:TRY_FOR_PAIRS]:
+        if len(out) >= 2 * PAIRS_PER_SESSION:
+            break
+        if video.get("uploads") and video["uploads"] in channels:
+            continue  # one pair a channel, or two hits could share the same ordinary twin
+        try:
+            twin = ordinary_twin(f, key, video, now)
+        except FeedError:
+            continue  # a channel that hides its videos: the hit is still worth watching alone
+        if twin:
+            channels.add(video.get("uploads"))
+            pair = sighting_id(video["id"])
+            out += [
+                {**video, "pair": pair, "did": winners.HIT},
+                {**twin, "pair": pair, "did": winners.ORDINARY},
+            ]
     return out
 
 
@@ -474,6 +574,10 @@ def _watch(
     if seen.skip == "no" and seen.language.strip().lower() not in ("english", "none", ""):
         seen = seen.model_copy(update={"skip": "not in English"})
     topic = seen.topic.lower().strip()
+    ordinary = video.get("did") == winners.ORDINARY
+    # Both must be the page's kind: a Marvel hit beating a video about a game says nothing about
+    # how either was made. Half a pair, or an advert, proves nothing either.
+    paired = seen.skip == "no" and seen.related
     outside = video["outside"] or not seen.related
     reading = {
         "is_reel": True,
@@ -485,11 +589,19 @@ def _watch(
         # In its own area a video counts as the page's own kind, whatever it happens to show.
         # That is what puts its opening in front of this page's scripts.
         "niche": topic if outside else (page_niche(f.db, page["id"]) or topic),
-        "skipped": "" if seen.skip == "no" else seen.skip,
+        "skipped": (ORDINARY if ordinary else "") if seen.skip == "no" else seen.skip,
+        "pair": video.get("pair", "") if paired else "",
+        "did": video.get("did", "") if paired else "",
+        "does": winners.habits(seen, video["seconds"]),
         "hook_text": seen.hook_text or seen.first_line,
         "closest_template": "",
         **{k: video[k] for k in ("views", "likes", "comments")},
-        **seen.model_dump(exclude={"skip", "related", "language", "topic", "hook_text"}),
+        **seen.model_dump(
+            exclude={
+                *("skip", "related", "language", "topic", "hook_text"),
+                *winners.Habits.model_fields,
+            }
+        ),
     }
     stamp = now_iso()
     f.db.execute(
@@ -499,7 +611,8 @@ def _watch(
             sid,
             SOURCE,
             f"https://www.youtube.com/shorts/{video['id']}",
-            "read" if seen.skip == "no" else "not_a_reel",
+            # An ordinary video is only there to compare with: scripts never borrow from it.
+            "read" if seen.skip == "no" and not ordinary else "not_a_reel",
             dumps(reading),
             stamp,
             stamp,
@@ -608,7 +721,7 @@ def pick(
 # ---- lessons -----------------------------------------------------------------------------
 
 
-def _notes(f: Factory, npc: dict[str, Any], limit: int = 24) -> list[dict[str, Any]]:
+def _notes(f: Factory, npc: dict[str, Any], limit: int = 16) -> list[dict[str, Any]]:
     """What this NPC watched lately, and the phone recordings on its own subject."""
 
     cut = (datetime.now(UTC) - KEEP_NUMBERS).isoformat()
@@ -634,6 +747,7 @@ def refresh_lessons(f: Factory, npc: dict[str, Any]) -> list[dict[str, Any]]:
     notes = _notes(f, npc)
     if len(notes) < MIN_FOR_LESSONS or not f.writer.enabled:
         return lessons(f, npc["id"])
+    twins = [{"reading": plain} for _, plain in winners.pairs(f.db, npc["id"])[-8:]]
     keys = ("topic", "first_frame", "hook_text", "develops", "ending", "why_it_works", "lesson")
     answer = _ask(
         f,
@@ -647,16 +761,17 @@ def refresh_lessons(f: Factory, npc: dict[str, Any]) -> list[dict[str, Any]]:
                     {
                         "number": n,
                         "outside": bool(note["reading"].get("outside")),
+                        "ordinary": n > len(notes),
                         **{k: note["reading"].get(k) or "" for k in keys},
                     }
-                    for n, note in enumerate(notes, 1)
+                    for n, note in enumerate([*notes, *twins], 1)
                 ],
             }
         ),
         output=Lessons,
         subject=f"FEED_{npc['id']}_LESSONS",
         max_tokens=2500,
-        estimate_input_tokens=800 + 220 * len(notes),
+        estimate_input_tokens=800 + 220 * (len(notes) + len(twins)),
     )
     kept = []
     for item in answer.lessons:
@@ -721,7 +836,9 @@ def forget_old(f: Factory, now: datetime) -> None:
     ):
         reading = {
             **row["reading"],
-            **dict.fromkeys(("page_handle", "views", "likes", "comments"), ""),
+            **dict.fromkeys(("page_handle", "views", "likes", "comments", "pair", "did"), ""),
+            # The length came from YouTube too.
+            "does": [d for d in row["reading"].get("does") or [] if d != winners.SHORT],
         }
         f.db.execute(
             "UPDATE sightings SET link=NULL, reading=? WHERE id=?", (dumps(reading), row["id"])
@@ -823,25 +940,28 @@ def _session(
         choice = list({v["id"]: v for v in turns}.values())[:CHOOSE_FROM]
         mine = [{**v, "outside": False} for v in pick(f, npc, page, choice)]
         others = [{**v, "outside": True} for v in find(f, key, surprise, region, now)]
-        queue = list(
-            {
-                v["id"]: v
-                for v in [
-                    *mine[:wanted],
-                    *others[:OUTSIDE_PER_SESSION],
-                    *mine[wanted:],
-                ]
-            }.values()
-        )[:WATCH_PER_SESSION]
+        paired = in_pairs(f, key, mine, now)
+        done = {v["id"] for v in paired}
+        # Pairs teach most, so they come first in case the day's share runs out.
+        mine = [*paired, *(v for v in mine if v["id"] not in done)]
+        first = len(paired[:4]) or wanted
+        done |= {v["id"] for v in mine[:first]}
+        others = [v for v in others if v["id"] not in done][:OUTSIDE_PER_SESSION]
+        rest = [v for v in mine[first:] if v["id"] not in {o["id"] for o in others}]
+        queue = [*mine[:first], *others, *rest][:WATCH_PER_SESSION]
         if not mine:
             state["error"] = "Found nothing new on its subject this time. It tries others next."
         _NOW["total"] = len(queue)
-        failures = 0
+        failures, useful = 0, True
         for video in queue:
             if f.spend.paused or failures >= 2:
                 break
+            if video.get("did") == winners.ORDINARY and not useful:
+                continue  # its hit taught nothing, so there is nothing to compare
+            useful = False
             try:
-                learned += _watch(f, watcher, npc, page, video)
+                useful = _watch(f, watcher, npc, page, video)
+                learned += useful
             except SpendBlocked:
                 raise
             except FeedError:  # today's share is used: sum up what was watched
@@ -893,7 +1013,10 @@ def _card(f: Factory, npc: dict[str, Any], share: float) -> dict[str, Any]:
         "spent_today_gbp": round(f.spend.learning_today(npc["id"]), 5),
         "share_gbp": share,
         "watched": len(useful),
-        "skipped": sum(r["status"] == "not_a_reel" for r in rows),
+        "skipped": sum(
+            r["status"] == "not_a_reel" and r["reading"].get("skipped") != ORDINARY for r in rows
+        ),
+        "compared": winners.report(f.db, npc["id"]),
         "lessons": digest.get("lessons") or [],
         "lessons_from": digest.get("watched") or 0,
         "needed": max(0, MIN_FOR_LESSONS - len(_notes(f, npc))),
@@ -919,6 +1042,7 @@ def overview(f: Factory) -> dict[str, Any]:
         "youtube_key": bool(f.config.env.get("YOUTUBE_API_KEY")),
         "gemini_key": bool(f.config.gemini_key),
         "on": is_on(f),
+        "comparing": winners.is_on(f.db),
         "paused": f.spend.paused,
         "spent_today_gbp": round(f.spend.learning_today(), 5),
         "daily_limit_gbp": f.spend.LEARNING_DAILY_GBP,

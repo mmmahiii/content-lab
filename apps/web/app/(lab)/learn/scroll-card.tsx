@@ -10,6 +10,14 @@ import { Button } from '@/components/ui/button';
 import { pence, sendJson, timeAgo, useFactory } from '@/lib/factory';
 import type { NpcLook } from '@/lib/studio';
 
+interface Habit {
+  id: string;
+  text: string;
+  /** Of the pairs where only one of the two did this, how many times it was the hit. */
+  hit: number;
+  of: number;
+}
+
 export interface ScrollingNpc {
   id: string;
   name: string;
@@ -35,6 +43,14 @@ export interface ScrollingNpc {
   lessons_from: number;
   /** How many more useful videos before it can call anything a pattern. */
   needed: number;
+  /** Hits against ordinary videos from the same channels. */
+  compared: {
+    pairs: number;
+    sure: Habit[];
+    hints: Habit[];
+    guessed: number;
+    guesses: number;
+  };
   recent: {
     id: string;
     link: string | null;
@@ -50,6 +66,8 @@ export interface FeedView {
   youtube_key: boolean;
   gemini_key: boolean;
   on: boolean;
+  /** Hits against ordinary videos. Off until the owner accepts the risk. */
+  comparing: boolean;
   paused: boolean;
   spent_today_gbp: number;
   daily_limit_gbp: number;
@@ -144,11 +162,35 @@ export function ScrollCard() {
           <Notice tone="danger">{problem}</Notice>
         </div>
       ) : null}
+      {ready ? (
+        <div className="mt-4 rounded-xl border border-line p-4 text-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <b className="flex-1 basis-40">Compare hits with ordinary videos</b>
+            <Button
+              size="sm"
+              variant="glass"
+              disabled={busy}
+              onClick={() => send('/feed', 'PUT', { comparing: !data.comparing })}
+            >
+              {data.comparing ? 'Turn off comparing' : 'Turn on comparing'}
+            </Button>
+          </div>
+          <p className="mt-2 text-fg-muted">
+            Uses public view counts to find a channel’s hit, then learns what it does that the
+            channel’s ordinary videos don’t.
+          </p>
+          <p className="mt-1 text-xs text-fg-subtle">
+            YouTube’s rules don’t clearly allow or forbid this. If YouTube objected, it could limit
+            or remove your key, or close the Google account behind it.
+          </p>
+        </div>
+      ) : null}
       <div className="mt-4 space-y-4">
         {data.npcs.map((npc) => (
           <NpcScroll
             key={npc.id}
             npc={npc}
+            comparing={data.comparing}
             progress={scrolling?.npc_id === npc.id ? scrolling : null}
             onScroll={ready ? () => send('/feed/scroll', 'POST', { npc_id: npc.id }) : undefined}
             blocked={blocked}
@@ -182,11 +224,13 @@ export function ScrollCard() {
 
 function NpcScroll({
   npc,
+  comparing,
   progress,
   onScroll,
   blocked,
 }: {
   npc: ScrollingNpc;
+  comparing: boolean;
   progress: FeedView['scrolling'];
   onScroll?: () => void;
   blocked: boolean;
@@ -265,6 +309,8 @@ function NpcScroll({
         )}
       </div>
 
+      {comparing ? <Compared npc={npc} heading={heading} /> : null}
+
       {npc.recent.length ? (
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer text-xs font-bold text-fg-muted">
@@ -303,5 +349,36 @@ function NpcScroll({
         </details>
       ) : null}
     </section>
+  );
+}
+
+function Compared({ npc, heading }: { npc: ScrollingNpc; heading: string }) {
+  const { pairs, sure, hints, guessed, guesses } = npc.compared;
+  return (
+    <div className="mt-4">
+      <h3 className={heading}>What hits do that ordinary videos don’t</h3>
+      {sure.length || hints.length ? (
+        <ul className="space-y-1.5 text-sm">
+          {[...sure, ...hints].map((h) => (
+            <li key={h.id}>
+              Hits more often {h.text}.{' '}
+              <span className="text-xs text-fg-subtle">
+                {sure.includes(h) ? 'Well supported, used in scripts' : 'Early sign, not used yet'}:
+                it was the hit {h.hit} of {h.of} times.
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="mt-1 text-xs text-fg-subtle">
+        {pairs
+          ? `${pairs} pair${pairs === 1 ? '' : 's'} compared in the last 30 days.`
+          : 'No pairs compared yet.'}
+        {!sure.length ? ' It needs at least 8 pairs, often more, before it trusts a pattern.' : ''}
+        {guesses >= 10
+          ? ` Guessing which one was the hit, it was right ${Math.round((100 * guessed) / guesses)}% of ${guesses} times. Luck alone gives 50%.`
+          : ''}
+      </p>
+    </div>
   );
 }

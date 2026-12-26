@@ -26,6 +26,7 @@ const npc = (id: string, name: string, extra: Partial<ScrollingNpc> = {}): Scrol
   lessons: [],
   lessons_from: 0,
   needed: 5,
+  compared: { pairs: 0, sure: [], hints: [], guessed: 0, guesses: 0 },
   recent: [],
   ...extra,
 });
@@ -34,6 +35,7 @@ const view: FeedView = {
   youtube_key: true,
   gemini_key: true,
   on: true,
+  comparing: false,
   paused: false,
   spent_today_gbp: 0.004,
   daily_limit_gbp: 0.03,
@@ -88,6 +90,28 @@ it('shows what each NPC learned and what changes in its reels', async () => {
   expect(nova.getByText(/2 more useful videos and Nova can look/)).toBeTruthy();
 });
 
+it('shows what hits do differently, how sure it is and how well it guesses', async () => {
+  const compared = {
+    pairs: 25,
+    sure: [{ id: 'surprise', text: 'contain something viewers don’t expect', hit: 11, of: 12 }],
+    hints: [{ id: 'loops', text: 'loop', hit: 5, of: 6 }],
+    guessed: 13,
+    guesses: 20,
+  };
+  serve({
+    ...view,
+    comparing: true,
+    npcs: [npc('NPC_001', 'Basil', { compared }), npc('NPC_002', 'Nova')],
+  });
+  render(<ScrollCard />);
+  const basil = within(await screen.findByRole('region', { name: 'Basil' }));
+  expect(basil.getByText(/used in scripts: it was the hit 11 of 12 times/)).toBeTruthy();
+  expect(basil.getByText(/not used yet: it was the hit 5 of 6 times/)).toBeTruthy();
+  expect(basil.getByText(/right 65% of 20 times/)).toBeTruthy();
+  const nova = within(screen.getByRole('region', { name: 'Nova' }));
+  expect(nova.getByText(/No pairs compared yet/)).toBeTruthy();
+});
+
 it('sends one NPC to scroll and shows how far it is', async () => {
   const fetch = serve(view);
   render(<ScrollCard />);
@@ -98,6 +122,17 @@ it('sends one NPC to scroll and shows how far it is', async () => {
     'disabled',
     true,
   );
+});
+
+it('compares hits only once the owner turns it on, and says what it risks', async () => {
+  serve(view);
+  render(<ScrollCard />);
+  const turnOn = await screen.findByRole('button', { name: 'Turn on comparing' });
+  expect(screen.getByText(/close the Google account/)).toBeTruthy();
+  expect(screen.queryByText(/No pairs compared yet/)).toBeNull();
+  fireEvent.click(turnOn);
+  await screen.findByRole('button', { name: 'Turn off comparing' });
+  expect(screen.getAllByText(/No pairs compared yet/)).toHaveLength(2);
 });
 
 it('can be turned off', async () => {
