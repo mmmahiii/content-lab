@@ -19,6 +19,8 @@ export interface ScrollingNpc {
   last_at: string | null;
   searched: string[];
   error: string | null;
+  /** Its share of today’s budget is used: it scrolls again tomorrow. */
+  done_today: boolean;
   spent_today_gbp: number;
   share_gbp: number;
   watched: number;
@@ -211,7 +213,7 @@ function NpcScroll({
           <Button
             size="sm"
             variant="glass"
-            disabled={blocked}
+            disabled={blocked || npc.done_today}
             onClick={onScroll}
             aria-label={`${npc.name}, scroll now`}
           >
@@ -221,6 +223,11 @@ function NpcScroll({
         ) : null}
       </div>
       {npc.error && !progress ? <p className="mt-3 text-xs text-danger">{npc.error}</p> : null}
+      {npc.done_today && !progress ? (
+        <p className="mt-3 text-xs text-fg-subtle">
+          Done for today: its share of the learning budget is used. It scrolls again tomorrow.
+        </p>
+      ) : null}
 
       <div className="mt-4">
         <h3 className={heading}>What {npc.name} learned</h3>

@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from content_lab_factory import feed, scrollers, server
+from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels.planner import PlanContext
 from content_lab_factory.spend import SpendBlocked
 from content_lab_factory.studio.hookdrop import HookDrop
@@ -71,8 +72,10 @@ def seen(**changes):
     )
 
 
-def watcher(result=None, tokens_in=3000):
-    tokens = {"input": tokens_in, "output": 400, "thought": 0}
+def watcher(result=None, tokens_in=300, tokens_out=200):
+    """Cheap videos by default, so a day's share covers two sessions."""
+
+    tokens = {"input": tokens_in, "output": tokens_out, "thought": 0}
     return SimpleNamespace(watch=Mock(side_effect=lambda *_: (result or seen(), tokens)))
 
 
@@ -122,7 +125,7 @@ def test_only_videos_that_reached_strangers_are_kept(factory, live):
 
 def test_each_npc_searches_its_own_subject_and_waits_its_turn(factory, live):
     now = datetime.now(UTC)
-    w = watcher(tokens_in=300)  # short ones, so a day's share covers two sessions
+    w = watcher()
     everyone = set(ids(factory).values())
     assert scroll(factory, None, watcher=w, now=now, rng=random.Random(1)) == everyone
     assert w.watch.call_count == 3 * feed.WATCH_PER_SESSION
@@ -174,7 +177,7 @@ def test_it_keeps_searching_when_little_turns_up(factory, live, monkeypatch):
     scroll(factory)
     assert len(card(factory)["searched"]) == feed.MOST_SEARCHES
     assert "nothing new" in card(factory)["error"]
-    live.videos = [video(n) for n in range(9)]
+    live.videos = [video(n) for n in range(12)]
     scroll(factory, force=True)
     assert len(card(factory)["searched"]) == feed.SEARCHES_PER_SESSION
     assert card(factory)["error"] is None
@@ -196,7 +199,7 @@ def test_own_videos_reach_only_that_npcs_scripts(factory, live, monkeypatch):
     scroll(factory, watcher=watcher(seen(first_frame="a pan already on fire")))
     rows = [r["reading"] for r in factory.eyes.list()]
     mine = [r for r in rows if not r["outside"]]
-    assert len(mine) == 5 and {r["niche"] for r in mine} == {"cooking"}
+    assert len(mine) == feed.WATCH_PER_SESSION - 1 and {r["niche"] for r in mine} == {"cooking"}
     assert [r["niche"] for r in rows if r["outside"]] == ["lawnmowers"]
     assert factory.eyes.openings_for("", niche="cooking")
     assert not factory.eyes.openings_for("", niche="comics")
@@ -249,16 +252,16 @@ def test_the_switch_the_pause_and_missing_keys_stop_it(factory, live):
 
 
 def test_a_day_never_costs_more_than_the_limit(factory, live):
-    now = datetime.now(UTC)
+    now, w = datetime.now(UTC), watcher(tokens_in=3000, tokens_out=400)
     for n in range(20):
         live.videos = [video(n * 20 + i) for i in range(20)]
-        scroll(factory, force=True, now=now + timedelta(minutes=n))
+        scroll(factory, watcher=w, force=True, now=now + timedelta(minutes=n))
     share = factory.spend.LEARNING_DAILY_GBP / 3
     assert share / 2 < factory.spend.learning_today() <= share  # the rest is for the others
-    assert "budget" in card(factory)["error"]
+    assert card(factory)["done_today"] and not card(factory)["error"]
     for n in range(20, 40):
         live.videos = [video(n * 20 + i) for i in range(60)]
-        scroll(factory, None, force=True, now=now + timedelta(minutes=n))
+        scroll(factory, None, watcher=w, force=True, now=now + timedelta(minutes=n))
     assert 0.02 < factory.spend.learning_today() <= factory.spend.LEARNING_DAILY_GBP
 
 
@@ -384,3 +387,21 @@ def test_a_question_that_could_pass_an_npcs_share_is_never_asked(factory, live, 
     with pytest.raises(SpendBlocked, match="share"):
         feed.pick(factory, npc, npc["pages"][0], [{"title": "one"}])
     ask.assert_not_called()  # others still have budget; this NPC doesn't
+
+
+def test_no_searches_or_choices_are_paid_for_once_the_day_is_done(factory, live, monkeypatch):
+    monkeypatch.setattr(factory.spend, "learning_today", lambda npc_id="": 0.0058)
+    w = watcher()
+    assert not scroll(factory, watcher=w, force=True)
+    w.watch.assert_not_called()
+    assert not live.queries and card(factory)["done_today"] and not card(factory)["last_at"]
+
+
+def test_nothing_is_watched_when_claude_cannot_choose(factory, live, monkeypatch):
+    monkeypatch.setattr(type(factory.writer), "enabled", property(lambda self: True))
+    out = Mock(side_effect=WriterUnavailable("Claude has insufficient credit."))
+    monkeypatch.setattr(factory.writer, "structured", out)
+    w = watcher()
+    assert not scroll(factory, watcher=w)
+    w.watch.assert_not_called()
+    assert "credit" in card(factory)["error"]

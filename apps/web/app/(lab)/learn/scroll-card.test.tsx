@@ -18,6 +18,7 @@ const npc = (id: string, name: string, extra: Partial<ScrollingNpc> = {}): Scrol
   last_at: null,
   searched: [],
   error: null,
+  done_today: false,
   spent_today_gbp: 0,
   share_gbp: 0.01,
   watched: 0,
