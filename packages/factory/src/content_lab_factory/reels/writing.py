@@ -66,20 +66,29 @@ class ScriptReview(BaseModel):
 
     @property
     def good_enough(self) -> bool:
-        """Every check works (a 0 is a broken promise), with at most three minor weaknesses. The
-        reviewer may still suggest something: worth one rewrite, never a reason to lose the reel
-        (REEL_0050 and REEL_0056 were stopped by a suggestion alone)."""
+        """Fit to be made: nothing is broken (a 0 is a broken promise), no more than half the
+        checks are weak and no claim is in doubt. Weaknesses and suggestions are worth a rewrite,
+        never a reason to throw away a script that is already paid for: REEL_0050 and REEL_0056
+        were stopped by a suggestion, REEL_0057 by one minor weakness too many."""
 
         scores = self.scores
         return (
             all(n in (1, 2) for n in scores)
-            and sum(scores) >= 2 * len(scores) - 3
+            and sum(scores) >= 2 * len(scores) - len(scores) // 2
             and not self.unsure_facts
         )
 
     @property
+    def strong(self) -> bool:
+        """At most three minor weaknesses, whatever the reviewer would still change."""
+
+        return self.good_enough and sum(self.scores) >= 2 * len(self.scores) - 3
+
+    @property
     def passed(self) -> bool:
-        return self.good_enough and not self.problem.strip()
+        """Good as it is: strong, and nothing to suggest."""
+
+        return self.strong and not self.problem.strip()
 
 
 def niche(template: TemplateSpec, ctx: PlanContext) -> str:

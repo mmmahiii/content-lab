@@ -15,6 +15,7 @@ from content_lab_factory.providers.llm import (
     AnswerUnreadable,
     ClaudeWriter,
     WriterUnavailable,
+    _tool_answer,
     salvage,
 )
 from content_lab_factory.reels import canvas, facts
@@ -209,6 +210,7 @@ FAIR = GOOD.model_copy(update={"payoff": 1, "glance": 1, "problem": HINT})
 FUZZY = FAIR.model_copy(update={"lands": 1})
 
 SINGLE = GOOD.model_copy(update={"payoff": 1})
+SIX = ("makes_sense", "payoff", "clear_subject", "density", "glance", "lands")
 CLEAN_BUT_WORSE = FUZZY.model_copy(update={"problem": ""})
 
 
@@ -257,13 +259,35 @@ def test_a_usable_script_survives_a_rewrite_that_never_came(why):
     "bad",
     [
         GOOD.model_copy(update={"lands": 0, "problem": "No point"}),
-        FUZZY.model_copy(update={"voice": 1}),
+        GOOD.model_copy(update=dict.fromkeys(SIX, 1) | {"voice": 1}),
         FAIR.model_copy(update={"unsure_facts": ["a week"]}),
     ],
 )
 def test_a_script_that_really_fails_is_still_stopped(bad):
     plan = Repairer([FIX, FIX], bad, bad, bad).write()
     assert stopped(plan)
+
+
+def test_a_weak_script_gets_both_rewrites_then_the_best_one_is_made_with_a_note():
+    """REEL_0057: a failed draft, then five weak marks, then four. Nothing was broken."""
+
+    four = GOOD.model_copy(update=dict.fromkeys(("density", "lands", "makes_sense", "payoff"), 1))
+    five = four.model_copy(update={"glance": 1})
+    writer = Repairer([FIX, FIX], GOOD.model_copy(update={"lands": 0}), five, four)
+    plan = writer.write()
+    assert plan.review == four and not stopped(plan)
+    assert [c["purpose"] for c in writer.calls].count("rewrite_script") == 2
+    [note] = [
+        f for f in police(plan, canvas.fit(BLANK, plan), PlanContext())[1] if f.check == "script"
+    ]
+    assert note.severity == "warning" and "Weak: makes sense, payoff" in note.message
+
+
+def test_an_answer_inside_one_extra_layer_is_read():
+    fix = FIX.model_dump()
+    for given, read in (({"repair": fix}, FIX), ({"repair": "nothing"}, None)):
+        block = SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=given)
+        assert _tool_answer(SimpleNamespace(content=[block]), Repair) == read
 
 
 def test_the_reviewer_is_not_shown_an_empty_ending_note():
