@@ -99,26 +99,27 @@ class Habits(BaseModel):
 SHORT = "short"  # the only one we measure ourselves
 SHORT_SECONDS = 20
 
-# How each one reads after "The hits more often ...".
+# How each one reads after "Hits ...". A score only says that one video did it more than the
+# other, so its words must never promise an amount.
 SAID = {
-    "clear_at_once": "make plain what they are about within 2 seconds",
-    "starts_in_action": "start with something already happening",
-    "result_first": "show the finished result in the first 3 seconds",
-    "open_question": "open with a question that is only answered near the end",
-    "problem_early": "show a problem in the first 5 seconds",
-    "words_at_start": "put big words on screen straight away",
-    "talks_at_once": "start talking within the first second",
-    "someone_at_start": "have a face or character in the first frame",
-    "changes_fast": "change the picture at least every 2 seconds",
-    "one_idea": "stick to one single idea",
-    "familiar": "show a situation most people know from their own life",
-    "surprise": "contain something viewers don't expect",
-    "strong_feeling": "aim for one strong feeling",
-    "funny": "try to be funny",
-    "clear_ending": "end with a clear result or answer",
-    "loops": "loop from the last frame into the first",
-    "works_silent": "make sense with the sound off",
-    SHORT: f"last {SHORT_SECONDS} seconds or less",
+    "starts_in_action": "more often start with something already happening",
+    "result_first": "more often show the finished result in the first 3 seconds",
+    "words_at_start": "more often put big words on screen straight away",
+    "talks_at_once": "more often start talking within the first second",
+    "someone_at_start": "more often have a face or character in the first frame",
+    "loops": "more often loop from the last frame into the first",
+    "clear_at_once": "make it clearer from the start what they are about",
+    "open_question": "open with a stronger question that is only answered near the end",
+    "problem_early": "show a more serious problem in the first 5 seconds",
+    "changes_fast": "change the picture more often",
+    "one_idea": "stick more tightly to one idea",
+    "familiar": "show situations that more people know from their own life",
+    "surprise": "have a bigger surprise that viewers don't expect",
+    "strong_feeling": "make viewers feel something more strongly",
+    "funny": "are funnier",
+    "clear_ending": "end with a more satisfying result or answer",
+    "works_silent": "make more sense with the sound off",
+    SHORT: f"more often last {SHORT_SECONDS} seconds or less",
 }
 
 Pair = tuple[dict[str, Any], dict[str, Any]]  # the hit's notes, its ordinary twin's notes
@@ -223,7 +224,7 @@ def advice(db: Database, npc_id: str) -> list[str]:
     """Only what is well supported reaches the script writer."""
 
     return [
-        f"Hits more often {i['text']} than ordinary videos from the same channel"
+        f"Hits {i['text']} than ordinary videos from the same channel"
         f" ({i['hit']} of the {i['of']} pairs that differed; seen on: youtube)"
         for i in (report(db, npc_id)["sure"][:3] if npc_id else [])
     ]

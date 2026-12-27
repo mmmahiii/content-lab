@@ -93,8 +93,8 @@ it('shows what each NPC learned and what changes in its reels', async () => {
 it('shows what hits do differently, how sure it is and how well it guesses', async () => {
   const compared = {
     pairs: 25,
-    sure: [{ id: 'surprise', text: 'contain something viewers don’t expect', hit: 11, of: 12 }],
-    hints: [{ id: 'loops', text: 'loop', hit: 5, of: 6 }],
+    sure: [{ id: 'surprise', text: 'have a bigger surprise', hit: 11, of: 12 }],
+    hints: [{ id: 'loops', text: 'more often loop', hit: 5, of: 6 }],
     guessed: 13,
     guesses: 20,
   };

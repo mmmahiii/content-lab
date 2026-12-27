@@ -361,7 +361,7 @@ function Compared({ npc, heading }: { npc: ScrollingNpc; heading: string }) {
         <ul className="space-y-1.5 text-sm">
           {[...sure, ...hints].map((h) => (
             <li key={h.id}>
-              Hits more often {h.text}.{' '}
+              Hits {h.text}.{' '}
               <span className="text-xs text-fg-subtle">
                 {sure.includes(h) ? 'Well supported, used in scripts' : 'Early sign, not used yet'}:
                 it was the hit {h.hit} of {h.of} times.
