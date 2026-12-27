@@ -30,7 +30,7 @@ import re
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.providers.llm import WriterUnavailable, input_allowance
@@ -39,12 +39,13 @@ from content_lab_factory.reels import (
     ensemble,
     places,
     propmaker,
+    shorthand,
     staging,
     storyboard,
     styles,
 )
 from content_lab_factory.reels.subject_icons import ICONS, fallback
-from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.spend import SCENES_MODEL, SpendBlocked
 
 ROOT = Path(__file__).resolve().parents[5]
 FONTS_CATALOG = ROOT / "packages" / "reel-templates" / "assets" / "fonts" / "catalog.json"
@@ -828,6 +829,11 @@ class Board(BaseModel):
     )
     scenes: list[BScene]
 
+    @model_validator(mode="before")
+    @classmethod
+    def _tidy(cls, data: Any) -> Any:
+        return shorthand.tidy(data)
+
 
 # ---- prompt ----------------------------------------------------------------------------
 
@@ -1064,10 +1070,9 @@ def board_prompt(
         str(script.get("returning") or ""),
         ensemble.brief(script.get("known_cast") or {}),
         f"Opening: {script.get('first_frame', '')}. Reaction wanted: {script.get('reaction', '')}",
-        (
-            "Optional starting ideas, freely ignore or adapt:\n- look: "
-            f"{seed['movement']}\n- staging: {seed['layout']}\n- motion: {seed['motion']}"
-        ),
+        # How it is drawn may be a surprise. Who does what is the script's alone: a drawn lot like
+        # "the same person in three places" used to be handed in here, and turned up on screen.
+        f"An optional idea for the look, freely ignored: {seed['movement']}",
         "direction.palette: six colours with real contrast between them, chosen for this story"
         " (not dark by default).\n\n"
         + styles.brief(
@@ -1163,7 +1168,7 @@ DESIGN_OUTPUT_TOKENS = 16000
 CHEAP_DESIGNER = "claude-haiku-5-5"
 # An animation storyboard is short lines (shorthand.py), about 2,500 tokens with the thinking,
 # so a stronger director fits inside the reel's own limit.
-BOARD_DESIGNER = "claude-sonnet-5-5"
+BOARD_DESIGNER = SCENES_MODEL
 # The room it is given, most first. The script takes four to five pence of a reel's ten, so the
 # last one has to be small enough to fit what that leaves (above CUT_OFF_RETRY_LIMIT in llm.py:
 # a storyboard cut short is not bought twice).
@@ -1217,6 +1222,7 @@ def design_reel(
     recent_looks: list[str],
     page: dict[str, Any] | None,
     budget: float = float("inf"),
+    scenes_budget: float = 0.0,
     looks: dict[str, Any] | None = None,
     props: propmaker.Shelf | None = None,
 ) -> tuple[dict[str, Any], str, dict[str, str]]:
@@ -1245,7 +1251,10 @@ def design_reel(
         )
         room = DESIGN_OUTPUT_TOKENS
         if kind == "animation":
-            model, room = board_designer(writer, budget, prompt)
+            # An allowance of its own needn't leave anything over for props and checks.
+            model, room = board_designer(
+                writer, max(budget, scenes_budget + AFTER_DESIGN_GBP), prompt
+            )
         # An unusable answer gets one more go before settling for the weaker layout.
         for attempt in range(2):
             if attempt and kind == "animation" and model == BOARD_DESIGNER:

@@ -133,6 +133,10 @@ class ReelError(RuntimeError):
     pass
 
 
+class NotUnderstood(ReelError):
+    """Both designs were shown to somebody new and neither made sense: not worth drawing in full."""
+
+
 @dataclass
 class BeatVisual:
     image: Image.Image
@@ -2579,6 +2583,7 @@ class ReelLine:
                 recent_looks=[r for r in recent_looks if r],
                 page=page,
                 budget=self.maker.spend.reel_left_gbp(reel_id),
+                scenes_budget=self.maker.spend.scenes_left_gbp(reel_id),
                 looks=looks,
                 props=propmaker.Shelf(self.db),
             )
@@ -2734,6 +2739,10 @@ class ReelLine:
                         )
                 # Either way the one redesign is spent.
                 made["record"]["preview_redesign"] = {"problems": wrong, "kept": kept}
+            stop = intent.verdict(made["record"], plan.intention)
+            if stop:
+                self._keep_stopped(folder, made, reel_id, stop)
+                raise NotUnderstood(stop)
             if previews is not None:
                 previews[:] = [seen] if seen else []
             design, props, plates, key = made["design"], made["props"], made["plates"], made["key"]
@@ -2798,6 +2807,22 @@ class ReelLine:
             )
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
         return record
+
+    def _keep_stopped(self, folder: Path, made: dict[str, Any], reel_id: str, why: str) -> None:
+        """What a reel looked like when it was stopped, so anybody can see whether that was right."""
+
+        for name in ("board", "design"):
+            if made.get(name):
+                (folder / f"{'storyboard' if name == 'board' else name}.json").write_text(
+                    json.dumps(made[name], indent=1, ensure_ascii=False), encoding="utf-8"
+                )
+        shots = folder / "stopped"
+        shutil.rmtree(shots, ignore_errors=True)
+        if (made["plates"] / "look").is_dir():
+            shutil.copytree(made["plates"] / "look", shots)
+        for used in ("plates", "plates-2"):
+            shutil.rmtree(folder / used, ignore_errors=True)
+        self.db.log_event(reel_id, "not_understood", {"why": why, "design": made["record"]})
 
     def _film(
         self,

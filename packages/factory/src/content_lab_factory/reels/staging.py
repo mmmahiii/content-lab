@@ -804,6 +804,8 @@ def _is_done(word: str, low: str, at: int) -> bool:
     follows = not after or after[0] in _AFTER_A_VERB
     if last in ("and", "then", "to"):
         return does and bool(after) and follows
+    if f"{word}s" in _ALSO_DONE and after and after[0] in _WHATS_DONE_TO:
+        return last not in _WHATS_DONE_TO  # "hands in oven gloves slide the tray in"
     if word not in _ALSO_DONE or not follows:
         return False
     if after and after[0] in _WHATS_DONE_TO:
@@ -825,6 +827,9 @@ def things_in(text: str) -> list[tuple[int, str]]:
     out: list[tuple[int, str]] = []
     i = 0
     while i < len(words):
+        if i + 1 < len(words) and words[i + 1][1] in ("key", "keys") and words[i][1] in THINGS:
+            # "car keys" are keys, and no car.
+            i += 1
         for n in (3, 2, 1):
             run = words[i : i + n]
             if len(run) < n:
@@ -838,7 +843,7 @@ def things_in(text: str) -> list[tuple[int, str]]:
                 continue
             if n == 1 and said in ("button", "buttons") and _ON_A_SCREEN.search(low):
                 continue
-            if n == 1 and forms & _PART_OF and i:
+            if n == 1 and forms & _PART_OF and i and said != "keys":
                 owner = re.sub(r"[^a-z]", "", words[i - 1][1])
                 if owner in THINGS or owner in PLACES or owner in _PART_OF_THESE:
                     continue
@@ -1272,14 +1277,20 @@ def stage(
             _things_for(sc, want["things"], notes, beat)
             continue  # drawn another way (an animal, the designer's own artwork)
         lead = people[0]
-        _things_for(sc, want["things"], notes, beat)
+        busy = [a for la in people for a in _acts_of(la) if a["action"] not in _FILLER]
+        if len(busy) < 2 or not any(_portable_thing(la) for la in _figures(sc, "object")):
+            # A scene the designer staged keeps to what it staged: every noun of the script beside
+            # it (a second box of chips, a t-shirt on a table) is one more thing to puzzle over.
+            _things_for(sc, want["things"], notes, beat)
         # The designer's "grab" is the script's "picks up".
         shown = {action_name(a["action"]) or a["action"] for la in people for a in _acts_of(la)}
         missing = [e for e in want["events"] if not _alike(e[1]) & shown]
         if missing:
             lead = _doer(people, str(spec.get("action") or ""), missing[0][0])
             meant = shown - _FILLER
-            if len(meant) >= 2:
+            if len(meant) >= 3 or meant & {"sleep", "lie"}:
+                missing = []  # enough is going on, and nobody is woken up to do more
+            elif len(meant) >= 2:
                 missing = _fit_in(lead, missing, want["events"], spec)
             else:
                 _act_it_out(lead, want["events"], spec)
@@ -1289,6 +1300,14 @@ def stage(
             )
         _together(sc, lead, people, cast, palette, notes, beat)
         _seat(sc, people, any(a["action"] in CONTACT for a in _acts_of(lead)))
+
+
+def _portable_thing(layer: dict[str, Any]) -> bool:
+    """Something the scene is about, and not the table it stands on."""
+
+    kind = thing_name(layer.get("thing"))
+    spec = THINGS.get(kind or "") or {}
+    return kind is None or not (spec.get("holds") or spec.get("sits") == "wall" or kind in ("chair", "lamp"))
 
 
 def show_subject(

@@ -111,7 +111,7 @@ export const ActorView: React.FC<{
 const turnOf = (deg: number) => {
   if (Math.abs(deg) < 0.5) return 1;
   const c = Math.cos((deg * Math.PI) / 180);
-  return Math.sign(c || 1) * Math.max(0.2, Math.abs(c));
+  return Math.sign(c || 1) * Math.max(0.42, Math.abs(c));
 };
 
 const GroundShadow: React.FC<{ f: Frame; b: Bones; light: Light; flip: number; tall: number }> = ({ f, b, light, flip, tall }) => {

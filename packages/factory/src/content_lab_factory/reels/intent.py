@@ -9,7 +9,8 @@ red blob with nothing legible on it.
 
 So the stranger now looks at the drawn pictures, with only the voice's words beside them. A second,
 tiny call compares that with what was meant. When they don't match the designer gets one more go,
-told what was actually seen; and a reel that still isn't understood says so instead of passing.
+told what was actually seen; and a reel that still isn't understood is stopped there, before the
+minutes of drawing it in full.
 """
 
 from __future__ import annotations
@@ -198,6 +199,23 @@ def warning(design_record: dict[str, Any], intention: str) -> str:
         f"A first-time viewer may not get the point. It's meant to be: “{intention.strip()}”"
         f" They took it as: “{point}”"
     )[:600]
+
+
+def verdict(design_record: dict[str, Any], intention: str) -> str:
+    """Why this reel must not be drawn in full; empty when it may be.
+
+    REEL_0060 scored 0 twice and was still drawn for seven minutes and handed over. Only a plain
+    miss stops a reel: a fuzzy one, or a check that couldn't run, never does."""
+
+    result = last(design_record)
+    if result is None or result.get("lands") != 0:
+        return ""
+    point = str((result.get("stranger") or {}).get("point") or "unclear").strip().rstrip(".")
+    return (
+        "Stopped before the full drawing, because its pictures don't make sense to somebody seeing"
+        f" them for the first time. It's meant to be: “{intention.strip()[:200]}” They took it as:"
+        f" “{point[:200]}”. Redo it to try a new idea."
+    )
 
 
 def feedback(intention: str, result: dict[str, Any]) -> str:

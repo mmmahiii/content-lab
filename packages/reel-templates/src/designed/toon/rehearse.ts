@@ -225,6 +225,16 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
     else l.y = feet + (p.being !== undefined ? 0 : p.thing.w * p.k > 330 ? -26 : SEATS.has(nameOf(l.thing) ?? '') ? -12 : p.thing.h * p.k > 260 * tall ? -10 : 4);
   };
   props.forEach((p) => settle(p, 0));
+  // What stands in front of somebody never comes up over their face: a heap of chips that did
+  // left a cook with no head.
+  for (const p of props) {
+    if (p.hand || p.fixed || p.being !== undefined || key(p.layer.place) !== 'front') continue;
+    for (const q of people) {
+      if (Math.abs(q.x + q.w / 2 - p.layer.x) > (p.thing.w * p.k) / 2 + 70 * tall) continue;
+      const room = p.layer.y - (q.y + 330 * (q.h / 820));
+      if (room > 40) p.k *= Math.min(1, Math.max(0.35, room / (p.thing.h * p.k)));
+    }
+  }
 
   // What stands on it comes along.
   const nudge = (p: Prop, by: number): void => {
