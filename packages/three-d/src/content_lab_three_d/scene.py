@@ -682,8 +682,8 @@ class Planned:
             if other["sits"] == "wall" or other["steps"][0][6] >= 0:
                 continue
             if any(abs(px - x) < (o["w"] + other["w"]) / 2 and py > y - 40 for px, py in paths):
-                deep = min(deep, self.deep[i] - 0.3)
-        return max(deep, -0.9)
+                deep = min(deep, self.deep[i] - 0.2)
+        return max(deep, -0.6)
 
     def _pet(self, n: int, t: float) -> None:
         o = self.plan["pets"][n]
