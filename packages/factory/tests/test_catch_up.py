@@ -145,3 +145,30 @@ def test_the_button_starts_it_and_says_why_not(ready, monkeypatch):
     assert ran == [1]
     ready.db.set_setting(winners.SWITCH, False)
     assert "comparing" in api.post("/feed/catch-up", json={"stage": "first"}).json()["detail"]
+
+
+def test_out_of_money_still_turns_what_it_saw_into_lessons(ready, monkeypatch):
+    left = []
+    monkeypatch.setattr(
+        feed, "refresh_lessons", lambda f, npc: left.append(f.spend.catch_up_left())
+    )
+    dear = watcher(seen(), tokens_in=20_000, tokens_out=400)
+    for stage in ("first", "rest"):
+        catch_up.approve(ready, stage)
+        learned = catch_up.run(ready, watcher=dear)
+    assert len(learned) == len(left) == 3
+    assert min(left) >= 3 * feed.LESSONS_RESERVE_GBP
+    view = catch_up.overview(ready)
+    assert view["error"] == catch_up.LIMIT and view["next"] is None
+
+
+def test_a_search_is_counted_before_it_is_made(ready, monkeypatch):
+    def crash(f, key, topic, *_):
+        used = f.db.get_setting(catch_up.STATE)["searched"]
+        assert topic in next(iter(used.values()))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(feed, "find", crash)
+    catch_up.approve(ready, "first")
+    with pytest.raises(KeyboardInterrupt):
+        catch_up.run(ready, watcher=good())

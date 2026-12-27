@@ -26,6 +26,7 @@ PAIRS = 40  # for each NPC, those it already had included
 BATCH = 8
 SEARCHES = 4  # for one batch
 SEARCHES_A_DAY = 24  # for each NPC: YouTube gives 100 in all, and the daily scroll needs some
+DEAREST_VIDEO_GBP = 0.004
 LIMIT = "It reached the price limit you approved."
 
 
@@ -90,19 +91,24 @@ def run(
         goals, turn, finished = state["goals"], 0, True
         waiting = [n for n in everyone if _have(f, n) < goals.get(n["id"], 0)]
         try:
-            while waiting:
-                for npc in list(waiting):
-                    if not winners.is_on(f.db):
-                        raise feed.FeedError("Comparing was turned off.")
-                    found_any = _batch(f, npc, state, turn, now, watcher, rng)
-                    if not found_any or _have(f, npc) >= goals[npc["id"]]:
-                        waiting.remove(npc)
-                    f.db.set_setting(STATE, state)
-                turn += 1
+            try:
+                while waiting:
+                    for npc in list(waiting):
+                        if not winners.is_on(f.db):
+                            raise feed.FeedError("Comparing was turned off.")
+                        found_any = _batch(f, npc, state, turn, now, watcher, rng)
+                        if not found_any or _have(f, npc) >= goals[npc["id"]]:
+                            waiting.remove(npc)
+                        f.db.set_setting(STATE, state)
+                    turn += 1
+            except SpendBlocked as exc:
+                if exc.reason != "learning":
+                    raise
+                state["error"] = LIMIT  # what it did collect still becomes lessons
             if state["stage"] == REST:
                 for npc in everyone:
-                    feed.refresh_lessons(f, npc)
                     learned.add(npc["id"])
+                    feed.refresh_lessons(f, npc)
         except SpendBlocked as exc:
             state["error"] = LIMIT if exc.reason == "learning" else str(exc)[:300]
             # Out of its own money is an ending. A pause or the monthly limit is not.
@@ -121,6 +127,15 @@ def run(
         feed._BUSY.release()
 
 
+def _keep_for_lessons(f: Factory, state: dict[str, Any]) -> None:
+    """Stop collecting while every NPC's lessons can still be paid for."""
+
+    if state["stage"] == REST:
+        keep = feed.LESSONS_RESERVE_GBP * len(state["goals"]) + DEAREST_VIDEO_GBP
+        if f.spend.catch_up_left() < keep:
+            raise SpendBlocked(LIMIT, reason="learning")
+
+
 def _batch(
     f: Factory,
     npc: dict[str, Any],
@@ -132,6 +147,7 @@ def _batch(
 ) -> bool:
     """Look for some pairs and watch them. False when this NPC has nothing left to search."""
 
+    _keep_for_lessons(f, state)
     used = state["searched"].setdefault(npc["id"], [])
     pages = npc["pages"][turn % len(npc["pages"]) :] + npc["pages"][: turn % len(npc["pages"])]
     for page in pages:
@@ -145,6 +161,7 @@ def _batch(
     found: dict[str, dict[str, Any]] = {}
     for x in own:
         used.append(x)
+        f.db.set_setting(STATE, state)  # first, so a restart can't forget a search it made
         for v in feed.find(f, key, x, region, now, feed.OWN_REACH, "relevance"):
             found.setdefault(v["id"], v)
     want = min(BATCH, state["goals"][npc["id"]] - _have(f, npc))
@@ -156,6 +173,7 @@ def _batch(
     for video in queue:
         if video["did"] == winners.ORDINARY and not feed._worth_comparing(f, video):
             continue
+        _keep_for_lessons(f, state)
         try:
             feed._watch(f, watcher, npc, page, video)
         except feed.FeedError:  # the dearest this video could cost no longer fits
