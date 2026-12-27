@@ -228,3 +228,25 @@ def advice(db: Database, npc_id: str) -> list[str]:
         f" ({i['hit']} of the {i['of']} pairs that differed; seen on: youtube)"
         for i in (report(db, npc_id)["sure"][:3] if npc_id else [])
     ]
+
+
+def verdict(db: Database, npc_ids: list[str]) -> dict[str, Any]:
+    """Does it guess the hit better than luck, over every NPC together? Each guess is made from
+    earlier pairs only, so it is always tested on a pair it has not learned from."""
+
+    seen = [pairs(db, npc_id) for npc_id in npc_ids]
+    guesses = [_guesses(p) for p in seen]
+    right, tried = sum(g[0] for g in guesses), sum(g[1] for g in guesses)
+    # How often plain luck would do at least this well. Half points are rounded down.
+    luck = sum(math.comb(tried, k) for k in range(math.floor(right), tried + 1)) / 2**tried
+    scored = [p for some in seen for p in some if all(v.get("scores") for v in p)]
+    apart = [_ahead(p, k) != 0 for p in scored for k in p[0]["scores"]]
+    return {
+        "pairs": sum(map(len, seen)),
+        "right": right,
+        "tried": tried,
+        "luck": round(luck, 4),
+        "better": tried > 0 and luck < 0.05,
+        # Scores that are always the same can't teach anything, however many pairs there are.
+        "apart": round(sum(apart) / len(apart), 3) if apart else None,
+    }

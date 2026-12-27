@@ -53,8 +53,9 @@ MOST_SEARCHES = 7  # when the first ones find too little; YouTube gives 100 a da
 WATCH_PER_SESSION = 8  # about a whole day's share, so one good scroll a day
 OUTSIDE_PER_SESSION = 1
 PAIRS_PER_SESSION = 3
-TRY_FOR_PAIRS = 10  # channels looked up; each takes 2 of YouTube's 10,000 free units a day
-HITS_TO_MATCH = PAIRS_PER_SESSION + 2  # some have no ordinary video of the same kind
+TRY_FOR_PAIRS = 7  # more channels looked up than pairs wanted; each takes 2 of YouTube's
+# 10,000 free units a day
+SPARE_HITS = 2  # some have no ordinary video of the same kind
 TWINS_TO_CHOOSE_FROM = 10  # titles for each hit
 FEWEST_SHORTS = 10  # a channel needs a "usual" before anything can beat it
 SETTLED = timedelta(days=7)  # younger videos are still collecting views
@@ -451,7 +452,7 @@ def match(
             ]
         ),
         output=Matches,
-        subject=f"FEED_{npc['id']}_MATCH",
+        subject=_subject(npc, "MATCH"),
         max_tokens=1500,
         estimate_input_tokens=400 + 30 * sum(1 + len(others) for _, others in groups),
     )
@@ -464,7 +465,12 @@ def match(
 
 
 def in_pairs(
-    f: Factory, npc: dict[str, Any], key: str, videos: list[dict[str, Any]], now: datetime
+    f: Factory,
+    npc: dict[str, Any],
+    key: str,
+    videos: list[dict[str, Any]],
+    now: datetime,
+    most: int = PAIRS_PER_SESSION,
 ) -> list[dict[str, Any]]:
     """Hits followed by their ordinary twins, for as many of these videos as there is room for."""
 
@@ -472,8 +478,8 @@ def in_pairs(
         return []
     groups: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
     channels: set[str] = set()
-    for video in videos[:TRY_FOR_PAIRS]:
-        if len(groups) >= HITS_TO_MATCH:
+    for video in videos[: most + TRY_FOR_PAIRS]:
+        if len(groups) >= most + SPARE_HITS:
             break
         if video.get("uploads") and video["uploads"] in channels:
             continue  # one pair a channel, or two hits could share the same ordinary twin
@@ -485,7 +491,7 @@ def in_pairs(
             channels.add(video.get("uploads") or "")
             groups.append((video, others))
     out: list[dict[str, Any]] = []
-    for hit, twin in match(f, npc, groups)[:PAIRS_PER_SESSION]:
+    for hit, twin in match(f, npc, groups)[:most]:
         pair = sighting_id(hit["id"])
         out += [
             {**hit, "pair": pair, "did": winners.HIT},
@@ -574,17 +580,25 @@ def _cost_usd(tokens: dict[str, int]) -> float:
     return (tokens["input"] * each + (tokens["output"] + tokens["thought"]) * PRICE_OUT) / 1e6
 
 
-def _left(f: Factory, npc_id: str) -> float:
+def _subject(npc: dict[str, Any], what: str) -> str:
+    """Who a cost belongs to. Only the catch-up run (catch_up.py) uses another purse."""
+
+    return f"{npc.get('purse', 'FEED')}_{npc['id']}_{what}"
+
+
+def _left(f: Factory, npc: dict[str, Any]) -> float:
     """What this NPC may still spend today: an equal share, so nobody scrolls the rest dry."""
 
+    if f.spend.is_catch_up(_subject(npc, "")):
+        return f.spend.catch_up_left()
     share = f.spend.LEARNING_DAILY_GBP / max(1, len(scrollers.npcs(f.db)))
-    return min(f.spend.learning_left(), share - f.spend.learning_today(npc_id))
+    return min(f.spend.learning_left(), share - f.spend.learning_today(npc["id"]))
 
 
-def _done_today(f: Factory, npc_id: str) -> bool:
+def _done_today(f: Factory, npc: dict[str, Any]) -> bool:
     """True once too little of its share is left for another scroll worth paying for."""
 
-    return _left(f, npc_id) < f.spend.LEARNING_DAILY_GBP / max(1, len(scrollers.npcs(f.db))) / 2
+    return _left(f, npc) < f.spend.LEARNING_DAILY_GBP / max(1, len(scrollers.npcs(f.db))) / 2
 
 
 def _ask(f: Factory, npc: dict[str, Any], **request: Any) -> Any:
@@ -596,7 +610,7 @@ def _ask(f: Factory, npc: dict[str, Any], **request: Any) -> Any:
     dearest = f.spend.to_gbp(
         llm_cost_usd(READER_MODEL, input_tokens=size, output_tokens=request["max_tokens"])
     )
-    if dearest > _left(f, npc["id"]):
+    if dearest > _left(f, npc):
         raise SpendBlocked(BUDGET_USED, reason="learning")
     return f.writer.structured(model=READER_MODEL, effort="low", **request)
 
@@ -607,11 +621,11 @@ def _watch(
     """Watch one video for one NPC and keep what it taught. False when it taught nothing."""
 
     sid = sighting_id(video["id"])
-    subject = f"FEED_{npc['id']}_{sid}"
+    subject = _subject(npc, sid)
     # The first real scroll wrote at most 264 tokens a video and never thought out loud.
     guess = {"input": video["seconds"] * TOKENS_PER_SECOND + 1500, "output": 400, "thought": 0}
     estimate = f.spend.to_gbp(_cost_usd(guess))
-    if estimate + LESSONS_RESERVE_GBP > _left(f, npc["id"]):
+    if estimate + LESSONS_RESERVE_GBP > _left(f, npc):
         raise FeedError(BUDGET_USED)
     booked = f.spend.authorize(
         provider="gemini",
@@ -742,7 +756,7 @@ def interests(f: Factory, npc: dict[str, Any], page: dict[str, Any], now: dateti
             system=INTERESTS_SYSTEM,
             prompt=dumps(facts),
             output=Interests,
-            subject=f"FEED_{npc['id']}_INTERESTS",
+            subject=_subject(npc, "INTERESTS"),
             max_tokens=2000,
             estimate_input_tokens=600,
         )
@@ -756,7 +770,11 @@ def interests(f: Factory, npc: dict[str, Any], page: dict[str, Any], now: dateti
 
 
 def pick(
-    f: Factory, npc: dict[str, Any], page: dict[str, Any], videos: list[dict[str, Any]]
+    f: Factory,
+    npc: dict[str, Any],
+    page: dict[str, Any],
+    videos: list[dict[str, Any]],
+    most: int = WATCH_PER_SESSION,
 ) -> list[dict[str, Any]]:
     """The videos worth watching for this page, judged by title. Reading 40 titles costs less
     than watching one wrong video."""
@@ -773,12 +791,12 @@ def pick(
         prompt=dumps(
             {
                 "page": about(f, npc, page),
-                "choose up to": WATCH_PER_SESSION,
+                "choose up to": most,
                 "videos": [{"number": n, "title": v["title"]} for n, v in enumerate(videos, 1)],
             }
         ),
         output=Picks,
-        subject=f"FEED_{npc['id']}_PICK",
+        subject=_subject(npc, "PICK"),
         max_tokens=1500,
         estimate_input_tokens=500 + 30 * len(videos),
     )
@@ -836,7 +854,7 @@ def refresh_lessons(f: Factory, npc: dict[str, Any]) -> list[dict[str, Any]]:
             }
         ),
         output=Lessons,
-        subject=f"FEED_{npc['id']}_LESSONS",
+        subject=_subject(npc, "LESSONS"),
         max_tokens=2500,
         estimate_input_tokens=800 + 220 * (len(notes) + len(twins)),
     )
@@ -920,6 +938,10 @@ def ready(f: Factory) -> bool:
     return bool(f.config.env.get("YOUTUBE_API_KEY") and f.config.gemini_key)
 
 
+def busy() -> bool:
+    return _BUSY.locked()
+
+
 def expect(f: Factory, npc_id: str | None) -> None:
     """Let the screen show who is about to scroll, before the session has really begun."""
 
@@ -961,7 +983,7 @@ def scroll_due(
             due = not last or now - datetime.fromisoformat(last) >= SESSION_EVERY
             if (npc_id and npc["id"] != npc_id) or not (force or due):
                 continue
-            if _done_today(f, npc["id"]):
+            if _done_today(f, npc):
                 f.db.set_setting(f"feed_state:{npc['id']}", {**state, "error": None})
                 continue
             _NOW.update(npc_id=npc["id"], done=0, total=WATCH_PER_SESSION)
@@ -1075,7 +1097,7 @@ def _card(f: Factory, npc: dict[str, Any], share: float) -> dict[str, Any]:
         "last_at": state.get("last_at"),
         "searched": state.get("searched") or [],
         "error": state.get("error"),
-        "done_today": _done_today(f, npc["id"]),
+        "done_today": _done_today(f, npc),
         "spent_today_gbp": round(f.spend.learning_today(npc["id"]), 5),
         "share_gbp": share,
         "watched": len(useful),

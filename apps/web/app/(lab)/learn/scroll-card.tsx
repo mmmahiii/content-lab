@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { pence, sendJson, timeAgo, useFactory } from '@/lib/factory';
 import type { NpcLook } from '@/lib/studio';
 
+import { CatchUp, type CatchUpView } from './catch-up';
+
 interface Habit {
   id: string;
   text: string;
@@ -73,6 +75,7 @@ export interface FeedView {
   daily_limit_gbp: number;
   scrolling: { npc_id: string; done: number; total: number } | null;
   npcs: ScrollingNpc[];
+  catch_up?: CatchUpView;
 }
 
 const PLATFORMS: Record<string, string> = {
@@ -183,6 +186,15 @@ export function ScrollCard() {
             YouTube’s rules don’t clearly allow or forbid this. If YouTube objected, it could limit
             or remove your key, or close the Google account behind it.
           </p>
+          {data.comparing && data.catch_up ? (
+            <CatchUp
+              view={data.catch_up}
+              pairs={data.npcs.map((n) => `${n.name} ${n.compared.pairs}`).join(', ')}
+              running={Boolean(scrolling)}
+              blocked={blocked}
+              onStart={(stage) => send('/feed/catch-up', 'POST', { stage })}
+            />
+          ) : null}
         </div>
       ) : null}
       <div className="mt-4 space-y-4">

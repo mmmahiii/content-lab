@@ -628,7 +628,7 @@ def _learning_cost(store: NpcStore) -> dict[str, Any]:
     calls = 0
     for r in rows:
         subject = str(r["subject"] or "")
-        if subject.startswith(("SEEN", "IG_", "FEED")):
+        if subject.startswith(("SEEN", "IG_", "FEED", "CATCHUP")):
             key = "eyes"
         elif subject == "hooks":
             key = "hooks"
