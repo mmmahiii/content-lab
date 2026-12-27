@@ -40,6 +40,19 @@ def _design() -> dict:
     return ReelDesign.model_validate(raw).model_dump(by_alias=True, exclude_none=True)
 
 
+def _plan() -> dict:
+    """The form a drawn reel's scenes are planned on (form.py)."""
+
+    return {
+        "direction": {"name": "Hot Pan", "palette": ["#20243a", "#efe6d2", "#141414", "#e0533d", "#3f8f7a", "#f2c14e"]},
+        "cast": [{"name": "cook"}],
+        "scenes": [
+            {"beat": i, "place": "kitchen", "people": [{"name": "cook"}], "things": [{"name": "fridge"}]}
+            for i in range(2)
+        ],
+    }
+
+
 def test_big_schemas_are_flagged_and_small_ones_are_not() -> None:
     assert too_complex(ReelDesign) and too_complex(TemplateSpec)
     assert not too_complex(ScriptReview)
@@ -65,7 +78,7 @@ def test_salvage_drops_only_the_broken_parts() -> None:
 def test_design_uses_a_tool_call_not_structured_outputs(factory) -> None:
     client = Mock()
     client.beta.messages.create.return_value = SimpleNamespace(
-        content=[SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=_design())],
+        content=[SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=_plan())],
         usage=SimpleNamespace(input_tokens=5000, output_tokens=3000),
         model="claude-haiku-5-5",
         stop_reason="tool_use",
@@ -124,8 +137,8 @@ def test_openai_design_repairs_and_logs_fallback(factory, caplog):
     from content_lab_factory.providers.openai_llm import OpenAIWriter
 
     client = Mock()
-    data = _design()
-    data["scenes"][0]["layers"].append({"kind": "svg", "markup": "<svg/>", "x": "wrong"})
+    data = _plan()
+    data["scenes"][0]["things"].append({"name": "kettle", "spot": "somewhere"})
     item = SimpleNamespace(type="function_call", name=ANSWER_TOOL, arguments=json.dumps(data))
     client.responses.create.return_value = SimpleNamespace(output=[item], usage=None)
     writer = OpenAIWriter(spend=factory.spend, client=client)
@@ -143,7 +156,7 @@ def test_openai_design_repairs_and_logs_fallback(factory, caplog):
 
     raw, source, _ = design()
     assert source == "openai"
-    assert raw["scenes"][0]["layers"][-1]["markup"] == "<svg/>"
+    assert any(la.get("thing") == "kettle" for la in raw["scenes"][0]["layers"])
     client.responses.parse.assert_not_called()
     tool = client.responses.create.call_args.kwargs["tools"][0]
     assert tool["strict"] is False
@@ -169,7 +182,7 @@ def test_dear_models_hand_the_design_to_haiku(factory):
     short enough for Sonnet, whichever model is chosen, and never goes to Opus."""
     client = Mock()
     client.beta.messages.create.return_value = SimpleNamespace(
-        content=[SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=_design())],
+        content=[SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=_plan())],
         usage=SimpleNamespace(input_tokens=5000, output_tokens=3000),
         model="claude-haiku-5-5",
         stop_reason="tool_use",
@@ -180,6 +193,8 @@ def test_dear_models_hand_the_design_to_haiku(factory):
         ("claude-opus-5-5", "animation", "claude-sonnet-5-5"),
         ("claude-haiku-5-5", "animation", "claude-sonnet-5-5"),
     ):
+        answer = _plan() if kind == "animation" else _design()
+        client.beta.messages.create.return_value.content[0].input = answer
         reel = f"REEL_{model}_{kind}"
         writer = ClaudeWriter(spend=factory.spend, model=model, enabled=True, client=client)
         _, source, seed = art.design_reel(
@@ -199,7 +214,7 @@ def test_dear_models_hand_the_design_to_haiku(factory):
 def test_an_unusable_design_is_asked_for_again(factory):
     bad = SimpleNamespace(content=[], usage=None, model="claude-haiku-5-5", stop_reason="end_turn")
     good = SimpleNamespace(
-        content=[SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=_design())],
+        content=[SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=_plan())],
         usage=None,
         model="claude-haiku-5-5",
         stop_reason="tool_use",

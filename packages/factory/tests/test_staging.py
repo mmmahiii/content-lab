@@ -114,12 +114,12 @@ def test_captions_stay_off_faces_and_bodies() -> None:
 
 def test_the_designer_is_told_what_must_be_seen() -> None:
     prompt = design_prompt(
-        script={}, scenes=[beat("they high five at dawn")], kind="animation",
+        script={}, scenes=[beat("they high five at dawn") | {"who": ["mia", "tom"]}], kind="animation",
         seed={"movement": "", "layout": "", "motion": ""}, recent_looks=[], page=None,
     )  # fmt: skip
-    assert (
-        "MUST BE SEEN: acts high-five; two people, hands meeting; time dawn; place office" in prompt
-    )
+    # The script's own words and who is in it; guesses from single words are no longer added.
+    assert "they high five at dawn" in prompt and "who is in it: mia, tom" in prompt
+    assert "MUST BE SEEN" not in prompt
 
 
 @pytest.mark.parametrize("facing", ["right", "left"])

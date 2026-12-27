@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import copy
 import re
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
 
@@ -68,7 +68,11 @@ Text = Annotated[str, BeforeValidator(lambda v: "" if v is None else " ".join(st
 
 
 class _Box(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    # Every box is asked for, "" when there is nothing to say: a box that may be left out is one a
+    # cheap model leaves out, and only a few optional ones are allowed in one form.
+    model_config = ConfigDict(
+        extra="ignore", json_schema_extra=lambda s: s.update(required=list(s.get("properties", {})))
+    )
 
 
 class Somebody(_Box):
@@ -138,6 +142,9 @@ class FormDirection(_Box):
 
 
 class Form(_Box):
+    #: Asked for the way the old designs were, which is known to work. Its lists of names are longer
+    #: than anything tried as a strict schema, and a refusal there would lose the whole drawing.
+    BY_TOOL: ClassVar[bool] = True
     direction: FormDirection
     cast: list[Member] = Field(default_factory=list)
     title: Text = Field(default="", description="2-5 words on the first frame that say what this is about")  # fmt: skip
@@ -327,6 +334,11 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
             p = {"id": m["name"], "species": m["animal"]} | ({"back": p["back"]} if "back" in p else {})
         cast.append(p)
     known = {staging.key(p["id"]): p for p in cast}
+    for p in (p for sc in form.get("scenes") or [] for p in sc["people"]):
+        # Left off the cast list, "her" was drawn as an object of that name.
+        if (k := staging.key(p["name"])) and k not in known:
+            known[k] = {"id": p["name"]}
+            cast.append(known[k])
     draw: dict[str, str] = {}
     looks: dict[tuple[str, str], str] = {}
     scenes: list[dict[str, Any]] = []
