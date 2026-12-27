@@ -10,6 +10,7 @@ Each drawing is saved, so the next reel that names it gets the same one for noth
 from __future__ import annotations
 
 import logging
+import math
 import re
 from typing import Any
 
@@ -21,7 +22,7 @@ from content_lab_factory.spend import SpendBlocked
 
 _KEY = "drawn_prop:"
 MODEL = "claude-haiku-5-5"
-MOST = 6  # things drawn for one reel
+MOST = 10  # things drawn for one reel, about 0.05p each
 _SHAPES = {"svg", "path", "rect", "circle", "ellipse", "line", "polygon", "polyline"}
 
 SYSTEM = """You draw props for a hand-drawn cartoon. For every name you are given, draw that one \
@@ -39,6 +40,14 @@ tall, drawn a little large, as cartoons do: a mug is 96 by 92, a guitar 170 by 4
 520, a car 860 by 340.
 - `face`: x, y and width of the plainest big area on it, where a face would go.
 - `words`: x, y, w, h of the area where something written on it would go, if it has one.
+- `cm`: how long its longest side is in real life, in centimetres (earring 3, mug 10, shoe 28, bicycle 180).
+- A heap, a bunch or a trayful of something shows the pieces: ten or more of them, each its own shape, \
+overlapping, in two or three shades (up to 30 shapes for these).
+- A changed version of an ordinary thing (cracked, patched, bent) is first that thing the way \
+everybody draws it, then the change, big and plain. A laptop is a thin-edged wide screen (a rect \
+in a rect) and, below it, a wider flat keyboard with rows of keys, no lamp or sun on the screen.
+- A crack is 5 to 8 thin jagged polylines running out from one point, fill="none", dark, \
+stroke-width="5"; never a filled shape.
 - `sits`: stand, wall (it hangs) or float (it flies or hangs in the air; a bridge stands).
 No brands, logos or real people."""
 
@@ -52,6 +61,7 @@ class Drawing(BaseModel):
     face: list[float] = Field(default_factory=list)
     words: list[float] = Field(default_factory=list)
     sits: str = "stand"
+    cm: float | None = None
 
 
 class Drawings(BaseModel):
@@ -91,6 +101,31 @@ def described(lines: list[Any]) -> dict[str, str]:
     return out
 
 
+#: What makes one thing different from every other of its kind.
+_NOT_JUST_ANY = re.compile(
+    r"crack|broke|shatter|smash|torn|ripp|stitch|sewn|patch|tape|bent|burn|melt|dent|clip|pinned|stuck|heap|pile|"
+    r"spill|sogg|flopp|limp|froz|shaped|snap|hal[fv]|missing|cover|full of|empty|dripping|giant|made of|lots|stack|"
+    r"tower|wrapp|bandag|repair|glued|two|three|several|hole|button|layer|single|"
+    r"written|says|letter|word|number|label|logo|picture|showing|face|eyes|rott|mould|old|dirty|stain|wilt|dead|dying",
+    re.IGNORECASE,
+)
+
+
+def _ours(name: str, what: str) -> str | None:
+    """The library's name for it: a "heel" is one because it is "a red high heel"."""
+
+    return staging.thing_name(name) or staging.thing_name(re.split(r",|\s(?:with|on|in)\s", what)[0])
+
+
+def _is_ours(name: str, what: str) -> bool:
+    """ "heel: a red high heel" asks for a high heel, and the library has a better one than a
+    stranger would sketch. "Laptop: a crack down the screen" is a laptop of its own."""
+
+    known = _ours(name, what)
+    plain = name.count("-") <= 1
+    return bool(known and plain and not _NOT_JUST_ANY.search(f"{name} {what}"))
+
+
 def unknown(name: Any, special: dict[str, str]) -> bool:
     k = staging.key(name)
     if not k or k == "none":
@@ -99,7 +134,7 @@ def unknown(name: Any, special: dict[str, str]) -> bool:
     if known in scriptwise.READ - scriptwise.SHAPED:
         # What is written on a card or a sign is the point of it, and ours is sure to show it.
         return False
-    return k in special or (known is None and staging.creature_name(k) is None)
+    return (k in special and not _is_ours(k, special[k])) or (known is None and staging.creature_name(k) is None)
 
 
 def _wanted(scenes: list[dict[str, Any]], special: dict[str, str]) -> list[str]:
@@ -150,19 +185,29 @@ def furnish(
     Never fails a reel: a thing that could not be drawn stays as it was."""
 
     scenes = document.get("scenes") or []
+    kinds = {staging.thing_name(n): n for n in special if staging.thing_name(n) == n and not _is_ours(n, special[n])}  # fmt: skip
     was: list[tuple[dict[str, Any], str, Any]] = []
     for sc in scenes:
         for la in sc.get("layers") or []:
+            for field in ("thing", "being", "prop"):
+                k = staging.key(la.get(field))[:40]
+                if k in special and staging.thing_name(k) is None and _is_ours(k, special[k]):
+                    la[field] = _ours(k, special[k])
             # "button: a brown button with two holes" is that one, not the library's red buzzer.
             called = staging.key(la.get("id"))[:40]
             for field in ("thing", "being"):
                 if (
                     la.get(field)
                     and called in special
+                    and not _is_ours(called, special[called])
                     and staging.key(la[field])[:40] not in special
                 ):
                     was.append((la, field, la[field]))
                     la[field] = called
+                elif la.get(field) and staging.key(la[field])[:40] not in special and (same := kinds.get(staging.thing_name(la[field]))):  # fmt: skip
+                    # "golden fries" on the tray are the fries that were described.
+                    was.append((la, field, la[field]))
+                    la[field] = same
     names = _wanted(scenes, special)
     if not names:
         return []
@@ -209,6 +254,7 @@ def furnish(
                     extra.append({"kind": "object", "id": name, "thing": name, "place": f"hand of {who}", "x": 540, "effect": "none", **_drawn(art, name)})  # fmt: skip
                     la["prop"] = None
                 elif field == "being":
+                    art = trimmed(art)
                     la.update(markup=art["svg"], mw=art["w"], mh=art["h"])
                     if len(art.get("face") or []) >= 3:
                         la["face_at"] = art["face"][:3]
@@ -235,11 +281,24 @@ _IN_THE_AIR = re.compile(
 )
 
 
-def _life_size(name: str, w: float, h: float) -> tuple[int, int]:
+#: What things are carried or kept in: as big as what goes in them needs.
+_VESSELS = {"tray", "plate", "bowl", "pan", "pot", "board", "basket", "bag", "box", "laptop", "suitcase"}  # fmt: skip
+
+
+def _life_size(name: str, w: float, h: float, cm: float | None = None) -> tuple[int, int]:
     """A cracked laptop is about as big as any other laptop. REEL_0059's was drawn two and a half
     times that, and the founder holding it up at the end had it in front of her face."""
 
     like = next((staging.THINGS[n] for n in (name, name.rsplit("-", 1)[-1]) if n in staging.THINGS), None)  # fmt: skip
+    if not like and cm and 0 < cm < 3000 and max(w, h) > 0:
+        # A person is 820 for about 170 cm; small things are drawn up to twice too big, to be seen.
+        most = max(60.0, min(1200.0, cm * 4.8 * (2 - min(1.0, max(0.0, math.log10(cm / 10))))))
+        # Asked how big "a heaped baking tray" is, Haiku said 10 cm: never under what it's called.
+        kind = staging.THINGS.get(staging.thing_name(name) or "")
+        if kind and staging.key(name).rsplit("-", 1)[-1] in _VESSELS:
+            most = max(most, 0.85 * max(float(kind["w"]), float(kind["h"])))
+        k = most / max(w, h)
+        return round(w * k), round(h * k)
     if not like or max(w, h) <= 0:
         return round(w), round(h)
     grown = max(w, h) / max(float(like["w"]), float(like["h"]))
@@ -247,8 +306,99 @@ def _life_size(name: str, w: float, h: float) -> tuple[int, int]:
     return round(w * k), round(h * k)
 
 
+_NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?"
+#: How many numbers each path command takes, and which of them are x and y of a point on the way.
+_TAKES = {"M": 2, "L": 2, "T": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Q": 4, "A": 7, "Z": 0}
+
+
+def _points(d: str) -> list[tuple[float, float]] | None:
+    """The points of a path, control points included. None when it can't be followed."""
+
+    x = y = sx = sy = 0.0
+    out: list[tuple[float, float]] = []
+    for cmd, rest in re.findall(r"([a-zA-Z])([^a-zA-Z]*(?:e[-+]?\d[^a-zA-Z]*)*)", d):
+        up, n = cmd.upper(), _TAKES.get(cmd.upper())
+        if n is None:
+            return None
+        v = [float(q) for q in re.findall(_NUMBER, rest)]
+        if n == 0:
+            x, y = sx, sy
+            continue
+        if not v or len(v) % n:
+            return None
+        for i in range(0, len(v), n):
+            part = v[i : i + n]
+            ox, oy = (x, y) if cmd.islower() else (0.0, 0.0)
+            if up == "H":
+                x = ox + part[0]
+            elif up == "V":
+                y = oy + part[0]
+            else:
+                pairs = [part[5:7]] if up == "A" else [part[j : j + 2] for j in range(0, n, 2)]
+                spots = [(ox + a, oy + b) for a, b in pairs]
+                out += spots[:-1]
+                x, y = spots[-1]
+            if up == "M" and i == 0:
+                sx, sy = x, y
+            out.append((x, y))
+    return out
+
+
+def trimmed(art: dict[str, Any]) -> dict[str, Any]:
+    """The drawing without the empty paper round it. A tray drawn along the bottom of a tall box
+    had its chips floating where the top of the box was."""
+
+    svg = str(art.get("svg") or "")
+    box = re.search(rf"viewBox\s*=\s*['\"]\s*({_NUMBER})[\s,]+({_NUMBER})[\s,]+({_NUMBER})[\s,]+({_NUMBER})", svg)  # fmt: skip
+    if not box or "transform" in svg:
+        return art
+    xs: list[float] = []
+    ys: list[float] = []
+    for tag, inside in re.findall(r"<\s*([a-zA-Z]+)\b([^>]*)>", svg):
+        at = {k: v for k, _, v in re.findall(r"([\w-]+)\s*=\s*(['\"])(.*?)\2", inside)}
+        try:
+            n = {k: float(v) for k, v in at.items() if re.fullmatch(_NUMBER, v.strip())}
+            if tag == "rect":
+                spots = [(n.get("x", 0), n.get("y", 0)), (n.get("x", 0) + n["width"], n.get("y", 0) + n["height"])]  # fmt: skip
+            elif tag in ("circle", "ellipse"):
+                rx, ry = n.get("rx", n.get("r", 0)), n.get("ry", n.get("r", 0))
+                spots = [(n["cx"] - rx, n["cy"] - ry), (n["cx"] + rx, n["cy"] + ry)]
+            elif tag == "line":
+                spots = [(n["x1"], n["y1"]), (n["x2"], n["y2"])]
+            elif tag in ("polygon", "polyline"):
+                v = [float(q) for q in re.findall(_NUMBER, at["points"])]
+                spots = list(zip(v[::2], v[1::2], strict=True))
+            elif tag == "path":
+                got = _points(at["d"])
+                if got is None:
+                    return art
+                spots = got
+            else:
+                continue
+        except (KeyError, ValueError):
+            return art
+        xs += [q for q, _ in spots]
+        ys += [q for _, q in spots]
+    if not xs:
+        return art
+    x0, y0, w, h = (float(q) for q in box.groups())
+    # Half a pen's width outside the shapes, and never more paper than there was.
+    left, top = max(x0, min(xs) - 4), max(y0, min(ys) - 4)
+    right, low = min(x0 + w, max(xs) + 4), min(y0 + h, max(ys) + 4)
+    if right - left < 10 or low - top < 10 or (right - left > 0.94 * w and low - top > 0.94 * h):
+        return art
+    sx, sy = float(art["w"]) / w, float(art["h"]) / h
+    out = {**art, "w": (right - left) * sx, "h": (low - top) * sy}
+    out["svg"] = f"{svg[: box.start(1)]}{left:g} {top:g} {right - left:g} {low - top:g}{svg[box.end(4) :]}"  # fmt: skip
+    for name, n in (("face", 2), ("words", 2)):
+        if len(art.get(name) or []) >= n:
+            out[name] = [art[name][0] - (left - x0) * sx, art[name][1] - (top - y0) * sy, *art[name][2:]]
+    return out
+
+
 def _drawn(art: dict[str, Any], name: str = "") -> dict[str, Any]:
-    size = _life_size(name, float(art["w"]), float(art["h"]))
+    art = trimmed(art)
+    size = _life_size(name, float(art["w"]), float(art["h"]), art.get("cm"))
     out = {"markup": art["svg"], "w": size[0], "h": size[1]}
     if len(art.get("words") or []) == 4:
         out["words_at"] = art["words"]

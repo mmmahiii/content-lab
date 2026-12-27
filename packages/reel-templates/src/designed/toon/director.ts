@@ -8,7 +8,7 @@ import type { CaptionsLayer, CharacterLayer, Layer, ObjectLayer, Scene, Shot } f
 import { bonesOf, frameAt, inFigure, momentOf, onScreen, paceOf, palmOf, sorted, type Act, type Aim, type Moment, type Shape } from './acting';
 import { shapeOf } from './Actor';
 import { aliveBounds, aliveOf, liveliness, placed, stanceOf, topAlive } from './alive';
-import { homemade } from './Homemade';
+import { homemade, SCREENS } from './Homemade';
 import { LIBRARY, nameOf, thingFor } from './library';
 import { block, dress, findProp, idOf, LIES, SEATS, staysPut, type Prop, FLAT, rimOf, surfaceOf } from './rehearse';
 import { planShots, stayWith } from './shots';
@@ -673,6 +673,8 @@ function perform(stage: Stage, who: number, a: Act, next: number, after: Act | u
     if (a.action === 'open') target.changes.push({ t: touch, what: 'on', to: 1, over: 0.45 });
     else if (a.action === 'knock' && !staysPut(target) && !(target.layer.moves ?? []).some((m) => m.at > t - 0.2)) topple(stage, target, touch, flip);
     else if (a.action === 'knock') target.changes.push({ t: touch, what: 'shake', to: 1, over: 0.3 });
+    // A hand on a laptop doesn't switch it off; one on a dark screen wakes it.
+    else if (SCREENS.has(key) && lit) target.changes.push({ t: touch, what: 'bounce', to: 0.4, over: 0.2 });
     else if (LAMPS.has(key) || target.thing.lit) target.changes.push({ t: touch + 0.08, what: 'on', to: lit ? 0 : 1, over: 0.08 });
     else if (key === 'note') target.changes.push({ t: touch, what: 'on', to: 0, over: 0.2 });
     else target.changes.push({ t: touch, what: 'bounce', to: 1, over: 0.3 });
@@ -1047,7 +1049,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   const world_ = human || !cast.length ? 1 : liveliness(cast.map((c) => c.layer));
   const wantedBy = (l: ObjectLayer) => word(l.place).startsWith('hand') || scene.layers.some((q) => (q.kind === 'character' || q.kind === 'animal') && (q.actions ?? []).some((a) => a.target && [word(l.id), word(l.thing)].includes(word(a.target))));
   const add = (l: ObjectLayer, index: number) => {
-    const known = l.markup ? homemade(l) : thingFor(l.thing);
+    const known = l.markup ? homemade(l, nameOf(l.thing)) : thingFor(l.thing);
     // Nobody has drawn it. A box with its name on is worse than nothing, unless somebody has it in their hands.
     if (!known && !wantedBy(l)) return;
     const thing = known ?? LIBRARY.box!;

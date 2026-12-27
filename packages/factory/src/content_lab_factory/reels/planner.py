@@ -556,6 +556,26 @@ def _with_screen_text(plan: ReelPlan) -> ReelPlan:
     return plan.model_copy(update={"beats": beats})
 
 
+def _captions_only(plan: ReelPlan) -> ReelPlan:
+    """After the opening, a spoken scene of a drawn reel shows its captions and nothing over them.
+
+    REEL_0060 wrote "rejected", "he picks a side" and "stuck" above what the voice was saying: a
+    second story to follow while watching the first."""
+
+    beats = [
+        beat.model_copy(
+            update={
+                "text": "",
+                "cuts": [c.model_copy(update={"text": "", "kicker": ""}) for c in beat.cuts],
+            }
+        )
+        if n and beat.say.strip()
+        else beat
+        for n, beat in enumerate(plan.beats)
+    ]
+    return plan.model_copy(update={"beats": beats})
+
+
 def _free_rules(template: TemplateSpec) -> str:
     return (
         f"{template.caption.variants} caption variants,"
@@ -568,6 +588,8 @@ def _free_rules(template: TemplateSpec) -> str:
         " Leave `logic` and `posting_note` empty."
         " Max 8 words on EACH cut. Put a scene's line on its first cut; later cuts may be"
         " empty, and a spoken scene may have no line at all (its words show as captions)."
+        " In animation leave the lines of a spoken scene empty: a second sentence over the captions"
+        " is one too many. Only the opening may show a few words of its own."
         " Leave `text` on the beat empty: it is filled in from its cuts."
         " Use [] for unsure_facts unless a claim actually in your script cannot be verified."
     )
@@ -743,6 +765,8 @@ def plan_reel(
                 plan = answer
             if template.freeform:
                 plan = _with_screen_text(plan)
+                if ctx.brief.get("kind") == "animation":
+                    plan = _captions_only(plan)
             plan.review = None
             plan.idea = idea
             plan.sent_back = list(sent_back)

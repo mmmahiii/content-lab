@@ -621,11 +621,21 @@ def _skin(text: str, luck: int) -> str | None:
     return _SKIN[light + luck % (dark - light + 1)]
 
 
-def today(wears: str) -> dict[str, Any]:
+_MEN = {"man", "him", "dad", "boyfriend", "husband", "guy", "grandad", "grandpa", "brother"}
+
+
+def today(wears: str, who: dict[str, Any] | None = None) -> dict[str, Any]:
     """What somebody has on in one scene only: "mum in blue pyjamas"."""
 
     said = _words(str(wears or ""))
     out: dict[str, Any] = {}
+    if "towel" in said:
+        # Fresh out of the shower: a towel round a man's waist, a white bathrobe for anybody else.
+        who = who or {}
+        man = (who.get("beard") or "none") != "none" or set(staging.key(who.get("id")).split("-")) & _MEN  # fmt: skip
+        if man and who.get("skin") and who.get("age") != "kid":
+            return {"outfit": "skirt", "top_color": who["skin"], "bottom_color": "#f4f2ec", "shoe_color": who["skin"]}  # fmt: skip
+        return {"outfit": "robe", "top_color": "#f4f2ec"}
     for at, w in enumerate(said):
         if w in _WORN:
             out["outfit"] = _WORN[w]

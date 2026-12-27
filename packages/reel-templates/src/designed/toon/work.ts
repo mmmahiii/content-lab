@@ -48,6 +48,9 @@ const LAID = new Set(['chop', 'roll-out', 'saw']);
 // ---- before the scene is played ------------------------------------------------------------
 
 /** Gives everybody the tool, the ladder or the bike their part needs and the scene forgot. */
+/** Chips are spread out on a tray by hand: nobody butters it, and nobody dusts it either. */
+const TRAYS = new Set(['baking-tray', 'chopping-board', 'pan', 'bowl', 'basket', 'box']);
+
 export function equip(cast: CharacterLayer[], ids: string[], props: Array<Prop & { index: number }>, add: (l: ObjectLayer, index: number) => void): void {
   // Whoever drives gets in first; the others are passengers.
   const drives = cast.map((layer) => (layer.actions ?? []).some((a) => a.action === 'ride'));
@@ -100,7 +103,7 @@ export function equip(cast: CharacterLayer[], ids: string[], props: Array<Prop &
         const log = findProp(props, a.target)!;
         if (kind === 'log' && log.layer.rotate === undefined && !log.hand) log.layer.rotate = 90;
       }
-      if (['decorate', 'spread'].includes(a.action) && kind && !FOOD.has(kind) && kind !== 'plate') a.action = a.action === 'decorate' ? 'put-down' : 'wipe';
+      if (['decorate', 'spread'].includes(a.action) && kind && !FOOD.has(kind) && kind !== 'plate') a.action = a.action === 'decorate' ? 'put-down' : TRAYS.has(kind) ? 'reach' : 'wipe';
     });
     list.forEach((a) => {
       // A carrot is cut lying down.

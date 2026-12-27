@@ -397,11 +397,15 @@ def _read(
 
     notes: dict[str, Any] = {}
     # Compare what is actually visible to the line due at each timestamp.
+    # The voice's words are captions too. "(no new caption)" beside them had good reels marked
+    # "caption differs from the script" (REEL_0059).
+    spoken = " ".join(b.say.strip() for b in plan.beats if b.say.strip())
+    nothing = "(only words of the spoken lines, or none)" if spoken else "(no new caption)"
     expected = []
     for i in range(6):
         t = times[i]
         text = next((c.text for c, _, _ in track.items if c.start <= t < c.end), "")
-        expected.append(f"{i + 1}. {text[:300] or '(no new caption)'}")
+        expected.append(f"{i + 1}. {text[:300] or nothing}")
     system = """Check six frames in order. Report only clear defects using 1-based frame numbers:
 clipped text, text illegible over busy details, overlapping words, a blank/black image or
 a different caption from the expected line. Allow chat history, partial word reveals, a
@@ -418,6 +422,8 @@ identified below. Never count the target, expected lines, title, file name or pa
         f"Recognisable visuals: {plan.subject_visuals}.\n"
     )
     prompt += "Expected lines in order\n" + "\n".join(expected)
+    if spoken:
+        prompt += f"\nSpoken lines, any few words of which may show on any frame: {spoken[:1500]}"
     writer = getattr(writer, "active", writer)
     estimate = len(prompt.encode()) + 1500
     # Only the paid reading is reusable. Decode and run local checks (including

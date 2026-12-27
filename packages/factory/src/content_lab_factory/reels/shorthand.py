@@ -74,6 +74,19 @@ _DOING = re.compile(
 )
 
 
+#: Whose hands, when a line does not say ("mug in both hands").
+SOMEBODY = "somebody"
+#: "comb holding hand of him": the comb is in his hand; the comb is not holding anything.
+_IN_THE_HAND = re.compile(
+    r"\b(?:held |holding |being held )(?:in |by )?(?:the )?(?:hands?|arms) (?:of|by) (?:the )?([\w-]+)",
+    re.IGNORECASE,
+)
+_IN_HANDS = re.compile(
+    r"\bin (?:both |one |either |the |a |her |his |their )?hands?(?! of)(?=\s*(?:[@#(]|x\d|$))",
+    re.IGNORECASE,
+)
+
+
 def there(line: Any) -> dict[str, Any] | None:
     """Somebody or something in the scene: name, where, how it looks today."""
 
@@ -126,11 +139,19 @@ def there(line: Any) -> dict[str, Any] | None:
         if name and does and not staging.thing_name(f"{name} {m[1]}"):
             out["does"] = {"do": does} | ({"target": _plain(m[2])} if m[2] else {})
             text = text[: m.start()] + " " + text[m.end() :]
-    if m := re.search(r"\b(?:holding|with|carrying)\s+(.+?)(?=\s+(?:on|in|at|under|beside|behind|near)\s|$)", text):  # fmt: skip
+    if m := _IN_THE_HAND.search(text) or _IN_HANDS.search(text):
+        out["where"] = f"hand of {staging.key(m[1]) if m.re is _IN_THE_HAND else SOMEBODY}"
+        text = text[: m.start()] + " " + text[m.end() :]
+    if m := re.search(r"\b(?:holding|with|carrying)\s+(.+?)(?=\s+(?:on|in|at|to|under|beside|behind|near)\s|$)", text):  # fmt: skip
         out["holding"] = _plain(m[1])
         text = text[: m.start()] + " " + text[m.end() :]
     if m := re.match(r"\s*([\w' -]{1,40}?)\s*[:=]\s*(.+)$", text, re.DOTALL):
-        out["id"] = staging.key(m[1])
+        name = m[1]
+        if n := re.match(r"(\d{1,2})\s+(?=[a-z])", name):
+            # "40 loose: fries": forty of them, called "loose".
+            out.setdefault("many", int(n[1]))
+            name = name[n.end() :]
+        out["id"] = staging.key(name)
         text = m[2]
     if m := re.search(r"\s((?:(?:standing|stood|sitting|sat|seated|lying|leaning|hanging|perched|waiting|resting|floating)\s+)?(?:on top of|on|inside|in front of|in|at|against|behind|beside|next to|near|under))\s+(.+)$", f" {text}"):  # fmt: skip
         where = _plain(m[2])
@@ -250,12 +271,22 @@ def _deed(did: list[str], target: str | None) -> dict[str, Any]:
     return {"do": "-".join(did[:n])} | ({"target": aim} if aim else {}) | ({"using": using} if using else {})  # fmt: skip
 
 
+def _does(word: str) -> bool:
+    return bool(word in _ENDS | _CAME or staging.knows_action(word) or staging.happening(word, thing=True))  # fmt: skip
+
+
 def by_name(a: dict[str, Any], names: list[str]) -> dict[str, Any]:
     """ "tomato plant grow" is the tomato plant growing, not a tomato that plants something:
     once everyone's name is known, the longest one a line starts with is who it is about."""
 
     words = str(a.get("words") or "")
     who = max((n for n in names if "-" in n and words.startswith(f"{n}-")), key=len, default=None)
+    first = staging.key(a.get("who"))
+    if not who and first not in names and first not in NOBODY_NEW and not _drawn(first):
+        # "soggy fries steam": nobody is called Soggy, and fries are a thing.
+        parts = words.split("-")
+        tries = ("-".join(parts[:n]) for n in range(2, min(4, len(parts))))
+        who = next((w for w in tries if staging.thing_name(w) and _does(parts[w.count("-") + 1])), None)
     if not who:
         return a
     did = words[len(who) + 1 :].split("-")
@@ -306,6 +337,84 @@ def air(line: Any) -> dict[str, Any] | None:
     return {"kind": staging.key(m[1])} | ({"intensity": float(m[2])} if m[2] else {})
 
 
+# ---- before the lines are read -----------------------------------------------------------
+
+#: A cast called "her" and "him" reads as no name at all: "her sit > bed" is "sit > bed".
+_CALLED = {"her": "woman", "she": "woman", "him": "man", "he": "man", "they": "person", "them": "person"}
+_SAID = re.compile(r"\"[^\"]*\"|“[^”]*”|(?<=\s)'[^']*'(?=\s|$)")
+#: "1.4 dark: black laptop on front": a thing that comes into the scene while it plays.
+_COMES_IN = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*s?\s+([a-z][\w-]*)\s*:\s+([^>]+)$", re.IGNORECASE)
+
+
+def tidy(board: Any) -> Any:
+    """The storyboard with two slips of the pen put right before anything is read: people whose
+    name is a pronoun, and things written among the acts that belong among who is there."""
+
+    if not isinstance(board, dict) or not isinstance(board.get("scenes"), list):
+        return board
+    board = copy.deepcopy(board)
+    cast = [p for p in board.get("cast") or [] if isinstance(p, dict)]
+    taken = {staging.key(p.get("id")) for p in cast}
+    names: dict[str, str] = {}
+    for p in cast:
+        old = staging.key(p.get("id"))
+        if new := _CALLED.get(old):
+            while new in taken:
+                new += "-2"
+            taken.add(new)
+            names[old] = p["id"] = new
+    named = re.compile(rf"(?<![\w-])({'|'.join(names)})(?![\w-])", re.IGNORECASE) if names else None
+
+    # "soggy under tray: ..." in `draw` is the name of one thing, not something under a tray.
+    whole = {}
+    for line in board.get("draw") or []:
+        name = str(line).partition(":")[0].strip()
+        if ":" in str(line) and re.search(r"\s(?:on|in|with|under|at|over|to|by|behind|of)\s", name):
+            whole[name] = re.sub(r"\s+", "-", name)
+    drawn = re.compile("|".join(rf"(?<![\w-]){re.escape(n)}(?![\w-])" for n in sorted(whole, key=len, reverse=True)), re.IGNORECASE) if whole else None  # fmt: skip
+    lower = {k.lower(): v for k, v in whole.items()}
+
+    def one(line: Any) -> Any:
+        return drawn.sub(lambda m: lower[m[0].lower()], line) if drawn and isinstance(line, str) else line  # fmt: skip
+
+    if whole:
+        board["draw"] = [one(line) for line in board["draw"]]
+
+    def said(line: Any) -> Any:
+        line = one(line)
+        if isinstance(line, dict):
+            return {k: names.get(staging.key(v), v) if k in ("id", "who", "target", "on") and isinstance(v, str) else v for k, v in line.items()}  # fmt: skip
+        if named is None or not isinstance(line, str):
+            return line
+        out, at = [], 0
+        for q in _SAID.finditer(line):
+            out += [named.sub(lambda m: names[m[1].lower()], line[at : q.start()]), q.group()]
+            at = q.end()
+        return "".join([*out, named.sub(lambda m: names[m[1].lower()], line[at:])])
+
+    for sc in board["scenes"]:
+        if not isinstance(sc, dict):
+            continue
+        for part in ("here", "acts", "shots", "gone", "people", "things", "animals"):
+            if isinstance(sc.get(part), list):
+                sc[part] = [said(line) for line in sc[part]]
+        acts, come = [], []
+        for line in sc.get("acts") if isinstance(sc.get("acts"), list) else []:
+            m = _COMES_IN.match(line) if isinstance(line, str) else None
+            if m:
+                come.append((m[1], m[2], m[3]))
+            else:
+                acts.append(line)
+        if come:
+            for at, name, what in come:
+                sc["here"] = [*(sc.get("here") or []), f"{name}: {what}"]
+                begins = re.compile(rf"\s*[\d.]+\s+{re.escape(name)}\s+(?:appear|arrive|land|enter)", re.IGNORECASE)  # fmt: skip
+                if not any(isinstance(a, str) and begins.match(a) for a in acts):
+                    acts.append(f"{at} {name} appear")
+            sc["acts"] = acts
+    return board
+
+
 # ---- from one scene to the next ----------------------------------------------------------
 
 _ENDS = {"vanish", "fall", "fly", "drive", "roll", "explode"}
@@ -318,7 +427,7 @@ def holder(where: Any) -> str | None:
     """Whose hands: "hand of ana", "in ana's arms", "on the king's lap"."""
 
     m = re.match(r"(?:in-|on-)?(?:the-)?(?:arms?|hands?|lap)-of-(.+)$|(?:in-|on-)?(.+?)['’]?s?-(?:arms?|hands?|lap)$", staging.key(where))  # fmt: skip
-    return (m[1] or m[2]).removeprefix("the-").rstrip("'’") if m else None
+    return re.sub(r"['’](?:s)?$", "", (m[1] or m[2]).removeprefix("the-")) if m else None
 
 
 def _named(it: dict[str, Any]) -> str:
@@ -331,6 +440,12 @@ def _among(here: dict[str, dict[str, Any]], name: Any) -> str | None:
     k = staging.key(name)
     if not k or k in here:
         return k or None
+    if longer := next((n for n in here if n.startswith(f"{k}-")), None):
+        return longer if "-" in k else _of_a_kind(here, k) or longer
+    return _of_a_kind(here, k)
+
+
+def _of_a_kind(here: dict[str, dict[str, Any]], k: str) -> str | None:
     for kind_of in (staging.thing_name, staging.creature_name):
         kind = kind_of(k)
         for n, it in here.items():
@@ -352,8 +467,13 @@ def _turn_up(scene: dict[str, Any]) -> None:
     here = {_named(it): it for it in scene.get("here") or []}
     for a in scene.get("acts") or []:
         who = staging.key(a.get("who"))
-        if who and who not in NOBODY_NEW and not _among(here, who):
+        if not who or who in NOBODY_NEW:
+            continue
+        they = _among(here, who)
+        if they is None:
             here[who] = {"id": who}
+        elif they != who and staging.thing_name(who) and not staging.creature_name(who):
+            a["who"] = they  # "soggy fries steam" is the pile of soggy fries that is there
     scene["here"] = list(here.values())
 
 
@@ -400,6 +520,9 @@ def afterwards(scene: dict[str, Any]) -> list[dict[str, Any]]:
                 left[who]["on"] = does == "on"
         elif who and a.get("to") is not None and does in ("walk", "run", "march", "sneak", "walk-sad", "jump"):  # fmt: skip
             left[who]["at"] = a["to"]
+            # They got up to walk there.
+            for k in ("where", "how", "pose"):
+                left[who].pop(k, None)
         if does in _KEEPS and it and who and it != who and does != "hold-out":
             left[it]["where"] = f"hand of {who}"
             left[it].pop("at", None)
@@ -418,6 +541,28 @@ def afterwards(scene: dict[str, Any]) -> list[dict[str, Any]]:
     return [it for it in left.values() if not it.pop("_gone", False)]
 
 
+def _goes(here: dict[str, dict[str, Any]], line: Any, listed: set[str]) -> None:
+    """Takes away what `gone` names, also when it is written out in full: "tray of chips on
+    counter" is the tray, and "dad holding a comb" is the comb, not dad."""
+
+    if staging.key(line) in here:
+        here.pop(staging.key(line))
+        return
+    said = there(line) or {}
+    name = next((n for n in (staging.key(said.get("id")), *(n for n in here if staging.key(line).startswith(f"{n}-"))) if n in here), None)  # fmt: skip
+    if name is None:
+        for it in here.values():
+            if it.get("holding") and staging.key(it["holding"]) == staging.key(line):
+                it.pop("holding")
+        return
+    if said.get("holding"):
+        here[name].pop("holding", None)
+        for n in [n for n, it in here.items() if holder(it.get("where")) == name]:
+            here.pop(n)
+    elif name not in listed:
+        here.pop(name)
+
+
 def carry_over(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A scene marked ``same`` is the scene before, a moment later: whoever and whatever was
     left there is still there, with what this scene adds or changes."""
@@ -430,11 +575,18 @@ def carry_over(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
             sc["place"] = before.get("place")
         if before is not None and sc.get("same"):
             here = {_named(it): it for it in afterwards(before)}
+            # "gone: laptop" beside a new line for the laptop is the old one swapped for the new.
+            listed = {_named(it) for it in sc.get("here") or []}
+            for name in sc.get("gone") or []:
+                _goes(here, name, listed)
             for it in sc.get("here") or []:
                 name = _named(it)
-                here[name] = {**here.get(name, {}), **{k: v for k, v in it.items() if v is not None}}  # fmt: skip
-            for name in sc.get("gone") or []:
-                here.pop(staging.key(name), None)
+                was = dict(here.get(name, {}))
+                if it.get("where") and it.get("at") is None:
+                    was.pop("at", None)  # back on the bed is where the bed is
+                if was.get("holding") and not it.get("holding"):
+                    was.pop("holding")  # listed again with nothing in their hands
+                here[name] = {**was, **{k: v for k, v in it.items() if v is not None}}
             now = {_named(it) for it in sc.get("here") or []}
             full = {holder(here[n].get("where")) for n in now if n in here} - {None}
             for n in [n for n, it in here.items() if n not in now and holder(it.get("where")) in full]:  # fmt: skip

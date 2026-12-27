@@ -57,6 +57,13 @@ _FALLBACK_IMAGE_USD = 0.134
 FILM_PURPOSE = "film_reel"
 FILM_CAP_GBP = 2.00
 
+# A strong model can plan an animation reel's scenes, but its plan (about 5p) rarely fits in what
+# the script and the voice leave of the per-reel limit. Off until it is switched on in the control
+# panel; then that one job is paid from this separate allowance and nothing else may use it.
+SCENES_PURPOSE = "design_reel"
+SCENES_MODEL = "claude-sonnet-5-5"
+SCENES_CAP_GBP = 0.08
+
 
 class SpendBlocked(RuntimeError):
     """A paid call was refused: paused, or over the monthly cap."""
@@ -79,6 +86,7 @@ class SpendStatus:
     avg_reel_gbp: float = 0.0
     top_reel_gbp: float = 0.0
     setup_gbp: float = 0.0
+    strong_scenes: bool = False
 
     @property
     def remaining_gbp(self) -> float:
@@ -99,6 +107,8 @@ class SpendStatus:
             "avg_reel_gbp": round(self.avg_reel_gbp, 4),
             "top_reel_gbp": round(self.top_reel_gbp, 4),
             "setup_gbp": round(self.setup_gbp, 4),
+            "strong_scenes": self.strong_scenes,
+            "strong_scenes_gbp": SCENES_CAP_GBP,
         }
 
 
@@ -231,7 +241,41 @@ class SpendGuard:
         # Filming has its own limit and never eats into this one.
         spent = self.spent_on(subject) - self.spent_on(subject, FILM_PURPOSE)
         held = self.reserved_gbp(subject) - self.reserved_gbp(subject, FILM_PURPOSE)
-        return self.reel_cap_gbp - spent - held
+        apart = min(self._scenes_used(subject), SCENES_CAP_GBP) if self._scenes_on(subject) else 0.0
+        return self.reel_cap_gbp - spent - held + apart
+
+    @property
+    def strong_scenes(self) -> bool:
+        return bool(self.db.get_setting("strong_scenes", False))
+
+    def set_strong_scenes(self, on: bool) -> None:
+        self.db.set_setting("strong_scenes", bool(on))
+        self.db.log_event("network", "strong_scenes_changed", {"on": bool(on)})
+
+    def _scenes_on(self, subject: str | None) -> bool:
+        if not self.strong_scenes or not self.is_reel(subject):
+            return False
+        return (self.db.get_setting(f"reel_brief:{subject}") or {}).get("kind") == "animation"
+
+    def _scenes_used(self, subject: str) -> float:
+        """What the strong model's scene plans for this reel have cost, or are holding."""
+
+        who = (subject, SCENES_PURPOSE, SCENES_MODEL)
+        spent = self.db.scalar(
+            "SELECT COALESCE(SUM(cost_gbp), 0) FROM spend WHERE status != 'blocked'"
+            " AND subject = ? AND purpose = ? AND model = ?", who,
+        )
+        held = self.db.scalar(
+            "SELECT COALESCE(SUM(gbp), 0) FROM spend_holds WHERE subject = ? AND purpose = ?"
+            " AND model = ? AND expires >= ?", (*who, time.time()),
+        )
+        return float(spent) + float(held)
+
+    def scenes_left_gbp(self, subject: str) -> float:
+        """What the strong model may still spend planning this reel's scenes, outside its limit."""
+
+        with self.db.tx():
+            return max(SCENES_CAP_GBP - self._scenes_used(subject), 0.0) if self._scenes_on(subject) else 0.0
 
     def _film_left(self, subject: str | None) -> float:
         """Money this reel may still spend on being filmed: none unless that was picked for it."""
@@ -354,6 +398,7 @@ class SpendGuard:
             avg_reel_gbp=float(reels["avg"] or 0) if reels else 0.0,
             top_reel_gbp=float(reels["top"] or 0) if reels else 0.0,
             setup_gbp=float(row["setup"] or 0),
+            strong_scenes=self.strong_scenes,
         )
 
     def authorize(
@@ -392,7 +437,16 @@ class SpendGuard:
                     f" {_pence(FILM_CAP_GBP)} limit for AI-filmed reels"
                     f" ({_pence(max(self._film_left(subject), 0.0))} left)."
                 )
-            elif purpose != FILM_PURPOSE and self._reel_left(subject) < estimate_gbp:
+            elif (
+                purpose != FILM_PURPOSE
+                and self._reel_left(subject) < estimate_gbp
+                and not (
+                    subject
+                    and purpose == SCENES_PURPOSE
+                    and model == SCENES_MODEL
+                    and self.scenes_left_gbp(subject) >= estimate_gbp
+                )
+            ):
                 reason = "reel_cap"
                 left = max(self._reel_left(subject), 0.0)
                 message = (

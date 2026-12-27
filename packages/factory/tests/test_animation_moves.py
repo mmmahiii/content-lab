@@ -102,7 +102,8 @@ def test_the_designer_is_told_to_draw_and_is_offered_no_pictures() -> None:
         script={}, scenes=SCENES, kind="animation", seed=seed, recent_looks=[], page=None
     )
     assert "DRAWN and MOVES" in prompt and "| media 0" not in prompt
-    assert seed["movement"] in prompt and seed["layout"] in prompt
+    # The look may be a surprise; who does what is the script's alone.
+    assert seed["movement"] in prompt and seed["layout"] not in prompt
 
 
 def test_learning_is_optional_for_both_creatives_and_scenes_are_uncapped():
