@@ -74,3 +74,18 @@ def test_switched_off_nothing_from_pairs_is_shown_or_used(factory):
     factory.db.set_setting(winners.SWITCH, False)
     assert not winners.advice(factory.db, "NPC_001")
     assert winners.report(factory.db, "NPC_001")["pairs"] == 0
+
+
+def test_a_higher_score_counts_and_the_same_score_does_not():
+    hit = {"does": ["loops"], "scores": {"surprise": 4, "one_idea": 5, "funny": 1}}
+    plain = {"does": ["loops"], "scores": {"surprise": 2, "one_idea": 5, "funny": 3}}
+    found = winners._tally([(hit, plain)] * 3)
+    assert found["surprise"] == (3, 0) and found["funny"] == (0, 3)
+    assert found["one_idea"] == found["loops"] == (0, 0)
+
+
+def test_a_score_outside_the_scale_never_wastes_a_watched_video():
+    marks = {k: v.annotation is bool or 9 for k, v in winners.Habits.model_fields.items()}
+    kept = winners.habits(winners.Habits(**marks), 15)
+    assert set(kept["scores"].values()) == {5} and winners.SHORT in kept["does"]
+    assert set(winners.SAID) == {*kept["does"], *kept["scores"]}

@@ -75,7 +75,10 @@ def seen(**changes):
             "ending": "cuts back to the smoke",
             "why_it_works": "trouble has already started",
             "lesson": "open after the thing has gone wrong",
-            **dict.fromkeys(winners.Habits.model_fields, False),
+            **{
+                k: False if v.annotation is bool else 1
+                for k, v in winners.Habits.model_fields.items()
+            },
             **changes,
         }
     )
@@ -428,25 +431,30 @@ def test_a_hit_is_paired_with_an_ordinary_video_from_the_same_channel(factory, l
     usual = [posted(100 + n, 5_000 + n, 20 + n) for n in range(9)]
     live.videos, live.uploads = [hit], usual
     found = feed.find(factory, KEY, "pasta", "GB", now)[0]
-    twin = feed.ordinary_twin(factory, KEY, found, now)
+    twin = feed.ordinary_ones(factory, KEY, found, now)[0]
     assert twin["id"] == "video0106"  # middling views; closest in time among those
     live.uploads = usual[:5]  # too few to know what is usual
-    assert feed.ordinary_twin(factory, KEY, found, now) is None
+    assert feed.ordinary_ones(factory, KEY, found, now) == []
     live.uploads = [posted(200 + n, 2_000_000, 40) for n in range(9)]  # not a hit here
-    assert feed.ordinary_twin(factory, KEY, found, now) is None
+    assert feed.ordinary_ones(factory, KEY, found, now) == []
     live.uploads = [posted(300 + n, 5_000, 2) for n in range(9)]  # still collecting views
-    assert feed.ordinary_twin(factory, KEY, found, now) is None
+    assert feed.ordinary_ones(factory, KEY, found, now) == []
 
 
 def test_an_ordinary_twin_is_only_ever_compared_with(factory, live, monkeypatch):
     factory.db.set_setting(winners.SWITCH, True)
     twin = {"seconds": 30, "title": "", "handle": "x", "views": "", "likes": "", "comments": ""}
     monkeypatch.setattr(
-        feed, "ordinary_twin", lambda f, k, v, now: {**twin, "id": v["id"] + "x", "outside": False}
+        feed,
+        "ordinary_ones",
+        lambda f, k, v, now: [{**twin, "id": v["id"] + "x", "outside": False}],
     )
     w = watcher()
     w.watch.side_effect = lambda i, _: (
-        seen(first_frame="plain" if i.endswith("x") else "smoke", surprise=not i.endswith("x")),
+        seen(
+            first_frame="plain" if i.endswith("x") else "smoke",
+            surprise=1 if i.endswith("x") else 4,
+        ),
         {"input": 300, "output": 200, "thought": 0},
     )
     scroll(factory, watcher=w)
@@ -467,23 +475,42 @@ def test_an_ordinary_twin_is_only_ever_compared_with(factory, live, monkeypatch)
 
 def test_no_twin_is_paid_for_when_the_hit_is_an_advert(factory, live, monkeypatch):
     factory.db.set_setting(winners.SWITCH, True)
-    monkeypatch.setattr(feed, "ordinary_twin", lambda f, k, v, now: {**v, "id": v["id"] + "x"})
+    monkeypatch.setattr(feed, "ordinary_ones", lambda f, k, v, now: [{**v, "id": v["id"] + "x"}])
     w = watcher(seen(skip="advert"))
     scroll(factory, watcher=w)
     assert not [c for c in w.watch.call_args_list if c.args[0].endswith("x")]
 
 
-def test_a_twin_about_something_else_is_no_twin(factory, live, monkeypatch):
+@pytest.mark.parametrize("odd", ["hit", "twin"])
+def test_only_the_hit_must_be_the_pages_kind(factory, live, monkeypatch, odd):
     factory.db.set_setting(winners.SWITCH, True)
-    monkeypatch.setattr(feed, "ordinary_twin", lambda f, k, v, now: {**v, "id": v["id"] + "x"})
+    monkeypatch.setattr(feed, "ordinary_ones", lambda f, k, v, now: [{**v, "id": v["id"] + "x"}])
     w = watcher()
     w.watch.side_effect = lambda i, _: (
-        seen(related=not i.endswith("x")),
+        seen(related=i.endswith("x") == (odd == "hit")),
         {"input": 300, "output": 200, "thought": 0},
     )
     scroll(factory, watcher=w)
-    assert w.watch.call_count == feed.WATCH_PER_SESSION
-    assert card(factory)["compared"]["pairs"] == 0
+    twins = [c for c in w.watch.call_args_list if c.args[0].endswith("x")]
+    pairs = 0 if odd == "hit" else feed.PAIRS_PER_SESSION
+    assert len(twins) == card(factory)["compared"]["pairs"] == pairs
+    assert w.watch.call_count == feed.WATCH_PER_SESSION  # others took the place of lost twins
+
+
+def test_twins_are_matched_by_title_before_anything_is_watched(factory, live, monkeypatch):
+    npc = scrollers.npcs(factory.db)[0]
+    answer = feed.Matches(
+        matches=[
+            {"hit": 1, "like_it": 2},
+            {"hit": 2, "like_it": 0},
+            {"hit": 3, "like_it": 9},
+        ]
+    )
+    ask = Mock(return_value=answer)
+    monkeypatch.setattr(factory, "writer", SimpleNamespace(enabled=True, structured=ask))
+    groups = [({"title": f"hit {n}"}, [{"title": "a"}, {"title": "b"}]) for n in range(4)]
+    assert feed.match(factory, npc, groups) == [({"title": "hit 0"}, {"title": "b"})]
+    assert "views" not in ask.call_args.kwargs["prompt"]
 
 
 def test_youtubes_numbers_never_become_a_score():
@@ -494,8 +521,8 @@ def test_youtubes_numbers_never_become_a_score():
 
 
 def test_comparing_is_off_until_the_owner_turns_it_on(factory, live, monkeypatch):
-    look = Mock(return_value=None)
-    monkeypatch.setattr(feed, "ordinary_twin", look)
+    look = Mock(return_value=[])
+    monkeypatch.setattr(feed, "ordinary_ones", look)
     scroll(factory)
     look.assert_not_called()
     api = TestClient(server.app)
@@ -509,7 +536,7 @@ def test_comparing_is_off_until_the_owner_turns_it_on(factory, live, monkeypatch
 
 def test_two_hits_from_one_channel_make_one_pair(factory, live, monkeypatch):
     factory.db.set_setting(winners.SWITCH, True)
-    monkeypatch.setattr(feed, "ordinary_twin", lambda f, k, v, now: {**v, "id": "usual"})
+    monkeypatch.setattr(feed, "ordinary_ones", lambda f, k, v, now: [{**v, "id": "usual"}])
     hits = [{"id": f"hit{n}", "uploads": c} for n, c in enumerate(["a", "a", "b"])]
-    made = feed.in_pairs(factory, KEY, hits, datetime.now(UTC))
+    made = feed.in_pairs(factory, scrollers.npcs(factory.db)[0], KEY, hits, datetime.now(UTC))
     assert [v["id"] for v in made if v["did"] == winners.HIT] == ["hit0", "hit2"]
