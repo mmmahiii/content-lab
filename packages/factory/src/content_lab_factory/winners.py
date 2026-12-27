@@ -20,6 +20,7 @@ import math
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
+import numpy as np
 from pydantic import BaseModel, BeforeValidator, Field
 
 from content_lab_factory.db import Database
@@ -188,13 +189,31 @@ def _sureness(hit_only: int, plain_only: int) -> float:
     return float(sum(math.comb(n, k) for k in range(hit_only + 1)) / 2**n)
 
 
+def _channels(seen: list[Pair]) -> list[str]:
+    """Whose videos each pair compares. Pairs from one channel say much the same thing, so they
+    never count as independent proof."""
+
+    return [str(hit.get("page_handle") or f"pair {n}") for n, (hit, _) in enumerate(seen)]
+
+
+def _votes(seen: list[Pair], key: str) -> tuple[int, int]:
+    """One vote a channel: did its hits do this more than its ordinary ones, or less?"""
+
+    leans: dict[str, int] = {}
+    for channel, pair in zip(_channels(seen), seen, strict=True):
+        leans[channel] = leans.get(channel, 0) + _ahead(pair, key)
+    return sum(v > 0 for v in leans.values()), sum(v < 0 for v in leans.values())
+
+
 def _guesses(seen: list[Pair]) -> tuple[float, int]:
     """How many hits it would have picked out of the two, each time knowing only the pairs that
-    came before. Half of them is luck, so this says whether it is really getting smarter."""
+    came before, from other channels. Half of them is luck, so this says whether it is really
+    getting smarter."""
 
-    right = 0.0
+    right, channels = 0.0, _channels(seen)
     for n in range(WARM_UP, len(seen)):
-        pull = {k: math.log((a + 1) / (b + 1)) for k, (a, b) in _tally(seen[:n]).items()}
+        earlier = [p for p, c in zip(seen[:n], channels, strict=False) if c != channels[n]]
+        pull = {k: math.log((a + 1) / (b + 1)) for k, (a, b) in _tally(earlier).items()}
         lean = sum(weight * _ahead(seen[n], k) for k, weight in pull.items())
         right += 0.5 if math.isclose(lean, 0, abs_tol=1e-9) else float(lean > 0)
     return right, max(0, len(seen) - WARM_UP)
@@ -204,8 +223,9 @@ def report(db: Database, npc_id: str) -> dict[str, Any]:
     seen = pairs(db, npc_id)
     sure, hints = [], []
     for key, (a, b) in _tally(seen).items():
-        chance, differ = _sureness(a, b), a + b
-        item = {"id": key, "text": SAID[key], "hit": a, "of": differ, "sure": round(chance, 3)}
+        votes = _votes(seen, key)
+        chance, differ = _sureness(*votes), sum(votes)
+        item = {"id": key, "text": SAID[key], "hit": a, "of": a + b, "sure": round(chance, 3)}
         if chance >= SURE and differ >= SURE_PAIRS:
             sure.append(item)
         elif chance >= HINT and differ >= HINT_PAIRS:
@@ -230,20 +250,46 @@ def advice(db: Database, npc_id: str) -> list[str]:
     ]
 
 
+SWAPS = 2000
+
+
+def _hits_picked(seen: list[Pair], dice: np.random.Generator) -> np.ndarray:
+    """How many hits it picks when each pair is guessed from the pairs of every other channel.
+    First for the truth, then for SWAPS made-up worlds where, for whole channels at random, the
+    ordinary videos had been the hits. Those show what luck alone does."""
+
+    names = _channels(seen)
+    index = {c: n for n, c in enumerate(dict.fromkeys(names))}
+    owner = np.array([index[c] for c in names])
+    ahead = np.array([[_ahead(p, k) for k in SAID] for p in seen])
+    picked = np.zeros(SWAPS + 1)
+    for world in range(SWAPS + 1):
+        swap = dice.choice([-1, 1], len(index)) if world else np.ones(len(index), int)
+        real = ahead * swap[owner][:, None]
+        more, less = np.zeros((2, len(index), len(SAID)))
+        np.add.at(more, owner, real > 0)
+        np.add.at(less, owner, real < 0)
+        pull = np.log((more.sum(0) - more + 1) / (less.sum(0) - less + 1))
+        lean = (pull[owner] * real).sum(1)
+        picked[world] = np.where(np.abs(lean) < 1e-9, 0.5, lean > 0).sum()
+    return picked
+
+
 def verdict(db: Database, npc_ids: list[str]) -> dict[str, Any]:
-    """Does it guess the hit better than luck, over every NPC together? Each guess is made from
-    earlier pairs only, so it is always tested on a pair it has not learned from."""
+    """Does it guess the hit better than luck, over every NPC together? Every pair is guessed
+    without having learned from it or from any other video of its channel."""
 
     seen = [pairs(db, npc_id) for npc_id in npc_ids]
-    guesses = [_guesses(p) for p in seen]
-    right, tried = sum(g[0] for g in guesses), sum(g[1] for g in guesses)
-    # How often plain luck would do at least this well. Half points are rounded down.
-    luck = sum(math.comb(tried, k) for k in range(math.floor(right), tried + 1)) / 2**tried
+    dice = np.random.default_rng(1)  # the same pairs always give the same answer
+    picked = sum((_hits_picked(p, dice) for p in seen if p), np.zeros(SWAPS + 1))
+    tried = sum(map(len, seen))
+    luck = float((picked >= picked[0] - 1e-9).mean())  # how often luck does at least this well
     scored = [p for some in seen for p in some if all(v.get("scores") for v in p)]
     apart = [_ahead(p, k) != 0 for p in scored for k in p[0]["scores"]]
     return {
-        "pairs": sum(map(len, seen)),
-        "right": right,
+        "pairs": tried,
+        "channels": sum(len(set(_channels(p))) for p in seen),
+        "right": float(picked[0]),
         "tried": tried,
         "luck": round(luck, 4),
         "better": tried > 0 and luck < 0.05,

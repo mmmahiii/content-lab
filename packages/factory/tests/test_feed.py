@@ -540,3 +540,27 @@ def test_two_hits_from_one_channel_make_one_pair(factory, live, monkeypatch):
     hits = [{"id": f"hit{n}", "uploads": c} for n, c in enumerate(["a", "a", "b"])]
     made = feed.in_pairs(factory, scrollers.npcs(factory.db)[0], KEY, hits, datetime.now(UTC))
     assert [v["id"] for v in made if v["did"] == winners.HIT] == ["hit0", "hit2"]
+
+
+def test_a_known_channel_gives_all_its_new_hits_without_a_search(factory, live):
+    now = datetime.now(UTC)
+    big = [posted(1, 900_000, 30), posted(2, 800_000, 40), posted(3, 700_000, 50)]
+    live.uploads = [*big, *(posted(100 + n, 5_000 + n, 20 + n) for n in range(12))]
+    channel = {"uploads": "all", "handle": "Channel", "outside": False}
+    groups = feed.hits_of(factory, KEY, channel, now)
+    assert [hit["id"] for hit, _ in groups] == ["video0001", "video0002", "video0003"]
+    assert all(int(v["views"]) < 6_000 for _, others in groups for v in others)
+    feed._skip(factory, "NPC_001", {"id": "video0001"})  # already seen
+    assert len(feed.hits_of(factory, KEY, channel, now)) == 2
+    assert not live.queries
+
+
+def test_channels_it_watched_before_are_known(factory, live):
+    scroll(factory)
+    live.queries.clear()
+    live.uploads = [posted(500, 1, 1)]
+    npc = scrollers.npcs(factory.db)[0]
+    known = feed.known_channels(factory, KEY, npc)
+    assert len(known) >= 5 and not live.queries
+    assert {c["page"] for c in known} == {npc["pages"][0]["id"]}
+    assert all(c["uploads"] and c["handle"].startswith("Channel") for c in known)

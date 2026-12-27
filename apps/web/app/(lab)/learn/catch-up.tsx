@@ -45,9 +45,8 @@ export function CatchUp({
     <div className="mt-4 border-t border-line pt-4">
       <b>Find out now if this works</b>
       <p className="mt-1 text-fg-muted">
-        Compares up to {view.pairs} pairs for each NPC over a few days instead of weeks, then tests
-        whether it can guess the hit. It only happens once, and carries on each day by itself while
-        the app is open.
+        Compares up to {view.pairs} pairs for each NPC, then tests whether it can guess the hit. It
+        only happens once. If YouTube’s free searches run out, it carries on the next day by itself.
       </p>
       {next && !view.waiting ? (
         <Button

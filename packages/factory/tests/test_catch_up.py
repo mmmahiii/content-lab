@@ -1,4 +1,5 @@
 import random
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -8,6 +9,10 @@ from test_feed import live, seen, watcher  # noqa: F401
 from content_lab_factory import catch_up, feed, scrollers, server, winners
 from content_lab_factory.db import dumps, now_iso
 from content_lab_factory.spend import SpendBlocked
+
+
+def some(count, n):
+    return [next(count) for _ in range(n)]
 
 
 @pytest.fixture
@@ -20,19 +25,19 @@ def ready(factory, live, monkeypatch):  # noqa: F811
     monkeypatch.setattr(feed, "match", lambda f, npc, groups: [(h, o[0]) for h, o in groups])
     monkeypatch.setattr(feed, "interests", lambda f, npc, page, now: [f"s{n}" for n in range(24)])
     monkeypatch.setattr(feed, "refresh_lessons", lambda f, npc: [])
+    monkeypatch.setattr(feed, "known_channels", lambda f, key, npc: [])
     count = iter(range(100_000))
 
     def find(*_):
-        return [
-            {"id": f"v{next(count)}", "seconds": 30, "title": "", "handle": "", "uploads": f"c{n}"}
-            | dict.fromkeys(("views", "likes", "comments"), "1")
-            for n in range(12)
-        ]
+        return [{"id": f"f{n}", "uploads": f"c{n}", "handle": f"C{n}"} for n in some(count, 12)]
+
+    def hits_of(f, key, channel, now):
+        numbers = {"seconds": 30, "title": "", "views": "1", "likes": "1", "comments": "1"}
+        videos = [{**channel, **numbers, "id": f"v{n}"} for n in some(count, 5)]
+        return [(v, [{**v, "id": v["id"] + "x"}]) for v in videos]
 
     monkeypatch.setattr(feed, "find", find)
-    monkeypatch.setattr(
-        feed, "ordinary_ones", lambda f, k, v, now: [{**v, "id": v["id"] + "x", "outside": False}]
-    )
+    monkeypatch.setattr(feed, "hits_of", hits_of)
     return factory
 
 
@@ -115,7 +120,7 @@ def test_searches_stay_under_youtubes_daily_limit(ready, monkeypatch):
     monkeypatch.setattr(feed, "find", lambda f, key, topic, *_: asked.append(topic) or [])
     catch_up.approve(ready, "first")
     catch_up.run(ready, watcher=good())
-    assert len(asked) == 3 * catch_up.SEARCHES_A_DAY < 100 - 3 * (feed.MOST_SEARCHES + 1)
+    assert len(asked) == catch_up.SEARCHES_A_DAY < 100 - 3 * (feed.MOST_SEARCHES + 1)
     assert catch_up.overview(ready)["next"] == "rest"
 
 
@@ -133,7 +138,7 @@ def test_luck_is_not_called_learning(factory, live, real, better):  # noqa: F811
                 (f"FEED_{n:03}{did}", dumps(reading), now_iso(), now_iso()),
             )
     found = winners.verdict(factory.db, [npc])
-    assert found["better"] is better and found["tried"] == 35 and found["apart"] == 1
+    assert found["better"] is better and found["tried"] == 40 and found["apart"] == 1
 
 
 def test_the_button_starts_it_and_says_why_not(ready, monkeypatch):
@@ -208,3 +213,41 @@ def test_it_does_not_search_for_ever(ready, monkeypatch):
         assert catch_up.overview(ready)["next"] == "rest"
         catch_up.run(ready, watcher=good(), now=now + timedelta(days=day))
     assert catch_up.overview(ready)["next"] is None
+
+
+def test_no_channel_gives_more_than_a_few_pairs(ready):
+    for stage in ("first", "rest"):
+        catch_up.approve(ready, stage)
+        catch_up.run(ready, watcher=good())
+    for npc in scrollers.npcs(ready.db):
+        counts = Counter(hit["page_handle"] for hit, _ in winners.pairs(ready.db, npc["id"]))
+        assert max(counts.values()) <= catch_up.FROM_ONE_CHANNEL
+        assert len(counts) >= catch_up.PAIRS / catch_up.FROM_ONE_CHANNEL
+
+
+def test_channels_it_knows_need_no_search(ready, monkeypatch):
+    channels = [{"uploads": f"k{n}", "handle": f"K{n}", "page": ""} for n in range(8)]
+    monkeypatch.setattr(feed, "known_channels", lambda f, key, npc: list(channels))
+    monkeypatch.setattr(feed, "find", lambda *_: pytest.fail("searched"))
+    catch_up.approve(ready, "first")
+    catch_up.run(ready, watcher=good())
+    assert pairs(ready) == [catch_up.FIRST_PAIRS] * 3
+
+
+def test_a_channels_own_habit_is_not_called_learning(factory, live):  # noqa: F811
+    """Three channels where the hits happen to lean one way prove nothing about a fourth."""
+
+    factory.db.set_setting(winners.SWITCH, True)
+    npc = scrollers.npcs(factory.db)[0]["id"]
+    for n in range(30):
+        for did, score in ((winners.HIT, 4), (winners.ORDINARY, 2)):
+            reading = {"npc": npc, "pair": f"P{n}", "did": did, "scores": {"surprise": score}}
+            reading["page_handle"] = f"C{n % 3}"
+            factory.db.execute(
+                "INSERT INTO sightings(id, source, status, reading, created_at, updated_at)"
+                " VALUES (?, 'feed', 'read', ?, ?, ?)",
+                (f"FEED_{n:03}{did}", dumps(reading), now_iso(), now_iso()),
+            )
+    found = winners.verdict(factory.db, [npc])
+    assert found["right"] == 30 and found["channels"] == 3 and not found["better"]
+    assert not winners.advice(factory.db, npc)
