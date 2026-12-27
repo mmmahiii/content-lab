@@ -496,7 +496,7 @@ GETS_UP = {
     "lift", "kneel", "float", "fly", "fall", "trip", "slip", "collapse", "bow", "hide", "handshake", "high-five", "hug",
     "squat", "stand", "climb", "back-away", "ride", "arrive", "leave",
 }  # fmt: skip
-_SETTLES = {"sit", "lie", "sleep"}
+_SETTLES = {"sit", "lie", "flop", "sleep"}
 
 
 def afterwards(scene: dict[str, Any]) -> list[dict[str, Any]]:

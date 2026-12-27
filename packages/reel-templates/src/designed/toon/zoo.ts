@@ -194,7 +194,7 @@ export interface World {
   letGo(t: number, by: Animal, target: string | undefined): void;
 }
 
-const RESTS = new Set(['sit', 'sleep', 'lie', 'idle', 'stare', 'look', 'lick', 'scratch', 'stand']);
+const RESTS = new Set(['sit', 'sleep', 'lie', 'flop', 'idle', 'stare', 'look', 'lick', 'scratch', 'stand']);
 const TOUCHES = new Set(['paw', 'push', 'knock', 'swipe', 'eat', 'drink', 'sniff', 'peck', 'scratch', 'lick', 'take']);
 
 /** How deep an animal sits in a box: head and shoulders over the edge. */

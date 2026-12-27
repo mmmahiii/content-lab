@@ -1017,6 +1017,8 @@ def _beat_rows(scenes: list[dict[str, Any]], kind: str) -> str:
                 + f": {json.dumps(t['words'], ensure_ascii=False)}"
                 for t in s["talk"]
             )
+            if s.get("quiet"):
+                row += " | nobody speaks: " + ", ".join(f"{a}-{b}s" for a, b in s["quiet"])
         elif s.get("said"):
             row += f" | narrator says: {json.dumps(s['said'], ensure_ascii=False)}"
         if kind == "animation":
@@ -2240,7 +2242,7 @@ def _frame_zero(scenes: list[dict[str, Any]]) -> None:
 
 
 # Moves that need the whole body in the picture, so the first shot may stay further back.
-WHOLE_BODY = {"walk", "walk-sad", "march", "sneak", "run", "chase", "jump", "hop", "pounce", "dance", "cheer", "celebrate", "trip", "fall", "collapse", "throw", "push", "pull", "give", "handshake", "high-five", "hug", "bow", "hide", "kneel", "float", "fly", "swim", "roll", "sit", "lie", "sleep", "stretch", "meditate", "fetch"}  # fmt: skip
+WHOLE_BODY = {"walk", "walk-sad", "march", "sneak", "run", "chase", "jump", "hop", "pounce", "dance", "cheer", "celebrate", "trip", "fall", "collapse", "throw", "push", "pull", "give", "handshake", "high-five", "hug", "bow", "hide", "kneel", "float", "fly", "swim", "roll", "sit", "lie", "flop", "sleep", "stretch", "meditate", "fetch"}  # fmt: skip
 OPENING_HOLD = 1.6  # the longest the first picture holds while someone is doing something in it
 OPENING_STILL = 1.2  # and when nothing in it is
 
@@ -2494,7 +2496,7 @@ def _police_scene(
         "camera": _pick(sc.get("camera"), CAMERAS, "none"),
     }
     if here:
-        shots = _police_shots(sc.get("shots"), layers, seconds, spec.get("talk") or [])
+        shots = _police_shots(sc.get("shots"), layers, seconds, spec.get("talk") or [], spec.get("quiet") or [])
         if shots:
             out["shots"] = shots
     if out["camera"] in FIGURE_CAMERAS and not any(
@@ -2580,6 +2582,7 @@ def _police_shots(
     layers: list[dict[str, Any]],
     seconds: float,
     said: Sequence[dict[str, Any]] = (),
+    quiet: Sequence[tuple[float, float]] = (),
 ) -> list[dict[str, Any]] | None:
     """The director's shots, kept sane: real subjects, no stutter, no long hold. Too few to
     carry the scene and the renderer cuts it instead (toon/shots.ts)."""
@@ -2650,18 +2653,24 @@ def _police_shots(
     for q, end in zip(out, [*(n["at"] for n in out[1:]), seconds], strict=True):
         filled.append(q)
         gap = end - q["at"]
-        extra = math.ceil(gap / 2.7) - 1
+        # A silence the script asks for is held: a cut in the middle of a stare ends it.
+        held = sum(max(0.0, min(b, end) - max(a, q["at"])) for a, b in quiet)
+        extra = max(0, math.ceil((gap - held) / 2.7) - 1)
         for k in range(1, extra + 1):
             last = filled[-1]
+            when = q["at"] + gap * k / (extra + 1)
+            when = next((a for a, b in quiet if a < when < b), when)
+            if when - last["at"] < 0.6 or end - when < 0.45:
+                continue
             filled.append(
                 {
-                    "at": round(q["at"] + gap * k / (extra + 1), 2),
+                    "at": round(when, 2),
                     "size": closer[last["size"]],
                     "move": "push" if k % 2 else "drift",
                     **(
                         {
-                            "on": busy(t := q["at"] + gap * k / (extra + 1), speaker(t))
-                            or speaker(t)
+                            "on": busy(when, speaker(when))
+                            or speaker(when)
                             or people[0]
                         }
                         if people

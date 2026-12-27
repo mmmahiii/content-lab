@@ -58,7 +58,7 @@ def speak(sounds: str, how: str, text: str) -> str:
     """The direction for somebody in the reel, saying their own line."""
 
     turn = "" if how else inflection(text, first=False, last=False)
-    after = [p for p in (_clip(how, 70), turn, TALK_PACE) if p]
+    after = [p for p in (_clip(how, 70), turn, "in a real conversation, not reading" if how else TALK_PACE) if p]
     return "; ".join([_clip(sounds or "an ordinary person", ROOM - sum(len(p) + 2 for p in after)), *after])
 
 
