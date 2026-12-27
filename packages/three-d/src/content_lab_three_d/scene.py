@@ -108,6 +108,14 @@ def look_of(plan: dict[str, Any], size: float) -> Look:
     )
 
 
+def _here(o: dict[str, Any], i: int, j: int, k: float) -> float:
+    """How far somebody or something has arrived: 0 is not there, 1 is all there."""
+    track = o.get("here")
+    if not track:
+        return 1.0
+    return track[i] + (track[j] - track[i]) * k if track[i] else 0.0
+
+
 def _at(track: list[Any], n: float) -> tuple[int, int, float]:
     i = min(max(int(n), 0), len(track) - 1)
     return i, min(i + 1, len(track) - 1), min(max(n - i, 0.0), 1.0)
@@ -207,7 +215,7 @@ class Planned:
                                         {
                                             "sky": things.Part(
                                                 slab((60, 0.1, 34), (0, 0, 9), corner=0.001),
-                                                paint.light(_clear(mark.fill), 0.35 if self.night else 1.5),
+                                                paint.light(_clear(mark.fill), 0.35 if self.night else 1.9),
                                             )
                                         }
                                     ),
@@ -430,6 +438,8 @@ class Planned:
             return
         n = t * self.fps
         i, j, k = _at(p["steps"], n)
+        if _here(p, i, j, k) <= 0:
+            return
         a, b = p["steps"][i], p["steps"][j]
         x, up = self.x(a[0] + (b[0] - a[0]) * k), (a[1] + (b[1] - a[1]) * k) * self.m
         yaw = float(self.turns[who][i] + (self.turns[who][j] - self.turns[who][i]) * k)
@@ -555,11 +565,15 @@ class Planned:
         o = self.plan["things"][n]
         i, j, k = _at(o["steps"], t * self.fps)
         a, b = o["steps"][i], o["steps"][j]
-        if a[5] < 0.05:
+        here = _here(o, i, j, k)
+        if a[5] < 0.05 or here <= 0:
             return
         same = a[6] == b[6]
         x, y, grow, turn = (a[q] + (b[q] - a[q]) * k if same else a[q] for q in range(4))
-        made = self._make(o, 1 if a[4] > 0.5 else 0)
+        grow *= here
+        way = o["flip"][i] if o.get("flip") else 1
+        drawn = (1 if a[4] > 0.5 else 0) + (2 if way < 0 else 0)
+        made = self._make(o, drawn)
         if made is None:
             return
         at = Vector((self.x(x), self.deep[n], self.z(y)))
@@ -587,7 +601,7 @@ class Planned:
             @ Matrix.Rotation(math.radians(-lean), 4, "X")
             @ Matrix.Scale(max(grow, 0.02), 4)
         )
-        made.draw(self.stage, f"{self.name} {o['id']} {1 if a[4] > 0.5 else 0}", where)
+        made.draw(self.stage, f"{self.name} {o['id']} {drawn}", where @ Matrix.Diagonal((way, 1, 1, 1)))
         if o["being"] is not None and o.get("face"):
             self._face(n, o, where, t)
 
@@ -647,6 +661,9 @@ class Planned:
         o = self.plan["pets"][n]
         i, j, k = _at(o["steps"], t * self.fps)
         a, b = o["steps"][i], o["steps"][j]
+        here = _here(o, i, j, k)
+        if here <= 0:
+            return
         art = o["drawn"][i]
         key = f"{o['id']} {art}"
         if key not in self.made:
@@ -656,7 +673,9 @@ class Planned:
         if made is None:
             return
         x, y = a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k
-        where = put(self.x(x), -0.2, max(self.z(y), 0.0), -9 * a[2]) @ Matrix.Diagonal((a[2], 1, 1, 1))
+        where = put(self.x(x), -0.2, max(self.z(y), 0.0), -9 * a[2]) @ Matrix.Diagonal(
+            (a[2] * here, here, here, 1)
+        )
         made.draw(self.stage, f"{self.name} {key}", where)
 
     # -- a frame -----------------------------------------------------------------------

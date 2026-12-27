@@ -213,7 +213,7 @@ class Reel:
         if t < 0.24:
             k = t / 0.24
             at = (
-                Matrix.Translation((0.02, -0.24, 0.8 + 0.12 * math.sin(k * math.pi * 0.5)))
+                Matrix.Translation((0.02, -0.46, 0.6 + 0.08 * math.sin(k * math.pi * 0.5)))
                 @ Matrix.Rotation(math.radians(-16 * k), 4, "Y")
                 @ Matrix.Rotation(math.radians(12 * k), 4, "X")
             )
@@ -223,8 +223,8 @@ class Reel:
                 Matrix.Translation(
                     (
                         0.02 + 0.03 * k,
-                        -0.24 - 0.36 * k,
-                        0.92 + 0.1 * math.sin(min(k * 3, 1) * math.pi) * (1 - k) - 0.88 * k * k,
+                        -0.46 - 0.14 * k,
+                        0.68 + 0.08 * math.sin(min(k * 3, 1) * math.pi) * (1 - k) - 0.64 * k * k,
                     )
                 )
                 @ Matrix.Rotation(math.radians(-16 + 28 * k), 4, "Y")
@@ -244,8 +244,8 @@ class Reel:
             lean=9,
             nod=12,
             look_z=-0.5,
-            left=(-0.24, 0.32, 0.86 + 0.05 * wave(s, 4)),
-            right=(0.27, 0.32, 0.86 - 0.05 * wave(s, 4)),
+            left=(-0.24, 0.44, 0.64 + 0.05 * wave(s, 4)),
+            right=(0.27, 0.44, 0.64 - 0.05 * wave(s, 4)),
             left_palm=(0.8, 0, 0.6),
             right_palm=(-0.8, 0, 0.6),
             left_grip=0.15,
@@ -256,8 +256,8 @@ class Reel:
             lean=30,
             nod=6,
             look_z=-0.7,
-            left=(-0.22, 0.42, 0.52),
-            right=(0.24, 0.42, 0.5),
+            left=(-0.24, 0.33, 0.52),
+            right=(0.27, 0.33, 0.5),
             left_palm=(0.6, 0, 0.8),
             right_palm=(-0.6, 0, 0.8),
             left_grip=0.05,

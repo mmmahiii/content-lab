@@ -216,6 +216,18 @@ def _transform(text: str) -> Matrix:
     return out
 
 
+def _window(node: Any) -> Matrix:
+    """A drawing inside the drawing, fitted into its box and centred there, as a browser does."""
+    x, y, w, h = (
+        float((_number.findall(node.get(k) or "0") or [0])[0]) for k in ("x", "y", "width", "height")
+    )
+    bx, by, bw, bh = [float(n) for n in _number.findall(node.get("viewBox"))][:4]
+    grow = min(w / bw, h / bh) if w > 0 and h > 0 and bw > 0 and bh > 0 else 1.0
+    m = np.eye(3) * grow
+    m[:, 2] = x + (w - bw * grow) / 2 - bx * grow, y + (h - bh * grow) / 2 - by * grow, 1
+    return m if w > 0 else np.eye(3)
+
+
 def _move(points: np.ndarray, m: Matrix) -> np.ndarray:
     return points @ m[:2, :2].T + m[:2, 2]
 
@@ -334,6 +346,8 @@ def read(markup: str) -> list[Mark]:
             own["ink"] = True
         if node.get("transform"):
             m = m @ _transform(node.get("transform"))
+        if tag == "svg" and node.get("viewBox"):
+            m = m @ _window(node)
         clip = re.search(r"url\(#([^)]+)\)", node.get("clip-path") or "")
         if clip and clip.group(1) in clips:
             cuts = [*cuts, [_move(r, m) for r in clips[clip.group(1)]]]

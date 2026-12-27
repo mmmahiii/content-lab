@@ -5,12 +5,14 @@
  */
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { AnimalLayer, Background, CharacterLayer, DesignedReelProps, ObjectLayer, Scene } from '../schema';
+import { easeOut, lifecycle } from '../motion';
+import type { AnimalLayer, Background, CharacterLayer, DesignedReelProps, Motion, ObjectLayer, Scene, SvgLayer } from '../schema';
 import { momentOf, onScreen, frameAt, sorted, type Aim } from './acting';
 import { aimOf, brokenFor, cameraAt, find, kindOf, lampsAt, lyingAt, markOf, petAt, setStage } from './director';
 import { Beast } from './Beast';
 import { extentOf } from './creatures';
 import { inkOf, Kit } from './kit';
+import { homemade } from './Homemade';
 import { drawPlace, placeFor, roofed } from './Places';
 import { DAYLIGHT, type Light } from './rig';
 import { isStaged } from './Stage';
@@ -19,6 +21,7 @@ import { nameOf } from './library';
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
+/** `here` in every track, per step: 0 before it arrives and once it has left, up to 1 as it comes and goes. */
 export interface PersonTrack {
   id: string;
   look: Partial<CharacterLayer>;
@@ -26,6 +29,7 @@ export interface PersonTrack {
   unit: number;
   delay: number;
   acts: Array<{ at: number; action: string; expression?: string; target?: string; camera?: boolean }>;
+  here: number[];
   /** Per step: feet x, px off the ground, way (1 right, -1 left), going, posture. */
   steps: Array<[number, number, number, 0 | 1, string]>;
   /** Per step: where the front hand goes [x, y, how firmly], and the eyes. Frame px. */
@@ -47,17 +51,22 @@ export interface ThingTrack {
   says?: string;
   markup: boolean;
   being: number | null;
-  /** Its drawing in its own units (base middle at 0,0), switched off and on, and frame px per unit. */
-  art: [string, string];
+  /** Its drawing in its own units (base middle at 0,0), switched off and on, and frame px per unit.
+   * Two more when it is ever turned round: drawn to be mirrored, so words on it still read. */
+  art: string[];
   unit: number;
   /** Where a hand holds it, in its own units. */
   grip: [number, number];
   /** Where its face is when it is somebody. */
   face?: { x: number; y: number; size: number };
+  here: number[];
+  /** Per step: 1, or -1 where it is turned round (mirrored). */
+  flip: number[];
   /** Per step: base middle x and y, grow, degrees, on, alpha, who holds it (-1 nobody), lying flat, broken. */
   steps: Array<[number, number, number, number, number, number, number, 0 | 1, 0 | 1]>;
 }
 export interface PetTrack {
+  here: number[];
   id: string;
   species: string;
   color?: string;
@@ -96,6 +105,13 @@ const LOOKS = ['skin', 'hair', 'hair_color', 'top_color', 'bottom_color', 'accen
 const PLAIN: Light = { ...DAYLIGHT, ambient: undefined, amount: 0, rim: undefined };
 const flat = (node: React.ReactNode) => renderToStaticMarkup(React.createElement(React.Fragment, null, node));
 
+function presence(l: Motion, t: number, seconds: number): number {
+  const life = lifecycle(t, seconds, l);
+  if (!life.visible) return 0;
+  const come = (l.effect ?? 'none') === 'none' ? 1 : easeOut(Math.min(1, life.p));
+  return r3(Math.max(0.05, come * (1 - Math.min(1, Math.max(0, life.exitP)))));
+}
+
 function blockScene(scene: Scene, props: DesignedReelProps, fps: number, index: number): Blocking {
   const style = { ...props.direction.style, medium: undefined, line: 'none', colours: undefined } as NonNullable<DesignedReelProps['direction']['style']>;
   const ink = inkOf(style);
@@ -116,6 +132,7 @@ function blockScene(scene: Scene, props: DesignedReelProps, fps: number, index: 
       look: Object.fromEntries(LOOKS.flatMap((k) => (a.layer[k] === undefined ? [] : [[k, a.layer[k]]]))),
       unit: r3(unit),
       delay: wait,
+      here: times.map((t) => presence(a.layer, t, D)),
       acts: sorted(a.layer).map((q) => ({ at: q.at, action: q.action, expression: q.expression ?? a.layer.expression, target: find(stage, q.target, who).obj?.id ?? q.target, camera: q.target === 'camera' })),
       steps: times.map((t) => {
         const m = momentOf(a.layer, Math.max(0, t - wait), D);
@@ -129,6 +146,13 @@ function blockScene(scene: Scene, props: DesignedReelProps, fps: number, index: 
   });
   const things = stage.objects.map((o): ThingTrack => {
     const l: ObjectLayer = o.layer;
+    const flip = times.map((t) => {
+      const m = markOf(stage, o, t);
+      const holder = m.by === undefined ? undefined : stage.actors[m.by];
+      if (holder) return momentOf(holder.layer, Math.max(0, t - Math.max(0, holder.layer.delay ?? 0)), D).flip;
+      return m.flip ?? (l.flip ? -1 : 1);
+    });
+    const draw = (on: number, mirrored: boolean) => flat(o.thing.draw(new Kit({ t: 0, light: PLAIN, ink, colors: l.colors, on, says: l.says, seed: o.index, id: `s${index}o${o.index}${on}${mirrored ? 'm' : ''}`, mirrored })));
     return {
       id: o.id,
       thing: nameOf(l.thing) ?? kindOf(l),
@@ -140,7 +164,10 @@ function blockScene(scene: Scene, props: DesignedReelProps, fps: number, index: 
       says: l.says,
       markup: !!l.markup,
       being: o.being ?? null,
-      art: [0, 1].map((on) => flat(o.thing.draw(new Kit({ t: 0, light: PLAIN, ink, colors: l.colors, on, says: l.says, seed: o.index, id: `s${index}o${o.index}${on}`.replace('.', '-') })))) as [string, string],
+      art: [draw(0, false), draw(1, false), ...(flip.some((f) => f < 0) ? [draw(0, true), draw(1, true)] : [])],
+      flip,
+      // In somebody's hand it is there whatever it was given.
+      here: times.map((t) => (markOf(stage, o, t).by === undefined ? presence(l, t, D) : 1)),
       unit: r3(o.k),
       grip: (o.thing.grip ?? [0, -Math.min(o.thing.h * 0.45, 90)]) as [number, number],
       face: o.being === undefined ? undefined : stage.actors[o.being]?.shape.being?.face,
@@ -149,6 +176,18 @@ function blockScene(scene: Scene, props: DesignedReelProps, fps: number, index: 
         return [r1(m.x), r1(m.y), r3(m.k / o.k), r1(m.rot), r3(m.on), r3(m.alpha), m.by ?? -1, lyingAt(o, t) ? 1 : 0, brokenFor(o, t) === undefined ? 0 : 1];
       }),
     };
+  });
+  // A drawing made for this scene alone stands where it was put.
+  scene.layers.forEach((layer, n) => {
+    if (layer.kind !== 'svg') return;
+    const l: SvgLayer = layer;
+    const it = homemade({ markup: l.markup, w: l.w, h: l.h });
+    const art = flat(it.draw(new Kit({ t: 0, light: PLAIN, ink, seed: n, id: `s${index}d${n}` })));
+    things.push({
+      id: `drawing-${n}`, thing: 'drawing', w: r1(l.w), h: r1(l.h), sits: 'stand', markup: true, being: null, art: [art, art], unit: r3(l.w / it.w), grip: [0, 0],
+      here: times.map((t) => ((l.opacity ?? 1) < 0.05 ? 0 : presence(l, t, D))), flip: times.map(() => 1),
+      steps: times.map(() => [r1(l.x + l.w / 2), r1(l.y + l.h), 1, r1(l.rotate ?? 0), 0, 1, -1, 0, 0]),
+    });
   });
   const pets = stage.animals.map((a, i): PetTrack => {
     const l: AnimalLayer = a.layer;
@@ -163,6 +202,7 @@ function blockScene(scene: Scene, props: DesignedReelProps, fps: number, index: 
     });
     return {
       art,
+      here: times.map((t) => (petAt(stage, i, t).by === undefined ? presence(l, t, D) : 1)),
       drawn,
       unit: r3(a.k),
       id: a.id,

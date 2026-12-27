@@ -25,3 +25,11 @@ def test_painted_light_is_left_out() -> None:
     glow = '<circle cx="0" cy="-40" r="30" fill="#ffffff" opacity="0.12"/>'
     assert len(drawing.solid(LOAF + glow, unit=0.001).parts) == 2
     assert drawing.solid(glow, unit=0.001) is None
+
+
+def test_a_drawing_inside_the_drawing_fits_its_box() -> None:
+    inner = '<svg x="-100" y="-200" width="200" height="200" viewBox="0 0 10 10">'
+    [mark] = drawing.read(inner + '<rect x="5" y="0" width="5" height="10" fill="#c0392b"/></svg>')
+    points = mark.rings[0].points
+    assert points.min(axis=0) == pytest.approx((0, -200))
+    assert points.max(axis=0) == pytest.approx((100, 0))
