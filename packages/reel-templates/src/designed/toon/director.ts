@@ -427,6 +427,9 @@ function aimOfAction(stage: Stage, who: number, a: Act, t: number): Aim | undefi
   const r = stage.reaches.get(reachKey(who, a));
   const has = held(stage, who, t);
   const rest = has ? holdAt(has, has.k / ((actor.layer.h / 820) * actor.shape.tall)) : undefined;
+  const big = !!has && !!rest && has.thing.w * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 150;
+  // A hand put up to somebody with a laptop in it: the laptop stays on their knees.
+  if (big && !has!.thing.over && ['stop', 'wave', 'point', 'point-up', 'point-self', 'shrug', 'refuse'].includes(a.action)) return { to: rest!.to, left: rest!.left, k: 0.96, look: [260, 230], lk: 0 };
   if (SKILLS[a.action] && !actor.shape.being) {
     const work = workAim(stage, who, a, t);
     if (work || jobOf(stage, who, a)?.tool) return work;
