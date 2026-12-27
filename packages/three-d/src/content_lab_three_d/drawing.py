@@ -578,7 +578,11 @@ def slab_of(rings: list[np.ndarray], front: float, back: float, round_: float) -
     """A block with this outline between two depths (front is towards the camera), edges rounded."""
     round_ = min(round_, max(front - back, 0.4) * 0.49)
     made: list[Shape] = []
-    for family in _families(rings):
+    face_at = front
+    for i, family in enumerate(_families(rings)):
+        # Outlines that cross stand out a hair differently: at exactly the same height, the place
+        # where a window's bars cross comes out black.
+        front = face_at + (i % 4) * min(0.5, (face_at - back) * 0.05)
         whole = []
         for n, ring in enumerate(family):
             p = _tidy(ring, 0.4)

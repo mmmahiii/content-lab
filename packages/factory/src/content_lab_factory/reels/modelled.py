@@ -11,15 +11,16 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import shutil
 import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from content_lab_factory.reels import quality
 from content_lab_factory.render import blender
 from content_lab_factory.render.designed import node_binary
 
@@ -27,13 +28,30 @@ ROOT = Path(__file__).resolve().parents[5]
 BLOCKING = ROOT / "packages/reel-templates/render/blocking.mjs"
 DRAWER = ROOT / "packages/three-d/src/content_lab_three_d/reel.py"
 
-# Pictures a second. The movie has 30, so each is shown twice, like a stop-motion film.
-FPS = 15
-# Sharpness against the 1080 x 1920 movie, and how clean each picture is.
-SCALE = 0.667
-# With a graphics chip Blender's quick way of drawing is the faster one; without, its careful one.
-ENGINE = "cycles" if sys.platform.startswith("linux") else "eevee"
-SAMPLES = 16
+LINUX = sys.platform.startswith("linux")
+
+
+@dataclass(frozen=True)
+class Look:
+    """How Blender draws one level."""
+
+    # "workbench": flat paint, as Blender shows a model being worked on. "cycles": real light,
+    # worked out by the processor. "eevee": its quick stand-in, for a graphics chip.
+    engine: str
+    # How often each picture is gone over before it is cleaned up. This is nearly all of the time.
+    samples: int
+    # Sharpness against the 1080 x 1920 movie.
+    scale: float
+    # Pictures a second. The movie has 30, so each is shown two or three times, as in stop motion.
+    fps: int
+
+
+LOOKS = {
+    quality.ROUGH: Look("workbench", 1, 0.5, 10),
+    quality.QUICK: Look("cycles", 1, 0.4, 10),
+    quality.GOOD: Look("cycles", 2, 0.5, 15),
+    quality.MODELLED: Look("cycles" if LINUX else "eevee", 16, 0.667, 15),
+}
 # The first picture takes about a minute on the laptop and the rest seconds, so this long with
 # nothing new means that it is stuck.
 STUCK_S = 900
@@ -60,14 +78,16 @@ def _run(cmd: list[str], *, timeout: int) -> str:
     return done.stdout
 
 
-def plan(props: dict[str, Any], folder: Path) -> tuple[Path, list[dict[str, Any] | None]]:
+def plan(
+    props: dict[str, Any], folder: Path, fps: int = 15
+) -> tuple[Path, list[dict[str, Any] | None]]:
     """Where everybody and everything is in each scene; None for scenes of words alone."""
 
     node = node_binary()
     if node is None or not BLOCKING.exists():
         raise ModelledError("Node.js or the 3D planner is not installed")
     job, out = folder / "blocking-job.json", folder / "blocking.json"
-    job.write_text(json.dumps({"props": props, "fps": FPS}), encoding="utf-8")
+    job.write_text(json.dumps({"props": props, "fps": fps}), encoding="utf-8")
     try:
         _run([node, str(BLOCKING), str(job), str(out)], timeout=180)
         plans = json.loads(out.read_text(encoding="utf-8"))
@@ -131,13 +151,15 @@ def build(
     folder: Path,
     *,
     tools: Path,
+    level: str = quality.MODELLED,
     ffmpeg: str = "ffmpeg",
     say: Callable[[int, int], None] = lambda done, of: None,
 ) -> dict[str, Any]:
     """Draw the reel's scenes in 3D into ``folder``. Returns what the browser needs to show them
     (``filmed``) and a record of it. Raises ModelledError: then the reel is drawn the usual way."""
 
-    blocking, plans = plan(props, folder)
+    look = LOOKS[level]
+    blocking, plans = plan(props, folder, look.fps)
     try:
         program = blender.ready(tools)
     except blender.BlenderError as exc:
@@ -145,16 +167,16 @@ def build(
     of = sum(math.ceil(p["seconds"] * p["fps"] - 1e-6) for p in plans if p)
     pictures = folder / "modelled"
     job = folder / "modelled-job.json"
-    engine = os.environ.get("CONTENT_LAB_3D_ENGINE") or ENGINE
-    # Pictures from a drawing that was interrupted are kept, but never another design's.
-    mark, made_for = folder / "modelled-for.txt", hashlib.sha256(blocking.read_bytes()).hexdigest()
+    # Pictures from a drawing that was interrupted are kept, but never another design's or look's.
+    mark = folder / "modelled-for.txt"
+    made_for = hashlib.sha256(blocking.read_bytes() + repr(look).encode()).hexdigest()
     if not mark.exists() or mark.read_text(encoding="utf-8") != made_for:
         shutil.rmtree(pictures, ignore_errors=True)
         mark.write_text(made_for, encoding="utf-8")
     job.write_text(
         json.dumps(
             {"blocking": str(blocking), "out": str(pictures), "scenes": None}
-            | {"engine": engine, "samples": SAMPLES, "scale": SCALE}
+            | {"engine": look.engine, "samples": look.samples, "scale": look.scale}
         ),
         encoding="utf-8",
     )
@@ -168,7 +190,7 @@ def build(
         name = f"modelled-{n}.mp4"
         # A little longer than its scene, so the movie never runs out of it.
         _run(
-            [ffmpeg, "-y", "-v", "error", "-framerate", str(FPS),
+            [ffmpeg, "-y", "-v", "error", "-framerate", str(look.fps),
              "-i", str(pictures / f"scene-{n}" / "%05d.jpg"),
              "-vf", "scale=1080:1920:flags=lanczos,fps=30,tpad=stop_mode=clone:stop_duration=0.5",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p",
@@ -179,5 +201,9 @@ def build(
     shutil.rmtree(pictures, ignore_errors=True)
     return {
         "filmed": filmed,
-        "record": {"scenes": sum(p is not None for p in plans), "pictures": of, "engine": engine},
+        "record": {
+            "scenes": sum(p is not None for p in plans),
+            "pictures": of,
+            "engine": look.engine,
+        },
     }

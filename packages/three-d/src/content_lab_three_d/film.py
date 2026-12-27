@@ -9,6 +9,9 @@ from pathlib import Path
 
 import bpy
 
+# How much lighter the rough look is made, so that colours match the other looks.
+LIFT = 1.2
+
 
 def new_film(
     *, width: int = 1080, height: int = 1920, scale: float = 0.667, samples: int = 16, engine: str = "cycles"
@@ -28,6 +31,9 @@ def new_film(
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Punchy"
     scene.view_settings.exposure = 0.85
+    if engine == "workbench":
+        _rough(scene)
+        return
     if engine == "eevee":
         r.engine = "BLENDER_EEVEE"
         scene.eevee.taa_render_samples = samples
@@ -49,6 +55,24 @@ def new_film(
     c.caustics_reflective = c.caustics_refractive = False
     c.sample_clamp_indirect = 4.0
     c.use_light_tree = True
+
+
+def _rough(scene: bpy.types.Scene) -> None:
+    """The way Blender shows a model while somebody works on it: flat paint and one hard shadow."""
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.view_settings.exposure = LIFT
+    scene.view_settings.gamma = 1.25
+    scene.display.render_aa = "8"
+    scene.display.light_direction = (0.45, 0.5, 0.74)
+    scene.display.shadow_focus = 0.2
+    look = scene.display.shading
+    look.light = "STUDIO"
+    look.color_type = "TEXTURE"
+    look.show_shadows = True
+    look.shadow_intensity = 0.3
+    look.show_specular_highlight = True
 
 
 def shoot(

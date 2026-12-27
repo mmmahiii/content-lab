@@ -10,7 +10,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import paint, things
+from . import film, paint, things
 from .paint import mix
 from .shapes import ball, join, slab, tube, turned
 from .stage import Stage
@@ -31,9 +31,12 @@ class Lights:
             world.use_nodes = True
         self.sky = world.node_tree.nodes["Background"]
 
-    def ambient(self, colour: str, strength: float) -> None:
+    def ambient(self, colour: str, strength: float, night: float = 0.0) -> None:
         self.sky.inputs[0].default_value = paint.rgb(colour)
         self.sky.inputs[1].default_value = strength
+        if paint.flat():
+            # No lamps there, so the whole picture is dimmed instead.
+            bpy.context.scene.view_settings.exposure = film.LIFT - 1.3 * night
 
     def start(self) -> None:
         for lamp in self.lamps.values():
@@ -269,7 +272,7 @@ def study(
     for name, turn in (("hour", hours * 30), ("minute", hours * 360)):
         _kept["clock face"].parts[name].at = Matrix.Rotation(math.radians(turn), 4, "Y")
     day = 1 - night
-    lights.ambient(mix("#dcebff", "#5a6fb8", night), 0.2 + 0.26 * day)
+    lights.ambient(mix("#dcebff", "#5a6fb8", night), 0.2 + 0.26 * day, night)
     lights.area(
         "window light",
         (0.85, 1.15, 2.3),

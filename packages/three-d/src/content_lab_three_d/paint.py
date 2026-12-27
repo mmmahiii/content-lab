@@ -53,6 +53,11 @@ def forget() -> None:
     _made.clear()
 
 
+def flat() -> bool:
+    """Whether this film is drawn the rough way: one colour a thing, no lamps, no patterns."""
+    return bpy.context.scene.render.engine == "BLENDER_WORKBENCH"
+
+
 def _start(name: str) -> tuple[bpy.types.Material, Any, Any, Any]:
     m = bpy.data.materials.new(name)
     if m.node_tree is None:
@@ -68,6 +73,7 @@ def paint(colour: str, kind: str = "plain", *, blush: float = 0.0) -> bpy.types.
     rough, sheen, coat, glow, grain, height, metal = KINDS.get(kind, KINDS["plain"])
     m, nodes, links, b = _start(f"{kind} {colour}")
     base = rgb(colour)
+    m.diffuse_color = base
     b.inputs["Base Color"].default_value = base
     b.inputs["Roughness"].default_value = rough
     b.inputs["Sheen Weight"].default_value = sheen
@@ -199,6 +205,7 @@ def eye(colour: str) -> bpy.types.Material:
     if key in _made:
         return _made[key]
     m, nodes, links, b = _start(f"eye {colour}")
+    m.diffuse_color = (0.9, 0.9, 0.88, 1)
     place = nodes.new("ShaderNodeTexCoord")
     unit = nodes.new("ShaderNodeVectorMath")
     unit.operation = "NORMALIZE"
@@ -238,6 +245,7 @@ def light(colour: str, strength: float = 3.0) -> bpy.types.Material:
     if key not in _made:
         m, _, _, b = _start(f"light {colour}")
         b.inputs["Base Color"].default_value = (0, 0, 0, 1)
+        m.diffuse_color = rgb(colour)
         b.inputs["Emission Color"].default_value = rgb(colour)
         b.inputs["Emission Strength"].default_value = strength
         _made[key] = m
@@ -248,6 +256,7 @@ def glass() -> bpy.types.Material:
     key = ("glass",)
     if key not in _made:
         m, _, _, b = _start("glass")
+        m.diffuse_color = (0.8, 0.9, 0.95, 0.16)
         b.inputs["Base Color"].default_value = (0.8, 0.9, 0.95, 1)
         b.inputs["Roughness"].default_value = 0.05
         b.inputs["Alpha"].default_value = 0.16

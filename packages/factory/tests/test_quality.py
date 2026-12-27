@@ -202,7 +202,7 @@ def test_a_modelled_reel_shows_the_clips_and_costs_nothing_more(factory, make, m
     # It is a new picture, so it is looked at again.
     assert did["checked"] == [False]
     lines = {x["label"]: x["value"] for x in history.made_with(factory.db, did["row"])["lines"]}
-    assert lines["Drawing quality"] == "Real 3D"
+    assert lines["Drawing quality"] == "Best 3D"
 
 
 def test_a_reel_that_cannot_be_modelled_is_still_made(factory, make, monkeypatch) -> None:

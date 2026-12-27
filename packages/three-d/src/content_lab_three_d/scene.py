@@ -305,7 +305,7 @@ class Planned:
         dark = 1.0 if self.night else 0.0
         dim = 1.0 if lamps is None else 0.35 + 0.65 * lamps
         if self.plan["indoor"]:
-            self.lights.ambient(mix("#d9e8ff", "#5a6fb8", dark), (0.46 - 0.2 * dark) * dim)
+            self.lights.ambient(mix("#d9e8ff", "#5a6fb8", dark), (0.46 - 0.2 * dark) * dim, dark)
             self.lights.area(
                 "window light",
                 (-2.6, -2.4, 2.9),
@@ -327,7 +327,7 @@ class Planned:
                 "set light", (0.4, -1.2, 3.6), (0.0, self.wall, 1.1), (45 - 22 * dark) * dim, 2.4, "#fff0dc"
             )
         elif self.night:
-            self.lights.ambient("#6479c8", 0.75)
+            self.lights.ambient("#6479c8", 0.75, 1.0)
             self.lights.sun("sun", (3, -3, 5), (0, 0, 0), 2.0, 0.12, "#b4c6ff")
             self.lights.area("fill", (-2.6, -2.6, 2.2), (0, 0, 0.9), 95, 1.6, "#ffc890")
         else:

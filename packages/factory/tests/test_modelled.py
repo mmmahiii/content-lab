@@ -48,7 +48,7 @@ def program(tmp_path, monkeypatch):
 
 @pytest.fixture
 def planned(monkeypatch):
-    def plan(props, folder):
+    def plan(props, folder, fps=15):
         plans = [{"seconds": 0.4, "fps": 15}, None, {"seconds": 0.2, "fps": 15}]
         path = folder / "blocking.json"
         path.write_text(json.dumps(plans))

@@ -2764,7 +2764,7 @@ class ReelLine:
                 if level == quality.FILMED:
                     filmed = self._film(props, scenes, plates, reel_id, timer, record)
                 else:
-                    filmed = self._model(props, plates, reel_id, timer, record)
+                    filmed = self._model(props, plates, level, reel_id, timer, record)
                 # The film's look is closest to 3D: scenes of words alone, and all of a reel
                 # that couldn't be filmed or modelled, are drawn that way.
                 at = "3d"
@@ -2838,6 +2838,7 @@ class ReelLine:
         self,
         props: dict[str, Any],
         plates: Path,
+        level: str,
         reel_id: str,
         timer: StepTimer,
         record: dict[str, Any],
@@ -2848,7 +2849,7 @@ class ReelLine:
             # As heavy as the browser, and this computer has memory for one of them.
             with self._browser:
                 made = timer.run(
-                    "Drawing in 3D", modelled.build, props, plates,
+                    "Drawing in 3D", modelled.build, props, plates, level=level,
                     tools=blender.home(self.config.data_dir), ffmpeg=self.config.ffmpeg_bin,
                 )  # fmt: skip
         except modelled.ModelledError as exc:

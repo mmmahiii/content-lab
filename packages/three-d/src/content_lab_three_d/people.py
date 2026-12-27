@@ -139,6 +139,21 @@ def _cap(
     return skull + unit * t[:, None], f
 
 
+def _spot(radius: float, wide: float) -> Shape:
+    """A round patch on the front of an eyeball."""
+    return patch(
+        lambda a, b: (
+            radius * math.sin(b) * math.cos(a),
+            -radius * math.cos(b),
+            radius * math.sin(b) * math.sin(a),
+        ),
+        (0.0, 2 * math.pi),
+        (0.0, wide),
+        nu=22,
+        nv=6,
+    )
+
+
 def _edge(up: np.ndarray, line: np.ndarray, soft: float = 7.0) -> np.ndarray:
     """1 well above the hairline, falling below 0 under it."""
     return np.clip((up - line) / soft, -1, 1)
@@ -721,6 +736,15 @@ class Person:
                 paint.eye(look.eye_colour),
                 spot @ toe @ gaze,
             )
+            if paint.flat():
+                for part, wide, colour in (("iris", 39, look.eye_colour), ("pupil", 27, "#0b0b0d")):
+                    out = EYE * (1.012 if part == "iris" else 1.024)
+                    put(
+                        f"{part}{i}",
+                        _spot(out, math.radians(wide)) if first else None,
+                        paint.paint(colour, "gloss"),
+                        spot @ toe @ gaze,
+                    )
             put(
                 f"spark{i}",
                 ball(0.011, (-0.022, -EYE * 0.93, 0.03), rows=8, around=12) if first else None,
