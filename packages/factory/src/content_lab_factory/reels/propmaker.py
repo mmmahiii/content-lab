@@ -28,7 +28,7 @@ SYSTEM = """You draw props for a hand-drawn cartoon. For every name you are give
 object by itself, seen from the front or its most telling side, so that a child knows what it is \
 from the outline alone.
 
-- One <svg viewBox="0 0 W H"> with only path, rect, circle, ellipse, line and polygon inside. \
+- One <svg viewBox='0 0 W H'>, its attributes in single quotes, closed with </svg>, with only path, rect, circle, ellipse, line and polygon inside. \
 No groups, transforms, gradients, styles, ids, animation, shadows or lettering.
 - 6 to 18 shapes, back to front: the big body first, then its parts, then two or three details \
 that could belong to nothing else. Curves where the real thing curves.
@@ -70,7 +70,9 @@ class Shelf:
         if name in self.new:
             return self.new[name]
         found = self.db.get_setting(_KEY + name) if self.db is not None else None
-        return found if isinstance(found, dict) and found.get("svg") else None
+        if not isinstance(found, dict) or not (svg := mended(str(found.get("svg") or ""))):
+            return None
+        return {**found, "svg": svg}
 
     def put(self, name: str, art: dict[str, Any]) -> None:
         self.new[name] = art
@@ -113,6 +115,20 @@ def _wanted(scenes: list[dict[str, Any]], special: dict[str, str]) -> list[str]:
     return sorted(count, key=lambda k: -count[k])
 
 
+def mended(svg: str) -> str:
+    """The drawing as far as it goes when it breaks off in the middle ("... <rect x="), else empty.
+
+    REEL_0059's laptop came back with its crack and its red stitches but without the last shape.
+    It was kept as good, then dropped without a word, and the reel about a stitched screen
+    showed a brand new laptop."""
+
+    if re.search(r"</svg\s*>\s*$", svg):
+        return svg
+    whole = svg[: svg.rfind(">") + 1]
+    enough = len(re.findall(r"<\s*(?!svg|/)[a-zA-Z]", whole)) >= 3
+    return f"{whole}</svg>" if "<svg" in whole and enough else ""
+
+
 def sound(art: Drawing) -> bool:
     """A drawing we can use: simple shapes, enough of them, and mostly inside its box."""
 
@@ -134,6 +150,19 @@ def furnish(
     Never fails a reel: a thing that could not be drawn stays as it was."""
 
     scenes = document.get("scenes") or []
+    was: list[tuple[dict[str, Any], str, Any]] = []
+    for sc in scenes:
+        for la in sc.get("layers") or []:
+            # "button: a brown button with two holes" is that one, not the library's red buzzer.
+            called = staging.key(la.get("id"))[:40]
+            for field in ("thing", "being"):
+                if (
+                    la.get(field)
+                    and called in special
+                    and staging.key(la[field])[:40] not in special
+                ):
+                    was.append((la, field, la[field]))
+                    la[field] = called
     names = _wanted(scenes, special)
     if not names:
         return []
@@ -158,9 +187,12 @@ def furnish(
             )  # fmt: skip
             for art in got.drawings:
                 name = next((n for n in missing if staging.key(art.name) == n), None)
+                art.svg = mended(art.svg)
                 if name and sound(art):
                     shelf.put(kept[name], art.model_dump(exclude={"name"}))
                     drawn.append(name)
+            if lost := [n for n in missing if n not in drawn]:
+                logging.getLogger(__name__).warning("Props that came back unusable for %s: %s", reel_id, ", ".join(lost))  # fmt: skip
         except (WriterUnavailable, SpendBlocked) as exc:
             logging.getLogger(__name__).warning("Props not drawn for %s: %s", reel_id, exc)
     for sc in scenes:
@@ -183,6 +215,9 @@ def furnish(
                 else:
                     la.update(_drawn(art, name))
         sc["layers"] = [*(sc.get("layers") or []), *extra]
+    for la, field, library in was:
+        if not la.get("markup"):
+            la[field] = library  # never drawn: the library's own is better than an empty box
     return drawn
 
 
@@ -200,8 +235,21 @@ _IN_THE_AIR = re.compile(
 )
 
 
+def _life_size(name: str, w: float, h: float) -> tuple[int, int]:
+    """A cracked laptop is about as big as any other laptop. REEL_0059's was drawn two and a half
+    times that, and the founder holding it up at the end had it in front of her face."""
+
+    like = next((staging.THINGS[n] for n in (name, name.rsplit("-", 1)[-1]) if n in staging.THINGS), None)  # fmt: skip
+    if not like or max(w, h) <= 0:
+        return round(w), round(h)
+    grown = max(w, h) / max(float(like["w"]), float(like["h"]))
+    k = min(1.4, max(0.8, grown)) / grown
+    return round(w * k), round(h * k)
+
+
 def _drawn(art: dict[str, Any], name: str = "") -> dict[str, Any]:
-    out = {"markup": art["svg"], "w": art["w"], "h": art["h"]}
+    size = _life_size(name, float(art["w"]), float(art["h"]))
+    out = {"markup": art["svg"], "w": size[0], "h": size[1]}
     if len(art.get("words") or []) == 4:
         out["words_at"] = art["words"]
     sits = art.get("sits")

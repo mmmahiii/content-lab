@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import casting, propmaker, shorthand, storyboard
+from content_lab_factory.reels import casting, propmaker, shorthand, staging, storyboard
 from content_lab_factory.reels import design as art
 
 LOOK = {"name": "riso", "palette": ["#f4ead2", "#e0743c", "#1d2233", "#2f6fa8"]}
@@ -254,3 +254,63 @@ def test_what_was_thrown_away_stays_gone() -> None:
     )["scenes"]  # fmt: skip
     assert layer(scenes[1], "mug")["place"] == "hand of sam"
     assert "mug" not in {la.get("id") for la in scenes[2]["layers"]}
+
+
+_BROKEN_OFF = (
+    '<svg viewBox="0 0 620 440"><path d="M70 20L550 20L550 330Z" fill="#b8bcc4"/>'
+    '<path d="M100 50L520 50L520 300Z" fill="#3a4a5c"/>'
+    '<path d="M260 80L290 130L270 170" fill="none" stroke="#c0392b"/><rect x='
+)
+
+
+def test_a_drawing_that_breaks_off_is_kept_as_far_as_it_goes() -> None:
+    whole = propmaker.mended(_BROKEN_OFF)
+    assert whole.endswith("</svg>") and "#c0392b" in whole and "<rect" not in whole
+    assert art.sanitize_svg(whole)
+    assert propmaker.mended('<svg viewBox="0 0 9 9"><rect x=') == ""
+    fine = "<svg viewBox='0 0 9 9'><rect x='1'/></svg>"
+    assert propmaker.mended(fine) == fine
+    # One that was kept broken by an earlier reel is mended when it is used again.
+    db = Settings()
+    db.set_setting("drawn_prop:laptop", {"svg": _BROKEN_OFF, "w": 620, "h": 440})
+    assert propmaker.Shelf(db).get("laptop")["svg"] == whole
+
+
+def test_the_button_the_director_described_is_not_the_red_buzzer() -> None:
+    scene = {
+        "beat": 0,
+        "place": "shop",
+        "here": ["sam @left", "laptop @centre on table", "button on laptop screen"],
+        "acts": ["0.0 sam sew > laptop", "1.5 button wink"],
+    }
+    shelf = propmaker.Shelf()
+    special = propmaker.described(["button: big round brown button with two holes"])
+    name = propmaker._shelf_name("button", special)
+    shelf.put(name, {"svg": propmaker.mended(_BROKEN_OFF), "w": 120, "h": 120})
+    raw = art.Board.model_validate({"direction": LOOK, "scenes": [scene]})
+    doc = storyboard.compile_board(
+        raw.model_dump(by_alias=True, exclude_none=True),
+        script=[{"text": "He sews a button on.", "say": "he sewed a button on it."}],
+    )
+    propmaker.furnish(doc, special=special, shelf=shelf)
+    button = layer(doc["scenes"][0], "button")
+    assert button["kind"] == "object" and button["markup"].startswith("<svg")
+
+
+def test_a_special_laptop_is_as_big_as_a_laptop() -> None:
+    assert propmaker._life_size("laptop", 620, 440)[0] <= 1.4 * 250
+    assert propmaker._life_size("cracked-laptop", 620, 440)[0] <= 1.4 * 250
+    assert propmaker._life_size("theremin", 620, 440) == (620, 440)
+
+
+def test_sewing_is_done_with_a_needle() -> None:
+    assert staging.action_name("sew") == "sew" == staging.action_name("stitch")
+    assert staging.thing_name("needle") == "sewing-needle"
+
+
+def test_a_described_thing_nobody_could_draw_stays_what_it_was() -> None:
+    for writer in (None, Artist(True)):
+        doc = {"scenes": [{"layers": [{"kind": "object", "id": "workpiece", "thing": "laptop"}]}]}
+        special = {"workpiece": "a laptop with a cracked screen"}
+        propmaker.furnish(doc, special=special, shelf=propmaker.Shelf(), writer=writer)
+        assert doc["scenes"][0]["layers"][0]["thing"] == "laptop"

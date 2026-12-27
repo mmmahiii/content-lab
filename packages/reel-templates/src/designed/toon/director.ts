@@ -132,6 +132,8 @@ const takesThings = (o: Obj): boolean => HOLDERS.has(kindOf(o.layer)) || surface
 const WITH = new Set(['read', 'scroll', 'drink', 'eat', 'carry', 'hold-out', 'write', 'stir', 'chop', 'shake', 'wave', 'celebrate', 'cheer', 'lift', 'talk', 'check-watch']);
 /** Moves where whatever is in the hand goes along with the hand; otherwise it is held at the chest. */
 const LOOSE = new Set(['drink', 'eat', 'read', 'scroll', 'hold-out', 'throw', 'drop', 'give', 'wave', 'celebrate', 'cheer', 'shake', 'stir', 'chop', 'write', 'lift', 'dance', 'jump', 'point', 'point-up', 'raise-hand', 'trip', 'fall', 'float', 'high-five', 'check-watch', 'flex', 'salute', 'sleep', 'carry']);
+/** Done with a hand up at the face. */
+const HANDS_UP = new Set(['celebrate', 'cheer', 'raise-hand']);
 
 /** Made with one hand: with something in the front one, the other does it. */
 const ONE_HANDED = new Set(['thumbs-up', 'facepalm', 'scratch-head', 'salute', 'think', 'wave', 'point', 'point-up', 'raise-hand', 'point-self', 'whisper', 'press', 'open', 'knock', 'write', 'flex', 'cheer', 'cry', 'yawn', 'check-watch', 'high-five']);
@@ -445,6 +447,10 @@ function aimOfAction(stage: Stage, who: number, a: Act, t: number): Aim | undefi
     const wide = has.thing.w * (has.k / ((actor.layer.h / 820) * actor.shape.tall));
     if (wide < 110) return { to: [100, 392], k: 0.96, look: [150, 380], lk: 0.55 };
     return { to: rest.to, left: [rest.to[0] - 52, rest.to[1] + 8], k: 0.96, look: [150, 400], lk: 0.5 };
+  }
+  if (has && rest && HANDS_UP.has(a.action) && has.thing.w * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 200) {
+    // Glad about the laptop they are holding: a fist in the air would put it in front of their face.
+    return { to: rest.to, left: rest.left ?? [rest.to[0] - 60, rest.to[1] + 8], k: 0.96, look: [260, 230], lk: 0 };
   }
   if (rest && !rest.left && ONE_HANDED.has(a.action)) return { to: rest.to, k: 0.96, swap: true, look: [120, 240], lk: 0 };
   if (rest && (!LOOSE.has(a.action) || (has!.thing.over && !['throw', 'drop', 'give'].includes(a.action)))) return { to: rest.to, left: rest.left, k: 0.94, look: [260, 230], lk: 0 };

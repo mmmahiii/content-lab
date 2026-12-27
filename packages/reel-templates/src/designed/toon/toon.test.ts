@@ -243,3 +243,20 @@ describe('how a reel opens', () => {
     expect(sizes.some((s) => s === 'wide' || s === 'full')).toBe(true);
   });
 });
+
+describe('a thing the story turns on', () => {
+  it('has the button on its screen, not balanced on top of it', () => {
+    const stage = stageOf([thing('table', 'table', 540, 0), thing('laptop', 'laptop', 540, 0, { place: 'table' }), thing('button', 'red-button', 540, 0, { place: 'laptop-screen' })], 'shop');
+    const laptop = stage.objects.find((o) => o.id === 'laptop')!;
+    const button = stage.objects.find((o) => o.id === 'button')!;
+    expect(button.layer.y).toBeLessThan(laptop.layer.y);
+    expect(button.layer.y - button.thing.h * button.k).toBeGreaterThan(laptop.layer.y - laptop.thing.h * laptop.k);
+  });
+
+  it('never hides the face of whoever is glad about it', () => {
+    const stage = stageOf([person('ada', 540, [{ at: 0, action: 'celebrate' }]), thing('laptop', 'laptop', 540, 0, { place: 'hand of ada' })]);
+    const at = aimOf(stage, 0, 1);
+    expect(at?.left).toBeDefined();
+    expect(at!.to[1]).toBeGreaterThan(330);
+  });
+});

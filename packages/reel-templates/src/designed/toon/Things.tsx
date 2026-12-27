@@ -230,6 +230,8 @@ export const THINGS: Record<string, Thing> = {
   dumbbell: T(190, 70, (k) => <>{k.box(-60, -42, 120, 14, 6, '#a9b0c0')}{[-84, 58].map((x) => <React.Fragment key={x}>{k.box(x, -70, 26, 70, 8, k.c(0, '#33313c'))}</React.Fragment>)}{[-96, 84].map((x) => <React.Fragment key={x}>{k.box(x, -58, 14, 46, 6, k.c(0, '#4a4d5c'))}</React.Fragment>)}</>, { grip: [0, -35] }),
   skateboard: T(230, 56, (k) => <>{k.p('M-114 -50Q-106 -34 -86 -34H86Q106 -34 114 -50L118 -40Q108 -20 86 -20H-86Q-108 -20 -118 -40Z', k.c(0, '#ff5a5f'))}{[-66, 66].map((x) => <React.Fragment key={x}>{k.e(x, -10, 13, 12, '#fffdf6')}</React.Fragment>)}</>),
   hammer: T(110, 190, (k) => <>{k.box(-9, -150, 18, 150, 7, '#c98f55')}{k.p('M-46 -184H22Q46 -184 54 -160H30V-146H-46Z', '#7d8597')}</>, { grip: [0, -36] }),
+  // Drawn far bigger than life, trailing its thread: at true size nobody would see the sewing.
+  'sewing-needle': T(60, 150, (k) => <>{k.s('M2 -136C44 -168 70 -120 48 -84S70 -30 96 -52', k.c(0, '#e8343f'), 6)}{k.p('M0 0L-6 -118Q-7 -146 0 -148Q7 -146 6 -118Z', '#c9cfdb')}{k.f(oval(0, -134, 2.5, 8), '#3a3d4a')}</>, { grip: [0, -110] }),
   spanner: T(60, 190, (k) => <>{k.p('M-9 -138C-36 -150 -34 -184 -18 -190V-164H18V-190C34 -184 36 -150 9 -138V-10Q0 6 -9 -10Z', '#a9b0c0')}</>, { grip: [0, -44] }),
   drill: T(200, 160, (k) => <>{k.p('M80 -118H104L112 -112L104 -106H80Z', '#a9b0c0')}{k.p('M-80 -146H60L82 -128V-98L60 -88H-30L-36 -30H-84L-72 -88H-80Z', k.c(0, '#ffb52b'))}{k.box(-94, -34, 68, 34, 8, '#33313c')}</>, { grip: [-56, -62] }),
   ladder: T(180, 640, (k) => <>{k.s('M-60 0L-46 -640M60 0L46 -640', '#c98f55', 17)}{Array.from({ length: 8 }, (_, i) => <React.Fragment key={i}>{k.s(`M${-56 + i * 1.6} ${-60 - i * 74}H${56 - i * 1.6}`, '#b07a42', 13)}</React.Fragment>)}</>),

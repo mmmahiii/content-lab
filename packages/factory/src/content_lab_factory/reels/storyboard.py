@@ -234,6 +234,10 @@ and the one to three things it needs; everyone else goes in `gone`. The thing th
 large, close to whoever uses it and never behind anybody. What the place is made of (ground, sand, \
 sea) comes with the place: never list it in `here`. Everybody is drawn at natural size, so when the \
 script imagines something tiny or huge, stage it as ordinary people with an ordinary thing.
+- PART OF A THING. A crack, stitches, a patch or a button sewn on belongs to the drawing of the \
+thing it is on, never to `here`: say so in `draw` ("laptop: open, a jagged crack down the screen \
+stitched with red thread"). If it changes on the way, the later one has its own name and its own \
+`draw` line ("buttoned laptop"). When the story turns on how a thing looks, it must have a `draw` line.
 - CAMERA. A new shot every 1.2 to 2.2 seconds, cut on what happens: wide or full to see \
 where we are and the whole body, medium for hands at work, close or extreme for a face or a \
 small thing. Never the same size twice running. Leave `shots` out and it is cut for you.
@@ -632,7 +636,7 @@ def _onlookers(
 
 
 #: What is done to a thing as easily as by somebody. Anything more (talking, waving) is a character.
-_KNOCKED_ABOUT = {"swing", "push", "pull", "shake", "lean", "roll", "tip", "slide", "sway", "wobble", "rock", "turn"}  # fmt: skip
+_KNOCKED_ABOUT = {"swing", "push", "pull", "shake", "lean", "roll", "tip", "slide", "sway", "wobble", "rock", "turn", "wink"}  # fmt: skip
 
 
 def _somebody_or_not(scenes: list[dict[str, Any]], cast: dict[str, dict[str, Any]]) -> None:
