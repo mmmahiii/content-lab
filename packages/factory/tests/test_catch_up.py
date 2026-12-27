@@ -203,16 +203,22 @@ def test_when_searches_run_out_the_rest_carries_on_the_next_day(ready, monkeypat
     assert not catch_up.due(ready, now + timedelta(days=2))
 
 
-def test_it_does_not_search_for_ever(ready, monkeypatch):
+def _refused(*_):
+    raise feed.FeedError("No free searches left today.")
+
+
+@pytest.mark.parametrize("answer", [lambda *_: [], _refused])
+def test_it_does_not_search_for_ever(ready, monkeypatch, answer):
     now = datetime(2026, 12, 27, 20, tzinfo=UTC)
     catch_up.approve(ready, "first")
     catch_up.run(ready, watcher=good(), now=now)
-    monkeypatch.setattr(feed, "find", lambda *_: [])
+    monkeypatch.setattr(feed, "find", answer)
     catch_up.approve(ready, "rest")
     for day in range(catch_up.MOST_DAYS):
         assert catch_up.overview(ready)["next"] == "rest"
         catch_up.run(ready, watcher=good(), now=now + timedelta(days=day))
     assert catch_up.overview(ready)["next"] is None
+    assert catch_up.overview(ready)["result"]["pairs"] > 0
 
 
 def test_no_channel_gives_more_than_a_few_pairs(ready):

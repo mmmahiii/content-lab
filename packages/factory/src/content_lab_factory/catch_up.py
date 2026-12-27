@@ -122,13 +122,14 @@ def run(
         state["error"] = None
         everyone = [{**n, "purse": "CATCHUP"} for n in scrollers.npcs(f.db)]
         goals, turn, finished, short = state["goals"], 0, True, False
+        last_day = state["stage"] == REST and int(state.get("days") or 0) >= MOST_DAYS
         waiting = [n for n in everyone if _have(f, n) < goals.get(n["id"], 0)]
         try:
             try:
                 while waiting:
                     for npc in list(waiting):
                         if not winners.is_on(f.db):
-                            raise feed.FeedError("Comparing was turned off.")
+                            raise NotNow("Comparing was turned off.")
                         found_any = _batch(f, npc, state, turn, now, watcher, rng)
                         short |= not found_any
                         if not found_any or _have(f, npc) >= goals[npc["id"]]:
@@ -139,7 +140,11 @@ def run(
                 if exc.reason != "learning":
                     raise
                 state["error"], short = LIMIT, False  # what it collected still becomes lessons
-            if short and state["stage"] == REST and int(state.get("days") or 0) < MOST_DAYS:
+            except feed.FeedError as exc:  # such as no free searches left: tomorrow may be better
+                if not last_day:
+                    raise
+                state["error"] = str(exc)[:300]
+            if short and state["stage"] == REST and not last_day:
                 state["error"], finished = TOMORROW, False
             elif state["stage"] == REST:
                 for npc in everyone:
@@ -149,7 +154,7 @@ def run(
             state["error"] = LIMIT if exc.reason == "learning" else str(exc)[:300]
             # Out of its own money is an ending. A pause or the monthly limit is not.
             finished = exc.reason == "learning"
-        except (feed.FeedError, WriterUnavailable) as exc:
+        except (feed.FeedError, WriterUnavailable, NotNow) as exc:
             state["error"], finished = str(exc)[:300], False
         except Exception:  # noqa: BLE001 - say something safe; details could contain a key
             state["error"], finished = "It stopped early. You can carry on from here.", False
