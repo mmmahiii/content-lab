@@ -145,6 +145,7 @@ it('can be turned off', async () => {
 const catchUp = {
   next: 'first' as const,
   started: false,
+  waiting: false,
   error: null,
   spent_gbp: 0,
   limits_gbp: { first: 0.06, rest: 0.45 },
@@ -174,5 +175,17 @@ it('says at the end whether it beats luck, and never before', async () => {
   serve({ ...view, comparing: true, catch_up: { ...catchUp, next: null, result: last } });
   render(<ScrollCard />);
   expect(await screen.findByText(/Not shown to be better than luck/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /up to/ })).toBeNull();
+});
+
+it('waits for tomorrow without a button when today’s searches are used', async () => {
+  const error = 'It carries on by itself tomorrow.';
+  serve({
+    ...view,
+    comparing: true,
+    catch_up: { ...catchUp, next: 'rest', started: true, waiting: true, error },
+  });
+  render(<ScrollCard />);
+  expect(await screen.findByText(error)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /up to/ })).toBeNull();
 });
