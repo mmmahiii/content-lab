@@ -1,9 +1,10 @@
 """A one-off run that compares many hits with ordinary videos at once.
 
 Three pairs a day would take weeks to show whether comparing teaches anything. This collects up to
-PAIRS for every NPC in one go, in two stages the owner starts with a button. The first is a small
-batch, to check that the matching and the scores make sense. The second does the rest and then
-says, once, whether the app guesses a hit better than luck. The money is separate from the daily
+PAIRS for every NPC in two stages the owner starts with a button. The first is a small batch, to
+check that the matching and the scores make sense. The second does the rest and then says, once,
+whether the app guesses a hit better than luck. YouTube's free searches run out long before that,
+so the second stage carries on by itself on the next days. The money is separate from the daily
 learning limit, approved by those buttons and never renewed (see SpendGuard.CATCH_UP_GBP).
 """
 
@@ -12,6 +13,7 @@ from __future__ import annotations
 import random
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from content_lab_factory import feed, scrollers, winners
 from content_lab_factory.factory import Factory
@@ -26,6 +28,9 @@ PAIRS = 40  # for each NPC, those it already had included
 BATCH = 8
 SEARCHES = 4  # for one batch
 SEARCHES_A_DAY = 24  # for each NPC: YouTube gives 100 in all, and the daily scroll needs some
+MOST_DAYS = 5  # then it answers with the pairs it has
+TOMORROW = "YouTube's free searches for today are used. It carries on by itself tomorrow."
+YOUTUBE_DAY = ZoneInfo("America/Los_Angeles")  # where the free searches start again at midnight
 DEAREST_VIDEO_GBP = 0.004
 LIMIT = "It reached the price limit you approved."
 
@@ -40,6 +45,25 @@ def _state(f: Factory) -> dict[str, Any]:
 
 def _have(f: Factory, npc: dict[str, Any]) -> int:
     return len(winners.pairs(f.db, npc["id"]))
+
+
+def _today(now: datetime) -> str:
+    return f"{now.astimezone(YOUTUBE_DAY):%F}"
+
+
+def due(f: Factory, now: datetime | None = None) -> bool:
+    """True when the approved second stage has a new day's searches to carry on with."""
+
+    state = _state(f)
+    return (
+        state.get("stage") == REST
+        and state.get("finished") != REST
+        and state.get("day") != _today(now or datetime.now(UTC))
+        and winners.is_on(f.db)
+        and not f.spend.paused
+        and feed.ready(f)
+        and f.writer.enabled
+    )
 
 
 def approve(f: Factory, stage: str) -> None:
@@ -84,11 +108,11 @@ def run(
         return learned
     try:
         watcher = watcher or feed.watcher_for(f)
-        if state.get("day") != f"{now:%F}":  # new videos appear, so every search is fresh again
-            state.update(day=f"{now:%F}", searched={})
+        if state.get("day") != _today(now):  # new videos appear, so every search is fresh again
+            state.update(day=_today(now), searched={}, days=int(state.get("days") or 0) + 1)
         state["error"] = None
         everyone = [{**n, "purse": "CATCHUP"} for n in scrollers.npcs(f.db)]
-        goals, turn, finished = state["goals"], 0, True
+        goals, turn, finished, short = state["goals"], 0, True, False
         waiting = [n for n in everyone if _have(f, n) < goals.get(n["id"], 0)]
         try:
             try:
@@ -97,6 +121,7 @@ def run(
                         if not winners.is_on(f.db):
                             raise feed.FeedError("Comparing was turned off.")
                         found_any = _batch(f, npc, state, turn, now, watcher, rng)
+                        short |= not found_any
                         if not found_any or _have(f, npc) >= goals[npc["id"]]:
                             waiting.remove(npc)
                         f.db.set_setting(STATE, state)
@@ -104,8 +129,10 @@ def run(
             except SpendBlocked as exc:
                 if exc.reason != "learning":
                     raise
-                state["error"] = LIMIT  # what it did collect still becomes lessons
-            if state["stage"] == REST:
+                state["error"], short = LIMIT, False  # what it collected still becomes lessons
+            if short and state["stage"] == REST and int(state.get("days") or 0) < MOST_DAYS:
+                state["error"], finished = TOMORROW, False
+            elif state["stage"] == REST:
                 for npc in everyone:
                     learned.add(npc["id"])
                     feed.refresh_lessons(f, npc)
@@ -196,6 +223,7 @@ def overview(f: Factory) -> dict[str, Any]:
     return {
         "next": None if done == REST else REST if done == FIRST else FIRST,
         "started": bool(state.get("stage")) and state.get("stage") != done,
+        "waiting": state.get("error") == TOMORROW and state.get("day") == _today(datetime.now(UTC)),
         "error": state.get("error"),
         "spent_gbp": round(f.spend.catch_up_spent(), 5),
         "limits_gbp": f.spend.CATCH_UP_GBP,

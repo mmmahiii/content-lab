@@ -1,4 +1,5 @@
 import random
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -172,3 +173,38 @@ def test_a_search_is_counted_before_it_is_made(ready, monkeypatch):
     catch_up.approve(ready, "first")
     with pytest.raises(KeyboardInterrupt):
         catch_up.run(ready, watcher=good())
+
+
+def test_when_searches_run_out_the_rest_carries_on_the_next_day(ready, monkeypatch):
+    plenty = feed.find
+    now = datetime(2026, 12, 27, 20, tzinfo=UTC)
+    catch_up.approve(ready, "first")
+    assert not catch_up.due(ready, now + timedelta(days=1))  # only the second stage may
+    catch_up.run(ready, watcher=good(), now=now)
+    monkeypatch.setattr(feed, "find", lambda *_: [])
+    catch_up.approve(ready, "rest")
+    assert catch_up.run(ready, watcher=good(), now=now) == set()
+    view = catch_up.overview(ready)
+    assert view["next"] == "rest" and view["error"] == catch_up.TOMORROW
+    later = now + timedelta(hours=11)  # 7:00 in London is still the same day for YouTube
+    assert not catch_up.due(ready, later)
+    assert catch_up.due(ready, later + timedelta(hours=2))
+    ready.spend.set_paused(True)
+    assert not catch_up.due(ready, now + timedelta(days=1))
+    ready.spend.set_paused(False)
+    monkeypatch.setattr(feed, "find", plenty)
+    assert len(catch_up.run(ready, watcher=good(), now=now + timedelta(days=1))) == 3
+    assert catch_up.overview(ready)["next"] is None and pairs(ready) == [catch_up.PAIRS] * 3
+    assert not catch_up.due(ready, now + timedelta(days=2))
+
+
+def test_it_does_not_search_for_ever(ready, monkeypatch):
+    now = datetime(2026, 12, 27, 20, tzinfo=UTC)
+    catch_up.approve(ready, "first")
+    catch_up.run(ready, watcher=good(), now=now)
+    monkeypatch.setattr(feed, "find", lambda *_: [])
+    catch_up.approve(ready, "rest")
+    for day in range(catch_up.MOST_DAYS):
+        assert catch_up.overview(ready)["next"] == "rest"
+        catch_up.run(ready, watcher=good(), now=now + timedelta(days=day))
+    assert catch_up.overview(ready)["next"] is None
