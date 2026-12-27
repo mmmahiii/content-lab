@@ -16,19 +16,22 @@ from typing import Any
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import acting, drawing, paint, places, things
+from . import acting, drawing, paint, places, things, weather
 from .acting import ALSO, MOVING, Key, perform, smooth
 from .drawing import Laid, Mark, Solid
 from .paint import mix
 from .people import Look, Person, Pin, grab
 from .places import Lights, put
-from .shapes import ball, join, moved, slab, tube, turned
+from .rolling import DEEP, Rolling, rolling
+from .shapes import ball, flat, hoop, join, moved, slab, tube, turned
 from .shots import Camera, View
 from .stage import Stage
 
 GROUND = 1440.0  # where the drawn wall meets the drawn floor (toon/Places.tsx)
 LENS = 47.0
 CAMERA_HIGH = 1.0
+# A place is drawn from here, this wide. Past that it comes round again, mirrored so its edges meet.
+FROM, WIDE = -300, 1680
 
 # The plan's names for things that have been modelled, and what a colour of theirs is called.
 MODELS: dict[str, str] = {
@@ -151,7 +154,17 @@ class Planned:
         self.away = 1920 * self.m * LENS / 36  # how far off the camera is when it sees the whole frame
         self.night = plan["background"].get("time") == "night"
         self.wall = 1.2
-        self.set: list[tuple[str, things.Thing, Matrix]] = []
+        # Each piece of the place, where it is, and metres to a pixel of its plane if it comes round again.
+        self.set: list[tuple[str, things.Thing, Matrix, float | None]] = []
+        self.mirrored: dict[str, things.Thing] = {}
+        self.roams = bool(plan.get("roams"))
+        self.trip = [self.x(c[0]) for c in plan["camera"]] if self.roams else [0.0]
+        self.ridden = {r[0] for p in plan["people"] for r in p.get("rides") or [] if r[0] >= 0}
+        self.driven = [n for n, o in enumerate(plan["things"]) if n not in self.ridden and self._drives(o)]
+        self.traffic = any(
+            DEEP.get(plan["things"][n]["thing"]) and drawing.wheels(plan["things"][n]["art"][0])
+            for n in [*self.ridden, *self.driven]
+        )
         self._build_place()
         self.people = [self._cast(i, p) for i, p in enumerate(plan["people"])]
         self.turns = [self._turns(p) for p in plan["people"]]
@@ -160,14 +173,34 @@ class Planned:
 
     # -- the place -----------------------------------------------------------------
 
+    @staticmethod
+    def _drives(o: dict[str, Any]) -> bool:
+        xs = [q[0] for q in o["steps"] if q[6] < 0]
+        return bool(xs) and max(xs) - min(xs) > 700 and bool(drawing.wheels(o["art"][0]))
+
+    def _ground_map(self, marks: list[tuple[float, float]]) -> tuple[list[float], list[float]]:
+        """How far from the camera a line drawn on the ground is: drawn heights, and metres behind the people."""
+        lines = sorted(y for y, wide in marks if wide > 1500 and y > GROUND + 24)
+        dashes = sorted(y for y, wide in marks if wide <= 1500 and y > GROUND + 24)
+        if self.traffic and lines and dashes and dashes[0] > lines[0] + 40:
+            # A road with something on it: its far edge is behind that and the line down it in front.
+            return [lines[0], dashes[0], dashes[0] + 400], [0.72, -0.95, -4.5]
+        flat_ = self.m * 1.4
+        return [GROUND, 1920], [(self.feet - GROUND) * flat_, (self.feet - 1920) * flat_]
+
     def _build_place(self) -> None:
         floor, planks, back = None, False, 1.2
+        land: str | None = None  # what is beyond the road
+        lying: list[tuple[int, Mark]] = []
+        road = (self.plan["background"].get("made") or {}).get("ground") == "road"
+        wet = (self.plan["background"].get("made") or {}).get("ground") == "water"
+        room = 0.75 if self.traffic else 0.0
         for n, plane in enumerate(self.plan["planes"]):
             if plane["corner"]:
                 continue
             d = plane["depth"]
             d = 1 - (1 - d) * 0.55 if d > 0.78 else d
-            y = min((1 / max(d, 0.05) - 1) * self.away, 16.0) + (0.55 if self.plan["indoor"] else 0.35)
+            y = min((1 / max(d, 0.05) - 1) * self.away, 16.0) + (0.55 if self.plan["indoor"] else 0.35 + room)
             k = (self.away + y) / self.away
             unit = self.m * k
             heaps: dict[int, list[Mark]] = {}
@@ -181,6 +214,11 @@ class Planned:
                     if y1 > 1900:
                         # What the ground is painted with, and the lines on it.
                         if mark.fill and mark.opacity > 0.7 and x1 - x0 > 1500 and y0 > 700:
+                            if floor and y0 > GROUND + 24:
+                                lying.append((n, mark))
+                                continue
+                            if road and floor and y0 >= GROUND - 60:
+                                land = floor
                             floor = mark.fill
                             if y0 < GROUND - 60:
                                 heaps.setdefault(mark.group, []).append(mark)
@@ -213,6 +251,7 @@ class Planned:
                                         }
                                     ),
                                     put(0, y + 0.05),
+                                    None,
                                 )
                             )
                         else:
@@ -222,12 +261,13 @@ class Planned:
                                     things.Thing(
                                         {
                                             "sky": things.Part(
-                                                slab((60, 0.1, 34), (0, 0, 9), corner=0.001),
+                                                slab((60 + self._long(), 0.1, 34), (0, 0, 9), corner=0.001),
                                                 paint.light(_clear(mark.fill), 0.35 if self.night else 1.9),
                                             )
                                         }
                                     ),
-                                    put(0, 17.5),
+                                    put(self.trip[len(self.trip) // 2], 17.5),
+                                    None,
                                 )
                             )
                         continue
@@ -238,6 +278,9 @@ class Planned:
                         and mark.opacity > 0.5
                         and (y1 - y0) < 0.5 * (x1 - x0)
                     ):
+                        if not self.plan["indoor"] and all(len(q.points) <= 6 for q in mark.rings):
+                            lying.append((n, mark))
+                            continue
                         # Lying on the ground: a rug, a puddle.
                         w = (x1 - x0) * self.m
                         self.set.append(
@@ -256,6 +299,7 @@ class Planned:
                                     }
                                 ),
                                 put(((x0 + x1) / 2 - 540) * self.m, 0.1, 0.002 * (mark.group + 1)),
+                                self.m,
                             )
                         )
                         continue
@@ -263,6 +307,9 @@ class Planned:
                     continue
                 # What is on a wall is one picture; what stands in front of it is things.
                 heaps.setdefault(0 if on else mark.group, []).append(mark)
+            other: dict[int, list[Mark]] = {}
+            for mark in drawing.read(plane["again"]) if plane.get("again") else []:
+                other.setdefault(mark.group, []).append(mark)
             for group, marks in heaps.items():
                 made = drawing.solid(marks, unit, thick=0.45, most=170 if on is None else 60, on=on)
                 if made is None:
@@ -274,26 +321,112 @@ class Planned:
                 else:
                     z = CAMERA_HIGH + ((GROUND + 26) * self.m - CAMERA_HIGH) * k
                 self.set.append(
-                    (f"set{n}-{group}", made.thing(), put(x, y - (0.0 if on else 0.002 * group), z))
+                    (f"set{n}-{group}", made.thing(), put(x, y - (0.0 if on else 0.002 * group), z), unit)
                 )
+                if on is None and any(m.words for m in other.get(group, [])):
+                    # Its mirror image has its own words, so a shop's name still reads.
+                    turned_ = drawing.solid(other[group], unit, thick=0.45, most=170)
+                    if turned_:
+                        self.mirrored[f"set{n}-{group}"] = turned_.thing()
         ground = "ground" if not self.plan["indoor"] else "planks" if planks else "cloth"
         if not self.plan["indoor"] and floor and self._green(floor):
             ground = "grass"
         deep = (back if self.plan["indoor"] else 17.0) + 4.5
         colour = floor or ("#c08a5c" if self.plan["indoor"] else "#cdbfa5")
+        if wet:
+            ground = "water"
+        self._lie_down(lying)
+        if land and land != colour:
+            # The road is a strip, with the country on the far side of it.
+            far = 1.35 if self.traffic else 0.6
+            self._strip("road", colour, far, 0.003)
+            colour, ground = land, "grass" if self._green(land) else "ground"
         self.set.append(
             (
                 "floor",
                 things.Thing(
                     {
                         "floor": things._p(
-                            slab((40, deep, 0.1), (0, deep / 2 - 4.5, -0.05), corner=0.001), colour, ground
+                            slab((40 + self._long(), deep, 0.1), (0, deep / 2 - 4.5, -0.05), corner=0.001),
+                            colour,
+                            ground,
                         )
                     }
                 ),
-                put(0, 0),
+                put(self.trip[len(self.trip) // 2], 0),
+                None,
             )
         )
+
+    def _long(self) -> float:
+        """How much further than usual the ground goes, for a scene that goes along it."""
+        return max(self.trip) - min(self.trip)
+
+    def _strip(self, name: str, colour: str, far: float, high: float) -> None:
+        shape = slab((40 + self._long(), far + 4.5, 0.02), (0, (far - 4.5) / 2, high - 0.01), corner=0.001)
+        middle = put(self.trip[len(self.trip) // 2], 0)
+        self.set.append((name, things.Thing({"strip": things._p(shape, colour, "ground")}), middle, None))
+
+    def _lie_down(self, lying: list[tuple[int, Mark]]) -> None:
+        """The road, its kerb and the lines on it, laid on the ground."""
+        if not lying:
+            return
+        spans = [np.concatenate([r.points for r in m.rings]) for _, m in lying]
+        drawn, away = self._ground_map([(float(p[:, 1].min()), float(np.ptp(p[:, 0]))) for p in spans])
+        for i, ((n, mark), p) in enumerate(zip(lying, spans, strict=True)):
+            colour, high = mark.fill or "#ffffff", 0.004 + 0.002 * i
+            far, near = (float(np.interp(q, drawn, away)) for q in (p[:, 1].min(), p[:, 1].max()))
+            if p[:, 1].max() > 1900 and np.ptp(p[:, 0]) > 1500:
+                self._strip(f"ground{n}-{i}", colour, far, high)
+                continue
+            far = max(far, near + 0.05)
+            if np.ptp(p[:, 0]) > 1500:
+                shape = slab(
+                    (40 + self._long(), far - near, 0.02), (0, (far + near) / 2, high - 0.008), corner=0.001
+                )
+                thing = things.Thing({"line": things._p(shape, colour, "ground")})
+                self.set.append((f"line{n}-{i}", thing, put(self.trip[len(self.trip) // 2], 0), None))
+                continue
+            x0, x1 = float(p[:, 0].min()), float(p[:, 0].max())
+            box = [(x0 * self.m, near), (x1 * self.m, near), (x1 * self.m, far), (x0 * self.m, far)]
+            thing = things.Thing(
+                {"mark": things._p(flat(box, 0.004, axis="z"), colour, "ground", smooth=False)}
+            )
+            self.set.append((f"mark{n}-{i}", thing, put(-540 * self.m, 0, high), self.m))
+
+    def _place(self, t: float) -> None:
+        """The place, and as much of it again as the camera has come to."""
+        here = 0.0
+        if self.roams:
+            i, j, k = _at(self.trip, t * self.fps)
+            here = self.trip[i] + (self.trip[j] - self.trip[i]) * k
+        for name, made, at, unit in self.set:
+            if not self.roams or unit is None:
+                made.draw(self.stage, f"{self.name} {name}", at)
+                continue
+            x0, y, _ = at.translation
+            # From where to where the piece is, in pixels of its plane.
+            v = np.concatenate([p.shape[0][:, 0] for p in made.parts.values()])
+            low, high = ((float(q) + x0) / unit + 540 for q in (v.min(), v.max()))
+            see = 0.24 * (self.away / 0.7 + max(y, 0.0)) + 0.25 * max(y, 0.0) + 1.2
+            left, right = ((here + s * see) / unit + 540 for s in (-1, 1))
+            for n in range(math.floor((left - FROM) / WIDE) - 1, math.floor((right - FROM) / WIDE) + 2):
+                a, b = (
+                    (WIDE * n + low, WIDE * n + high)
+                    if n % 2 == 0
+                    else (1080 + WIDE * n - high, 1080 + WIDE * n - low)
+                )
+                if b < left or a > right:
+                    continue
+                if n % 2 == 0:
+                    where = Matrix.Translation((WIDE * n * unit, 0, 0)) @ at
+                else:
+                    # A hair further off, or where it meets itself both would be in the same spot.
+                    where = (
+                        Matrix.Translation((WIDE * n * unit, 0.013, 0)) @ Matrix.Diagonal((-1, 1, 1, 1)) @ at
+                    )
+                piece = self.mirrored.get(name, made) if n % 2 else made
+                piece.draw(self.stage, f"{self.name} {name} {n % 4}", where)
 
     @staticmethod
     def _green(colour: str) -> bool:
@@ -363,6 +496,11 @@ class Planned:
     def _depth(self, i: int) -> float:
         """How far behind (or in front of) the people a thing stands: a drawing doesn't say."""
         t = self.plan["things"][i]
+        if i in self.ridden:
+            return 0.0
+        if i in self.driven and t["thing"] in DEEP:
+            # In a lane of its own, past whoever is driving or standing there.
+            return 1.15 * self.driven.index(i) + (1.15 if self.ridden else 0.95 if self.plan["people"] else 0)
         if t["sits"] == "wall":
             return self.wall - 0.06
         host = self._under(i)
@@ -475,6 +613,10 @@ class Planned:
             doing = [q["action"] for q in p["acts"] if q["at"] + p["delay"] <= t + 1e-6]
             if doing and doing[-1] in ("talk", "shout", "whisper"):
                 pose = replace(pose, open=float(p["voice"][min(int(t * 30), len(p["voice"]) - 1)]) * 0.8)
+        ride = (p.get("rides") or [[-1, 0]] * len(p["steps"]))[i]
+        if ride[0] >= 0 and self.plan["things"][ride[0]].get("mount"):
+            self._rider(person, p, pose, t, i, j, k, ride[0])
+            return
         spot = put(x, 0.0, max(0.0, up) if not sits else 0.0, yaw)
         if a[4] == "lie":
             spot = (
@@ -540,6 +682,116 @@ class Planned:
                 hold[side] = grab(to, (0, 0.25, -1) if way.z < 0.4 else (0, 1, 0), tuple(way), 0.35, reach[2])
         person.draw(self.stage, replace(pose, hold=hold), spot)
 
+    def _rider(
+        self, person: Person, p: dict[str, Any], pose: Any, t: float, i: int, j: int, k: float, on: int
+    ) -> None:
+        """In the car or on the bike: on its seat, hands on what steers it and feet where they go."""
+        o = self.plan["things"][on]
+        mount, a, b = o["mount"], o["steps"][i], o["steps"][j]
+        size, unit = person.look.size, o["unit"] * self.m
+        way = o["flip"][i]
+        one, two = p["steps"][i], p["steps"][j]
+        x = self.x(one[0] + (two[0] - one[0]) * k)
+        base = Vector(
+            (self.x(a[0] + (b[0] - a[0]) * k), self.deep[on], self._stands(on, a[1] + (b[1] - a[1]) * k))
+        )
+        base.z += self._bob(on, t)
+        inside, stands = mount.get("inside"), mount.get("stands")
+
+        def there(q: list[float], aside: float = 0.0) -> Vector:
+            # `aside` is towards their own right hand, which is away from us when they go right.
+            return base + Vector((q[0] * unit * way, aside * way, -q[1] * unit))
+
+        seat = there(mount["seat"])
+        yaw = (56 if inside else 42 if stands else 72) * way
+        high = seat.z + (0.0 if stands else (0.06 - 0.53) * size)
+        spot = put(x, base.y, high, yaw)
+        root = (spot @ Matrix.Scale(size, 4)).inverted()
+
+        def foot(at: Vector) -> tuple[float, float, float]:
+            q = root @ at
+            return (q.x, -q.y, q.z)
+
+        gone = self._gone(on, t)
+        if stands and not inside:
+            pose = replace(
+                pose, lift=-0.05, left_foot=(-0.08, 0.15, 0.0), right_foot=(0.08, -0.13, 0.0), lean=6.0
+            )
+        elif mount.get("feet"):
+            r = mount.get("pedals", 0) * unit
+            turn = -gone / (0.17 * size) * 0.55
+            feet = [
+                there(mount["feet"], s * 0.085 * size)
+                + Vector((math.cos(turn + q) * r * way, 0, math.sin(turn + q) * r))
+                for s, q in ((1, 0.0), (-1, math.pi))
+            ]
+            pose = replace(pose, left_foot=foot(feet[0]), right_foot=foot(feet[1]))
+        elif not stands:
+            z = 0.28
+            pose = replace(pose, left_foot=(-0.1, 0.3, z), right_foot=(0.1, 0.3, z))
+        doing = [q["action"] for q in p["acts"] if q["at"] + p["delay"] <= t + 1e-6]
+        busy = bool(doing) and doing[-1] not in ("ride", "idle", "talk", "look-around", "look-back", "laugh")
+        pose = replace(
+            pose,
+            lean=pose.lean * 0.5 + 0.45 * mount.get("lean", 0),
+            turn=pose.turn - (yaw * 0.42 if abs(yaw) > 30 else 0),
+        )
+        hold: dict[str, Pin] = {}
+        if mount.get("hands") and not mount.get("side"):
+            grip = there(mount["hands"])
+            ahead = Vector((way, 0, 0.2))
+            # The hand on our side of the wheel, and the other one.
+            for side, s in (("right" if way < 0 else "left", 1), ("left" if way < 0 else "right", -1)):
+                if busy and s > 0:
+                    continue
+                hold[side] = grab(
+                    grip + Vector((-0.02 * way, -s * 0.12 * size, 0.01)), (0.3 * way, 0, -1), ahead, 0.75
+                )
+            if inside:
+                self._wheel(person.name, grip, way, size)
+        eyes = p["eyes"][i]
+        if eyes:
+            pose = replace(
+                pose, look_x=pose.look_x + float(np.clip((self.x(eyes[0]) - x) * 0.6, -0.5, 0.5)) * eyes[2]
+            )
+        person.draw(self.stage, replace(pose, hold=hold), spot)
+        if inside:
+            # Down inside it, out of sight.
+            self.stage.seen -= {
+                f"{person.name}.{q} {s}" for q in ("leg", "short", "shoe", "sole") for s in ("left", "right")
+            }
+
+    def _wheel(self, name: str, at: Vector, way: float, size: float) -> None:
+        key = f"{name} steering"
+        where = Matrix.Translation(at) @ Matrix.Rotation(math.radians(-58 * way), 4, "Y")
+        ring = (
+            None
+            if self.stage.has(key)
+            else join(
+                hoop(0.125 * size, 0.013 * size),
+                tube([(-0.12 * size, 0, 0), (0.12 * size, 0, 0)], 0.012 * size, around=8),
+                tube([(0, 0, 0), (0, 0, -0.16 * size)], 0.016 * size, around=8),
+            )
+        )
+        self.stage.put(key, ring, paint.paint("#26252d", "plastic"), where)
+
+    def _gone(self, n: int, t: float) -> float:
+        """Metres a thing has gone since the scene began, forwards or back."""
+        steps = self.plan["things"][n]["steps"]
+        i, j, k = _at(steps, t * self.fps)
+        return (steps[i][0] + (steps[j][0] - steps[i][0]) * k - steps[0][0]) * self.m
+
+    def _stands(self, n: int, y: float) -> float:
+        """How high the bottom of something on the move is: on the road, unless it is in the air."""
+        up = self.z(y)
+        return 0.0 if up < 0.14 else up
+
+    def _bob(self, n: int, t: float) -> float:
+        """A boat sits in the water and rides the waves; a car shivers a little."""
+        if self.plan["things"][n]["thing"] == "boat":
+            return -0.05 + 0.03 * math.sin(t * 2.1)
+        return 0.004 * math.sin(t * 23) if n in self.ridden and self.traffic else 0.0
+
     def _hand_spot(self, o: dict[str, Any], i: int) -> tuple[float, float, float, float]:
         """Where a held thing is held, and how wide and tall it is."""
         x, y, grow, turn = o["steps"][i][:4]
@@ -572,8 +824,10 @@ class Planned:
             for part in made.parts.values():
                 part.at = grow @ part.at
         else:
-            solid: Solid | None = drawing.solid(o["art"][on], o["unit"] * self.m)
-            made = solid.thing() if solid else None
+            made = rolling(o["thing"], o["art"][on], o["unit"] * self.m) if o["being"] is None else None
+            if made is None:
+                solid: Solid | None = drawing.solid(o["art"][on], o["unit"] * self.m)
+                made = solid.thing() if solid else None
         self.made[key] = made
         return made
 
@@ -606,6 +860,8 @@ class Planned:
             if left is not None:
                 at.y = -0.3 + (at.y + 0.3) * smooth((i - left + k) / 5)
             at.z = max(at.z, 0.0)
+        if n in self.ridden or n in self.driven:
+            at.z = self._stands(n, y) + self._bob(n, t)
         if a[7] or a[8]:
             lean = 82.0
         mid = o["h"] * grow * self.m / 2
@@ -617,7 +873,11 @@ class Planned:
             @ Matrix.Rotation(math.radians(-lean), 4, "X")
             @ Matrix.Scale(max(grow, 0.02), 4)
         )
-        made.draw(self.stage, f"{self.name} {o['id']} {drawn}", where @ Matrix.Diagonal((way, 1, 1, 1)))
+        key, there = f"{self.name} {o['id']} {drawn}", where @ Matrix.Diagonal((way, 1, 1, 1))
+        if isinstance(made, Rolling):
+            made.roll(self.stage, key, there, self._gone(n, t) * way)
+        else:
+            made.draw(self.stage, key, there)
         if o["being"] is not None and o.get("face"):
             self._face(n, o, where, t)
 
@@ -760,8 +1020,7 @@ class Planned:
         self.stage.start_frame()
         self.lights.start()
         self.hold_at: dict[int, Vector] = {}
-        for name, made, at in self.set:
-            made.draw(self.stage, f"{self.name} {name}", at)
+        self._place(t)
         for who in range(len(self.people)):
             self._person(who, t)
         for n in range(len(self.plan["things"])):
@@ -770,6 +1029,10 @@ class Planned:
             self._pet(n, t)
         self._light()
         self._look(t)
+        for air in self.plan.get("weather") or []:
+            kind, much = (air, 0.6) if isinstance(air, str) else (air["kind"], air.get("intensity") or 0.6)
+            if not self.plan["indoor"]:
+                weather.fall(self.stage, self.name, kind, much, self.camera.thing.location.x, t, self.night)
         self.stage.end_frame()
 
 

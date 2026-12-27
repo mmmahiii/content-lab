@@ -9,11 +9,11 @@ const each = <V,>(list: V[], draw: (v: V, i: number) => React.ReactNode) => <>{l
 const wheel = (k: Kit, x: number, r: number, hub = '#c9cbd6') => {
   const turn = k.on > 0.02 ? k.t * 520 : 0;
   return (
-    <>
+    <g data-wheel={`${x} ${-r} ${r} ${hub}`}>
       {k.e(x, -r, r, r, '#2b2a35')}
       {k.e(x, -r, r * 0.6, r * 0.6, hub, 0.6)}
       <g transform={`rotate(${turn} ${x} ${-r})`}>{k.s(`M${x - r * 0.46} ${-r}H${x + r * 0.46}M${x} ${-r * 1.46}V${-r * 0.54}`, '#6b6f80', r * 0.12)}</g>
-    </>
+    </g>
   );
 };
 

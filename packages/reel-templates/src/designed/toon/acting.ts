@@ -6,7 +6,7 @@
 import type { CharacterLayer } from '../schema';
 import { bonesAlive, type Alive } from './alive';
 import { MOUNTS } from './mounts';
-import { ACTIONS, AFTER, between, FLAT_OUT, framed, IN_BED, ON_FEET, PACE, REST, settled, type Frame, type HandShape, type Posture } from './poses';
+import { ACTIONS, AFTER, between, FLAT_OUT, framed, getsOff, IN_BED, ON_FEET, PACE, REST, settled, type Frame, type HandShape, type Posture } from './poses';
 import { angleOf, clamp, joint, lerp, settle, smooth, turn, type Pt } from './rig';
 import { SKILLS } from './skills';
 
@@ -49,6 +49,7 @@ export const worksLying = (layer: CharacterLayer, a: Act): boolean => !!layer.pe
 /** Sitting down lasts until something gets them on their feet; so does being in bed. */
 function postureOf(layer: CharacterLayer, a: Act, was: Posture | undefined): Posture {
   if (was === 'lie' && (a.still || worksLying(layer, a))) return 'lie';
+  if (was === 'ride' && layer.perch?.mount && !getsOff(a.action)) return 'ride';
   if (ON_FEET.has(a.action)) return 'stand';
   if (a.action === 'ride' || was === 'ride') return layer.perch?.mount ? 'ride' : 'stand';
   if (layer.perch?.bed && was !== 'stand') return a.action === 'sleep' || a.action === 'lie' ? 'lie' : 'bed';
@@ -98,7 +99,7 @@ export function momentOf(layer: CharacterLayer, since: number, sceneSeconds: num
     const back = a.action === 'back-away';
     const riding = posture === 'ride' && !layer.perch?.lead;
     // Waving from the bike doesn't stop it: the journey lasts until they get off.
-    const off = a.action === 'ride' ? list.findIndex((b, n) => n > i && (b.action === 'ride' || ON_FEET.has(b.action))) : -1;
+    const off = a.action === 'ride' ? list.findIndex((b, n) => n > i && (b.action === 'ride' || getsOff(b.action))) : -1;
     const long = a.action === 'ride' ? Math.max(0.05, (off < 0 ? Math.max(sceneSeconds, start + 0.5) : list[off]!.at) - start) : dur;
     const way = layer.perch?.lead && a.action === 'ride' ? null : stroll(layer, a, scale, home + moved, long, back ? -flip : flip);
     if (a.action === 'ride') trip = way ? { start, from: moved, ...way } : undefined;

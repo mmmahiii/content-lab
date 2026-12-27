@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { easeOut, lifecycle } from '../motion';
 import type { AnimalLayer, Background, CharacterLayer, DesignedReelProps, Motion, ObjectLayer, Scene, SvgLayer } from '../schema';
 import { momentOf, onScreen, frameAt, sorted, type Aim } from './acting';
-import { aimOf, brokenFor, cameraAt, find, kindOf, lampsAt, lyingAt, markOf, petAt, setStage } from './director';
+import { aimOf, brokenFor, cameraAt, find, kindOf, lampsAt, lyingAt, markOf, mountOf, petAt, setStage } from './director';
 import { Beast } from './Beast';
 import { extentOf } from './creatures';
 import { inkOf, Kit } from './kit';
@@ -17,6 +17,7 @@ import { drawPlace, placeFor, roofed } from './Places';
 import { DAYLIGHT, type Light } from './rig';
 import { isStaged } from './Stage';
 import { nameOf } from './library';
+import { MOUNTS, type Mount } from './mounts';
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -35,6 +36,8 @@ export interface PersonTrack {
   /** Per step: where the front hand goes [x, y, how firmly], and the eyes. Frame px. */
   hands: Array<[number, number, number] | null>;
   eyes: Array<[number, number, number] | null>;
+  /** Per step: which of the things they are riding or sitting in, or -1, and whether it is under way. */
+  rides?: Array<[number, 0 | 1]>;
   /** The height of the seat, frame px. */
   seat: number;
   voice?: number[];
@@ -57,6 +60,8 @@ export interface ThingTrack {
   unit: number;
   /** Where a hand holds it, in its own units. */
   grip: [number, number];
+  /** Where somebody sits on it, and their hands and feet go, in its own units. */
+  mount?: Mount;
   /** Where its face is when it is somebody. */
   face?: { x: number; y: number; size: number };
   here: number[];
@@ -89,8 +94,10 @@ export interface Blocking {
   palette: string[];
   lamps: number | null;
   /** The place as planes at their depth (1 is with the people, less is further away), drawn on the 1080x1920 frame. */
-  planes: Array<{ depth: number; corner: number; art: string }>;
+  planes: Array<{ depth: number; corner: number; art: string; again?: string }>;
   indoor: boolean;
+  /** The camera goes along with somebody, so the place repeats for as long as they go, every second time mirrored. */
+  roams: boolean;
   weather: string[];
   people: PersonTrack[];
   things: ThingTrack[];
@@ -121,6 +128,10 @@ function blockScene(scene: Scene, props: DesignedReelProps, fps: number, index: 
   const people = stage.actors.map((a, who): PersonTrack => {
     const wait = Math.max(0, a.layer.delay ?? 0);
     const unit = (a.layer.h / 820) * a.shape.tall;
+    const rides = times.map((t): [number, 0 | 1] => {
+      const on = mountOf(stage, who, t) ?? (a.layer.perch?.lead ? stage.objects.find((o) => stage.actors.some((q, n) => q.layer === a.layer.perch!.lead && mountOf(stage, n, t) === o)) : undefined);
+      return [on ? stage.objects.indexOf(on) : -1, momentOf(a.layer, Math.max(0, t - wait), D).walking ? 1 : 0];
+    });
     const px = (t: number, p: Aim['to'] | undefined, k: number | undefined): [number, number, number] | null => {
       if (!p || !k || k < 0.02) return null;
       const f = frameAt(a.layer, Math.max(0, t - wait), D, a.index);
@@ -140,6 +151,7 @@ function blockScene(scene: Scene, props: DesignedReelProps, fps: number, index: 
       }),
       hands: times.map((t) => { const aim = aimOf(stage, who, t); return px(t, aim?.to, aim?.k); }),
       eyes: times.map((t) => { const aim = aimOf(stage, who, t); return px(t, aim?.look, aim?.lk); }),
+      ...(rides.some(([on]) => on >= 0) ? { rides } : {}),
       seat: r1((a.layer.perch?.seat ?? 0) * unit),
       voice: a.layer.voice,
     };
@@ -170,6 +182,7 @@ function blockScene(scene: Scene, props: DesignedReelProps, fps: number, index: 
       here: times.map((t) => (markOf(stage, o, t).by === undefined ? presence(l, t, D) : 1)),
       unit: r3(o.k),
       grip: (o.thing.grip ?? [0, -Math.min(o.thing.h * 0.45, 90)]) as [number, number],
+      mount: MOUNTS[kindOf(l)],
       face: o.being === undefined ? undefined : stage.actors[o.being]?.shape.being?.face,
       steps: times.map((t) => {
         const m = markOf(stage, o, t);
@@ -219,9 +232,16 @@ function blockScene(scene: Scene, props: DesignedReelProps, fps: number, index: 
   const colors = bg.colors?.length ? bg.colors : props.direction.palette;
   const star = stage.actors[0]?.layer;
   const lamps = lampsAt(stage, 0);
-  const place = name ? drawPlace(name, { t: 0, palette: props.direction.palette, lead: star ? star.colors?.[0] ?? star.top_color : undefined, colors, time: bg.time, style, made: bg.made, seed: `s${bg.made?.name ?? bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine, bare: true }) : null;
+  const drawn = (mirrored: boolean) => (name ? drawPlace(name, { mirrored, t: 0, palette: props.direction.palette, lead: star ? star.colors?.[0] ?? star.top_color : undefined, colors, time: bg.time, style, made: bg.made, seed: `s${bg.made?.name ?? bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine, bare: true }) : null);
+  const place = drawn(false);
+  // The same drawn to be mirrored, where that is different: a shop's name still reads.
+  const other = stage.roams ? drawn(true) : null;
   return {
-    planes: (place?.planes ?? []).map((p) => ({ depth: p.depth, corner: p.corner ?? 0, art: flat(p.node) })),
+    planes: (place?.planes ?? []).map((p, i) => {
+      const [art, again] = [flat(p.node), other?.planes[i] ? flat(other.planes[i]!.node) : undefined];
+      return { depth: p.depth, corner: p.corner ?? 0, art, ...(again?.includes('<text') ? { again } : {}) };
+    }),
+    roams: !!stage.roams,
     indoor: name ? roofed(bg.world, bg.made) : true,
     seconds: D,
     fps,

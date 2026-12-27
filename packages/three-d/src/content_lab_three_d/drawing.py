@@ -294,7 +294,33 @@ def _shape_rings(node: Any, tag: str) -> list[Ring]:
     return []
 
 
-def read(markup: str) -> list[Mark]:
+def wheels(markup: str) -> list[tuple[float, float, float, str]]:
+    """The wheels of a drawing: where the middle of each is, how big it is, and its hub's colour or `thin`."""
+    text = re.sub(r"\s(?:xlink:|xml:)(\w+)=", r" \1=", markup)
+    try:
+        root = ElementTree.fromstring(f"<svg>{text}</svg>")
+    except ElementTree.ParseError:
+        return []
+    out = []
+
+    def visit(node: Any, m: Matrix) -> None:
+        said = (node.get("data-wheel") or "").split()
+        if len(said) == 4:
+            x, y, r = (float(q) for q in said[:3])
+            size = math.sqrt(abs(np.linalg.det(m[:2, :2])))
+            at = _move(np.array([[x, y]]), m)[0]
+            out.append((float(at[0]), float(at[1]), r * size, colour_of(said[3]) or said[3]))
+            return
+        if node.get("transform"):
+            m = m @ _transform(node.get("transform"))
+        for child in node:
+            visit(child, m)
+
+    visit(root, np.eye(3))
+    return out
+
+
+def read(markup: str, *, wheels: bool = True) -> list[Mark]:
     """The shapes of an SVG drawing in the order they were drawn."""
     text = re.sub(r"\s(?:xlink:|xml:)(\w+)=", r" \1=", markup)
     try:
@@ -326,6 +352,7 @@ def read(markup: str) -> list[Mark]:
         if (
             tag in ("clipPath", "defs", "linearGradient", "radialGradient", "filter", "mask", "style")
             or node.get("data-shade") is not None
+            or (not wheels and node.get("data-wheel") is not None)
         ):
             return
         own = dict(style)
@@ -718,7 +745,7 @@ def _points(mark: Mark) -> np.ndarray:
 
 
 def _blocks(
-    marks: list[Mark], *, thick: float, most: float, on: Laid | None
+    marks: list[Mark], *, thick: float, most: float, on: Laid | None, deep: float | None = None
 ) -> Iterator[tuple[str, str, Shape]]:
     laid: list[Laid] = [on] if on else []
 
@@ -756,7 +783,7 @@ def _blocks(
             if mark.opacity < 0.3:
                 continue
             fill = mix(colour, mark.fill, mark.opacity) if colour and mark.opacity < 0.95 else mark.fill
-            own = float(np.clip(small * thick, 4, most))
+            own = deep or float(np.clip(small * thick, 4, most))
             if mark.over and front is not None:
                 soft = max((q.round_ for q in laid if q.front > front - 1), default=0.0)
                 laid_on = _draped([r.points for r in mark.rings], mark.over, front, soft)
@@ -768,7 +795,7 @@ def _blocks(
             elif share > 0.93:
                 a, b = front + float(np.clip(small * 0.07, 0.8, 7)), front - max(1.5, small * 0.25)
             else:
-                a, b = max(own / 2, front + own * 0.18), -own / 2
+                a, b = max(own / 2, front + (3 if deep else own * 0.18)), -own / 2
             rings = [r.points for r in mark.rings if len(r.points) > 2]
             if not rings:
                 continue
@@ -810,11 +837,12 @@ def solid(
     most: float = 110,
     kind: str = "plain",
     on: Laid | None = None,
+    deep: float | None = None,
 ) -> Solid | None:
-    """Make a drawing solid. `unit` is metres per unit of the drawing."""
+    """Make a drawing solid. `unit` is metres per unit of the drawing, `deep` how deep all of it is."""
     marks = read(marks) if isinstance(marks, str) else marks
     heaps: dict[tuple[str, str], list[Shape]] = {}
-    for colour, how, shape in _blocks(marks, thick=thick, most=most, on=on):
+    for colour, how, shape in _blocks(marks, thick=thick, most=most, on=on, deep=deep):
         heaps.setdefault((colour, how), []).append(shape)
     if not heaps:
         return None

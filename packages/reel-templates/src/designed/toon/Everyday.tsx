@@ -16,7 +16,7 @@ const each = <V,>(list: V[], draw: (v: V, i: number) => React.ReactNode) => <>{l
 const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
 const wheel = (k: Kit, x: number, r: number, hub = '#c9cbd6') => {
   const turn = k.on > 0.02 ? k.t * 520 : 0;
-  return <>{k.e(x, -r, r, r, '#2b2a35')}{k.e(x, -r, r * 0.56, r * 0.56, hub, 0.6)}<g transform={`rotate(${turn} ${x} ${-r})`}>{k.s(`M${x - r * 0.4} ${-r}H${x + r * 0.4}M${x} ${-r * 1.4}V${-r * 0.6}`, '#6b6f80', r * 0.12)}</g></>;
+  return <g data-wheel={`${x} ${-r} ${r} ${hub}`}>{k.e(x, -r, r, r, '#2b2a35')}{k.e(x, -r, r * 0.56, r * 0.56, hub, 0.6)}<g transform={`rotate(${turn} ${x} ${-r})`}>{k.s(`M${x - r * 0.4} ${-r}H${x + r * 0.4}M${x} ${-r * 1.4}V${-r * 0.6}`, '#6b6f80', r * 0.12)}</g></g>;
 };
 const STEEL = '#c9d0da';
 const WOOD = '#c98f55';
