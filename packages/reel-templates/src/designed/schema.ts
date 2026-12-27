@@ -296,6 +296,8 @@ export interface CharacterLayer extends Motion {
   beard?: string;
   /** false: a man, by what the script says of him. */
   lashes?: boolean;
+  /** The colour of the duvet, blanket or towel round them, shoulders to shins. */
+  wrap?: string;
   eye_color?: string;
   shoe_color?: string;
   skin?: string;

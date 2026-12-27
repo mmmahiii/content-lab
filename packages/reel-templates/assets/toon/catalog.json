@@ -2903,6 +2903,11 @@
    "sits": "stand",
    "holds": true
   },
+  "bare-bed": {
+   "w": 900,
+   "h": 430,
+   "sits": "stand"
+  },
   "cot": {
    "w": 420,
    "h": 380,

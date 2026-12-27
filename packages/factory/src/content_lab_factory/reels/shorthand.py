@@ -393,6 +393,9 @@ def tidy(board: Any) -> Any:
     def said(line: Any) -> Any:
         line = one(line)
         if isinstance(line, dict):
+            held = line.get("where")
+            if isinstance(held, str) and (owner := names.get(staging.key(held.removeprefix("hand of ")))):  # fmt: skip
+                line = {**line, "where": f"hand of {owner}" if held.startswith("hand of ") else owner}
             return {k: names.get(staging.key(v), v) if k in ("id", "who", "target", "on") and isinstance(v, str) else v for k, v in line.items()}  # fmt: skip
         if named is None or not isinstance(line, str):
             return line

@@ -264,7 +264,7 @@ export const StageView: React.FC<{
   const lamps = lampsAt(stage, t);
   const colors = bg.colors?.length ? bg.colors : palette;
   const star = stage.actors[0]?.layer;
-  const how = { t, palette, lead: star ? star.colors?.[0] ?? star.top_color : undefined, colors, time: bg.time, style, keep: undefined, made: bg.made, seed: `s${bg.made?.name ?? bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine, bare: (!!bg.front && bg.front !== 'none') || stage.objects.some((o) => o.layer.place === 'ahead' || o.layer.y > stage.feet + 20), outside: (['rain', 'snow'] as const).find((w) => scene.atmosphere?.some((a) => a.kind === w)) };
+  const how = { t, palette, lead: star ? star.colors?.[0] ?? star.top_color : undefined, colors, time: bg.time, style, keep: undefined, made: bg.made, seed: `s${bg.made?.name ?? bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine, bare: (!!bg.front && bg.front !== 'none') || stage.actors.length > 0 || stage.objects.some((o) => o.layer.place === 'ahead' || o.layer.y > stage.feet + 20), outside: (['rain', 'snow'] as const).find((w) => scene.atmosphere?.some((a) => a.kind === w)) };
   const place = name ? drawPlace(name, how) : null;
   let twin: ReturnType<typeof drawPlace> | undefined;
   const mirror = () => (twin ??= drawPlace(name!, { ...how, mine: [], mirrored: true }));

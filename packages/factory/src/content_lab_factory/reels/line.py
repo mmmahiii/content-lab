@@ -2588,6 +2588,7 @@ class ReelLine:
                     "picture": f"{medium}: {shot.action} ({shot.setting})"[:240],
                     "action": shot.action[:600],
                     "setting": shot.setting[:200],
+                    "who": list(shot.cast_roles),
                 }
             )
         try:

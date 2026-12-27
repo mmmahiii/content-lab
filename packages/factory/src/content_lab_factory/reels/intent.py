@@ -35,17 +35,23 @@ def marks(design: dict[str, Any], fps: float, count: int) -> list[int]:
     """The frames that show a viewer what goes on: well into every shot, in order."""
 
     found: list[float] = []
+    whose: list[int] = []
     start = 0.0
-    for scene in design.get("scenes") or []:
+    for n, scene in enumerate(design.get("scenes") or []):
         seconds = float(scene.get("seconds") or 0)
         cuts = sorted({0.0, *(float(c) for c in scene.get("cuts") or [] if 0 < float(c) < seconds)})
         # Late in the shot: what was going to happen in it has happened.
         found += [start + a + 0.7 * (b - a) for a, b in zip(cuts, [*cuts[1:], seconds], strict=True)]
+        whose += [n] * (len(found) - len(whose))
         start += seconds
     while len(found) > MOST_PICTURES:
-        # The two closest together say most nearly the same. The opening always stays.
+        # The two closest together say most nearly the same. The opening always stays, and so does
+        # the only picture of a scene: a joke was judged without the scene it turns on.
         gaps = [b - a for a, b in itertools.pairwise(found[1:])]
-        found.pop(2 + gaps.index(min(gaps)))
+        spare = [g for g in range(len(gaps)) if whose.count(whose[2 + g]) > 1] or range(len(gaps))
+        out = 2 + min(spare, key=lambda g: gaps[g])
+        found.pop(out)
+        whose.pop(out)
     return sorted({max(0, min(count - 1, round(t * fps))) for t in found})
 
 

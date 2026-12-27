@@ -70,7 +70,7 @@ const SCREENS = new Set(['laptop', 'monitor', 'tv', 'computer', 'whiteboard', 'b
 export const staysPut = (p: { layer: ObjectLayer; thing: Thing }): boolean => p.thing.sits === 'wall' || SCREENS.has(nameOf(p.layer.thing) ?? '') || p.thing.h > 330 || p.thing.w > 340;
 
 /** Things made for sitting on. */
-export const SEATS = new Set(['sofa', 'armchair', 'chair', 'office-chair', 'stool', 'bench']);
+export const SEATS = new Set(['sofa', 'armchair', 'chair', 'office-chair', 'stool', 'bench', 'bare-bed']);
 
 /** What people stand and work at. */
 const WORKTOPS = new Set(['table', 'round-table', 'desk', 'counter', 'cooker', 'nightstand', 'drawers', 'washing-machine', 'market-stall', 'flower-stall']);
@@ -436,7 +436,7 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
           layer.perch = { seat: nameOf(seat.layer.thing) === 'stool' ? 150 : 165 };
           const taken = actors.findIndex((m, n) => n < who && m.perch?.seat && Math.abs(m.x + m.w / 2 - seat.layer.x) < 60);
           const roomy = seat.thing.w * seat.k > 480;
-          const spot = roomy && actors.length > 1 ? seat.layer.x + (taken >= 0 || who > 0 ? 1 : -1) * 0.2 * seat.thing.w * seat.k * (layer.x + layer.w / 2 < (actors[1 - Math.min(1, who)]?.x ?? 0) + 210 ? -1 : 1) * (who > 0 ? 1 : -1) : seat.layer.x;
+          const spot = roomy && actors.length > 1 ? seat.layer.x + (taken >= 0 || who > 0 ? 1 : -1) * 0.25 * seat.thing.w * seat.k * (layer.x + layer.w / 2 < (actors[1 - Math.min(1, who)]?.x ?? 0) + 210 ? -1 : 1) * (who > 0 ? 1 : -1) : seat.layer.x;
           if (i === 0 || !touched) {
             const from = i > 0 ? momentOf({ ...layer, actions: acts.slice(0, i) }, a.at, seconds).moved : 0;
             const far = spot - (layer.x + layer.w / 2 + from);
@@ -521,7 +521,7 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         const n = mateId >= 0 && mateId !== who ? mateId : other;
         const m = actors[n];
         if (m && seated(m) && !m.being) {
-          close.push({ a: layer, b: m, at: a.at, gap: 176 * unit });
+          close.push({ a: layer, b: m, at: a.at, gap: 250 * unit });
           a.facing = m.x + m.w / 2 < layer.x + layer.w / 2 ? 'left' : 'right';
           continue;
         }
@@ -656,8 +656,8 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         if (n === who || m.being || layer.being) continue;
         const mx = m.x + m.w / 2 + momentOf(m, Math.min(seconds, a.at + 0.4), seconds).moved;
         const from = Math.sign(cx - mx);
-        const spot = mx + from * 380 * unit;
-        if (from && (goal - mx) * from < 380 * unit && spot > 60 && spot < 1020) {
+        const spot = mx + from * 450 * unit;
+        if (from && (goal - mx) * from < 450 * unit && spot > 60 && spot < 1020) {
           goal = spot;
           side = Math.sign(tx - goal) || side;
         }

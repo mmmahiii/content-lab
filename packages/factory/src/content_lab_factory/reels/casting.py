@@ -656,6 +656,13 @@ def a_man(said: str) -> bool:
     return bool(words & (_MEN | {"male", "boy", "bloke", "lad", "he", "son", "uncle"})) and not words & _SHE
 
 
+def a_woman(said: str) -> bool:
+    """The same the other way round: "woman, 24, sleepy"."""
+
+    words = set(re.split(r"[^a-z]+", said.lower()))
+    return bool(words & _SHE) and not words & (_MEN | {"male", "boy", "bloke", "lad", "he"})
+
+
 def dress(person: dict[str, Any], also: str = "", *, reel_id: str = "") -> dict[str, Any]:
     """The same person with every gap in how they look filled in."""
 

@@ -389,12 +389,14 @@ def compile_board(
     script: list[dict[str, Any]] | None = None,
     subject: str = "",
     voices: dict[str, str] | None = None,
+    exact: bool = False,
 ) -> dict[str, Any]:
     """The scene document (design.py's ReelDesign shape) a storyboard describes.
 
     ``reel_id`` makes somebody nobody described look different from one reel to the next;
     ``script`` is what the board was drawn from, for whatever it left out (scriptwise.py);
-    ``voices`` says how everybody who talks sounds ("man, 50, mild")."""
+    ``voices`` says how everybody who talks sounds ("man, 50, mild"). ``exact``: the board says
+    in full who is in each scene (form.py), so nobody is sent home."""
 
     script = script or []
 
@@ -410,6 +412,8 @@ def compile_board(
             cast[who] = casting.dress(p, reel_id=reel_id)
             if casting.a_man(f"{who} {(voices or {}).get(who, '')}"):
                 cast[who]["lashes"] = False
+            elif casting.a_woman(f"{who} {(voices or {}).get(who, '')}"):
+                cast[who]["lashes"] = True
     out = []
     told = [_each_of_them(_gather(sc)) for sc in board.get("scenes") or [] if isinstance(sc, dict)]
     drawn = {staging.key(str(line).partition(":")[0]) for line in board.get("draw") or []}
@@ -435,7 +439,7 @@ def compile_board(
     _the_one_they_mean(told)
     _what_they_use(told, cast, drawn)
     told = shorthand.carry_over(told)
-    if script:
+    if script and not exact:
         _onlookers(told, script, cast)
     rated = bool(scriptwise.stars_in(" ".join(f"{s.get('action') or ''} {s.get('said') or ''}" for s in script)))  # fmt: skip
     for i, sc in enumerate(told):
@@ -828,7 +832,7 @@ def _somebody_or_not(scenes: list[dict[str, Any]], cast: dict[str, dict[str, Any
                 a.pop("feeling", None)
 
 
-_SEATS = {"sofa", "armchair", "chair", "office-chair", "stool", "bench", "bed"}
+_SEATS = {"bare-bed", "sofa", "armchair", "chair", "office-chair", "stool", "bench", "bed"}
 _TABLES = {"table", "round-table", "desk"}
 _PAYS = {"pay", "tip", "buy"}
 _TILLS = {"till", "cash-register", "market-stall", "flower-stall", "counter", "ticket-booth"}
@@ -1499,7 +1503,10 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
             layer["delay"] = p["delay"]
             for a in layer["actions"]:
                 a["at"] = round(max(0.0, float(a["at"]) - p["delay"]), 2)
-        layer |= {k: p[k] for k in ("sag", "perks") if p.get(k) is not None}
+        if p.get("bathing"):
+            # Nobody baths in the jumper they had on in the kitchen.
+            layer |= {"outfit": "tank", "top_color": look.get("skin") if look.get("lashes") is False else "#f4f1ea"}  # fmt: skip
+        layer |= {k: p[k] for k in ("sag", "perks", "wrap") if p.get(k) is not None}
         if p.get("_place"):
             layer["place"] = p["_place"]
         elif p.get("pose") == "lie" or (staging.key(p.get("where")) == "floor" and any(staging.action_name(a.get("do")) in ("lie", "sleep") for a in mine)):  # fmt: skip

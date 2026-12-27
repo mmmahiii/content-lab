@@ -60,6 +60,10 @@ function draw(d: Doing): React.ReactNode {
         const far = kind === 'hose' ? 190 : 46;
         return <g>{stream(u - 0.4, 26, 0.62).map(({ i, turn, q }) => { const a = (rnd(i + turn * 5) - 0.4) * far * k; return <ellipse key={i} cx={tip[0] + flip * (a * q + 18 * k * q)} cy={lerp(tip[1], end, q * q * 0.8 + q * 0.2)} rx={4.6 * k} ry={(kind === 'salt' || kind === 'flour-bag' ? 4.6 : 9) * k} fill={col} opacity={0.95} />; })}</g>;
       }
+      if (kind === 'pan' || kind === 'tray' || kind === 'plate') {
+        // What was cooked in it slides out in lumps.
+        return <g>{stream(u - 0.4, 14, 0.7).map(({ i, turn, q }) => <ellipse key={i} cx={tip[0] + flip * ((rnd(i + turn * 5) - 0.3) * 60 + 14 * q) * k} cy={lerp(tip[1], end, q * q)} rx={(9 + 6 * rnd(i + 3)) * k} ry={(6 + 4 * rnd(i + 8)) * k} transform={`rotate(${Math.round(360 * q * rnd(i))} ${tip[0]} ${lerp(tip[1], end, q * q)})`} fill={['#2b211b', '#efdcb2', '#4a3527'][i % 3]} {...edge} strokeWidth={1.6 * lw * k} />)}</g>;
+      }
       const w = 9 * k * open;
       const wob = 2.6 * k * s(u * 23);
       const x2 = tip[0] + flip * 20 * k;

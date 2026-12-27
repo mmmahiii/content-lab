@@ -38,6 +38,7 @@ from content_lab_factory.providers.llm import WriterUnavailable, input_allowance
 from content_lab_factory.reels import (
     colour,
     ensemble,
+    form,
     places,
     propmaker,
     shorthand,
@@ -1021,8 +1022,8 @@ def _beat_rows(scenes: list[dict[str, Any]], kind: str) -> str:
         if kind == "animation":
             row += f" | what happens (draw it): {s.get('action') or s['picture']}"
             row += f" | where: {s.get('setting') or 'your choice'}"
-            if must := staging.brief(s):
-                row += f" | MUST BE SEEN: {must}"
+            if s.get("who"):
+                row += f" | who is in it: {', '.join(s['who'])}"
         else:
             row += f" | media {s['media']}: {s['picture']}"
         rows.append(row)
@@ -1066,25 +1067,8 @@ def board_prompt(
     dna = (page or {}).get("dna") or {}
     about = {k: dna.get(k) for k in ("niche", "tone", "audience") if dna.get(k)}
     parts = [
-        storyboard.catalogue(
-            atmospheres=ATMOSPHERES,
-            hair=CHAR_HAIR,
-            outfits=CHAR_OUTFITS,
-            accessories=CHAR_ACCESSORIES,
-            builds=CHAR_BUILDS,
-            transitions=TRANSITIONS,
-        ),
-        'WORDS on the glass (`layers`, optional, objects): {"kind": "text", "text", "font", "size"'
-        ' (60-200), "color", "x" (80-930), "y" (250-650), "w", "align", "effect", "delay", "until",'
-        ' "plate" (none, box, pill, sticker, speech...), "emphasis": [words]}. When the story is on a'
-        ' screen: {"kind": "counter", "from_number", "to_number", "prefix", "suffix", "label"},'
-        ' {"kind": "chat", "messages": [{"from", "text", "at"}]}, {"kind": "note" or "list", "title",'
-        ' "lines" or "items"}, {"kind": "chart", "skin" (bar, race, line, pie), "items", "values"}.'
-        " FONTS: "
-        + ", ".join(f["id"] for f in font_catalog())
-        + ". A scene in no place at all may use `background` (kind gradient or pattern with colors, or"
-        " kind world with world: " + ", ".join(w for w in WORLDS if w not in PLACES) + ").",
-        storyboard.EXAMPLE,
+        form.catalogue(hair=CHAR_HAIR, outfits=CHAR_OUTFITS),
+        form.EXAMPLE,
         script.get("ideas", ""),
         KIND_GUIDE["animation"],
         f"Story and action to show: {script.get('story', '')}",
@@ -1118,10 +1102,8 @@ def board_prompt(
         _who_talks(script, scenes),
         "Scenes to stage (one per beat, same order):\n" + _beat_rows(scenes, "animation"),
         (
-            "Return direction, cast, draw (if anything needs a special drawing) and one scene per"
-            " beat, in the short lines described above. Time the acts and shots to the words: we"
-            " look at whoever is speaking or at whoever it lands on, and a voice over is about what we"
-            " are looking at while it is heard."
+            "Fill in the form: direction, cast, title and one scene per beat. Time the acts and shots"
+            " to the words: we look at whoever is speaking or at whoever it lands on."
         ),
     ]
     return "\n\n".join(p for p in parts if p)
@@ -1214,7 +1196,7 @@ def board_designer(writer: Any, budget: float, prompt: str) -> tuple[str | None,
         return None, DESIGN_OUTPUT_TOKENS
     # Lists of names and a schema run at fewer characters a token than prose: 7,000 were
     # expected for REEL_0045 and 10,900 were counted.
-    asked = round(1.5 * input_allowance(DESIGN_INPUT_TOKENS, storyboard.SYSTEM, prompt, Board))
+    asked = round(1.5 * input_allowance(DESIGN_INPUT_TOKENS, form.SYSTEM, prompt, form.Form))
     for room in BOARD_ROOMS:
         most = writer.estimate_gbp(input_tokens=asked, output_tokens=room, model=BOARD_DESIGNER)
         if most <= budget - AFTER_DESIGN_GBP:
@@ -1288,9 +1270,9 @@ def design_reel(
             try:
                 design = writer.structured(
                     purpose="design_reel",
-                    system=storyboard.SYSTEM if kind == "animation" else SYSTEM,
+                    system=form.SYSTEM if kind == "animation" else SYSTEM,
                     prompt=prompt,
-                    output=Board if kind == "animation" else ReelDesign,
+                    output=form.Form if kind == "animation" else ReelDesign,
                     subject=reel_id,
                     max_tokens=room,
                     effort="low",
@@ -1301,13 +1283,16 @@ def design_reel(
                     raise WriterUnavailable("no usable scenes")
                 document = design.model_dump(by_alias=True, exclude_none=True)
                 if kind == "animation":
+                    board = Board.model_validate(form.to_board(document, scenes))
+                    document = board.model_dump(by_alias=True, exclude_none=True)
                     special = propmaker.described(document.get("draw") or [])
                     look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
                     came_back = ensemble.bring_back(document, script.get("known_cast") or {})
                     if came_back:
                         seed["back"] = ", ".join(came_back)
                     board = copy.deepcopy(document)
-                    document = storyboard.compile_board(document, reel_id=reel_id, script=scenes, subject=str(script.get("subject") or ""), voices={staging.key(v["who"]): v["sounds"] for v in script.get("voices") or []})  # fmt: skip
+                    document = storyboard.compile_board(document, reel_id=reel_id, script=scenes, subject=str(script.get("subject") or ""), voices={staging.key(v["who"]): v["sounds"] for v in script.get("voices") or []}, exact=True)  # fmt: skip
+                    document["exact"] = True
                     propmaker.furnish(document, special=special, shelf=props or propmaker.Shelf(), writer=writer, reel_id=reel_id, look=look)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
                     return _themed(document, seed) | {"board": board}, provider, seed
@@ -1842,8 +1827,12 @@ def police_design(
     if kind == "animation":
         design = draw_the_stills(design, scenes, notes, subject=subject)
         colours = [c for c in (design.get("direction") or {}).get("palette") or [] if _colour(c)]
-        staging.stage(design["scenes"], scenes, colours or colour.theme_palette("newsprint"), notes)
-        if subject and design["scenes"] and scenes:
+        # A plan filled in box by box (form.py) says everything itself. Adding what single words of
+        # the script seem to ask for put a mug beside "cup the garlic".
+        whole = bool(design.get("exact"))
+        if not whole:
+            staging.stage(design["scenes"], scenes, colours or colour.theme_palette("newsprint"), notes)  # fmt: skip
+        if not whole and subject and design["scenes"] and scenes:
             staging.show_subject(design["scenes"][0], subject, scenes[0], notes)
     direction = dict(design.get("direction") or {})
     palette = [c for c in (_colour(c) for c in direction.get("palette") or []) if c][:6]
@@ -3075,9 +3064,9 @@ def _police_layer(
         beard = {"full": "beard", "short": "stubble", "long": "beard", "mustache": "moustache", "true": "beard"}.get(beard, beard)  # fmt: skip
         if beard in storyboard.BEARDS[1:]:
             out["beard"] = beard
-        if raw.get("lashes") is False:
-            out["lashes"] = False
-        for name in ("accent", "shoe_color"):
+        if isinstance(raw.get("lashes"), bool):
+            out["lashes"] = raw["lashes"]
+        for name in ("accent", "shoe_color", "wrap"):
             if _colour(raw.get(name)):
                 out[name] = _colour(raw.get(name))
         _motion(raw, out, seconds, "none")
