@@ -93,8 +93,8 @@ it('shows what each NPC learned and what changes in its reels', async () => {
 it('shows what hits do differently, how sure it is and how well it guesses', async () => {
   const compared = {
     pairs: 25,
-    sure: [{ id: 'surprise', text: 'contain something viewers don’t expect', hit: 11, of: 12 }],
-    hints: [{ id: 'loops', text: 'loop', hit: 5, of: 6 }],
+    sure: [{ id: 'surprise', text: 'have a bigger surprise', hit: 11, of: 12 }],
+    hints: [{ id: 'loops', text: 'more often loop', hit: 5, of: 6 }],
     guessed: 13,
     guesses: 20,
   };
@@ -140,4 +140,39 @@ it('can be turned off', async () => {
   render(<ScrollCard />);
   fireEvent.click(await screen.findByRole('button', { name: 'Turn off automatic scrolling' }));
   await waitFor(() => screen.getByRole('button', { name: 'Turn on automatic scrolling' }));
+});
+
+const catchUp = {
+  next: 'first' as const,
+  started: false,
+  error: null,
+  spent_gbp: 0,
+  limits_gbp: { first: 0.06, rest: 0.45 },
+  first_pairs: 5,
+  pairs: 40,
+  result: null,
+};
+
+it('starts the catch-up only from a button that shows its price limit', async () => {
+  const fetch = serve({ ...view, comparing: true, catch_up: catchUp });
+  render(<ScrollCard />);
+  fireEvent.click(await screen.findByRole('button', { name: /Start the small test, up to 6/ }));
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([, o]) => o?.body === '{"stage":"first"}')).toBe(true),
+  );
+});
+
+it('says at the end whether it beats luck, and never before', async () => {
+  const result = { pairs: 15, right: 7, tried: 9, better: true, apart: 0.4 };
+  serve({ ...view, comparing: true, catch_up: { ...catchUp, next: 'rest', result } });
+  const { unmount } = render(<ScrollCard />);
+  await screen.findByRole('button', { name: /Start the rest, up to 45/ });
+  expect(screen.getByText(/too early to say/)).toBeTruthy();
+  expect(screen.queryByText(/better than luck/)).toBeNull();
+  unmount();
+  const last = { pairs: 120, right: 54, tried: 105, better: false, apart: 0.4 };
+  serve({ ...view, comparing: true, catch_up: { ...catchUp, next: null, result: last } });
+  render(<ScrollCard />);
+  expect(await screen.findByText(/Not shown to be better than luck/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /up to/ })).toBeNull();
 });

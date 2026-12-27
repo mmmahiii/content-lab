@@ -345,6 +345,31 @@ class SpendGuard:
     def learning_left(self) -> float:
         return self.LEARNING_DAILY_GBP - self.learning_today()
 
+    # The one-off catch-up run (catch_up.py) has its own money, outside the daily learning limit.
+    # Pressing its button approves a stage; the second amount includes the first. Never renewed.
+    CATCH_UP_GBP = {"first": 0.06, "rest": 0.45}
+
+    @staticmethod
+    def is_catch_up(subject: str | None) -> bool:
+        return str(subject or "").startswith("CATCHUP")
+
+    def catch_up_spent(self) -> float:
+        return float(
+            self.db.scalar(
+                "SELECT COALESCE(SUM(cost_gbp), 0) FROM spend"
+                " WHERE status != 'blocked' AND subject LIKE 'CATCHUP%'"
+            )
+        )
+
+    def catch_up_left(self) -> float:
+        stage = str(self.db.get_setting("catch_up_approved") or "")
+        held = self.db.scalar(
+            "SELECT COALESCE(SUM(gbp), 0) FROM spend_holds"
+            " WHERE expires >= ? AND subject LIKE 'CATCHUP%'",
+            (time.time(),),
+        )
+        return self.CATCH_UP_GBP.get(stage, 0.0) - self.catch_up_spent() - float(held)
+
     def to_gbp(self, usd: float) -> float:
         return usd * self.usd_to_gbp
 
@@ -459,6 +484,9 @@ class SpendGuard:
             ):
                 reason = "learning"
                 message = f"Today's {_pence(self.LEARNING_DAILY_GBP)} for learning is used up."
+            elif self.is_catch_up(subject) and self.catch_up_left() < estimate_gbp:
+                reason = "learning"
+                message = "The catch-up run has reached the price limit you approved."
             if reason is None:
                 token = uuid.uuid4().hex
                 conn.execute(

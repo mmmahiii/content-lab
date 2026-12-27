@@ -18,9 +18,9 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
 from content_lab_factory.db import Database
 
@@ -32,55 +32,94 @@ HINT, HINT_PAIRS = 0.90, 4  # only shown on the Learning page
 WARM_UP = 5  # pairs seen before its guesses count
 
 
-class Habits(BaseModel):
-    """Yes or no, about the video itself. The watcher never learns how the video did."""
+def _one_to_five(value: Any) -> Any:
+    """A stray 0 or 7 is pulled into range: the video has been paid for by then."""
 
-    clear_at_once: bool = Field(
-        description="after 2 seconds a stranger could say what the video is about"
-    )
+    return min(5, max(1, value)) if isinstance(value, int) else value
+
+
+Score = Annotated[int, BeforeValidator(_one_to_five)]
+
+
+class Habits(BaseModel):
+    """About the video itself. The watcher never learns how the video did.
+
+    Plain facts are yes or no. The rest are scores from 1 to 5: nearly every short video "has"
+    one idea or changes fast, so a yes or no could hardly ever tell a hit from its twin."""
+
     starts_in_action: bool = Field(description="something is already happening in the first frame")
     result_first: bool = Field(description="the finished result is shown in the first 3 seconds")
-    open_question: bool = Field(
-        description="the start makes you want an answer that only comes near the end"
-    )
-    problem_early: bool = Field(description="a problem or mistake appears in the first 5 seconds")
     words_at_start: bool = Field(description="big words are on screen in the first 2 seconds")
     talks_at_once: bool = Field(description="a voice speaks within the first second")
     someone_at_start: bool = Field(description="a face or a character is in the first frame")
-    changes_fast: bool = Field(description="the picture changes at least every 2 seconds")
-    one_idea: bool = Field(description="the whole video is about one single thing")
-    familiar: bool = Field(description="it shows a situation most people know from their own life")
-    surprise: bool = Field(description="something happens that viewers would not have expected")
-    strong_feeling: bool = Field(description="it plainly aims for one strong feeling")
-    funny: bool = Field(description="it is meant to make people laugh")
-    clear_ending: bool = Field(description="the end gives a clear result or answer")
     loops: bool = Field(description="the last frame runs into the first")
-    works_silent: bool = Field(description="it makes full sense with the sound off")
+    clear_at_once: Score = Field(
+        description="1 to 5: how sure a stranger is after 2 seconds what the video is about."
+        " 1 no idea, 3 a rough guess, 5 could say it exactly"
+    )
+    open_question: Score = Field(
+        description="1 to 5: how much the start makes you want an answer that only comes near the"
+        " end. 1 nothing to wait for, 3 mildly curious, 5 you can't leave without it"
+    )
+    problem_early: Score = Field(
+        description="1 to 5: how serious a problem or mistake is in the first 5 seconds. 1 none,"
+        " 3 a small one, 5 everything is at stake"
+    )
+    changes_fast: Score = Field(
+        description="1 to 5: how often the picture changes. 1 one long shot, 3 about every 3"
+        " seconds, 5 every second or faster"
+    )
+    one_idea: Score = Field(
+        description="1 to 5: how tightly it sticks to one thing. 1 several topics, 3 one topic"
+        " with side points, 5 nothing could be cut"
+    )
+    familiar: Score = Field(
+        description="1 to 5: how many people have lived this situation. 1 almost nobody, 3 fans"
+        " or hobbyists, 5 nearly everyone"
+    )
+    surprise: Score = Field(
+        description="1 to 5: how unexpected its biggest moment is. 1 you saw it coming, 3 a small"
+        " twist, 5 nobody would guess it"
+    )
+    strong_feeling: Score = Field(
+        description="1 to 5: how strongly it makes a viewer feel something. 1 nothing, 3 pleasant"
+        " or interesting, 5 it stays with you"
+    )
+    funny: Score = Field(description="1 to 5: how funny it is. 1 not meant to be, 5 laugh aloud")
+    clear_ending: Score = Field(
+        description="1 to 5: how well the end pays off the start. 1 it just stops, 3 it finishes,"
+        " 5 a result or answer worth the wait"
+    )
+    works_silent: Score = Field(
+        description="1 to 5: how much a viewer gets with the sound off. 1 nothing, 3 the gist,"
+        " 5 all of it"
+    )
 
 
 SHORT = "short"  # the only one we measure ourselves
 SHORT_SECONDS = 20
 
-# How each one reads after "The hits more often ...".
+# How each one reads after "Hits ...". A score only says that one video did it more than the
+# other, so its words must never promise an amount.
 SAID = {
-    "clear_at_once": "make plain what they are about within 2 seconds",
-    "starts_in_action": "start with something already happening",
-    "result_first": "show the finished result in the first 3 seconds",
-    "open_question": "open with a question that is only answered near the end",
-    "problem_early": "show a problem in the first 5 seconds",
-    "words_at_start": "put big words on screen straight away",
-    "talks_at_once": "start talking within the first second",
-    "someone_at_start": "have a face or character in the first frame",
-    "changes_fast": "change the picture at least every 2 seconds",
-    "one_idea": "stick to one single idea",
-    "familiar": "show a situation most people know from their own life",
-    "surprise": "contain something viewers don't expect",
-    "strong_feeling": "aim for one strong feeling",
-    "funny": "try to be funny",
-    "clear_ending": "end with a clear result or answer",
-    "loops": "loop from the last frame into the first",
-    "works_silent": "make sense with the sound off",
-    SHORT: f"last {SHORT_SECONDS} seconds or less",
+    "starts_in_action": "more often start with something already happening",
+    "result_first": "more often show the finished result in the first 3 seconds",
+    "words_at_start": "more often put big words on screen straight away",
+    "talks_at_once": "more often start talking within the first second",
+    "someone_at_start": "more often have a face or character in the first frame",
+    "loops": "more often loop from the last frame into the first",
+    "clear_at_once": "make it clearer from the start what they are about",
+    "open_question": "open with a stronger question that is only answered near the end",
+    "problem_early": "show a more serious problem in the first 5 seconds",
+    "changes_fast": "change the picture more often",
+    "one_idea": "stick more tightly to one idea",
+    "familiar": "show situations that more people know from their own life",
+    "surprise": "have a bigger surprise that viewers don't expect",
+    "strong_feeling": "make viewers feel something more strongly",
+    "funny": "are funnier",
+    "clear_ending": "end with a more satisfying result or answer",
+    "works_silent": "make more sense with the sound off",
+    SHORT: f"more often last {SHORT_SECONDS} seconds or less",
 }
 
 Pair = tuple[dict[str, Any], dict[str, Any]]  # the hit's notes, its ordinary twin's notes
@@ -90,10 +129,29 @@ def is_on(db: Database) -> bool:
     return bool(db.get_setting(SWITCH, False))
 
 
-def habits(seen: Habits, seconds: int) -> list[str]:
-    return [k for k in Habits.model_fields if getattr(seen, k)] + (
-        [SHORT] if seconds <= SHORT_SECONDS else []
-    )
+def habits(seen: Habits, seconds: int) -> dict[str, Any]:
+    """The two notes kept with a video: what it does, and how strongly."""
+
+    marks = {k: getattr(seen, k) for k in Habits.model_fields}
+    return {
+        "does": [k for k, v in marks.items() if v is True]
+        + ([SHORT] if seconds <= SHORT_SECONDS else []),
+        "scores": {k: v for k, v in marks.items() if not isinstance(v, bool)},
+    }
+
+
+def _marks(reading: dict[str, Any]) -> dict[str, int]:
+    """Yes counts as 1 and no as 0. Only ever compared within a pair, whose two videos were
+    noted the same way, so pairs from before there were scores still count."""
+
+    return {**dict.fromkeys(reading.get("does") or [], 1), **(reading.get("scores") or {})}
+
+
+def _ahead(pair: Pair, key: str) -> int:
+    """1 if the hit did this more than its twin, -1 if less, 0 if there was no difference."""
+
+    hit, plain = (_marks(v).get(key, 0) for v in pair)
+    return (hit > plain) - (hit < plain)
 
 
 def pairs(db: Database, npc_id: str, now: datetime | None = None) -> list[Pair]:
@@ -116,16 +174,10 @@ def pairs(db: Database, npc_id: str, now: datetime | None = None) -> list[Pair]:
 
 
 def _tally(seen: list[Pair]) -> dict[str, tuple[int, int]]:
-    """For each habit: pairs where only the hit had it, and where only the ordinary one did."""
+    """For each habit: pairs where the hit did it more, and where the ordinary one did."""
 
-    does = [(set(hit.get("does") or []), set(plain.get("does") or [])) for hit, plain in seen]
-    return {
-        k: (
-            sum(k in h and k not in o for h, o in does),
-            sum(k in o and k not in h for h, o in does),
-        )
-        for k in SAID
-    }
+    ahead = {k: [_ahead(p, k) for p in seen] for k in SAID}
+    return {k: (v.count(1), v.count(-1)) for k, v in ahead.items()}
 
 
 def _sureness(hit_only: int, plain_only: int) -> float:
@@ -143,8 +195,8 @@ def _guesses(seen: list[Pair]) -> tuple[float, int]:
     right = 0.0
     for n in range(WARM_UP, len(seen)):
         pull = {k: math.log((a + 1) / (b + 1)) for k, (a, b) in _tally(seen[:n]).items()}
-        hit, plain = (sum(pull.get(k, 0.0) for k in v.get("does") or []) for v in seen[n])
-        right += 0.5 if math.isclose(hit, plain, abs_tol=1e-9) else float(hit > plain)
+        lean = sum(weight * _ahead(seen[n], k) for k, weight in pull.items())
+        right += 0.5 if math.isclose(lean, 0, abs_tol=1e-9) else float(lean > 0)
     return right, max(0, len(seen) - WARM_UP)
 
 
@@ -172,7 +224,29 @@ def advice(db: Database, npc_id: str) -> list[str]:
     """Only what is well supported reaches the script writer."""
 
     return [
-        f"Hits more often {i['text']} than ordinary videos from the same channel"
+        f"Hits {i['text']} than ordinary videos from the same channel"
         f" ({i['hit']} of the {i['of']} pairs that differed; seen on: youtube)"
         for i in (report(db, npc_id)["sure"][:3] if npc_id else [])
     ]
+
+
+def verdict(db: Database, npc_ids: list[str]) -> dict[str, Any]:
+    """Does it guess the hit better than luck, over every NPC together? Each guess is made from
+    earlier pairs only, so it is always tested on a pair it has not learned from."""
+
+    seen = [pairs(db, npc_id) for npc_id in npc_ids]
+    guesses = [_guesses(p) for p in seen]
+    right, tried = sum(g[0] for g in guesses), sum(g[1] for g in guesses)
+    # How often plain luck would do at least this well. Half points are rounded down.
+    luck = sum(math.comb(tried, k) for k in range(math.floor(right), tried + 1)) / 2**tried
+    scored = [p for some in seen for p in some if all(v.get("scores") for v in p)]
+    apart = [_ahead(p, k) != 0 for p in scored for k in p[0]["scores"]]
+    return {
+        "pairs": sum(map(len, seen)),
+        "right": right,
+        "tried": tried,
+        "luck": round(luck, 4),
+        "better": tried > 0 and luck < 0.05,
+        # Scores that are always the same can't teach anything, however many pairs there are.
+        "apart": round(sum(apart) / len(apart), 3) if apart else None,
+    }

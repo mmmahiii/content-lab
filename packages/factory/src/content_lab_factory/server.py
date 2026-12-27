@@ -19,7 +19,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from content_lab_factory import feed, instagram, own_results, scrollers, winners
+from content_lab_factory import catch_up, feed, instagram, own_results, scrollers, winners
 from content_lab_factory.assets.bank import AssetError
 from content_lab_factory.assets.kinds import KINDS, TAG_GROUPS
 from content_lab_factory.assets.maker import MAKEABLE
@@ -1522,7 +1522,7 @@ class FeedSwitch(BaseModel):
 
 @app.get("/feed")
 def feed_overview() -> dict[str, Any]:
-    return feed.overview(factory())
+    return {**feed.overview(factory()), "catch_up": catch_up.overview(factory())}
 
 
 @app.put("/feed")
@@ -1545,6 +1545,32 @@ def scroll_now(body: ScrollNow, tasks: BackgroundTasks) -> dict[str, Any]:
         raise _not_found("NPC")
     feed.expect(factory(), body.npc_id)
     tasks.add_task(_scroll, body.npc_id, force=True)
+    return feed_overview()
+
+
+class CatchUp(BaseModel):
+    stage: Literal["first", "rest"]
+
+
+def _catch_up() -> None:
+    from content_lab_factory.studio.routes import learn_quietly
+
+    learn_quietly(catch_up.run(factory()))
+
+
+@app.post("/feed/catch-up")
+def start_catch_up(body: CatchUp, tasks: BackgroundTasks) -> dict[str, Any]:
+    """Pressing the button approves that stage's price limit, which is written on it."""
+
+    from content_lab_factory.studio.routes import studio
+
+    studio()
+    try:
+        catch_up.approve(factory(), body.stage)
+    except catch_up.NotNow as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    feed.expect(factory(), None)
+    tasks.add_task(_catch_up)
     return feed_overview()
 
 
