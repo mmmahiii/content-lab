@@ -108,6 +108,14 @@ def look_of(plan: dict[str, Any], size: float) -> Look:
     )
 
 
+def _clear_of_head(x: float, z: float, size: float) -> tuple[float, float]:
+    """Where a busy hand goes, from their feet: out from behind the head, which is bigger than the drawn one."""
+    if z < 0.66 * size:
+        return x, z
+    side = 1 if x >= 0 else -1
+    return side * max(abs(x), 0.4 * size), 0.66 * size + (z - 0.66 * size) * 0.5
+
+
 def _here(o: dict[str, Any], i: int, j: int, k: float) -> float:
     """How far somebody or something has arrived: 0 is not there, 1 is all there."""
     track = o.get("here")
@@ -197,7 +205,7 @@ class Planned:
                                     things.Thing(
                                         {
                                             "wall": things._p(
-                                                slab((9, 0.1, 5.4), (0, 0, 2.7), corner=0.001),
+                                                slab((14, 0.1, 9), (0, 0, 4.5), corner=0.001),
                                                 mark.fill,
                                                 "wall",
                                                 smooth=False,
@@ -490,6 +498,8 @@ class Planned:
         near = "left" if yaw > 45 else "right" if yaw < -45 else None
         reach = p["hands"][i]
         held = self._held(who, i)
+        doing = [a["action"] for a in p["acts"] if a["at"] + p["delay"] <= t + 1e-6]
+        busy = bool(doing) and ALSO.get(doing[-1], doing[-1]) in ("work", "hammer")
         for n_, item in enumerate(held[:2]):
             o = self.plan["things"][item]
             hx, hz, wide, tall = self._hand_spot(o, i)
@@ -500,7 +510,13 @@ class Planned:
             sh = Vector(
                 (x + (0.14 if side == "right" else -0.14) * size, 0, 0.88 * size + spot.translation.z)
             )
-            aim = Vector((hx, y, hz)) - sh
+            if busy:
+                if doing[-1] in ("chop", "cut", "saw"):
+                    hz += 0.05 * size * math.sin(t * 15)
+                hx_, hz_ = _clear_of_head(hx - x, hz - spot.translation.z, size)
+                aim = Vector((x + hx_, y - 0.04 * size, hz_ + spot.translation.z)) - sh
+            else:
+                aim = Vector((hx, y, hz)) - sh
             aim = aim.normalized() * min(aim.length, 0.44 * size)
             at = sh + aim
             self.hold_at[item] = at - Vector((hx, 0, hz))
@@ -657,6 +673,18 @@ class Planned:
             f"{key} mouth", tube(line, size * 0.026, around=8), paint.paint("#3a1620", "plain"), where
         )
 
+    def _pet_deep(self, o: dict[str, Any]) -> float:
+        """In front of whatever on the floor it ever gets to, or its head goes inside: it sniffs a loaf."""
+        deep = -0.2
+        paths = [(q[0], q[1]) for q in o["steps"]]
+        for i, other in enumerate(self.plan["things"]):
+            x, y = other["steps"][0][:2]
+            if other["sits"] == "wall" or other["steps"][0][6] >= 0:
+                continue
+            if any(abs(px - x) < (o["w"] + other["w"]) / 2 and py > y - 40 for px, py in paths):
+                deep = min(deep, self.deep[i] - 0.3)
+        return max(deep, -0.9)
+
     def _pet(self, n: int, t: float) -> None:
         o = self.plan["pets"][n]
         i, j, k = _at(o["steps"], t * self.fps)
@@ -673,7 +701,7 @@ class Planned:
         if made is None:
             return
         x, y = a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k
-        where = put(self.x(x), -0.2, max(self.z(y), 0.0), -9 * a[2]) @ Matrix.Diagonal(
+        where = put(self.x(x), self._pet_deep(o), max(self.z(y), 0.0), -9 * a[2]) @ Matrix.Diagonal(
             (a[2] * here, here, here, 1)
         )
         made.draw(self.stage, f"{self.name} {key}", where)

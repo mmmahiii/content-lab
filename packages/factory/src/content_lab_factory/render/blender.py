@@ -1,6 +1,6 @@
 """Finding Blender, the free 3D program that draws the Real 3D level, and fetching it once.
 
-Nothing is installed: Blender's own ready-to-run copy is unpacked into the app's data folder.
+Nothing is installed: Blender's own ready-to-run copy is unpacked into a folder of ours.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import ctypes
 import hashlib
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import threading
@@ -17,6 +18,9 @@ import urllib.request
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
+from typing import IO
+
+import certifi
 
 VERSION = "5.3.1"
 SITE = f"https://download.blender.org/release/Blender{VERSION.rpartition('.')[0]}/"
@@ -41,10 +45,28 @@ def find(tools: Path) -> str | None:
     return str(ours) if ours.is_file() else shutil.which("blender")
 
 
+def home(data: Path) -> Path:
+    """Where our copy lives. The app's data can sit in a synced folder (OneDrive), which would copy
+    all of Blender to the cloud, so Windows' own place for a program's files is used there."""
+
+    local = os.environ.get("LOCALAPPDATA")
+    return (
+        Path(local) / "ContentLab" / "tools"
+        if sys.platform == "win32" and local
+        else data / "tools"
+    )
+
+
+def _open(url: str) -> IO[bytes]:
+    # Windows can hold an expired certificate that makes Python refuse Blender's website.
+    trusted = ssl.create_default_context(cafile=certifi.where())
+    return urllib.request.urlopen(url, timeout=60, context=trusted)
+
+
 def _expected(site: str) -> str:
     """The fingerprint Blender publishes for this file."""
 
-    with urllib.request.urlopen(f"{site}blender-{VERSION}.sha256", timeout=60) as answer:
+    with _open(f"{site}blender-{VERSION}.sha256") as answer:
         for line in answer.read().decode("utf-8").splitlines():
             found, _, name = line.partition(" ")
             if name.strip() == f"{NAME}.zip":
@@ -68,7 +90,7 @@ def ready(tools: Path, *, site: str = SITE, platform: str = sys.platform) -> str
         try:
             wanted, seen = _expected(site), hashlib.sha256()
             with (
-                urllib.request.urlopen(f"{site}{NAME}.zip", timeout=60) as answer,
+                _open(f"{site}{NAME}.zip") as answer,
                 part.open("wb") as out,
             ):
                 while block := answer.read(1024 * 1024):

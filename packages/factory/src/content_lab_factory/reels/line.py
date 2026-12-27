@@ -78,6 +78,7 @@ from content_lab_factory.reels.planner import (
 from content_lab_factory.reels.report import StepTimer
 from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
 from content_lab_factory.reels.templates import TemplateStore
+from content_lab_factory.render import blender
 from content_lab_factory.render.audio import fit_track, remux
 from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.compose import Layer, compose, open_rgb
@@ -2848,7 +2849,7 @@ class ReelLine:
             with self._browser:
                 made = timer.run(
                     "Drawing in 3D", modelled.build, props, plates,
-                    tools=self.config.data_dir / "tools", ffmpeg=self.config.ffmpeg_bin,
+                    tools=blender.home(self.config.data_dir), ffmpeg=self.config.ffmpeg_bin,
                 )  # fmt: skip
         except modelled.ModelledError as exc:
             self.db.log_event(reel_id, "modelled_failed", {"error": str(exc)[:600]})

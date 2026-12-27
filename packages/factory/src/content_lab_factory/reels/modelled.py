@@ -30,9 +30,9 @@ DRAWER = ROOT / "packages/three-d/src/content_lab_three_d/reel.py"
 # Pictures a second. The movie has 30, so each is shown twice, like a stop-motion film.
 FPS = 15
 # Sharpness against the 1080 x 1920 movie, and how clean each picture is.
-SCALE, SAMPLES = 0.667, 16
+SCALE = 0.667
 # With a graphics chip Blender's quick way of drawing is the faster one; without, its careful one.
-ENGINE = "cycles" if sys.platform.startswith("linux") else "eevee"
+ENGINE, SAMPLES = ("cycles", 16) if sys.platform.startswith("linux") else ("eevee", 8)
 # The first picture takes about a minute on the laptop and the rest seconds, so this long with
 # nothing new means that it is stuck.
 STUCK_S = 900

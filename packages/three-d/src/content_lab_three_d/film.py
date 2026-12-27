@@ -32,6 +32,7 @@ def new_film(
         r.engine = "BLENDER_EEVEE"
         scene.eevee.taa_render_samples = samples
         scene.eevee.use_raytracing = True
+        _clean(scene)
         return
     r.engine = "CYCLES"
     r.use_persistent_data = True
@@ -48,6 +49,23 @@ def new_film(
     c.caustics_reflective = c.caustics_refractive = False
     c.sample_clamp_indirect = 4.0
     c.use_light_tree = True
+
+
+def _clean(scene: bpy.types.Scene) -> None:
+    """Take the grain out of each picture. Half the samples and this look better than all of them raw."""
+    tree = bpy.data.node_groups.new("clean", "CompositorNodeTree")
+    tree.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    seen, clean, out = (
+        tree.nodes.new(kind) for kind in ("CompositorNodeRLayers", "CompositorNodeDenoise", "NodeGroupOutput")
+    )
+    layer = scene.view_layers[0]
+    layer.use_pass_normal = layer.use_pass_diffuse_color = True
+    tree.links.new(seen.outputs["Image"], clean.inputs["Image"])
+    tree.links.new(seen.outputs["Normal"], clean.inputs["Normal"])
+    tree.links.new(seen.outputs["Diffuse Color"], clean.inputs["Albedo"])
+    tree.links.new(clean.outputs["Image"], out.inputs["Image"])
+    scene.compositing_node_group = tree
+    scene.render.use_compositing = True
 
 
 def shoot(
