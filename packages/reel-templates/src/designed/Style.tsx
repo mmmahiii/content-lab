@@ -196,7 +196,7 @@ export const Medium: React.FC<{ style: VisualStyle }> = ({ style }) => {
   }
   switch (style.light) {
     case 'noir':
-      over.push({ background: 'radial-gradient(ellipse 75% 48% at 50% 62%, transparent 20%, rgba(4,6,14,0.5) 100%)' });
+      over.push({ background: 'radial-gradient(ellipse 90% 62% at 50% 58%, transparent 45%, rgba(4,6,14,0.34) 100%)' });
       break;
     case 'golden':
       over.push({ background: 'linear-gradient(125deg, rgba(255,196,104,0.36) 0%, transparent 62%)' });

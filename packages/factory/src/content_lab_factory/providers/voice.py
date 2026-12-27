@@ -236,8 +236,12 @@ def _input_tokens(result: Any) -> int:
     return int(getattr(usage, "total_input_tokens", 0) or 0)
 
 
-def tighten(wav: bytes, text: str, *, ffmpeg: str = "ffmpeg") -> bytes:
+def tighten(
+    wav: bytes, text: str, *, ffmpeg: str = "ffmpeg", hurry: bool = True
+) -> bytes:
     """Trim dead air at both ends and speed up a slow take (pitch unchanged).
+
+    ``hurry`` off only trims: "no." takes as long as it takes.
 
     Returns the take unchanged when it is already brisk or ffmpeg isn't there.
     """
@@ -269,7 +273,7 @@ def tighten(wav: bytes, text: str, *, ffmpeg: str = "ffmpeg") -> bytes:
     if speech <= 0.3:
         return wav
     wps = words / speech
-    factor = 1.0 if wps >= SLOWEST_WPS else min(MAX_SPEEDUP, TARGET_WPS / wps)
+    factor = 1.0 if wps >= SLOWEST_WPS or not hurry else min(MAX_SPEEDUP, TARGET_WPS / wps)
     if factor <= 1.001:
         return trimmed
     try:

@@ -86,6 +86,7 @@ export const FEELINGS: Record<string, Partial<Frame>> = {
   angry: { smile: -0.55, knit: -1, brow: -0.5, lid: 0.12, lean: 10, shL: 8, shR: 8, teeth: 1 },
   smug: { smile: 0.65, lid: 0.38, brow: 0.2, tilt: 5, pitch: -0.2, lean: -8 },
   tired: { smile: -0.25, lid: 0.55, knit: 0.35, pitch: 0.25, curl: 18, shL: -10, shR: -10 },
+  asleep: { smile: 0.15, lid: 1, curl: 14, tilt: 5, pitch: 0.2 },
   love: { smile: 1, cheek: 0.7, brow: 0.6, tilt: 7, knit: 0.35 },
   scared: { smile: -0.5, wide: 1, brow: 0.8, knit: 0.9, shL: 18, shR: 18, curl: 10, lean: -14, open: 0.25, teeth: 1 },
   proud: { smile: 0.6, lid: 0.25, cheek: 0.3, pitch: -0.35, curl: -14, lean: -6 },

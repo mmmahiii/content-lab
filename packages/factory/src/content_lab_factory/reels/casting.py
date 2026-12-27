@@ -649,6 +649,13 @@ def today(wears: str, who: dict[str, Any] | None = None) -> dict[str, Any]:
     return {k: v for k, v in out.items() if v}
 
 
+def a_man(said: str) -> bool:
+    """Whether words say somebody is a man: "boss man, 50, mild"."""
+
+    words = set(re.split(r"[^a-z]+", said.lower()))
+    return bool(words & (_MEN | {"male", "boy", "bloke", "lad", "he", "son", "uncle"})) and not words & _SHE
+
+
 def dress(person: dict[str, Any], also: str = "", *, reel_id: str = "") -> dict[str, Any]:
     """The same person with every gap in how they look filled in."""
 

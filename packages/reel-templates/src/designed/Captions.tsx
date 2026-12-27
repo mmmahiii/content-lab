@@ -23,8 +23,8 @@ export const CaptionsView: React.FC<{ layer: CaptionsLayer; t: number }> = ({ la
   chunk.words.forEach((w, j) => {
     if (t >= w.at) speaking = j;
   });
-  const ink = layer.color ?? '#ffffff';
-  const lit = layer.accent ?? '#ffd84a';
+  const ink = chunk.color ?? layer.color ?? '#ffffff';
+  const lit = chunk.accent ?? layer.accent ?? '#ffd84a';
   const edge = layer.stroke ?? '#000000';
   return (
     <div

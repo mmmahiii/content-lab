@@ -33,6 +33,10 @@ class Idea(BaseModel):
     idea: str = Field(description="What we see happen, concretely, in one or two plain sentences")
     first_picture: str = Field(description="What is on screen at 0 seconds, under 15 words")
     reaction: str = Field(description="Who reacts how, and to what in it, under 15 words")
+    said: str = Field(
+        default="",
+        description="The line from it people would quote to each other, and who in it says it",
+    )
 
 
 class IdeaPool(BaseModel):
@@ -61,6 +65,7 @@ class ChosenIdea(BaseModel):
     idea: str
     first_picture: str = ""
     reaction: str = ""
+    said: str = ""
     plainly: str = ""
     keeps_going: str = ""
     why: str = ""
@@ -84,9 +89,15 @@ GOALS = """What makes an idea strong:
   and what goes wrong are plain. The surprise is in what somebody does, never in decoding it.
 - It can be drawn clearly: one to three people, animals or things at their natural size, each
   doing something you could act out in front of a friend. Not tiny people living on an object,
-  not a crowd, and nothing that only happens on a screen.
+  not a crowd, and nothing that only happens on a screen. Nothing hangs on fiddly work, a tangled
+  pose, food changing in a pan or a sound: what carries it is who is there, what they say, their
+  faces, and one big plain thing that is there, gone, or different.
 - What bodies and things do tells it. It still works if nobody can read a word in the picture:
   nothing hangs on a label, a card, a button, a list or an app's features.
+- You can hear it. Somebody in it says something: an excuse, a lie, a promise, a question nobody
+  should ask. Watching them say it is half the fun, and what they say and what we see don't agree.
+- It ends on something. What happens last is because of what happened first, nobody saw it coming,
+  and it is the funniest or strongest thing in it. "And then they were fine" is not an ending.
 - It has few parts: one or two people, one main thing big enough to see, two or three places at most.
   Every extra object or character is one more thing a viewer has to work out."""
 
@@ -258,5 +269,5 @@ def lines(idea: ChosenIdea) -> str:
         "THE IDEA FOR THIS REEL, picked from many. Write this one, not another. It says what the"
         " reel is and nothing about its form, scenes or lines: those are yours. Keep it as plain as"
         " it is: no characters, objects or turns it doesn't have.\n"
-        + dumps(idea.model_dump(include={"idea", "plainly", "first_picture", "reaction", "keeps_going"}))
+        + dumps(idea.model_dump(include={"idea", "plainly", "first_picture", "reaction", "said", "keeps_going"}))
     )

@@ -27,6 +27,7 @@ import logging
 import math
 import random
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -43,6 +44,7 @@ from content_lab_factory.reels import (
     staging,
     storyboard,
     styles,
+    talk,
 )
 from content_lab_factory.reels.subject_icons import ICONS, fallback
 from content_lab_factory.spend import SCENES_MODEL, SpendBlocked
@@ -800,6 +802,7 @@ class BScene(BaseModel):
     acts: storyboard.ActLines = Field(default_factory=list, description="who does what, when")
     shots: storyboard.ShotLines = Field(default_factory=list, description="the camera")
     weather: storyboard.AirLines = Field(default_factory=list)
+    footage: bool = Field(default=False, description="this scene is a recording somebody watches")
     layers: Annotated[
         list[DLayer], WithJsonSchema({"type": "array", "items": {"type": "object"}})
     ] = Field(default_factory=list, description="words on the glass, optional")
@@ -1006,7 +1009,14 @@ def _beat_rows(scenes: list[dict[str, Any]], kind: str) -> str:
             f"Beat {i} ({s['role']}, {s['seconds']:.1f}s): lines:"
             f" {json.dumps(s['lines'], ensure_ascii=False)}"
         )
-        if s.get("said"):
+        if any(t["who"] for t in s.get("talk") or []):
+            row += " | heard: " + "; ".join(
+                f"{t['at']}-{t['until']}s {t['who'] or 'voice over'}"
+                + (f" ({t['how']})" if t.get("how") else "")
+                + f": {json.dumps(t['words'], ensure_ascii=False)}"
+                for t in s["talk"]
+            )
+        elif s.get("said"):
             row += f" | narrator says: {json.dumps(s['said'], ensure_ascii=False)}"
         if kind == "animation":
             row += f" | what happens (draw it): {s.get('action') or s['picture']}"
@@ -1026,6 +1036,19 @@ def _point(script: dict[str, Any]) -> str:
         "The one thing a first-time viewer must get from what you DRAW (not from the notes):"
         f" {script['intention']}. Every object, word and action the point depends on must be"
         " visible: if it hinges on what a note, screen or sign says, draw those words on it."
+    )
+
+
+def _who_talks(script: dict[str, Any], scenes: list[dict[str, Any]]) -> str:
+    names = list(dict.fromkeys(t["who"] for s in scenes for t in s.get("talk") or [] if t["who"]))
+    if not names:
+        return ""
+    sounds = {v["who"]: v["sounds"] for v in script.get("voices") or []}
+    who = "; ".join(f"{n} ({sounds[n]})" if sounds.get(n) else n for n in names)
+    return (
+        f"WHO SPEAKS: {who}. Give each of them exactly that id in `cast`. Their mouths move by"
+        " themselves on their own lines, whatever they are doing, so their acts are what they do while"
+        " they say it and how it is received."
     )
 
 
@@ -1092,11 +1115,13 @@ def board_prompt(
             f"Hook {json.dumps(script.get('hook', ''), ensure_ascii=False)}; "
             f"concept: {script.get('concept', '')}"
         ),
+        _who_talks(script, scenes),
         "Scenes to stage (one per beat, same order):\n" + _beat_rows(scenes, "animation"),
         (
             "Return direction, cast, draw (if anything needs a special drawing) and one scene per"
-            " beat, in the short lines described above. Time the acts and shots to the words: what the"
-            " narrator says is what we are looking at, and what is happening, while it is said."
+            " beat, in the short lines described above. Time the acts and shots to the words: we"
+            " look at whoever is speaking or at whoever it lands on, and a voice over is about what we"
+            " are looking at while it is heard."
         ),
     ]
     return "\n\n".join(p for p in parts if p)
@@ -1282,7 +1307,7 @@ def design_reel(
                     if came_back:
                         seed["back"] = ", ".join(came_back)
                     board = copy.deepcopy(document)
-                    document = storyboard.compile_board(document, reel_id=reel_id, script=scenes, subject=str(script.get("subject") or ""))  # fmt: skip
+                    document = storyboard.compile_board(document, reel_id=reel_id, script=scenes, subject=str(script.get("subject") or ""), voices={staging.key(v["who"]): v["sounds"] for v in script.get("voices") or []})  # fmt: skip
                     propmaker.furnish(document, special=special, shelf=props or propmaker.Shelf(), writer=writer, reel_id=reel_id, look=look)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
                     return _themed(document, seed) | {"board": board}, provider, seed
@@ -2480,13 +2505,15 @@ def _police_scene(
         "camera": _pick(sc.get("camera"), CAMERAS, "none"),
     }
     if here:
-        shots = _police_shots(sc.get("shots"), layers, seconds)
+        shots = _police_shots(sc.get("shots"), layers, seconds, spec.get("talk") or [])
         if shots:
             out["shots"] = shots
     if out["camera"] in FIGURE_CAMERAS and not any(
         lay.get("kind") in ("character", "animal") for lay in layers
     ):
         out["camera"] = "push"  # nobody to frame
+    if sc.get("footage"):
+        out["footage"] = True
     if _colour(sc.get("tint")):
         out["tint"] = _colour(sc.get("tint"))
     return out
@@ -2555,8 +2582,15 @@ def _known_targets(layers: list[dict[str, Any]], bg: dict[str, Any]) -> None:
                 act.pop("target")
 
 
+#: Listening, or as good as: no reason for the camera to leave whoever is speaking.
+_JUST_THERE = {"idle", "talk", "sit", "peer", "nod", "shake-head", "point", "hold-out", "crossed-arms", "hands-on-hips", "think", "shrug", "give"}  # fmt: skip
+
+
 def _police_shots(
-    raw: Any, layers: list[dict[str, Any]], seconds: float
+    raw: Any,
+    layers: list[dict[str, Any]],
+    seconds: float,
+    said: Sequence[dict[str, Any]] = (),
 ) -> list[dict[str, Any]] | None:
     """The director's shots, kept sane: real subjects, no stutter, no long hold. Too few to
     carry the scene and the renderer cuts it instead (toon/shots.ts)."""
@@ -2568,6 +2602,25 @@ def _police_shots(
         for la in layers
         if la["kind"] == "object"
     }
+    turns = [
+        (float(t["at"]), float(t["until"]), str(la.get("id") or "lead"))
+        for t in said
+        if t.get("who") and (la := talk.layer_of(t["who"], layers, [x["who"] for x in said]))
+    ]
+
+    def speaker(at: float) -> str | None:
+        return next((who for a, b, who in turns if a - 0.2 <= at <= b + 0.1), None)
+
+    def busy(at: float, but: str | None) -> str | None:
+        """Somebody else who is doing something worth seeing while the line is said."""
+        for la in layers:
+            if la["kind"] != "character" or str(la.get("id")) == but:
+                continue
+            now = [a for a in la.get("actions") or [] if float(a["at"]) <= at]
+            if now and now[-1]["action"] not in _JUST_THERE:
+                return str(la.get("id"))
+        return None
+
     out: list[dict[str, Any]] = []
     for q in sorted(
         (q for q in raw or [] if isinstance(q, dict)), key=lambda q: _num(q.get("at"), 0, 1e3, 0)
@@ -2583,7 +2636,10 @@ def _police_shots(
             "move": _pick(q.get("move"), storyboard.SHOT_MOVES, "drift"),
         }
         on = staging.key(q.get("on"))
-        if on in ids or on in ("both", "all", "place"):
+        pair = [staging.key(x) for x in str(q.get("on") or "").split("+")]
+        if len(pair) == 2 and all(x in ids for x in pair):
+            shot["on"] = "+".join(pair)  # him and what he is doing it to
+        elif on in ids or on in ("both", "all", "place"):
             shot["on"] = on
         elif staging.thing_name(on) in kinds:
             shot["on"] = kinds[staging.thing_name(on)]
@@ -2612,7 +2668,11 @@ def _police_shots(
                     "size": closer[last["size"]],
                     "move": "push" if k % 2 else "drift",
                     **(
-                        {"on": people[0]}
+                        {
+                            "on": busy(t := q["at"] + gap * k / (extra + 1), speaker(t))
+                            or speaker(t)
+                            or people[0]
+                        }
                         if people
                         else {"on": last["on"]}
                         if last.get("on")
@@ -2620,6 +2680,12 @@ def _police_shots(
                     ),
                 }
             )
+    # Close on somebody listening while the other one says the line: the camera is on the speaker.
+    for q, end in zip(filled, [*(n["at"] for n in filled[1:]), seconds], strict=True):
+        who = speaker((q["at"] + end) / 2)
+        doing = busy((q["at"] + end) / 2, who)
+        if who and q.get("on") in people and q["on"] not in (who, doing) and q["size"] != "wide":
+            q["on"] = who
     return filled
 
 
@@ -3009,6 +3075,8 @@ def _police_layer(
         beard = {"full": "beard", "short": "stubble", "long": "beard", "mustache": "moustache", "true": "beard"}.get(beard, beard)  # fmt: skip
         if beard in storyboard.BEARDS[1:]:
             out["beard"] = beard
+        if raw.get("lashes") is False:
+            out["lashes"] = False
         for name in ("accent", "shoe_color"):
             if _colour(raw.get(name)):
                 out[name] = _colour(raw.get(name))

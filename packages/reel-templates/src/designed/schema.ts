@@ -261,6 +261,8 @@ export interface CharacterLayer extends Motion {
   id?: string;
   /** Set by code, not the designer: mouth openness per frame (0..1) from the narration. */
   voice?: number[];
+  /** Set by code: the voice is theirs, so the mouth follows it whatever they are doing. */
+  speaks?: boolean;
   x: number;
   y: number;
   w: number;
@@ -292,6 +294,8 @@ export interface CharacterLayer extends Motion {
   age?: string;
   /** none | stubble | beard | moustache | goatee */
   beard?: string;
+  /** false: a man, by what the script says of him. */
+  lashes?: boolean;
   eye_color?: string;
   shoe_color?: string;
   skin?: string;
@@ -345,7 +349,7 @@ export interface CaptionsLayer {
   stroke?: string;
   case?: 'upper' | 'lower' | 'as-is';
   /** Chunks of 1-4 words; times in seconds from the scene start. */
-  chunks: Array<{ at: number; end: number; words: Array<{ text: string; at: number }> }>;
+  chunks: Array<{ at: number; end: number; words: Array<{ text: string; at: number }>; color?: string; accent?: string }>;
 }
 
 export interface WordWallLayer extends Motion {
@@ -442,6 +446,8 @@ export interface AnimalLayer extends Motion {
   facing?: 'left' | 'right';
   /** How open its mouth is on each frame while it talks (filled by code from the voice track). */
   voice?: number[];
+  /** Set by code: the voice is theirs, so the mouth follows it whatever they are doing. */
+  speaks?: boolean;
   fx?: Array<{ at: number; do: string; seconds?: number }>;
   /** Any of BEAST_ACTIONS; `target` is a thing, a person or another animal, `to` a place to go. */
   actions?: Array<{ at: number; action: string; expression?: string; facing?: 'left' | 'right'; to?: number; target?: string }>;
@@ -589,6 +595,8 @@ export interface Scene {
   cuts?: number[];
   /** Optional overlay tint over everything in this scene. */
   tint?: string;
+  /** What a phone or a camera recorded: a viewfinder round it. */
+  footage?: boolean;
 }
 
 /** How everything is drawn (reels/styles.py): every choice changes the drawing, not the story. */

@@ -13,6 +13,7 @@ from PIL import Image, ImageChops, ImageStat
 from pydantic import BaseModel, ConfigDict
 
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
+from content_lab_factory.reels import talk
 from content_lab_factory.reels.planner import Finding, ReelPlan
 from content_lab_factory.render.captions import Caption, CaptionTrack
 from content_lab_factory.render.edit import FPS, SUBJECT_POSITION, Cut, subject_label
@@ -399,7 +400,7 @@ def _read(
     # Compare what is actually visible to the line due at each timestamp.
     # The voice's words are captions too. "(no new caption)" beside them had good reels marked
     # "caption differs from the script" (REEL_0059).
-    spoken = " ".join(b.say.strip() for b in plan.beats if b.say.strip())
+    spoken = " ".join(filter(None, (talk.heard(plan, i) for i in range(len(plan.beats)))))
     nothing = "(only words of the spoken lines, or none)" if spoken else "(no new caption)"
     expected = []
     for i in range(6):

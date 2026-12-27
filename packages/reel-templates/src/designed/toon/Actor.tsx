@@ -565,7 +565,7 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
   const lines = bare && lum(c.skin) < 0.16 ? '#fff6e6' : mix(shade(c.skin, 0.4), '#1b1420', 0.72);
   const id = `head${index}`;
   const iris = layer.eye_color ?? (lum(layer.skin ?? '#f1c27d') < 0.6 ? ['#5b3a22', '#3f2a1c', '#6b4426', '#4a2f1d'] : ['#5b3a22', '#3f2a1c', '#3d6b8c', '#4d7a4a', '#5b3a22', '#6b4426'])[Math.floor(q(1) * (lum(layer.skin ?? '#f1c27d') < 0.6 ? 4 : 6))]!;
-  const lashes = !layer.beard && ((!bare && q(2) > 0.62) || ['long', 'bob', 'bun', 'ponytail', 'wavy', 'braids', 'hijab', 'pixie'].includes(layer.hair ?? ''));
+  const lashes = !layer.beard && layer.lashes !== false && ((!bare && q(2) > 0.62) || ['long', 'bob', 'bun', 'ponytail', 'wavy', 'braids', 'hijab', 'pixie'].includes(layer.hair ?? ''));
   const eyeY = fy(-6, 4);
   const hairDark = bare ? lines : mix(c.hair, '#000000', lum(c.hair) > 0.6 ? 0.35 : 0.1);
 

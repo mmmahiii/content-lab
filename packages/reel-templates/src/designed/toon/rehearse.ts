@@ -143,6 +143,9 @@ export function dress(scene: Scene, props: Prop[], feet: number): void {
     if (where.startsWith('hand')) {
       p.hand = where.replace(/^hand-?(of-)?/, '') || 'lead';
       // In the hand of a potted plant a card is no bigger than the plant is.
+      // A big box in somebody's arms leaves room to see what stands on the table behind it.
+      const shown = props.some((q) => q !== p && surfaceOf(q.layer.thing) === undefined && !/^(|floor|wall|air|ahead|front|hand.*)$/.test(key(q.layer.place)));
+      if (shown && wide > 215 * tall && !/giant|huge|massive|enormous/.test(p.id)) p.k *= (215 * tall) / wide;
       const by = findProp(props.filter((q) => q.being !== undefined), p.hand);
       if (by) p.k *= Math.min(1, (by.thing.h * by.k * 0.52) / (p.thing.h * p.k), (by.thing.h * by.k * 0.6) / (p.thing.w * p.k));
       return;
@@ -467,6 +470,13 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
       }
       // Nobody gets out of a moving car to point at the sky.
       if (riding) continue;
+      if (PACE[a.action] && a.to !== undefined && !layer.being && a.to > 0 && a.to < 1080) {
+        // "Walks to the middle", where somebody already stands: up to them, not into them.
+        const me = layer.x + layer.w / 2 + (i > 0 ? momentOf({ ...layer, actions: acts.slice(0, i) }, a.at, seconds).moved : 0);
+        const m = actors.find((q, n) => n !== who && !q.being && Math.abs(q.x + q.w / 2 - a.to!) < 300 * unit);
+        const from = m ? Math.sign(me - (m.x + m.w / 2)) : 0;
+        if (m && from) a.to = m.x + m.w / 2 + from * Math.min(300 * unit, Math.abs(me - (m.x + m.w / 2)));
+      }
       if (a.action === 'climb') {
         i = scale(layer, acts, i, props, seconds, touched, unit);
         aloft = findProp(props, a.target);
@@ -474,7 +484,7 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         continue;
       }
       const helps = a.action === 'hold-out' && ids.indexOf(key(a.target)) >= 0 && ids.indexOf(key(a.target)) !== who;
-      const gap = helps ? (layer.prop && layer.prop !== 'none') || props.some((p) => p.hand === ids[who]) ? 290 : 200 : GAP[a.action];
+      const gap = helps ? (layer.prop && layer.prop !== 'none') || props.some((p) => p.hand === ids[who]) ? 330 : 250 : GAP[a.action];
       if (gap === undefined) continue;
       const beast = animals.find((q) => q.id === key(a.target));
       const prop = beast ? undefined : findProp(others, a.target);
@@ -557,7 +567,8 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         const m = actors[mate]!;
         const at = momentOf(m, Math.min(seconds, a.at + 0.4), seconds);
         tx = m.x + m.w / 2 + at.moved;
-        want = gap * unit + wide(props.find((p) => p.being === mate));
+        // Looking at somebody is done from where you talk to them, not nose to nose over their face.
+        want = (a.action === 'peer' ? 330 : gap) * unit + wide(props.find((p) => p.being === mate));
         if (m.perch?.bed) want = Math.max(want, 262 * unit);
         // Across the counter from whoever is behind it.
         const bar = props.find((p) => key(p.layer.place) === 'ahead' && p.thing.w * p.k > 300 && Math.abs(p.layer.x - tx) < (p.thing.w * p.k) / 2);
@@ -590,6 +601,12 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         want = 300 * unit;
       }
       const d = Math.abs(tx - cx);
+      // A look at somebody across the room is a look, not a walk up to their face.
+      if (['peer', 'hold-out'].includes(a.action) && mate >= 0 && d < 720 * unit && d > 260 * unit) {
+        a.facing = side < 0 ? 'left' : 'right';
+        touched = true;
+        continue;
+      }
       // Already standing right for it.
       if (gap && d > want * (a.action === 'write' || a.action === 'spray' ? 0.84 : 0.62) && d < want * 1.32) {
         a.facing = side < 0 ? 'left' : 'right';
@@ -632,6 +649,17 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
             goal = spot;
             break;
           }
+        }
+      }
+      // Coming for a thing never ends shoulder to shoulder with whoever they are talking to: the arm does the rest.
+      if (mate < 0 && !beast) for (const [n, m] of actors.entries()) {
+        if (n === who || m.being || layer.being) continue;
+        const mx = m.x + m.w / 2 + momentOf(m, Math.min(seconds, a.at + 0.4), seconds).moved;
+        const from = Math.sign(cx - mx);
+        const spot = mx + from * 380 * unit;
+        if (from && (goal - mx) * from < 380 * unit && spot > 60 && spot < 1020) {
+          goal = spot;
+          side = Math.sign(tx - goal) || side;
         }
       }
       const far = Math.abs(goal - cx);

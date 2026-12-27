@@ -87,6 +87,13 @@ _IN_HANDS = re.compile(
 )
 
 
+#: Worn, but not a whole outfit, so casting.LOOKS leaves it.
+_BITS_WORN = re.compile(
+    r"\sin\s+((?:[\w'-]+\s+){0,3}(?:socks?|slippers|shoes|boots|trainers|heels|sandals|underwear|boxers|pants|tights"
+    r"|headphones|curlers|rollers|face mask))(?=\s+(?:on|at|in|under|behind|beside|by)\s|\s*$)"
+)
+
+
 def there(line: Any) -> dict[str, Any] | None:
     """Somebody or something in the scene: name, where, how it looks today."""
 
@@ -127,6 +134,9 @@ def there(line: Any) -> dict[str, Any] | None:
     looks = []
     while (m := casting.LOOKS.search(text)) and not _drawn(head(text[: m.start()])):
         looks.append(_plain(m[1] or m[2]))
+        text = text[: m.start()] + " " + text[m.end() :]
+    if (m := _BITS_WORN.search(text)) and m.start():
+        looks.append(_plain(m[1]))  # "him in white socks on floor" is on the floor, in socks
         text = text[: m.start()] + " " + text[m.end() :]
     if m := re.search(r"\s+(?:being\s+)?(?:carried|held|hugged|cradled|clutched)(?:\s+(?:past|along|away|in the arms))?\s+by\s+(?:the\s+)?([\w'-]+)", text):  # fmt: skip
         # "plant carried by founder" is a plant, in the founder's hands.
@@ -477,6 +487,15 @@ def _turn_up(scene: dict[str, Any]) -> None:
     scene["here"] = list(here.values())
 
 
+#: What somebody sitting or lying down has to get up for.
+GETS_UP = {
+    "walk", "walk-sad", "march", "sneak", "run", "chase", "jump", "hop", "dance", "cheer", "celebrate", "push", "pull",
+    "lift", "kneel", "float", "fly", "fall", "trip", "slip", "collapse", "bow", "hide", "handshake", "high-five", "hug",
+    "squat", "stand", "climb", "back-away", "ride", "arrive", "leave",
+}  # fmt: skip
+_SETTLES = {"sit", "lie", "sleep"}
+
+
 def afterwards(scene: dict[str, Any]) -> list[dict[str, Any]]:
     """Who and what is still there when a scene has played out, and where it ended up."""
 
@@ -505,6 +524,10 @@ def afterwards(scene: dict[str, Any]) -> list[dict[str, Any]]:
         who, do = one(a.get("who")), staging.key(a.get("do"))
         does = staging.action_name(do) or do
         it = one(a.get("target"))
+        if who and does in _SETTLES:
+            left[who]["settled"] = {"do": does, "target": a.get("target")}
+        elif who and (does in GETS_UP or do in GETS_UP or a.get("to") is not None):
+            left[who].pop("settled", None)
         goes_on = staging.happening(do, thing=bool(staging.thing_name(who or "") or (left.get(who or "") or {}).get("thing")))  # fmt: skip
         if who and goes_on in staging.LASTING:
             left[who]["still"] = goes_on
@@ -563,6 +586,26 @@ def _goes(here: dict[str, dict[str, Any]], line: Any, listed: set[str]) -> None:
         here.pop(name)
 
 
+def _still_sitting(sc: dict[str, Any], here: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Whoever sat or lay down when the scene cut away still does when it cuts back, until
+    something gets them on their feet. They used to stand up between two pictures."""
+
+    acts = sorted(sc.get("acts") or [], key=lambda a: float(a.get("at") or 0))
+    out = []
+    for name, it in here.items():
+        how = it.get("settled")
+        if not how:
+            continue
+        first = next((a for a in acts if _among(here, a.get("who")) == name), {})
+        does = staging.action_name(first.get("do")) or staging.key(first.get("do"))
+        if float(first.get("at") or 0) <= 0.3 and (does in _SETTLES | GETS_UP or staging.key(first.get("do")) in GETS_UP):  # fmt: skip
+            continue
+        if how.get("target") and _among(here, how["target"]) is None:
+            continue  # the chair has gone
+        out.append({"at": -1, "who": name, **{k: v for k, v in how.items() if v}})
+    return out
+
+
 def carry_over(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A scene marked ``same`` is the scene before, a moment later: whoever and whatever was
     left there is still there, with what this scene adds or changes."""
@@ -584,6 +627,8 @@ def carry_over(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 was = dict(here.get(name, {}))
                 if it.get("where") and it.get("at") is None:
                     was.pop("at", None)  # back on the bed is where the bed is
+                if it.get("where") and staging.key(it["where"]) not in (staging.key(was.get("where")), staging.key((was.get("settled") or {}).get("target"))):  # fmt: skip
+                    was.pop("settled", None)  # somewhere else now
                 if was.get("holding") and not it.get("holding"):
                     was.pop("holding")  # listed again with nothing in their hands
                 here[name] = {**was, **{k: v for k, v in it.items() if v is not None}}
@@ -596,6 +641,7 @@ def carry_over(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
             on = {staging.key(a.get("who")) for a in sc.get("acts") or [] if staging.happening(a.get("do"), thing=True)}  # fmt: skip
             # Burning when the scene cut away, burning when it cuts back.
             sc["acts"] = [{"at": -1, "who": n, "do": it["still"]} for n, it in here.items() if it.get("still") and n not in on] + list(sc.get("acts") or [])  # fmt: skip
+            sc["acts"] = _still_sitting(sc, here) + sc["acts"]
             for k in ("place", "time", "colors", "front", "background", "weather"):
                 if not sc.get(k) and before.get(k):
                     sc[k] = before[k]

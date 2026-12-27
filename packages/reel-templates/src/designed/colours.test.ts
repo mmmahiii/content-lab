@@ -47,6 +47,14 @@ describe('how a style uses colour', () => {
     for (const skin of SKINS) expect(lab(of('limited', PRINT)(skin, 'fill', 'piece'))[2]).toBeGreaterThan(0);
   });
 
+  it('never prints a face in a strong pot', () => {
+    const t = of('limited', ['#f3ecdb', '#2456a6', '#1d1b2e', '#ff5d48', '#f5b82e', '#5aa58b']);
+    for (const skin of [...SKINS, '#8d5a3d', '#a9714f']) {
+      const [own, given] = [lab(skin), lab(t(skin, 'fill', 'piece'))];
+      expect(Math.hypot(own[0] - given[0], own[1] - given[1], own[2] - given[2])).toBeLessThan(0.03);
+    }
+  });
+
   it('treats a mark once, and again only when the drawing gives it a new colour', () => {
     const marks: Record<string, string> = { fill: '#e23b2e' };
     const el = { tagName: 'path', getAttribute: (k: string) => marks[k] ?? null, setAttribute: (k: string, v: string) => void (marks[k] = v), hasAttribute: () => false };
