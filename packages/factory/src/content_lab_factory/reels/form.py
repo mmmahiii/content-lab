@@ -452,5 +452,5 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
         }
         scenes.append(board)
     if scenes and _word(form.get("title") or ""):
-        scenes[0]["layers"] = [{"kind": "text", "text": form["title"].upper(), "font": "anton", "size": 120, "x": 80, "y": 250, "w": 850, "align": "center", "plate": "box", "effect": "none", "delay": 0}]  # fmt: skip
+        scenes[0]["layers"] = [{"kind": "text", "text": form["title"].upper(), "font": "anton", "size": 120 if len(form["title"]) <= 22 else 92, "x": 80, "y": 250, "w": 850, "align": "center", "plate": "box", "effect": "none", "delay": 0}]  # fmt: skip
     return {"direction": form["direction"], "cast": cast, "draw": [f"{k}: {v}" for k, v in draw.items()], "scenes": scenes}  # fmt: skip

@@ -422,8 +422,8 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         touched = true;
         continue;
       }
-      // On the sofa together, a hug is no reason to stand up.
-      if (a.action === 'hug' && sat && actors.some((m, n) => n !== who && seated(m) && (ids[n] === key(a.target) || actors.length === 2))) a.action = 'cuddle';
+      // On the sofa together, neither a hug nor a nudge is a reason to stand up.
+      if ((a.action === 'hug' || a.action === 'push') && sat && actors.some((m, n) => n !== who && seated(m) && (ids[n] === key(a.target) || actors.length === 2))) a.action = 'cuddle';
       if (ON_FEET.has(a.action)) {
         sat = false;
         riding = false;
@@ -521,7 +521,7 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
       }
       if (a.action === 'drop' && prop && !prop.hand && props.some((p) => p.hand === ids[who]) && (surfaceOf(prop.layer.thing) !== undefined || prop.thing.w * prop.k > 120)) a.action = 'put-down'; // into the bowl, not beside it
       const mateId = ids.indexOf(key(a.target));
-      if (sat && (CLOSE.has(a.action) || a.action === 'push')) {
+      if (sat && CLOSE.has(a.action)) {
         // Close enough to do it from where they sit.
         const n = mateId >= 0 && mateId !== who ? mateId : other;
         const m = actors[n];
