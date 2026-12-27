@@ -21,7 +21,8 @@ def mix(a: str, b: str, amount: float) -> str:
     """The colour part of the way from a to b."""
     one, two = a.lstrip("#"), b.lstrip("#")
     return "#" + "".join(
-        f"{round(int(one[i : i + 2], 16) * (1 - amount) + int(two[i : i + 2], 16) * amount):02x}" for i in (0, 2, 4)
+        f"{round(int(one[i : i + 2], 16) * (1 - amount) + int(two[i : i + 2], 16) * amount):02x}"
+        for i in (0, 2, 4)
     )
 
 
@@ -113,7 +114,9 @@ def paint(colour: str, kind: str = "plain", *, blush: float = 0.0) -> bpy.types.
     return m
 
 
-def _boards(kind: str, base: tuple[float, ...], nodes: Any, links: Any, b: Any, place: Any, bump: Any) -> None:
+def _boards(
+    kind: str, base: tuple[float, ...], nodes: Any, links: Any, b: Any, place: Any, bump: Any
+) -> None:
     dark = tuple(c * 0.62 for c in base[:3]) + (1.0,)
     light = tuple(min(1.0, c * 1.22) for c in base[:3]) + (1.0,)
     grain = nodes.new("ShaderNodeTexNoise")
@@ -143,7 +146,9 @@ def _boards(kind: str, base: tuple[float, ...], nodes: Any, links: Any, b: Any, 
     wall.inputs["Mortar Size"].default_value = 0.004 if kind == "planks" else 0.008
     wall.inputs["Color1"].default_value = base
     wall.inputs["Color2"].default_value = tuple(c * 0.8 for c in base[:3]) + (1.0,)
-    wall.inputs["Mortar"].default_value = tuple(c * (0.35 if kind == "planks" else 1.25) for c in base[:3]) + (1.0,)
+    wall.inputs["Mortar"].default_value = tuple(
+        c * (0.35 if kind == "planks" else 1.25) for c in base[:3]
+    ) + (1.0,)
     colours[0].default_value = (0.78, 0.78, 0.78, 1)
     colours[1].default_value = (1.2, 1.2, 1.2, 1)
     times = nodes.new("ShaderNodeMix")

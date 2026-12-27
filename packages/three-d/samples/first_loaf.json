@@ -1,0 +1,435 @@
+{
+ "props": {
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "durationInFrames": 396,
+  "assetBase": "",
+  "media": [],
+  "direction": {
+   "name": "Kitchen",
+   "palette": [
+    "#f6e7cf",
+    "#e8743b",
+    "#2f6f73",
+    "#f2b84b",
+    "#7a4a2e",
+    "#d94f4f"
+   ],
+   "texture": "none",
+   "furniture": "none",
+   "style": {
+    "name": "house drawing",
+    "look": "",
+    "line": "clean",
+    "fill": "flat",
+    "colours": "mono",
+    "light": "soft",
+    "body": "noodle",
+    "face": "googly",
+    "corners": "round",
+    "steps": "threes",
+    "sound": "warm",
+    "ink": "#1b1b1b",
+    "palette": [
+     "#f6e7cf",
+     "#e8743b",
+     "#2f6f73",
+     "#f2b84b",
+     "#7a4a2e",
+     "#d94f4f"
+    ]
+   }
+  },
+  "scenes": [
+   {
+    "seconds": 3.0,
+    "background": {
+     "kind": "world",
+     "world": "kitchen",
+     "time": "day"
+    },
+    "atmosphere": [],
+    "layers": [
+     {
+      "kind": "object",
+      "thing": "table",
+      "id": "table",
+      "x": 760.0,
+      "y": 0.0,
+      "place": "floor",
+      "effect": "none",
+      "delay": 0,
+      "duration": 0.5,
+      "idle": "none"
+     },
+     {
+      "kind": "object",
+      "thing": "bread",
+      "id": "bread",
+      "x": 760.0,
+      "y": 0.0,
+      "place": "table",
+      "size": 1.6,
+      "effect": "none",
+      "delay": 0,
+      "duration": 0.5,
+      "idle": "none"
+     },
+     {
+      "kind": "character",
+      "x": 110.0,
+      "y": 780.0,
+      "w": 420.0,
+      "h": 820.0,
+      "id": "sam",
+      "actions": [
+       {
+        "at": 0.0,
+        "action": "point",
+        "expression": "proud",
+        "target": "bread"
+       },
+       {
+        "at": 0.7,
+        "action": "hold-out",
+        "expression": "happy",
+        "target": "bread"
+       }
+      ],
+      "expression": "neutral",
+      "facing": "right",
+      "hair": "short",
+      "skin": "#e3a878",
+      "hair_color": "#3a2217",
+      "top_color": "#d94f4f",
+      "bottom_color": "#2f4a6b",
+      "accessory": "none",
+      "prop": "none",
+      "outfit": "apron",
+      "build": "regular",
+      "accent": "#f6e7cf",
+      "effect": "none",
+      "delay": 0,
+      "duration": 0.5,
+      "idle": "none",
+      "line_color": "#1b1b1b"
+     }
+    ],
+    "transition": "cut",
+    "camera": "none",
+    "shots": [
+     {
+      "at": 0.0,
+      "size": "medium",
+      "move": "drift",
+      "on": "sam"
+     },
+     {
+      "at": 1.5,
+      "size": "full",
+      "move": "push",
+      "on": "sam"
+     }
+    ],
+    "cuts": [
+     1.5
+    ],
+    "opening": true
+   },
+   {
+    "seconds": 3.4,
+    "background": {
+     "kind": "world",
+     "world": "kitchen",
+     "time": "day"
+    },
+    "atmosphere": [],
+    "layers": [
+     {
+      "kind": "object",
+      "thing": "table",
+      "id": "table",
+      "x": 760.0,
+      "y": 0.0,
+      "place": "floor",
+      "effect": "none",
+      "delay": 0.0,
+      "duration": 0.5,
+      "idle": "none"
+     },
+     {
+      "kind": "object",
+      "thing": "bread",
+      "id": "bread",
+      "x": 760.0,
+      "y": 0.0,
+      "place": "table",
+      "size": 1.6,
+      "effect": "none",
+      "delay": 0.0,
+      "duration": 0.5,
+      "idle": "none"
+     },
+     {
+      "kind": "character",
+      "x": 110.0,
+      "y": 780.0,
+      "w": 420.0,
+      "h": 820.0,
+      "id": "sam",
+      "actions": [
+       {
+        "at": 0.0,
+        "action": "chop",
+        "expression": "determined",
+        "target": "bread"
+       },
+       {
+        "at": 1.8,
+        "action": "shock",
+        "expression": "surprised",
+        "target": "bread"
+       }
+      ],
+      "expression": "neutral",
+      "facing": "right",
+      "hair": "short",
+      "skin": "#e3a878",
+      "hair_color": "#3a2217",
+      "top_color": "#d94f4f",
+      "bottom_color": "#2f4a6b",
+      "accessory": "none",
+      "prop": "none",
+      "outfit": "apron",
+      "build": "regular",
+      "accent": "#f6e7cf",
+      "effect": "none",
+      "delay": 0,
+      "duration": 0.5,
+      "idle": "none",
+      "line_color": "#1b1b1b"
+     }
+    ],
+    "transition": "cut",
+    "camera": "none",
+    "shots": [
+     {
+      "at": 0.0,
+      "size": "medium",
+      "move": "drift",
+      "on": "sam"
+     },
+     {
+      "at": 1.7,
+      "size": "full",
+      "move": "push",
+      "on": "sam"
+     }
+    ],
+    "cuts": [
+     1.7
+    ]
+   },
+   {
+    "seconds": 3.4,
+    "background": {
+     "kind": "world",
+     "world": "kitchen",
+     "time": "day"
+    },
+    "atmosphere": [],
+    "layers": [
+     {
+      "kind": "object",
+      "thing": "bread",
+      "id": "bread",
+      "x": 540.0,
+      "y": 0.0,
+      "place": "floor",
+      "size": 1.6,
+      "effect": "none",
+      "delay": 0.0,
+      "duration": 0.5,
+      "idle": "none"
+     },
+     {
+      "kind": "character",
+      "x": 110.0,
+      "y": 780.0,
+      "w": 420.0,
+      "h": 820.0,
+      "id": "sam",
+      "actions": [
+       {
+        "at": 0.0,
+        "action": "point",
+        "expression": "happy",
+        "target": "rex"
+       },
+       {
+        "at": 2.0,
+        "action": "shrug",
+        "expression": "sad"
+       }
+      ],
+      "expression": "neutral",
+      "facing": "right",
+      "hair": "short",
+      "skin": "#e3a878",
+      "hair_color": "#3a2217",
+      "top_color": "#d94f4f",
+      "bottom_color": "#2f4a6b",
+      "accessory": "none",
+      "prop": "none",
+      "outfit": "apron",
+      "build": "regular",
+      "accent": "#f6e7cf",
+      "effect": "none",
+      "delay": 0,
+      "duration": 0.5,
+      "idle": "none",
+      "line_color": "#1b1b1b"
+     },
+     {
+      "kind": "animal",
+      "species": "dog",
+      "x": 570.0,
+      "y": 1286.0,
+      "w": 380.0,
+      "facing": "left",
+      "actions": [
+       {
+        "at": 0.2,
+        "action": "sniff",
+        "target": "bread"
+       },
+       {
+        "at": 1.8,
+        "action": "walk"
+       }
+      ],
+      "id": "rex",
+      "effect": "none",
+      "delay": 0.0,
+      "duration": 0.5,
+      "idle": "none"
+     }
+    ],
+    "transition": "cut",
+    "camera": "none",
+    "shots": [
+     {
+      "at": 0.0,
+      "size": "full",
+      "move": "drift",
+      "on": "rex"
+     },
+     {
+      "at": 1.7,
+      "size": "close",
+      "move": "push",
+      "on": "sam"
+     }
+    ],
+    "cuts": [
+     1.7
+    ]
+   },
+   {
+    "seconds": 3.4,
+    "background": {
+     "kind": "world",
+     "world": "hallway",
+     "time": "day"
+    },
+    "atmosphere": [],
+    "layers": [
+     {
+      "kind": "object",
+      "thing": "door",
+      "id": "door",
+      "x": 760.0,
+      "y": 0.0,
+      "place": "floor",
+      "effect": "none",
+      "delay": 0.0,
+      "duration": 0.5,
+      "idle": "none"
+     },
+     {
+      "kind": "object",
+      "thing": "bread",
+      "id": "bread",
+      "x": 540.0,
+      "y": 0.0,
+      "place": "floor",
+      "size": 1.6,
+      "effect": "none",
+      "delay": 0.0,
+      "duration": 0.5,
+      "idle": "none"
+     },
+     {
+      "kind": "character",
+      "x": 110.0,
+      "y": 780.0,
+      "w": 420.0,
+      "h": 820.0,
+      "id": "sam",
+      "actions": [
+       {
+        "at": 0.0,
+        "action": "hands-on-hips",
+        "expression": "proud"
+       },
+       {
+        "at": 1.6,
+        "action": "thumbs-up",
+        "expression": "happy",
+        "target": "camera"
+       }
+      ],
+      "expression": "neutral",
+      "facing": "right",
+      "hair": "short",
+      "skin": "#e3a878",
+      "hair_color": "#3a2217",
+      "top_color": "#d94f4f",
+      "bottom_color": "#2f4a6b",
+      "accessory": "none",
+      "prop": "none",
+      "outfit": "apron",
+      "build": "regular",
+      "accent": "#f6e7cf",
+      "effect": "none",
+      "delay": 0,
+      "duration": 0.5,
+      "idle": "none",
+      "line_color": "#1b1b1b"
+     }
+    ],
+    "transition": "cut",
+    "camera": "none",
+    "shots": [
+     {
+      "at": 0.0,
+      "size": "medium",
+      "move": "drift",
+      "on": "sam"
+     },
+     {
+      "at": 1.6,
+      "size": "full",
+      "move": "drift",
+      "on": "bread"
+     }
+    ],
+    "cuts": [
+     1.6
+    ]
+   }
+  ]
+ },
+ "fps": 15
+}

@@ -40,7 +40,22 @@ class Stage:
     def has(self, key: str) -> bool:
         return key in self.things
 
-    def put(self, key: str, shape: Shape | None, material: Any, at: Matrix = ONE, *, smooth: bool = True, flat: np.ndarray | None = None, crisp: bool = False, weave: int = 0) -> Any:
+    def shows(self, key: str) -> bool:
+        """Whether it has been put out this frame."""
+        return key in self.seen
+
+    def put(
+        self,
+        key: str,
+        shape: Shape | None,
+        material: Any,
+        at: Matrix = ONE,
+        *,
+        smooth: bool = True,
+        flat: np.ndarray | None = None,
+        crisp: bool = False,
+        weave: int = 0,
+    ) -> Any:
         """Show a shape. With `shape` None, the one already there is only moved."""
         self.seen.add(key)
         thing = self.things.get(key)

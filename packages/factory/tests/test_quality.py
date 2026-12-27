@@ -118,7 +118,7 @@ def test_an_unknown_level_is_the_standard_one() -> None:
 
 def test_the_drawing_side_knows_every_level() -> None:
     text = LIGHT.read_text(encoding="utf-8")
-    for level in quality.LEVELS.keys() - {quality.STANDARD, quality.FILMED}:
+    for level in quality.LEVELS.keys() - {quality.STANDARD, *quality.CLIPS}:
         assert f"  {level}: {{" in text or f"  '{level}': {{" in text
 
 
@@ -189,3 +189,29 @@ def test_a_film_does_not_change_what_a_drawn_reel_is_said_to_cost(factory, monke
     monkeypatch.setattr(history, "_kind", lambda design: "animation")
     assert history.typical_cost(factory.db, "animation") == 0.06
     assert history.film_extra(factory.db) == 0.95
+
+
+def test_a_modelled_reel_shows_the_clips_and_costs_nothing_more(factory, make, monkeypatch) -> None:
+    made = {"filmed": ["modelled-0.mp4"], "record": {"scenes": 1, "pictures": 60}}
+    monkeypatch.setattr(line.modelled, "build", lambda *a, **kw: made)
+    did = make("modelled")
+    [drawn] = did["drawn"]
+    [checked] = did["previewed"]
+    assert drawn == checked | {"quality": "3d", "filmed": ["modelled-0.mp4"]}
+    assert "modelled" not in str(did["asked"])
+    # It is a new picture, so it is looked at again.
+    assert did["checked"] == [False]
+    lines = {x["label"]: x["value"] for x in history.made_with(factory.db, did["row"])["lines"]}
+    assert lines["Drawing quality"] == "Real 3D"
+
+
+def test_a_reel_that_cannot_be_modelled_is_still_made(factory, make, monkeypatch) -> None:
+    def build(*a, **kw):
+        raise line.modelled.ModelledError("no Blender here")
+
+    monkeypatch.setattr(line.modelled, "build", build)
+    did = make("modelled")
+    [drawn] = did["drawn"]
+    assert drawn["quality"] == "3d" and "filmed" not in drawn
+    lines = {x["label"]: x["value"] for x in history.made_with(factory.db, did["row"])["lines"]}
+    assert lines["Drawing quality"] == "3D look, because the real 3D could not be made"

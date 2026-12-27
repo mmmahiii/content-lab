@@ -911,7 +911,7 @@ function QualityPicker({
         Only how it looks. The story, script, voice, words, scenes and timing are the same at every
         level.
       </p>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
         {levels.map((q) => (
           <label
             key={q.id}

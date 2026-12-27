@@ -10,7 +10,9 @@ from pathlib import Path
 import bpy
 
 
-def new_film(*, width: int = 1080, height: int = 1920, scale: float = 0.667, samples: int = 16, engine: str = "cycles") -> None:
+def new_film(
+    *, width: int = 1080, height: int = 1920, scale: float = 0.667, samples: int = 16, engine: str = "cycles"
+) -> None:
     """An empty scene with the camera, colour and quality settings every reel uses."""
     from . import paint, places
 
@@ -48,7 +50,14 @@ def new_film(*, width: int = 1080, height: int = 1920, scale: float = 0.667, sam
     c.use_light_tree = True
 
 
-def shoot(draw: Callable[[float], None], frames: Iterable[int], fps: float, folder: str | Path, *, say: Callable[[str], None] = print) -> None:
+def shoot(
+    draw: Callable[[float], None],
+    frames: Iterable[int],
+    fps: float,
+    folder: str | Path,
+    *,
+    say: Callable[[str], None] = print,
+) -> None:
     """Draw the numbered frames into `folder`. Frames already there are kept, so a stopped film carries on."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)

@@ -32,7 +32,11 @@ def ball(radius: Point | float = 1.0, at: Point = (0, 0, 0), *, rows: int = 20, 
     up = np.linspace(-math.pi / 2 + 0.02, math.pi / 2 - 0.02, rows)
     turn = np.arange(around) * 2 * math.pi / around
     v = np.stack(
-        [np.outer(np.cos(up), np.cos(turn)), np.outer(np.cos(up), np.sin(turn)), np.outer(np.sin(up), np.ones(around))],
+        [
+            np.outer(np.cos(up), np.cos(turn)),
+            np.outer(np.cos(up), np.sin(turn)),
+            np.outer(np.sin(up), np.ones(around)),
+        ],
         axis=-1,
     ).reshape(-1, 3)
     return v * r + np.array(at, float), _sheet(rows, around)
@@ -56,7 +60,9 @@ def _frames(path: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return sides, np.cross(along, sides)
 
 
-def tube(path: Iterable[Point], radius: float | Sequence[float], *, around: int = 16, round_ends: bool = True) -> Shape:
+def tube(
+    path: Iterable[Point], radius: float | Sequence[float], *, around: int = 16, round_ends: bool = True
+) -> Shape:
     p = np.array(list(path), float)
     r = np.full(len(p), radius, float) if isinstance(radius, (int, float)) else np.array(radius, float)
     if round_ends:
@@ -64,11 +70,15 @@ def tube(path: Iterable[Point], radius: float | Sequence[float], *, around: int 
         first, last = first / max(np.linalg.norm(first), 1e-9), last / max(np.linalg.norm(last), 1e-9)
         bend = np.array([0.99, 0.8, 0.45])
         fall = np.sqrt(1 - bend**2)
-        p = np.concatenate([p[0] + np.outer(bend * r[0], first), p, p[-1] + np.outer(bend[::-1] * r[-1], last)])
+        p = np.concatenate(
+            [p[0] + np.outer(bend * r[0], first), p, p[-1] + np.outer(bend[::-1] * r[-1], last)]
+        )
         r = np.concatenate([fall * r[0], r, fall[::-1] * r[-1]])
     side, over = _frames(p)
     turn = np.arange(around) * 2 * math.pi / around
-    rings = p[:, None] + r[:, None, None] * (np.cos(turn)[None, :, None] * side[:, None] + np.sin(turn)[None, :, None] * over[:, None])
+    rings = p[:, None] + r[:, None, None] * (
+        np.cos(turn)[None, :, None] * side[:, None] + np.sin(turn)[None, :, None] * over[:, None]
+    )
     return rings.reshape(-1, 3), _sheet(len(p), around)
 
 
@@ -89,7 +99,10 @@ def smooth_path(points: Sequence[Point], steps: int = 8) -> np.ndarray:
     for i in range(len(p) - 1):
         a, b, c, d = q[i : i + 4]
         for t in np.linspace(0, 1, steps, endpoint=False):
-            out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t**2 + (3 * b - a - 3 * c + d) * t**3))
+            out.append(
+                0.5
+                * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t**2 + (3 * b - a - 3 * c + d) * t**3)
+            )
     return np.array([*out, p[-1]])
 
 
@@ -106,13 +119,21 @@ def slab(size: Point, at: Point = (0, 0, 0), *, corner: float = 0.02, steps: int
         for q, (cx, cy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
             for a in angles:
                 turn = q * math.pi / 2 + a
-                ring.append((cx * (sx - c) + (c - inset) * math.cos(turn), cy * (sy - c) + (c - inset) * math.sin(turn), z))
+                ring.append(
+                    (
+                        cx * (sx - c) + (c - inset) * math.cos(turn),
+                        cy * (sy - c) + (c - inset) * math.sin(turn),
+                        z,
+                    )
+                )
         rings.append(np.array(ring))
     v, f = loft(rings)
     return v + np.array(at, float), f
 
 
-def pillow(size: Point, at: Point = (0, 0, 0), *, power: float = 4.0, rows: int = 18, around: int = 40) -> Shape:
+def pillow(
+    size: Point, at: Point = (0, 0, 0), *, power: float = 4.0, rows: int = 18, around: int = 40
+) -> Shape:
     """A plump cushion: between a ball and a box."""
     sx, sy, sz = (float(s) / 2 for s in size)
 
@@ -132,7 +153,9 @@ def pillow(size: Point, at: Point = (0, 0, 0), *, power: float = 4.0, rows: int 
     return v + np.array(at, float), _sheet(rows, around)
 
 
-def turned(profile: Sequence[tuple[float, float]], at: Point = (0, 0, 0), *, around: int = 36, soft: bool = False) -> Shape:
+def turned(
+    profile: Sequence[tuple[float, float]], at: Point = (0, 0, 0), *, around: int = 36, soft: bool = False
+) -> Shape:
     """A shape turned on a lathe from (radius, height) pairs: cups, pots, lamps, wheels."""
     p = [(max(r, 0.0005), z) for r, z in profile]
     if soft:
@@ -144,18 +167,31 @@ def turned(profile: Sequence[tuple[float, float]], at: Point = (0, 0, 0), *, aro
     return v + np.array(at, float), f
 
 
-def hoop(radius: float, thick: float, at: Point = (0, 0, 0), *, squash: float = 1.0, around: int = 36) -> Shape:
+def hoop(
+    radius: float, thick: float, at: Point = (0, 0, 0), *, squash: float = 1.0, around: int = 36
+) -> Shape:
     """A ring lying flat."""
     turn = np.arange(around) * 2 * math.pi / around
     rings = []
     for a in np.arange(12) * 2 * math.pi / 12:
         r = radius + thick * math.cos(a)
-        rings.append(np.stack([r * np.cos(turn), r * squash * np.sin(turn), np.full(around, thick * math.sin(a))], axis=-1))
+        rings.append(
+            np.stack(
+                [r * np.cos(turn), r * squash * np.sin(turn), np.full(around, thick * math.sin(a))], axis=-1
+            )
+        )
     v, f = loft([*rings, rings[0]], caps=False)
     return v + np.array(at, float), f
 
 
-def patch(surface: Callable[[float, float], Point], u: tuple[float, float], v: tuple[float, float], *, nu: int = 14, nv: int = 10) -> Shape:
+def patch(
+    surface: Callable[[float, float], Point],
+    u: tuple[float, float],
+    v: tuple[float, float],
+    *,
+    nu: int = 14,
+    nv: int = 10,
+) -> Shape:
     """A sheet laid on a surface given as f(u, v)."""
     rows = [np.array([surface(a, b) for a in np.linspace(*u, nu)], float) for b in np.linspace(*v, nv)]
     return loft(rows, closed=False)
@@ -164,7 +200,9 @@ def patch(surface: Callable[[float, float], Point], u: tuple[float, float], v: t
 def flat(outline: Sequence[tuple[float, float]], depth: float, *, axis: str = "y") -> Shape:
     """An outline cut out of a board `depth` thick, standing up and facing the camera."""
     n = len(outline)
-    area = sum(outline[i][0] * outline[(i + 1) % n][1] - outline[(i + 1) % n][0] * outline[i][1] for i in range(n))
+    area = sum(
+        outline[i][0] * outline[(i + 1) % n][1] - outline[(i + 1) % n][0] * outline[i][1] for i in range(n)
+    )
     line = list(outline) if area > 0 else list(reversed(outline))
     if axis == "y":
         front = [(x, -depth / 2, z) for x, z in line]

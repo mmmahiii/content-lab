@@ -52,6 +52,7 @@ from content_lab_factory.reels import (
     history,
     intent,
     looks,
+    modelled,
     patterns,
     propmaker,
     qa,
@@ -690,8 +691,9 @@ class ReelLine:
                 attempts.append([f.as_dict() for f in problems])
                 if not problems or attempt:
                     break
-                if design_record.get("film"):
-                    # Doing it again would film it, and pay for it, again. Mahi looks at it first.
+                if design_record.get("film") or design_record.get("modelled"):
+                    # Doing it again would pay for the film again, or take another hour to build
+                    # it in 3D. Mahi looks at it first.
                     break
                 issues = {f.check for f in problems}
                 if issues == {"frames"}:
@@ -2757,10 +2759,13 @@ class ReelLine:
             # and check their finished movies meanwhile.
             self._bundle.wait()
             filmed, at = None, level
-            if level == quality.FILMED:
-                filmed = self._film(props, scenes, plates, reel_id, timer, record)
+            if level in quality.CLIPS:
+                if level == quality.FILMED:
+                    filmed = self._film(props, scenes, plates, reel_id, timer, record)
+                else:
+                    filmed = self._model(props, plates, reel_id, timer, record)
                 # The film's look is closest to 3D: scenes of words alone, and all of a reel
-                # that couldn't be filmed, are drawn that way.
+                # that couldn't be filmed or modelled, are drawn that way.
                 at = "3d"
             with self._browser:
                 timing, drawn_at = self._draw(
@@ -2768,7 +2773,7 @@ class ReelLine:
                 )
             if level != quality.STANDARD:
                 record["quality"] = level
-                as_asked = drawn_at == at if level != quality.FILMED else filmed is not None
+                as_asked = drawn_at == at if level not in quality.CLIPS else filmed is not None
                 if not as_asked:
                     record.update(quality_failed=True, drawn_at=drawn_at)
                 for kept_preview in previews or []:
@@ -2826,6 +2831,30 @@ class ReelLine:
             record["film_failed"] = str(exc)[:300]
             return None
         record["film"] = made["record"]
+        return {"filmed": made["filmed"]}
+
+    def _model(
+        self,
+        props: dict[str, Any],
+        plates: Path,
+        reel_id: str,
+        timer: StepTimer,
+        record: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Have the finished design built in 3D; None when it can't be, and the reel is drawn."""
+
+        try:
+            # As heavy as the browser, and this computer has memory for one of them.
+            with self._browser:
+                made = timer.run(
+                    "Drawing in 3D", modelled.build, props, plates,
+                    tools=self.config.data_dir / "tools", ffmpeg=self.config.ffmpeg_bin,
+                )  # fmt: skip
+        except modelled.ModelledError as exc:
+            self.db.log_event(reel_id, "modelled_failed", {"error": str(exc)[:600]})
+            record["modelled_failed"] = str(exc)[:300]
+            return None
+        record["modelled"] = made["record"]
         return {"filmed": made["filmed"]}
 
     def _draw(

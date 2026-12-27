@@ -22,6 +22,7 @@ const { send, data } = vi.hoisted(() => ({
       { id: 'standard', name: 'Standard', minutes_each: 13 as number | null, extra_minutes: 0 },
       { id: '3d', name: '3D look', minutes_each: 15, extra_minutes: 2 },
       { id: 'filmed', name: 'AI-filmed 3D', minutes_each: 18, extra_minutes: 5 },
+      { id: 'modelled', name: 'Real 3D', minutes_each: 73, extra_minutes: 60 },
     ].map((q) => ({
       ...q,
       look: '',
@@ -206,6 +207,14 @@ it('puts the price of filming on the button before anything is made', () => {
   fireEvent.click(screen.getByRole('button', { name: /^Make 5 videos for about 2\.\d+$/ }));
   const body = { ...base, kinds: ['text', 'animation'], quality: 'filmed' };
   expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
+});
+
+it('says how long real 3D takes and that it costs nothing more', () => {
+  setup();
+  fireEvent.click(screen.getByRole('radio', { name: 'Real 3D' }));
+  expect(screen.getByText('no extra cost')).toBeTruthy();
+  expect(screen.getByText(/a batch of 5 takes roughly 2.5 hours/)).toBeTruthy();
+  expect(screen.getByAltText('The same scene drawn at Real 3D')).toBeTruthy();
 });
 
 it('sends no animation quality for text reels', () => {

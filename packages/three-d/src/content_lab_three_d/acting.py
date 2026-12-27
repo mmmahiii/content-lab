@@ -16,22 +16,22 @@ from .people import Pose, between
 Act = Callable[[float, float], Pose]  # seconds since the start, seconds it has -> pose
 
 FACES: dict[str, dict[str, float]] = {
-    "neutral": dict(smile=0.15, lid=0.14, wide=0.45),
-    "happy": dict(smile=0.95, open=0.4, wide=0.75, low_lid=0.35, brow=0.3, lid=0.12),
-    "sad": dict(smile=-0.75, worry=0.9, lid=0.3, wide=0.4, look_z=-0.25),
-    "surprised": dict(brow=1.0, lid=0.0, open=0.6, wide=0.18, smile=0.0, worry=0.2),
-    "angry": dict(worry=-1.0, brow=-0.45, lid=0.24, low_lid=0.25, smile=-0.7, wide=0.45),
-    "smug": dict(smile=0.7, lid=0.42, brow=0.35, wide=0.5, low_lid=0.2),
-    "tired": dict(lid=0.56, smile=-0.25, worry=0.45, brow=-0.1, wide=0.4),
-    "love": dict(smile=1.0, open=0.3, wide=0.8, low_lid=0.55, lid=0.2, brow=0.4, worry=0.3),
-    "scared": dict(lid=0.0, brow=0.8, worry=1.0, open=0.4, wide=0.6, smile=-0.7),
-    "proud": dict(smile=0.85, lid=0.28, brow=0.5, wide=0.65, low_lid=0.2),
-    "confused": dict(worry=0.45, brow=0.45, smile=-0.35, wide=0.3, lid=0.1),
-    "bored": dict(lid=0.52, smile=-0.2, wide=0.4, brow=-0.1),
-    "excited": dict(smile=1.0, open=0.75, wide=0.9, brow=0.8, lid=0.02, low_lid=0.15),
-    "worried": dict(worry=0.9, brow=0.4, smile=-0.45, wide=0.45, lid=0.08),
-    "determined": dict(worry=-0.55, lid=0.24, smile=0.15, wide=0.45, brow=-0.15),
-    "embarrassed": dict(smile=0.35, worry=0.7, lid=0.3, wide=0.5, look_x=0.5, look_z=-0.3),
+    "neutral": {"smile": 0.15, "lid": 0.14, "wide": 0.45},
+    "happy": {"smile": 0.95, "open": 0.4, "wide": 0.75, "low_lid": 0.35, "brow": 0.3, "lid": 0.12},
+    "sad": {"smile": -0.75, "worry": 0.9, "lid": 0.3, "wide": 0.4, "look_z": -0.25},
+    "surprised": {"brow": 1.0, "lid": 0.0, "open": 0.6, "wide": 0.18, "smile": 0.0, "worry": 0.2},
+    "angry": {"worry": -1.0, "brow": -0.45, "lid": 0.24, "low_lid": 0.25, "smile": -0.7, "wide": 0.45},
+    "smug": {"smile": 0.7, "lid": 0.42, "brow": 0.35, "wide": 0.5, "low_lid": 0.2},
+    "tired": {"lid": 0.56, "smile": -0.25, "worry": 0.45, "brow": -0.1, "wide": 0.4},
+    "love": {"smile": 1.0, "open": 0.3, "wide": 0.8, "low_lid": 0.55, "lid": 0.2, "brow": 0.4, "worry": 0.3},
+    "scared": {"lid": 0.0, "brow": 0.8, "worry": 1.0, "open": 0.4, "wide": 0.6, "smile": -0.7},
+    "proud": {"smile": 0.85, "lid": 0.28, "brow": 0.5, "wide": 0.65, "low_lid": 0.2},
+    "confused": {"worry": 0.45, "brow": 0.45, "smile": -0.35, "wide": 0.3, "lid": 0.1},
+    "bored": {"lid": 0.52, "smile": -0.2, "wide": 0.4, "brow": -0.1},
+    "excited": {"smile": 1.0, "open": 0.75, "wide": 0.9, "brow": 0.8, "lid": 0.02, "low_lid": 0.15},
+    "worried": {"worry": 0.9, "brow": 0.4, "smile": -0.45, "wide": 0.45, "lid": 0.08},
+    "determined": {"worry": -0.55, "lid": 0.24, "smile": 0.15, "wide": 0.45, "brow": -0.15},
+    "embarrassed": {"smile": 0.35, "worry": 0.7, "lid": 0.3, "wide": 0.5, "look_x": 0.5, "look_z": -0.3},
 }
 
 
@@ -53,7 +53,10 @@ def spring(k: float) -> float:
 def face(pose: Pose, feeling: str, strength: float = 1.0) -> Pose:
     f = FACES.get(feeling, FACES["neutral"])
     plain = Pose()
-    clear = {n: getattr(plain, n) for n in ("brow", "worry", "lid", "low_lid", "look_x", "look_z", "smile", "open", "wide")}
+    clear = {
+        n: getattr(plain, n)
+        for n in ("brow", "worry", "lid", "low_lid", "look_x", "look_z", "smile", "open", "wide")
+    }
     return replace(pose, **{n: v + (f.get(n, v) - v) * strength for n, v in clear.items()})
 
 
@@ -66,19 +69,52 @@ def _in(side: int) -> tuple[float, float, float]:
 
 
 def idle(t: float, d: float) -> Pose:
-    return Pose(sway=0.012 * wave(t, 0.23), lean=1.5 + 0.8 * wave(t, 0.3), nod=1.5 * wave(t, 0.21, 0.3), turn=3 * wave(t, 0.13), left=(-0.25, 0.05 + 0.01 * wave(t, 0.3), 0.52), right=(0.25, 0.05 - 0.01 * wave(t, 0.3), 0.52))
+    return Pose(
+        sway=0.012 * wave(t, 0.23),
+        lean=1.5 + 0.8 * wave(t, 0.3),
+        nod=1.5 * wave(t, 0.21, 0.3),
+        turn=3 * wave(t, 0.13),
+        left=(-0.25, 0.05 + 0.01 * wave(t, 0.3), 0.52),
+        right=(0.25, 0.05 - 0.01 * wave(t, 0.3), 0.52),
+    )
 
 
 def talk(t: float, d: float) -> Pose:
     a, b = wave(t, 0.7), wave(t, 0.53, 0.3)
-    return Pose(lean=3 + a, nod=4 * wave(t, 0.9), turn=6 * wave(t, 0.31), left=(-0.24, 0.2, 0.72 + 0.05 * b), right=(0.25, 0.22, 0.78 + 0.07 * a), left_palm=(0.4, 0, 1), right_palm=(-0.4, 0, 1), left_grip=0.15, right_grip=0.12)
+    return Pose(
+        lean=3 + a,
+        nod=4 * wave(t, 0.9),
+        turn=6 * wave(t, 0.31),
+        left=(-0.24, 0.2, 0.72 + 0.05 * b),
+        right=(0.25, 0.22, 0.78 + 0.07 * a),
+        left_palm=(0.4, 0, 1),
+        right_palm=(-0.4, 0, 1),
+        left_grip=0.15,
+        right_grip=0.12,
+    )
 
 
 def wave_hand(t: float, d: float) -> Pose:
-    return Pose(side=-4, tilt=6, right=(0.34 + 0.07 * wave(t, 1.8), 0.1, 1.16), right_palm=AWAY, right_grip=0.03, left=(-0.24, 0.05, 0.52))
+    return Pose(
+        side=-4,
+        tilt=6,
+        right=(0.34 + 0.07 * wave(t, 1.8), 0.1, 1.16),
+        right_palm=AWAY,
+        right_grip=0.03,
+        left=(-0.24, 0.05, 0.52),
+    )
 
 
-def walk(t: float, d: float, *, pace: float = 1.5, stride: float = 0.17, lift: float = 0.09, bounce: float = 0.025, lean: float = 5) -> Pose:
+def walk(
+    t: float,
+    d: float,
+    *,
+    pace: float = 1.5,
+    stride: float = 0.17,
+    lift: float = 0.09,
+    bounce: float = 0.025,
+    lean: float = 5,
+) -> Pose:
     a = t * pace * 2 * math.pi / 2
 
     def foot(shift: float) -> tuple[float, float, float]:
@@ -88,16 +124,31 @@ def walk(t: float, d: float, *, pace: float = 1.5, stride: float = 0.17, lift: f
     (lf, lz, lt), (rf, rz, rt) = foot(0), foot(math.pi)
     swing = math.cos(a)
     return Pose(
-        lift=-0.03 + bounce * abs(math.sin(a)), lean=lean, twist=7 * swing, sway=0.02 * math.sin(a), side=2 * math.sin(a), turn=-4 * swing,
-        left_foot=(-0.08, lf, lz), right_foot=(0.08, rf, rz), left_toe=lt, right_toe=rt,
-        left=(-0.25, 0.03 - 0.17 * swing, 0.58 + 0.04 * abs(swing)), right=(0.25, 0.03 + 0.17 * swing, 0.58 + 0.04 * abs(swing)),
+        lift=-0.03 + bounce * abs(math.sin(a)),
+        lean=lean,
+        twist=7 * swing,
+        sway=0.02 * math.sin(a),
+        side=2 * math.sin(a),
+        turn=-4 * swing,
+        left_foot=(-0.08, lf, lz),
+        right_foot=(0.08, rf, rz),
+        left_toe=lt,
+        right_toe=rt,
+        left=(-0.25, 0.03 - 0.17 * swing, 0.58 + 0.04 * abs(swing)),
+        right=(0.25, 0.03 + 0.17 * swing, 0.58 + 0.04 * abs(swing)),
     )
 
 
 def run(t: float, d: float) -> Pose:
     p = walk(t, d, pace=2.9, stride=0.25, lift=0.2, bounce=0.07, lean=14)
     s = math.cos(t * 2.9 * math.pi)
-    return replace(p, left=(-0.24, 0.1 - 0.2 * s, 0.76 - 0.1 * s), right=(0.24, 0.1 + 0.2 * s, 0.76 + 0.1 * s), left_grip=0.9, right_grip=0.9)
+    return replace(
+        p,
+        left=(-0.24, 0.1 - 0.2 * s, 0.76 - 0.1 * s),
+        right=(0.24, 0.1 + 0.2 * s, 0.76 + 0.1 * s),
+        left_grip=0.9,
+        right_grip=0.9,
+    )
 
 
 def cheer(t: float, d: float) -> Pose:
@@ -105,31 +156,92 @@ def cheer(t: float, d: float) -> Pose:
     squash = max(0.0, 0.25 - hop) * 0.25
     up = hop * 0.17
     return Pose(
-        lift=up - squash, lean=-5, nod=-8, tilt=4 * wave(t, 0.95), left=(-0.3, 0.06, 1.2 + 0.03 * wave(t, 3.8)), right=(0.3, 0.06, 1.2 - 0.03 * wave(t, 3.8)),
-        left_grip=0.95, right_grip=0.95, left_palm=AWAY, right_palm=AWAY, left_foot=(-0.11, -0.04 * hop, up * 0.95), right_foot=(0.11, -0.04 * hop, up * 0.95), left_toe=30 * hop, right_toe=30 * hop,
+        lift=up - squash,
+        lean=-5,
+        nod=-8,
+        tilt=4 * wave(t, 0.95),
+        left=(-0.3, 0.06, 1.2 + 0.03 * wave(t, 3.8)),
+        right=(0.3, 0.06, 1.2 - 0.03 * wave(t, 3.8)),
+        left_grip=0.95,
+        right_grip=0.95,
+        left_palm=AWAY,
+        right_palm=AWAY,
+        left_foot=(-0.11, -0.04 * hop, up * 0.95),
+        right_foot=(0.11, -0.04 * hop, up * 0.95),
+        left_toe=30 * hop,
+        right_toe=30 * hop,
     )
 
 
 def shock(t: float, d: float) -> Pose:
     j = math.exp(-5 * t) * wave(t, 6)
-    return Pose(lift=0.01, lean=-9 + 2 * j, nod=-3, left=(-0.28, 0.2, 1.0 + 0.02 * j), right=(0.28, 0.2, 1.0 - 0.02 * j), left_palm=(0.4, 1, 0), right_palm=(-0.4, 1, 0), left_grip=0.03, right_grip=0.03)
+    return Pose(
+        lift=0.01,
+        lean=-9 + 2 * j,
+        nod=-3,
+        left=(-0.28, 0.2, 1.0 + 0.02 * j),
+        right=(0.28, 0.2, 1.0 - 0.02 * j),
+        left_palm=(0.4, 1, 0),
+        right_palm=(-0.4, 1, 0),
+        left_grip=0.03,
+        right_grip=0.03,
+    )
 
 
 def think(t: float, d: float) -> Pose:
-    return Pose(side=3, tilt=8 + 2 * wave(t, 0.3), nod=-4, look_x=0.5, look_z=0.6, right=(0.1, 0.24, 0.9 + 0.008 * wave(t, 1.2)), right_palm=(-0.3, -1, 0.3), right_grip=0.75, left=(-0.05, 0.2, 0.68), left_palm=(0, -1, 0), left_grip=0.5)
+    return Pose(
+        side=3,
+        tilt=8 + 2 * wave(t, 0.3),
+        nod=-4,
+        look_x=0.5,
+        look_z=0.6,
+        right=(0.1, 0.24, 0.9 + 0.008 * wave(t, 1.2)),
+        right_palm=(-0.3, -1, 0.3),
+        right_grip=0.75,
+        left=(-0.05, 0.2, 0.68),
+        left_palm=(0, -1, 0),
+        left_grip=0.5,
+    )
 
 
 def on_hips(t: float, d: float) -> Pose:
-    return Pose(lean=-2, left=HIPS_L, right=HIPS_R, left_grip=0.8, right_grip=0.8, left_elbow=(-1, -0.35, 0), right_elbow=(1, -0.35, 0), nod=2 * wave(t, 0.4))
+    return Pose(
+        lean=-2,
+        left=HIPS_L,
+        right=HIPS_R,
+        left_grip=0.8,
+        right_grip=0.8,
+        left_elbow=(-1, -0.35, 0),
+        right_elbow=(1, -0.35, 0),
+        nod=2 * wave(t, 0.4),
+    )
 
 
 def crossed(t: float, d: float) -> Pose:
-    return Pose(lean=-3, left=(0.08, 0.21, 0.73), right=(-0.08, 0.235, 0.77), left_palm=(0, -1, 0), right_palm=(0, -1, 0), left_elbow=(-1, 0.2, -0.4), right_elbow=(1, 0.2, -0.4), tilt=3 * wave(t, 0.2))
+    return Pose(
+        lean=-3,
+        left=(0.08, 0.21, 0.73),
+        right=(-0.08, 0.235, 0.77),
+        left_palm=(0, -1, 0),
+        right_palm=(0, -1, 0),
+        left_elbow=(-1, 0.2, -0.4),
+        right_elbow=(1, 0.2, -0.4),
+        tilt=3 * wave(t, 0.2),
+    )
 
 
 def shrug(t: float, d: float) -> Pose:
     k = smooth(t / 0.3) * (1 - 0.35 * smooth((t - 0.9) / 0.4))
-    return Pose(lift=0.01 * k, tilt=10 * k, left=(-0.34, 0.16, 0.72 + 0.1 * k), right=(0.34, 0.16, 0.72 + 0.1 * k), left_palm=UP, right_palm=UP, left_grip=0.05, right_grip=0.05)
+    return Pose(
+        lift=0.01 * k,
+        tilt=10 * k,
+        left=(-0.34, 0.16, 0.72 + 0.1 * k),
+        right=(0.34, 0.16, 0.72 + 0.1 * k),
+        left_palm=UP,
+        right_palm=UP,
+        left_grip=0.05,
+        right_grip=0.05,
+    )
 
 
 def nod(t: float, d: float) -> Pose:
@@ -141,16 +253,41 @@ def shake_head(t: float, d: float) -> Pose:
 
 
 def point(t: float, d: float, *, up: float = 0.95) -> Pose:
-    return Pose(side=3, turn=12, right=(0.38, 0.24, up + 0.01 * wave(t, 1)), right_palm=DOWN, right_grip=0.6, left=HIPS_L, left_grip=0.7)
+    return Pose(
+        side=3,
+        turn=12,
+        right=(0.38, 0.24, up + 0.01 * wave(t, 1)),
+        right_palm=DOWN,
+        right_grip=0.6,
+        left=HIPS_L,
+        left_grip=0.7,
+    )
 
 
 def hold_out(t: float, d: float) -> Pose:
-    return Pose(lean=4, left=(-0.12, 0.32, 0.8), right=(0.12, 0.32, 0.8), left_palm=UP, right_palm=UP, left_grip=0.3, right_grip=0.3)
+    return Pose(
+        lean=4,
+        left=(-0.12, 0.32, 0.8),
+        right=(0.12, 0.32, 0.8),
+        left_palm=UP,
+        right_palm=UP,
+        left_grip=0.3,
+        right_grip=0.3,
+    )
 
 
 def hold_one(t: float, d: float) -> Pose:
     """Something held up in the right hand and looked at."""
-    return Pose(nod=10, turn=10, look_z=-0.3, look_x=0.2, right=(0.15, 0.27, 0.82 + 0.006 * wave(t, 0.5)), right_palm=(-0.3, -0.8, 0.5), right_grip=0.55, left=(-0.22, 0.08, 0.56))
+    return Pose(
+        nod=10,
+        turn=10,
+        look_z=-0.3,
+        look_x=0.2,
+        right=(0.15, 0.27, 0.82 + 0.006 * wave(t, 0.5)),
+        right_palm=(-0.3, -0.8, 0.5),
+        right_grip=0.55,
+        left=(-0.22, 0.08, 0.56),
+    )
 
 
 def scroll(t: float, d: float) -> Pose:
@@ -161,52 +298,143 @@ def scroll(t: float, d: float) -> Pose:
 
 def type_(t: float, d: float) -> Pose:
     a, b = max(0.0, wave(t, 3.4)), max(0.0, wave(t, 3.1, 0.45))
-    return Pose(lean=13, nod=6, look_z=-0.15, left=(-0.12, 0.35, 0.745 + 0.022 * a), right=(0.12, 0.35, 0.745 + 0.022 * b), left_palm=DOWN, right_palm=DOWN, left_grip=0.4, right_grip=0.4)
+    return Pose(
+        lean=13,
+        nod=6,
+        look_z=-0.15,
+        left=(-0.12, 0.35, 0.745 + 0.022 * a),
+        right=(0.12, 0.35, 0.745 + 0.022 * b),
+        left_palm=DOWN,
+        right_palm=DOWN,
+        left_grip=0.4,
+        right_grip=0.4,
+    )
 
 
 def work(t: float, d: float) -> Pose:
     """Both hands busy at something on a table."""
     a = wave(t, 1.6)
-    return Pose(lean=14, nod=14, look_z=-0.4, left=(-0.11, 0.33, 0.75), right=(0.1 + 0.04 * a, 0.34, 0.78 + 0.03 * wave(t, 1.6, 0.25)), left_palm=(0.6, 0, -0.8), right_palm=(-0.6, 0, -0.8), left_grip=0.6, right_grip=0.7)
+    return Pose(
+        lean=14,
+        nod=14,
+        look_z=-0.4,
+        left=(-0.11, 0.33, 0.75),
+        right=(0.1 + 0.04 * a, 0.34, 0.78 + 0.03 * wave(t, 1.6, 0.25)),
+        left_palm=(0.6, 0, -0.8),
+        right_palm=(-0.6, 0, -0.8),
+        left_grip=0.6,
+        right_grip=0.7,
+    )
 
 
 def hammer(t: float, d: float) -> Pose:
     k = (t * 1.7) % 1.0
     up = smooth(k / 0.6) if k < 0.6 else 1 - smooth((k - 0.6) / 0.14)
-    return Pose(lean=10 - 5 * up, nod=12, look_z=-0.3, right=(0.2, 0.3 - 0.08 * up, 0.66 + 0.4 * up), right_palm=(-1, 0, 0), right_grip=0.95, left=(-0.06, 0.34, 0.66), left_palm=DOWN)
+    return Pose(
+        lean=10 - 5 * up,
+        nod=12,
+        look_z=-0.3,
+        right=(0.2, 0.3 - 0.08 * up, 0.66 + 0.4 * up),
+        right_palm=(-1, 0, 0),
+        right_grip=0.95,
+        left=(-0.06, 0.34, 0.66),
+        left_palm=DOWN,
+    )
 
 
 def cry(t: float, d: float) -> Pose:
     s = wave(t, 2.4) * 0.5
-    return Pose(lift=-0.02, lean=12 + s, nod=16 + 2 * s, left=(-0.1, 0.25, 0.99), right=(0.1, 0.25, 0.99), left_palm=(0.2, -1, 0), right_palm=(-0.2, -1, 0), left_grip=0.5, right_grip=0.5)
+    return Pose(
+        lift=-0.02,
+        lean=12 + s,
+        nod=16 + 2 * s,
+        left=(-0.1, 0.25, 0.99),
+        right=(0.1, 0.25, 0.99),
+        left_palm=(0.2, -1, 0),
+        right_palm=(-0.2, -1, 0),
+        left_grip=0.5,
+        right_grip=0.5,
+    )
 
 
 def slump(t: float, d: float) -> Pose:
     k = smooth(t / 0.7)
-    return Pose(lift=-0.025 * k, lean=12 * k, nod=20 * k, look_z=-0.4, left=(-0.2, 0.13, 0.47), right=(0.2, 0.13, 0.47))
+    return Pose(
+        lift=-0.025 * k,
+        lean=12 * k,
+        nod=20 * k,
+        look_z=-0.4,
+        left=(-0.2, 0.13, 0.47),
+        right=(0.2, 0.13, 0.47),
+    )
 
 
 def laugh(t: float, d: float) -> Pose:
     s = wave(t, 3)
-    return Pose(lean=-6 + 2 * s, nod=-10 + 3 * s, lift=0.008 * s, left=(-0.09, 0.2, 0.68), right=(0.09, 0.2, 0.68), left_palm=(0, -1, 0), right_palm=(0, -1, 0))
+    return Pose(
+        lean=-6 + 2 * s,
+        nod=-10 + 3 * s,
+        lift=0.008 * s,
+        left=(-0.09, 0.2, 0.68),
+        right=(0.09, 0.2, 0.68),
+        left_palm=(0, -1, 0),
+        right_palm=(0, -1, 0),
+    )
 
 
 def facepalm(t: float, d: float) -> Pose:
-    return Pose(lean=8, nod=16, right=(0.05, 0.27, 1.11), right_palm=(0, -1, 0), right_grip=0.12, left=(-0.05, 0.17, 0.72), left_palm=(0, -1, 0), lid=1.0)
+    return Pose(
+        lean=8,
+        nod=16,
+        right=(0.05, 0.27, 1.11),
+        right_palm=(0, -1, 0),
+        right_grip=0.12,
+        left=(-0.05, 0.17, 0.72),
+        left_palm=(0, -1, 0),
+        lid=1.0,
+    )
 
 
 def stretch(t: float, d: float) -> Pose:
-    return Pose(lift=0.015, lean=-8, nod=-12, side=5 * wave(t, 0.3), left=(-0.2, 0.0, 1.32), right=(0.2, 0.0, 1.32), left_grip=0.9, right_grip=0.9, lid=0.95)
+    return Pose(
+        lift=0.015,
+        lean=-8,
+        nod=-12,
+        side=5 * wave(t, 0.3),
+        left=(-0.2, 0.0, 1.32),
+        right=(0.2, 0.0, 1.32),
+        left_grip=0.9,
+        right_grip=0.9,
+        lid=0.95,
+    )
 
 
 def dance(t: float, d: float) -> Pose:
     a = wave(t, 1.0)
-    return Pose(sway=0.06 * a, side=-7 * a, tilt=8 * a, lift=-0.03 + 0.03 * abs(a), left=(-0.26, 0.15, 0.85 + 0.17 * a), right=(0.26, 0.15, 0.85 - 0.17 * a), left_grip=0.8, right_grip=0.8, left_toe=20 * max(a, 0), right_toe=20 * max(-a, 0))
+    return Pose(
+        sway=0.06 * a,
+        side=-7 * a,
+        tilt=8 * a,
+        lift=-0.03 + 0.03 * abs(a),
+        left=(-0.26, 0.15, 0.85 + 0.17 * a),
+        right=(0.26, 0.15, 0.85 - 0.17 * a),
+        left_grip=0.8,
+        right_grip=0.8,
+        left_toe=20 * max(a, 0),
+        right_toe=20 * max(-a, 0),
+    )
 
 
 def eat(t: float, d: float) -> Pose:
     k = smooth(0.5 + 0.5 * wave(t, 0.55, -0.25))
-    return Pose(nod=6 * k, right=(0.12 - 0.05 * k, 0.29, 0.76 + 0.24 * k), right_palm=(-0.4, -1, 0), right_grip=0.7, left=(-0.18, 0.22, 0.62), open=0.35 * k)
+    return Pose(
+        nod=6 * k,
+        right=(0.12 - 0.05 * k, 0.29, 0.76 + 0.24 * k),
+        right_palm=(-0.4, -1, 0),
+        right_grip=0.7,
+        left=(-0.18, 0.22, 0.62),
+        open=0.35 * k,
+    )
 
 
 def drink(t: float, d: float) -> Pose:
@@ -216,22 +444,61 @@ def drink(t: float, d: float) -> Pose:
 
 def reach(t: float, d: float) -> Pose:
     k = smooth(t / 0.45)
-    return Pose(lean=10 * k, nod=8 * k, right=(0.15, 0.12 + 0.3 * k, 0.66 + 0.08 * k), right_palm=(-0.5, 0, -0.7), right_grip=0.3)
+    return Pose(
+        lean=10 * k,
+        nod=8 * k,
+        right=(0.15, 0.12 + 0.3 * k, 0.66 + 0.08 * k),
+        right_palm=(-0.5, 0, -0.7),
+        right_grip=0.3,
+    )
 
 
 def pick_up(t: float, d: float) -> Pose:
     k = smooth(t / 0.4) * (1 - smooth((t - 0.65) / 0.45))
     after = smooth((t - 0.65) / 0.45)
-    return Pose(lift=-0.17 * k, slide=-0.06 * k, lean=5 + 38 * k, nod=12 * k, right=(0.14, 0.26 + 0.04 * k, 0.72 * after + (1 - after) * (0.52 - 0.4 * k)), right_palm=(-0.6, 0, -0.5), right_grip=0.3 + 0.4 * after, left=(-0.2, 0.12, 0.5 - 0.1 * k))
+    return Pose(
+        lift=-0.17 * k,
+        slide=-0.06 * k,
+        lean=5 + 38 * k,
+        nod=12 * k,
+        right=(0.14, 0.26 + 0.04 * k, 0.72 * after + (1 - after) * (0.52 - 0.4 * k)),
+        right_palm=(-0.6, 0, -0.5),
+        right_grip=0.3 + 0.4 * after,
+        left=(-0.2, 0.12, 0.5 - 0.1 * k),
+    )
 
 
 def kneel(t: float, d: float) -> Pose:
-    return Pose(lift=-0.3, slide=-0.03, lean=12, nod=14, look_z=-0.3, left_foot=(-0.12, -0.27, 0.02), right_foot=(0.12, -0.27, 0.02), left_toe=62, right_toe=62, left=(-0.17, 0.24, 0.33), right=(0.17, 0.24, 0.33), left_palm=DOWN, right_palm=DOWN)
+    return Pose(
+        lift=-0.3,
+        slide=-0.03,
+        lean=12,
+        nod=14,
+        look_z=-0.3,
+        left_foot=(-0.12, -0.27, 0.02),
+        right_foot=(0.12, -0.27, 0.02),
+        left_toe=62,
+        right_toe=62,
+        left=(-0.17, 0.24, 0.33),
+        right=(0.17, 0.24, 0.33),
+        left_palm=DOWN,
+        right_palm=DOWN,
+    )
 
 
 def hide(t: float, d: float) -> Pose:
     s = wave(t, 7) * 0.004
-    return Pose(lift=-0.14, lean=16, nod=8, left=(-0.12 + s, 0.25, 0.92), right=(0.12 + s, 0.25, 0.92), left_palm=(0.2, -1, 0), right_palm=(-0.2, -1, 0), left_grip=0.7, right_grip=0.7)
+    return Pose(
+        lift=-0.14,
+        lean=16,
+        nod=8,
+        left=(-0.12 + s, 0.25, 0.92),
+        right=(0.12 + s, 0.25, 0.92),
+        left_palm=(0.2, -1, 0),
+        right_palm=(-0.2, -1, 0),
+        left_grip=0.7,
+        right_grip=0.7,
+    )
 
 
 def look_around(t: float, d: float) -> Pose:
@@ -240,11 +507,21 @@ def look_around(t: float, d: float) -> Pose:
 
 
 def hug(t: float, d: float) -> Pose:
-    return Pose(lean=8, tilt=10, left=(-0.12, 0.36, 0.82), right=(0.12, 0.36, 0.82), left_palm=(0.6, -1, 0), right_palm=(-0.6, -1, 0), lid=0.9)
+    return Pose(
+        lean=8,
+        tilt=10,
+        left=(-0.12, 0.36, 0.82),
+        right=(0.12, 0.36, 0.82),
+        left_palm=(0.6, -1, 0),
+        right_palm=(-0.6, -1, 0),
+        lid=0.9,
+    )
 
 
 def sleep(t: float, d: float) -> Pose:
-    return Pose(lift=-0.01, lean=10 + 1.5 * wave(t, 0.25), nod=24 + 3 * wave(t, 0.25), tilt=9, lid=1.0, open=0.12)
+    return Pose(
+        lift=-0.01, lean=10 + 1.5 * wave(t, 0.25), nod=24 + 3 * wave(t, 0.25), tilt=9, lid=1.0, open=0.12
+    )
 
 
 ACTS: dict[str, Act] = {
@@ -305,8 +582,14 @@ def seated(pose: Pose, seat: float) -> Pose:
         return (p[0], p[1], p[2] + drop)
 
     return replace(
-        pose, lift=drop, left=low(pose.left), right=low(pose.right),
-        left_foot=(-0.105, 0.3, 0.0), right_foot=(0.105, 0.3, 0.0), left_toe=0.0, right_toe=0.0,
+        pose,
+        lift=drop,
+        left=low(pose.left),
+        right=low(pose.right),
+        left_foot=(-0.105, 0.3, 0.0),
+        right_foot=(0.105, 0.3, 0.0),
+        left_toe=0.0,
+        right_toe=0.0,
     )
 
 
@@ -328,7 +611,11 @@ def perform(name: str, keys: Sequence[Key], t: float, *, seat: float | None = No
         since = max(t - key.at, 0.0)
         body = key.act(since, until - key.at)
         plain = Pose()
-        own = {n: getattr(body, n) for n in ("lid", "open", "look_x", "look_z") if getattr(body, n) != getattr(plain, n)}
+        own = {
+            n: getattr(body, n)
+            for n in ("lid", "open", "look_x", "look_z")
+            if getattr(body, n) != getattr(plain, n)
+        }
         target = replace(face(body, key.feeling), **own)
         if seat is not None:
             target = seated(target, seat)
@@ -343,4 +630,6 @@ def perform(name: str, keys: Sequence[Key], t: float, *, seat: float | None = No
     shut = blink(name, t)
     if pose.lid < 0.9 and pose.brow < 0.75:
         pose = replace(pose, lid=pose.lid + (1.05 - pose.lid) * shut)
-    return replace(pose, lean=pose.lean + 0.6 * wave(t, 0.33), turn=pose.turn + 1.0 * wave(t, 0.19), lift=pose.lift)
+    return replace(
+        pose, lean=pose.lean + 0.6 * wave(t, 0.33), turn=pose.turn + 1.0 * wave(t, 0.19), lift=pose.lift
+    )

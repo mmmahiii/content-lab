@@ -27,9 +27,20 @@ def ease(k: float) -> float:
 
 def glide(a: View, b: View, k: float) -> View:
     def m(p: Any, q: Any) -> Any:
-        return tuple(x + (y - x) * k for x, y in zip(p, q, strict=True)) if isinstance(p, tuple) else p + (q - p) * k
+        return (
+            tuple(x + (y - x) * k for x, y in zip(p, q, strict=True))
+            if isinstance(p, tuple)
+            else p + (q - p) * k
+        )
 
-    return View(m(a.at, b.at), m(a.aim, b.aim), m(a.lens, b.lens), m(a.roll, b.roll), None if a.focus is None or b.focus is None else m(a.focus, b.focus), m(a.blur, b.blur))
+    return View(
+        m(a.at, b.at),
+        m(a.aim, b.aim),
+        m(a.lens, b.lens),
+        m(a.roll, b.roll),
+        None if a.focus is None or b.focus is None else m(a.focus, b.focus),
+        m(a.blur, b.blur),
+    )
 
 
 class Camera:

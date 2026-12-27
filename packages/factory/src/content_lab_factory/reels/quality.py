@@ -2,8 +2,8 @@
 
 The level is picked before a reel is made and only used once, when the finished design is drawn
 as a movie. The idea, script, scenes, movement, voice, words, sounds and timing are settled
-before that and never hear about it. All but the last are drawn by this computer from the same
-design, so none of those costs more than another: what grows is the time drawing takes.
+before that and never hear about it. All but the AI-filmed one are drawn by this computer from
+the same design, so none of those costs more than another: what grows is the time it takes.
 
 packages/reel-templates/src/designed/light/quality.ts holds what each level looks like.
 """
@@ -48,6 +48,19 @@ LEVELS[FILMED] = {
     " props can differ a little from the drawing.",
     "extra_minutes": 5,  # not timed yet: a few minutes of filming, three scenes at a time
 }
+
+# Built and drawn in Blender by this computer (reels/modelled.py). Free, but slow: a 30 s reel is
+# 450 pictures. From one timing of test scenes on the laptop, 2026-12-27, until reels of it exist.
+MODELLED = "modelled"
+LEVELS[MODELLED] = {
+    "name": "Real 3D",
+    "look": "Modelled people, animals and places with real light, like a toy cartoon film. The"
+    " slowest: best left to run overnight. The first one also fetches Blender, which is free.",
+    "extra_minutes": 60,
+}
+
+# Levels whose scenes arrive as finished clips, with the 3D look as the way back when they can't.
+CLIPS = {FILMED, MODELLED}
 
 
 def known(level: object) -> str:

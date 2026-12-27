@@ -8,6 +8,7 @@ place, animals, any other thing) is made solid from its drawing.
 
 from __future__ import annotations
 
+import colorsys
 import math
 from dataclasses import replace
 from typing import Any
@@ -19,7 +20,7 @@ from . import acting, drawing, paint, places, things
 from .acting import ALSO, MOVING, Key, perform, smooth
 from .drawing import Laid, Mark, Solid
 from .paint import mix
-from .people import Look, Person, Pin, Pose, grab
+from .people import Look, Person, Pin, grab
 from .places import Lights, put
 from .shapes import ball, join, moved, slab, tube, turned
 from .shots import Camera, View
@@ -36,14 +37,48 @@ MODELS: dict[str, str] = {
     "desk": "desk", "chair": "chair", "sofa": "sofa", "bookcase": "bookcase", "bookshelf": "bookcase", "bench": "bench", "bin": "bin", "tree": "tree",
 }  # fmt: skip
 
-HAIR = {"locs", "curly", "afro", "messy", "wavy", "long", "bob", "braids", "ponytail", "bun", "hijab", "quiff", "short", "side-part", "mohawk", "buzz", "bald", "none", "cap", "beanie"}
-HAIR_ALSO = {"dreadlocks": "locs", "pigtails": "braids", "spiky": "quiff", "slick": "side-part", "shaved": "buzz", "topknot": "bun", "pixie": "short", "fringe": "bob", "mullet": "long", "receding": "buzz"}
+HAIR = {
+    "locs",
+    "curly",
+    "afro",
+    "messy",
+    "wavy",
+    "long",
+    "bob",
+    "braids",
+    "ponytail",
+    "bun",
+    "hijab",
+    "quiff",
+    "short",
+    "side-part",
+    "mohawk",
+    "buzz",
+    "bald",
+    "none",
+    "cap",
+    "beanie",
+}
+HAIR_ALSO = {
+    "dreadlocks": "locs",
+    "pigtails": "braids",
+    "spiky": "quiff",
+    "slick": "side-part",
+    "shaved": "buzz",
+    "topknot": "bun",
+    "pixie": "short",
+    "fringe": "bob",
+    "mullet": "long",
+    "receding": "buzz",
+}
 SMALL = {"child": 0.72, "kid": 0.72, "baby": 0.5, "teen": 0.88}
 
 
 def _sizes(scene: dict[str, Any]) -> float:
     """Metres to a pixel of the drawn frame."""
-    grown = [p["unit"] for p in scene["people"] if p["look"].get("age") not in SMALL and not p["look"].get("being")]
+    grown = [
+        p["unit"] for p in scene["people"] if p["look"].get("age") not in SMALL and not p["look"].get("being")
+    ]
     return 1.55 / (800 * (max(grown) if grown else 0.97))
 
 
@@ -51,7 +86,9 @@ def look_of(plan: dict[str, Any], size: float) -> Look:
     hair = str(plan.get("hair") or "short")
     hair = hair if hair in HAIR else HAIR_ALSO.get(hair, "short")
     plain = Look()
-    build = {"slim": 0.92, "stocky": 1.14, "broad": 1.12, "round": 1.18, "tall": 0.98}.get(str(plan.get("build")), 1.0)
+    build = {"slim": 0.92, "stocky": 1.14, "broad": 1.12, "round": 1.18, "tall": 0.98}.get(
+        str(plan.get("build")), 1.0
+    )
     old = plan.get("age") == "old"
     return Look(
         skin=plan.get("skin") or plain.skin,
@@ -76,10 +113,21 @@ def _at(track: list[Any], n: float) -> tuple[int, int, float]:
     return i, min(i + 1, len(track) - 1), min(max(n - i, 0.0), 1.0)
 
 
+def _clear(sky: str) -> str:
+    """A sky's colour, richer: as bright as a sky is, the camera washes the drawing's one out."""
+
+    h, s, v = colorsys.rgb_to_hsv(*(int(sky[i : i + 2], 16) / 255 for i in (1, 3, 5)))
+    return "#" + "".join(
+        f"{round(c * 255):02x}" for c in colorsys.hsv_to_rgb(h, min(s * 2.2, max(s, 0.62)), v)
+    )
+
+
 class Planned:
     """One scene, drawn at any moment with `draw(t)`."""
 
-    def __init__(self, plan: dict[str, Any], stage: Stage, lights: Lights, camera: Camera, name: str = "scene"):
+    def __init__(
+        self, plan: dict[str, Any], stage: Stage, lights: Lights, camera: Camera, name: str = "scene"
+    ):
         self.plan, self.stage, self.lights, self.camera, self.name = plan, stage, lights, camera, name
         self.m = _sizes(plan)
         self.fps: float = plan["fps"]
@@ -128,15 +176,72 @@ class Planned:
                     if mark.fill and mark.opacity > 0.7 and x1 - x0 > 1500 and y0 < -50 and y1 > 500:
                         if self.plan["indoor"]:
                             self.wall, back = y, max(back, y)
-                            on = Laid(np.array([-9e3, -9e3]), np.array([9e3, 9e3]), [np.array([(-9e3, -9e3), (9e3, -9e3), (9e3, 9e3), (-9e3, 9e3)], float)], 0.0, mark.fill)
-                            self.set.append((f"wall{n}", things.Thing({"wall": things._p(slab((9, 0.1, 5.4), (0, 0, 2.7), corner=0.001), mark.fill, "wall", smooth=False)}), put(0, y + 0.05)))
+                            on = Laid(
+                                np.array([-9e3, -9e3]),
+                                np.array([9e3, 9e3]),
+                                [np.array([(-9e3, -9e3), (9e3, -9e3), (9e3, 9e3), (-9e3, 9e3)], float)],
+                                0.0,
+                                mark.fill,
+                            )
+                            self.set.append(
+                                (
+                                    f"wall{n}",
+                                    things.Thing(
+                                        {
+                                            "wall": things._p(
+                                                slab((9, 0.1, 5.4), (0, 0, 2.7), corner=0.001),
+                                                mark.fill,
+                                                "wall",
+                                                smooth=False,
+                                            )
+                                        }
+                                    ),
+                                    put(0, y + 0.05),
+                                )
+                            )
                         else:
-                            self.set.append((f"sky{n}", things.Thing({"sky": things.Part(slab((60, 0.1, 34), (0, 0, 9), corner=0.001), paint.light(mark.fill, 0.35 if self.night else 1.0))}), put(0, 17.5)))
+                            self.set.append(
+                                (
+                                    f"sky{n}",
+                                    things.Thing(
+                                        {
+                                            "sky": things.Part(
+                                                slab((60, 0.1, 34), (0, 0, 9), corner=0.001),
+                                                paint.light(_clear(mark.fill), 0.35 if self.night else 1.5),
+                                            )
+                                        }
+                                    ),
+                                    put(0, 17.5),
+                                )
+                            )
                         continue
-                    if y0 > GROUND + 24 and mark.fill and mark.fill not in drawing.SHADOWS and mark.opacity > 0.5 and (y1 - y0) < 0.5 * (x1 - x0):
+                    if (
+                        y0 > GROUND + 24
+                        and mark.fill
+                        and mark.fill not in drawing.SHADOWS
+                        and mark.opacity > 0.5
+                        and (y1 - y0) < 0.5 * (x1 - x0)
+                    ):
                         # Lying on the ground: a rug, a puddle.
                         w = (x1 - x0) * self.m
-                        self.set.append((f"flat{n}-{mark.group}", things.Thing({"flat": things._p(moved(turned([(0, 0), (0.5, 0), (0.5, 0.012), (0, 0.014)]), size=(w, min(w * 0.5, 1.6), 1)), mark.fill, "cloth")}), put(((x0 + x1) / 2 - 540) * self.m, 0.1, 0.002 * (mark.group + 1))))
+                        self.set.append(
+                            (
+                                f"flat{n}-{mark.group}",
+                                things.Thing(
+                                    {
+                                        "flat": things._p(
+                                            moved(
+                                                turned([(0, 0), (0.5, 0), (0.5, 0.012), (0, 0.014)]),
+                                                size=(w, min(w * 0.5, 1.6), 1),
+                                            ),
+                                            mark.fill,
+                                            "cloth",
+                                        )
+                                    }
+                                ),
+                                put(((x0 + x1) / 2 - 540) * self.m, 0.1, 0.002 * (mark.group + 1)),
+                            )
+                        )
                         continue
                 if mark.rings and y0 > GROUND + 10 and not mark.fill:
                     continue
@@ -152,13 +257,27 @@ class Planned:
                     z = -float(made.low[1])
                 else:
                     z = CAMERA_HIGH + ((GROUND + 26) * self.m - CAMERA_HIGH) * k
-                self.set.append((f"set{n}-{group}", made.thing(), put(x, y - (0.0 if on else 0.002 * group), z)))
+                self.set.append(
+                    (f"set{n}-{group}", made.thing(), put(x, y - (0.0 if on else 0.002 * group), z))
+                )
         ground = "ground" if not self.plan["indoor"] else "planks" if planks else "cloth"
         if not self.plan["indoor"] and floor and self._green(floor):
             ground = "grass"
         deep = (back if self.plan["indoor"] else 17.0) + 4.5
         colour = floor or ("#c08a5c" if self.plan["indoor"] else "#cdbfa5")
-        self.set.append(("floor", things.Thing({"floor": things._p(slab((40, deep, 0.1), (0, deep / 2 - 4.5, -0.05), corner=0.001), colour, ground)}), put(0, 0)))
+        self.set.append(
+            (
+                "floor",
+                things.Thing(
+                    {
+                        "floor": things._p(
+                            slab((40, deep, 0.1), (0, deep / 2 - 4.5, -0.05), corner=0.001), colour, ground
+                        )
+                    }
+                ),
+                put(0, 0),
+            )
+        )
 
     @staticmethod
     def _green(colour: str) -> bool:
@@ -171,18 +290,36 @@ class Planned:
         dim = 1.0 if lamps is None else 0.35 + 0.65 * lamps
         if self.plan["indoor"]:
             self.lights.ambient(mix("#d9e8ff", "#5a6fb8", dark), (0.46 - 0.2 * dark) * dim)
-            self.lights.area("window light", (-2.6, -2.4, 2.9), (0.1, 0.2, 0.7), (135 - 60 * dark) * dim, 1.2, mix("#ffe3b8", "#ffc890", dark))
-            self.lights.area("fill", (2.8, -3.0, 1.9), (0, 0, 0.8), (40 - 10 * dark) * dim, 2.2, mix("#c9defa", "#8aa4ff", dark))
+            self.lights.area(
+                "window light",
+                (-2.6, -2.4, 2.9),
+                (0.1, 0.2, 0.7),
+                (135 - 60 * dark) * dim,
+                1.2,
+                mix("#ffe3b8", "#ffc890", dark),
+            )
+            self.lights.area(
+                "fill",
+                (2.8, -3.0, 1.9),
+                (0, 0, 0.8),
+                (40 - 10 * dark) * dim,
+                2.2,
+                mix("#c9defa", "#8aa4ff", dark),
+            )
             self.lights.area("rim", (1.4, self.wall - 0.15, 2.8), (0, 0, 1.0), 34 * dim, 0.9, "#ffe6bf")
-            self.lights.area("set light", (0.4, -1.2, 3.6), (0.0, self.wall, 1.1), (45 - 22 * dark) * dim, 2.4, "#fff0dc")
+            self.lights.area(
+                "set light", (0.4, -1.2, 3.6), (0.0, self.wall, 1.1), (45 - 22 * dark) * dim, 2.4, "#fff0dc"
+            )
         elif self.night:
-            self.lights.ambient("#4a5fae", 0.42)
-            self.lights.sun("sun", (3, -3, 5), (0, 0, 0), 1.1, 0.12, "#9fb6ff")
-            self.lights.area("fill", (-2.6, -2.6, 2.2), (0, 0, 0.9), 70, 1.6, "#ffc890")
+            self.lights.ambient("#6479c8", 0.75)
+            self.lights.sun("sun", (3, -3, 5), (0, 0, 0), 2.0, 0.12, "#b4c6ff")
+            self.lights.area("fill", (-2.6, -2.6, 2.2), (0, 0, 0.9), 95, 1.6, "#ffc890")
         else:
             low = self.plan["background"].get("time") in ("dusk", "dawn")
             self.lights.ambient("#ffd9c0" if low else "#bfe0ff", 0.62)
-            self.lights.sun("sun", (-3, -4, 3 if low else 5), (0, 0, 0), 4.0, 0.09, "#ffb27a" if low else "#ffe7c0")
+            self.lights.sun(
+                "sun", (-3, -4, 3 if low else 5), (0, 0, 0), 4.0, 0.09, "#ffb27a" if low else "#ffe7c0"
+            )
             self.lights.area("fill", (2.8, -2.6, 1.8), (0, 0, 0.9), 34, 2.2, "#dbeaff")
 
     # -- where things are ------------------------------------------------------------
@@ -198,7 +335,12 @@ class Planned:
         t = self.plan["things"][i]
         x, y = t["steps"][0][:2]
         for j, o in enumerate(self.plan["things"]):
-            if j != i and o["w"] > t["w"] * 0.9 and abs(o["steps"][0][0] - x) < o["w"] / 2 + 20 and o["steps"][0][1] - o["h"] - 30 < y < o["steps"][0][1] - 30:
+            if (
+                j != i
+                and o["w"] > t["w"] * 0.9
+                and abs(o["steps"][0][0] - x) < o["w"] / 2 + 20
+                and o["steps"][0][1] - o["h"] - 30 < y < o["steps"][0][1] - 30
+            ):
                 return j
         return None
 
@@ -211,7 +353,10 @@ class Planned:
         if host is not None:
             return self._depth(host) - 0.08
         x, y = t["steps"][0][:2]
-        near = min((abs(p["steps"][0][0] - x) for p in self.plan["people"] if not p["look"].get("being")), default=9e3)
+        near = min(
+            (abs(p["steps"][0][0] - x) for p in self.plan["people"] if not p["look"].get("being")),
+            default=9e3,
+        )
         w, h = t["w"] * self.m, t["h"] * self.m
         nearer = (y - self.feet) * self.m * 1.4 if y > self.feet else 0.0
         if y < self.feet - 90:
@@ -231,11 +376,20 @@ class Planned:
         for a in p["acts"]:
             feeling = a.get("expression") or feeling
             name = a["action"]
-            change = {"look_x": 0.0, "look_z": 0.05} if a["camera"] else None
+            change = {"look_x": 0.0, "look_z": 0.05} if a.get("camera") else None
             act = acting.act_named(name)
             if name in MOVING or ALSO.get(name) in MOVING:
                 act = acting.idle  # their feet go when the plan says that they are going
-            keys.append(Key(a["at"] + p["delay"], act, feeling, 0.25 if name in ("shock", "cheer", "jump") else 0.32, name in ("shock", "cheer", "jump", "hide"), change))
+            keys.append(
+                Key(
+                    a["at"] + p["delay"],
+                    act,
+                    feeling,
+                    0.25 if name in ("shock", "cheer", "jump") else 0.32,
+                    name in ("shock", "cheer", "jump", "hide"),
+                    change,
+                )
+            )
         if not keys:
             keys = [Key(0, acting.idle, "neutral")]
         return Person(f"{self.name} person {i}", look_of(p["look"], size)), keys
@@ -246,7 +400,7 @@ class Planned:
         act = [a for a in p["acts"] if a["at"] + p["delay"] <= i / self.fps + 1e-6]
         if going:
             return 64.0 * way
-        if act and act[-1]["camera"]:
+        if act and act[-1].get("camera"):
             return 0.0
         spot = p["hands"][i] or p["eyes"][i]
         if spot:
@@ -256,10 +410,16 @@ class Planned:
     def _turns(self, p: dict[str, Any]) -> np.ndarray:
         raw = np.array([self._aim(p, i) for i in range(len(p["steps"]))])
         wide = max(1, round(self.fps * 0.14))
-        return np.convolve(np.pad(raw, wide, mode="edge"), np.ones(2 * wide + 1) / (2 * wide + 1), mode="valid")
+        return np.convolve(
+            np.pad(raw, wide, mode="edge"), np.ones(2 * wide + 1) / (2 * wide + 1), mode="valid"
+        )
 
     def _held(self, who: int, i: int) -> list[int]:
-        return [n for n, o in enumerate(self.plan["things"]) if o["steps"][i][6] == who and o["steps"][i][5] > 0.05]
+        return [
+            n
+            for n, o in enumerate(self.plan["things"])
+            if o["steps"][i][6] == who and o["steps"][i][5] > 0.05
+        ]
 
     def _person(self, who: int, t: float) -> None:
         if self.people[who] is None:
@@ -275,12 +435,23 @@ class Planned:
         yaw = float(self.turns[who][i] + (self.turns[who][j] - self.turns[who][i]) * k)
         size = person.look.size
         sits = a[4] == "sit"
-        pose = perform(person.name, keys, t, seat=max(0.2, p["seat"] * self.m / size) if sits else None, end=self.plan["seconds"])
+        pose = perform(
+            person.name,
+            keys,
+            t,
+            seat=max(0.2, p["seat"] * self.m / size) if sits else None,
+            end=self.plan["seconds"],
+        )
         if a[3]:
-            named = [q["action"] for q in p["acts"] if q["at"] + p["delay"] <= t + 1e-6 and q["action"] in MOVING]
+            named = [
+                q["action"] for q in p["acts"] if q["at"] + p["delay"] <= t + 1e-6 and q["action"] in MOVING
+            ]
             speed = abs(b[0] - a[0]) * self.m * self.fps
             gait = acting.ACTS[named[-1] if named else "run" if speed > 1.9 else "walk"](t, 1.0)
-            pose = replace(gait, **{f: getattr(pose, f) for f in ("brow", "worry", "lid", "low_lid", "smile", "open", "wide")})
+            pose = replace(
+                gait,
+                **{f: getattr(pose, f) for f in ("brow", "worry", "lid", "low_lid", "smile", "open", "wide")},
+            )
         # Lips follow the voice when it is theirs.
         if p.get("voice"):
             doing = [q["action"] for q in p["acts"] if q["at"] + p["delay"] <= t + 1e-6]
@@ -288,14 +459,23 @@ class Planned:
                 pose = replace(pose, open=float(p["voice"][min(int(t * 30), len(p["voice"]) - 1)]) * 0.8)
         spot = put(x, 0.0, max(0.0, up) if not sits else 0.0, yaw)
         if a[4] == "lie":
-            spot = put(x, 0.0, max(0.0, up) + 0.16, 0) @ Matrix.Rotation(math.radians(-88 * a[2]), 4, "Y") @ Matrix.Translation((0, 0, -0.8 * size))
+            spot = (
+                put(x, 0.0, max(0.0, up) + 0.16, 0)
+                @ Matrix.Rotation(math.radians(-88 * a[2]), 4, "Y")
+                @ Matrix.Translation((0, 0, -0.8 * size))
+            )
             pose = replace(pose, left_foot=(-0.1, 0, 0), right_foot=(0.1, 0, 0))
         head = 1.2 * size
         eyes = p["eyes"][i]
         if eyes:
             strong = eyes[2]
             dx, dz = self.x(eyes[0]) - x, self.z(eyes[1]) - head
-            pose = replace(pose, look_x=pose.look_x * (1 - strong) + float(np.clip(dx * 1.1 - yaw / 60, -0.8, 0.8)) * strong, look_z=pose.look_z * (1 - strong) + float(np.clip(dz * 0.9, -0.6, 0.6)) * strong, nod=pose.nod + float(np.clip(-dz * 12, -8, 14)) * strong)
+            pose = replace(
+                pose,
+                look_x=pose.look_x * (1 - strong) + float(np.clip(dx * 1.1 - yaw / 60, -0.8, 0.8)) * strong,
+                look_z=pose.look_z * (1 - strong) + float(np.clip(dz * 0.9, -0.6, 0.6)) * strong,
+                nod=pose.nod + float(np.clip(-dz * 12, -8, 14)) * strong,
+            )
         hold: dict[str, Pin] = {}
         near = "left" if yaw > 45 else "right" if yaw < -45 else None
         reach = p["hands"][i]
@@ -307,7 +487,9 @@ class Planned:
             if side in hold:
                 side = "left" if side == "right" else "right"
             y = -0.3 * size
-            sh = Vector((x + (0.14 if side == "right" else -0.14) * size, 0, 0.88 * size + spot.translation.z))
+            sh = Vector(
+                (x + (0.14 if side == "right" else -0.14) * size, 0, 0.88 * size + spot.translation.z)
+            )
             aim = Vector((hx, y, hz)) - sh
             aim = aim.normalized() * min(aim.length, 0.44 * size)
             at = sh + aim
@@ -315,9 +497,13 @@ class Planned:
             s = 1 if side == "right" else -1
             if wide > 0.42 and not n_:
                 for q, sq in (("right", 1), ("left", -1)):
-                    hold[q] = grab(at + Vector((sq * min(wide / 2, 0.3), 0.02, 0)), (-sq, -0.2, 0.1), (0, -0.6, 0.5), 0.3)
+                    hold[q] = grab(
+                        at + Vector((sq * min(wide / 2, 0.3), 0.02, 0)), (-sq, -0.2, 0.1), (0, -0.6, 0.5), 0.3
+                    )
             else:
-                hold[side] = grab(at + Vector((0, 0.028 + min(wide, tall) * 0.12, 0)), (0, -1, 0), (-0.75 * s, 0, 0.75), 0.5)
+                hold[side] = grab(
+                    at + Vector((0, 0.028 + min(wide, tall) * 0.12, 0)), (0, -1, 0), (-0.75 * s, 0, 0.75), 0.5
+                )
         if reach and not (held and len(hold) > 1):
             side = near or ("right" if self.x(reach[0]) >= x else "left")
             if side in hold:
@@ -336,7 +522,10 @@ class Planned:
         gx, gy = o["grip"][0] * u, o["grip"][1] * u
         # The drawing turns about its middle.
         mid = -o["h"] * grow / 2
-        dx, dy = gx * math.cos(a) - (gy - mid) * math.sin(a), gx * math.sin(a) + (gy - mid) * math.cos(a) + mid
+        dx, dy = (
+            gx * math.cos(a) - (gy - mid) * math.sin(a),
+            gx * math.sin(a) + (gy - mid) * math.cos(a) + mid,
+        )
         return self.x(x + dx), self.z(y + dy), o["w"] * grow * self.m, o["h"] * grow * self.m
 
     # -- things and animals ------------------------------------------------------------
@@ -390,7 +579,14 @@ class Planned:
         if a[7] or a[8]:
             lean = 82.0
         mid = o["h"] * grow * self.m / 2
-        where = Matrix.Translation(at) @ Matrix.Translation((0, 0, mid)) @ Matrix.Rotation(math.radians(turn), 4, "Y") @ Matrix.Translation((0, 0, -mid)) @ Matrix.Rotation(math.radians(-lean), 4, "X") @ Matrix.Scale(max(grow, 0.02), 4)
+        where = (
+            Matrix.Translation(at)
+            @ Matrix.Translation((0, 0, mid))
+            @ Matrix.Rotation(math.radians(turn), 4, "Y")
+            @ Matrix.Translation((0, 0, -mid))
+            @ Matrix.Rotation(math.radians(-lean), 4, "X")
+            @ Matrix.Scale(max(grow, 0.02), 4)
+        )
         made.draw(self.stage, f"{self.name} {o['id']} {1 if a[4] > 0.5 else 0}", where)
         if o["being"] is not None and o.get("face"):
             self._face(n, o, where, t)
@@ -398,7 +594,14 @@ class Planned:
     def _face(self, n: int, o: dict[str, Any], where: Matrix, t: float) -> None:
         """Eyes and a mouth for a thing that is somebody."""
         p = self.plan["people"][o["being"]]
-        feeling = next((a["expression"] for a in reversed(p["acts"]) if a.get("expression") and a["at"] + p["delay"] <= t + 1e-6), "neutral")
+        feeling = next(
+            (
+                a["expression"]
+                for a in reversed(p["acts"])
+                if a.get("expression") and a["at"] + p["delay"] <= t + 1e-6
+            ),
+            "neutral",
+        )
         f = acting.FACES.get(feeling, acting.FACES["neutral"])
         u = p["unit"] * self.m
         size, x, z = o["face"]["size"] * u, o["face"]["x"] * u, -o["face"]["y"] * u
@@ -406,11 +609,39 @@ class Planned:
         key = f"{self.name} face {n}"
         shut = max(0.08, 1 - acting.blink(o["id"], t) - 0.8 * max(0.0, f.get("lid", 0.1) - 0.15))
         r = size * 0.17
-        self.stage.put(f"{key} white", join(*[ball((r, r * 0.6, r * 1.15 * shut), (x + s * size * 0.24, front, z + size * 0.08)) for s in (-1, 1)]), paint.paint("#ffffff", "gloss"), where)
-        self.stage.put(f"{key} dark", join(*[ball((r * 0.55, r * 0.4, r * 0.62 * shut), (x + s * size * 0.24, front - r * 0.42, z + size * 0.08)) for s in (-1, 1)]), paint.paint("#1a1420", "gloss"), where)
+        self.stage.put(
+            f"{key} white",
+            join(
+                *[
+                    ball((r, r * 0.6, r * 1.15 * shut), (x + s * size * 0.24, front, z + size * 0.08))
+                    for s in (-1, 1)
+                ]
+            ),
+            paint.paint("#ffffff", "gloss"),
+            where,
+        )
+        self.stage.put(
+            f"{key} dark",
+            join(
+                *[
+                    ball(
+                        (r * 0.55, r * 0.4, r * 0.62 * shut),
+                        (x + s * size * 0.24, front - r * 0.42, z + size * 0.08),
+                    )
+                    for s in (-1, 1)
+                ]
+            ),
+            paint.paint("#1a1420", "gloss"),
+            where,
+        )
         smile, wide = f.get("smile", 0.2), size * (0.12 + 0.12 * f.get("wide", 0.4))
-        line = [(x + q * wide, front - r * 0.2, z - size * 0.26 + smile * size * 0.08 * (q * q - 0.5) * 2) for q in np.linspace(-1, 1, 11)]
-        self.stage.put(f"{key} mouth", tube(line, size * 0.026, around=8), paint.paint("#3a1620", "plain"), where)
+        line = [
+            (x + q * wide, front - r * 0.2, z - size * 0.26 + smile * size * 0.08 * (q * q - 0.5) * 2)
+            for q in np.linspace(-1, 1, 11)
+        ]
+        self.stage.put(
+            f"{key} mouth", tube(line, size * 0.026, around=8), paint.paint("#3a1620", "plain"), where
+        )
 
     def _pet(self, n: int, t: float) -> None:
         o = self.plan["pets"][n]
@@ -438,12 +669,45 @@ class Planned:
         zoom = float(np.clip(c[4], 0.7, 2.9))
         x = self.x(c[0] + (540 - c[2]) / zoom)
         z = max(self.z(c[1] + (960 - c[3]) / zoom), 0.45 * 1920 * self.m / zoom * 0.55)
+        x, z, zoom = self._keep_heads(x, z, zoom)
         far = self.away / zoom
         shot = int(a[6])
         round_ = math.radians((-8, 9, -5, 11)[shot % 4] + 1.6 * math.sin(t * 0.7 + shot))
         high = math.radians(5)
-        at = (x + math.sin(round_) * far * math.cos(high), -far * math.cos(round_) * math.cos(high), z + far * math.sin(high))
+        at = (
+            x + math.sin(round_) * far * math.cos(high),
+            -far * math.cos(round_) * math.cos(high),
+            z + far * math.sin(high),
+        )
         self.camera.look(View(at, (x, 0.0, z), LENS, roll=c[5], blur=3.2 if zoom > 1.3 else 5.0))
+
+    def _keep_heads(self, x: float, z: float, zoom: float) -> tuple[float, float, float]:
+        """Whoever the shot is about has their whole head in it: these heads are bigger than the drawn ones."""
+        high = 1920 * self.m / zoom
+        best = None
+        for cast in self.people:
+            if cast is None or not self.stage.shows(f"{cast[0].name}.head"):
+                continue
+            head, r = cast[0].head_at.translation, 0.37 * cast[0].look.size
+            if (
+                abs(head.x - x) < high * 0.28 + r * 0.3
+                and abs(head.z - z) < high * 0.5 + r * 0.3
+                and (best is None or abs(head.x - x) < abs(best[0].x - x))
+            ):
+                best = (head, r)
+        if best is None:
+            return x, z, zoom
+        head, r = best
+        # Room for the head across, and its shoulders under it.
+        zoom = min(zoom, 1920 * self.m * 9 / 16 / (r * 2 * 1.45))
+        high = 1920 * self.m / zoom
+        side, top = high * 9 / 32 - r * 1.06, high / 2 - r * 1.25
+        low = high * 0.16  # the words go over the bottom of the picture
+        return (
+            float(np.clip(x, head.x - side, head.x + side)),
+            float(np.clip(z, head.z - top, head.z + max(high / 2 - r - low, 0.0))),
+            zoom,
+        )
 
     def draw(self, t: float) -> None:
         self.stage.start_frame()

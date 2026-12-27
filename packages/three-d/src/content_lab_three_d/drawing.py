@@ -7,6 +7,7 @@ painted shadows, highlights and outlines are left out: here the lamps make those
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 from collections.abc import Iterator
@@ -60,7 +61,7 @@ class Mark:
 
 
 def _curve(points: list[np.ndarray], reach: float = 7.0) -> np.ndarray:
-    size = sum(float(np.linalg.norm(b - a)) for a, b in zip(points, points[1:], strict=False))
+    size = sum(float(np.linalg.norm(b - a)) for a, b in itertools.pairwise(points))
     n = int(np.clip(size / reach, 3, 18))
     t = np.linspace(0, 1, n + 1)[1:, None]
     if len(points) == 3:
@@ -70,7 +71,9 @@ def _curve(points: list[np.ndarray], reach: float = 7.0) -> np.ndarray:
     return (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t**2 * c + t**3 * d
 
 
-def _arc(a: np.ndarray, rx: float, ry: float, lean: float, large: bool, sweep: bool, b: np.ndarray) -> np.ndarray:
+def _arc(
+    a: np.ndarray, rx: float, ry: float, lean: float, large: bool, sweep: bool, b: np.ndarray
+) -> np.ndarray:
     """An SVG arc as points (the W3C's own steps from end points to a centre)."""
     if rx == 0 or ry == 0 or np.allclose(a, b):
         return b[None]
@@ -147,13 +150,21 @@ def path_rings(d: str) -> list[Ring]:
                 at = np.array([at[0], more(1)[0] + here[1]])
                 now.append(at)
             elif low in "cs":
-                first = np.array(more(2)) + here if low == "c" else (2 * at - bend[1] if bend and bend[0] == "c" else at)
+                first = (
+                    np.array(more(2)) + here
+                    if low == "c"
+                    else (2 * at - bend[1] if bend and bend[0] == "c" else at)
+                )
                 second, end = np.array(more(2)) + here, np.array(more(2)) + here
                 now.extend(_curve([at, first, second, end]))
                 at, bend = end, ("c", second)
                 continue
             elif low in "qt":
-                first = np.array(more(2)) + here if low == "q" else (2 * at - bend[1] if bend and bend[0] == "q" else at)
+                first = (
+                    np.array(more(2)) + here
+                    if low == "q"
+                    else (2 * at - bend[1] if bend and bend[0] == "q" else at)
+                )
                 end = np.array(more(2)) + here
                 now.extend(_curve([at, first, end]))
                 at, bend = end, ("q", first)
@@ -232,14 +243,37 @@ def _shape_rings(node: Any, tag: str) -> list[Ring]:
         x, y, w, h = n("x"), n("y"), n("width"), n("height")
         r = min(n("rx", n("ry")), w / 2, h / 2)
         if r < 0.5:
-            return [Ring(np.array([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], float), True)] if w and h else []
+            return (
+                [Ring(np.array([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], float), True)]
+                if w and h
+                else []
+            )
         turn = np.linspace(0, math.pi / 2, 6)
-        corners = [((x + w - r, y + r), -math.pi / 2), ((x + w - r, y + h - r), 0), ((x + r, y + h - r), math.pi / 2), ((x + r, y + r), math.pi)]
-        return [Ring(np.concatenate([np.stack([cx + r * np.cos(turn + a), cy + r * np.sin(turn + a)], axis=-1) for (cx, cy), a in corners]), True)]
+        corners = [
+            ((x + w - r, y + r), -math.pi / 2),
+            ((x + w - r, y + h - r), 0),
+            ((x + r, y + h - r), math.pi / 2),
+            ((x + r, y + r), math.pi),
+        ]
+        return [
+            Ring(
+                np.concatenate(
+                    [
+                        np.stack([cx + r * np.cos(turn + a), cy + r * np.sin(turn + a)], axis=-1)
+                        for (cx, cy), a in corners
+                    ]
+                ),
+                True,
+            )
+        ]
     if tag in ("circle", "ellipse"):
         rx, ry = (n("r"), n("r")) if tag == "circle" else (n("rx"), n("ry"))
         a = np.arange(28) * 2 * math.pi / 28
-        return [Ring(np.stack([n("cx") + rx * np.cos(a), n("cy") + ry * np.sin(a)], axis=-1), True)] if rx and ry else []
+        return (
+            [Ring(np.stack([n("cx") + rx * np.cos(a), n("cy") + ry * np.sin(a)], axis=-1), True)]
+            if rx and ry
+            else []
+        )
     if tag == "line":
         return [Ring(np.array([(n("x1"), n("y1")), (n("x2"), n("y2"))]), False)]
     if tag in ("polygon", "polyline"):
@@ -260,16 +294,27 @@ def read(markup: str) -> list[Mark]:
     for node in root.iter():
         name = node.get("id")
         if node.tag == "clipPath" and name:
-            clips[name] = [_move(r.points, _transform(c.get("transform") or "")) for c in node for r in _shape_rings(c, c.tag)]
+            clips[name] = [
+                _move(r.points, _transform(c.get("transform") or ""))
+                for c in node
+                for r in _shape_rings(c, c.tag)
+            ]
         elif node.tag in ("linearGradient", "radialGradient") and name:
-            stops = [(colour_of(s.get("stop-color")) or "#888888", float(s.get("stop-opacity") or 1)) for s in node if s.tag == "stop"]
+            stops = [
+                (colour_of(s.get("stop-color")) or "#888888", float(s.get("stop-opacity") or 1))
+                for s in node
+                if s.tag == "stop"
+            ]
             if stops:
                 washes[name] = (mix(stops[0][0], stops[-1][0], 0.5), min(o for _, o in stops))
     marks: list[Mark] = []
 
     def visit(node: Any, m: Matrix, style: dict[str, Any], cuts: list[list[np.ndarray]], group: int) -> None:
         tag = node.tag
-        if tag in ("clipPath", "defs", "linearGradient", "radialGradient", "filter", "mask", "style") or node.get("data-shade") is not None:
+        if (
+            tag in ("clipPath", "defs", "linearGradient", "radialGradient", "filter", "mask", "style")
+            or node.get("data-shade") is not None
+        ):
             return
         own = dict(style)
         said = dict(p.split(":", 1) for p in (node.get("style") or "").split(";") if ":" in p)
@@ -309,11 +354,24 @@ def read(markup: str) -> list[Mark]:
         if tag == "text":
             for part in [node, *node]:
                 if part.text and part.text.strip():
-                    x, y = (float(_number.search(part.get(k) or node.get(k) or "0").group()) for k in ("x", "y"))  # type: ignore[union-attr]
+                    x, y = (
+                        float(_number.search(part.get(k) or node.get(k) or "0").group()) for k in ("x", "y")
+                    )  # type: ignore[union-attr]
                     here = np.eye(3)
                     here[:2, 2] = x, y
                     high = float(_number.search(str(own.get("font-size", 16))).group())  # type: ignore[union-attr]
-                    marks.append(Mark([], fill, None, 0, veil, group, (part.text.strip(), high, own.get("text-anchor", "start")), m @ here))
+                    marks.append(
+                        Mark(
+                            [],
+                            fill,
+                            None,
+                            0,
+                            veil,
+                            group,
+                            (part.text.strip(), high, own.get("text-anchor", "start")),
+                            m @ here,
+                        )
+                    )
             return
         stroke = colour_of(own["stroke"])
         width = float(_number.search(str(own["stroke-width"])).group()) * size  # type: ignore[union-attr]
@@ -326,7 +384,18 @@ def read(markup: str) -> list[Mark]:
         if fill and sum(abs(_area(r.points)) for r in rings if len(r.points) > 2) < 1:
             fill = None  # a line: SVG fills it with nothing
         if rings and (fill or (stroke and width)):
-            marks.append(Mark(rings, fill, stroke if width else None, width, veil if fill else own["opacity"] * own.get("stroke-opacity", 1), group, ink=bool(own.get("ink")), over=over))
+            marks.append(
+                Mark(
+                    rings,
+                    fill,
+                    stroke if width else None,
+                    width,
+                    veil if fill else own["opacity"] * own.get("stroke-opacity", 1),
+                    group,
+                    ink=bool(own.get("ink")),
+                    over=over,
+                )
+            )
 
     plain = {"fill": "#000000", "stroke": "none", "stroke-width": "1", "opacity": 1.0}
     for i, child in enumerate(root):
@@ -386,11 +455,15 @@ def _cut(ring: Ring, cut: list[np.ndarray], filled: bool) -> list[Ring]:
     if filled:
         out = []
         for hole in cut:
-            pieces = [hole] if _convex(hole) else [hole[list(t)] for t in tessellate_polygon([[(*p, 0.0) for p in hole]])]
+            pieces = (
+                [hole]
+                if _convex(hole)
+                else [hole[list(t)] for t in tessellate_polygon([[(*p, 0.0) for p in hole]])]
+            )
             out += [Ring(left, True) for k in pieces if (left := _cut_by(ring.points, k)) is not None]
         return out
     p = np.concatenate([ring.points, ring.points[:1]]) if ring.closed else ring.points
-    steps = [np.linspace(a, b, max(2, int(np.linalg.norm(b - a) / 8)))[:-1] for a, b in zip(p, p[1:], strict=False)]
+    steps = [np.linspace(a, b, max(2, int(np.linalg.norm(b - a) / 8)))[:-1] for a, b in itertools.pairwise(p)]
     p = np.concatenate([*steps, p[-1:]])
     keep = _inside(p, cut)
     runs, now = [], []
@@ -512,7 +585,10 @@ def slab_of(rings: list[np.ndarray], front: float, back: float, round_: float) -
         verts, faces, start = [], [], 0
         for p in whole:
             size = len(p)
-            sheet = [np.column_stack([q[:, 0], np.full(size, -z), -q[:, 1]]) for q, z in ((_inset(p, d), z) for d, z in layers)]
+            sheet = [
+                np.column_stack([q[:, 0], np.full(size, -z), -q[:, 1]])
+                for q, z in ((_inset(p, d), z) for d, z in layers)
+            ]
             verts += sheet
             for r in range(len(sheet) - 1):
                 one, two = start + r * size, start + (r + 1) * size
@@ -525,7 +601,9 @@ def slab_of(rings: list[np.ndarray], front: float, back: float, round_: float) -
         for a, b, c in tessellate_polygon([[(float(x), float(y), 0.0) for x, y in f] for f in face]):
             (ax, ay), (bx, by), (cx, cy) = flat[a], flat[b], flat[c]
             back_to_front = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) > 0
-            faces.append((start + a, start + c, start + b) if back_to_front else (start + a, start + b, start + c))
+            faces.append(
+                (start + a, start + c, start + b) if back_to_front else (start + a, start + b, start + c)
+            )
         made.append((np.concatenate(verts), faces))
     return join(*made) if made else None
 
@@ -560,7 +638,9 @@ def _draped(pieces: list[np.ndarray], body: list[np.ndarray], front: float, roun
     drop = round_ - np.sqrt(np.maximum(round_**2 - (round_ - np.minimum(deep, round_)) ** 2, 0))
     one, two = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
     flip = one[:, 0] * two[:, 1] - one[:, 1] * two[:, 0] > 0
-    faces = [(3 * i, 3 * i + 2, 3 * i + 1) if f else (3 * i, 3 * i + 1, 3 * i + 2) for i, f in enumerate(flip)]
+    faces = [
+        (3 * i, 3 * i + 2, 3 * i + 1) if f else (3 * i, 3 * i + 1, 3 * i + 2) for i, f in enumerate(flip)
+    ]
     return np.stack([v[:, 0], -(front + 0.7 - drop), -v[:, 1]], axis=-1), faces
 
 
@@ -619,7 +699,9 @@ def _points(mark: Mark) -> np.ndarray:
     return p[:: max(1, len(p) // 40)]
 
 
-def _blocks(marks: list[Mark], *, thick: float, most: float, on: Laid | None) -> Iterator[tuple[str, str, Shape]]:
+def _blocks(
+    marks: list[Mark], *, thick: float, most: float, on: Laid | None
+) -> Iterator[tuple[str, str, Shape]]:
     laid: list[Laid] = [on] if on else []
 
     def under(p: np.ndarray) -> tuple[float | None, str | None, float]:
@@ -690,10 +772,27 @@ def _blocks(marks: list[Mark], *, thick: float, most: float, on: Laid | None) ->
                     q = np.concatenate([q, q[:1]])
                 if len(q) < 2:
                     continue
-                yield line, "plain", tube(np.stack([q[:, 0], np.full(len(q), -deep), -q[:, 1]], axis=-1), r, around=8 if r < 6 else 12, round_ends=not ring.closed)
+                yield (
+                    line,
+                    "plain",
+                    tube(
+                        np.stack([q[:, 0], np.full(len(q), -deep), -q[:, 1]], axis=-1),
+                        r,
+                        around=8 if r < 6 else 12,
+                        round_ends=not ring.closed,
+                    ),
+                )
 
 
-def solid(marks: list[Mark] | str, unit: float, *, thick: float = 0.5, most: float = 110, kind: str = "plain", on: Laid | None = None) -> Solid | None:
+def solid(
+    marks: list[Mark] | str,
+    unit: float,
+    *,
+    thick: float = 0.5,
+    most: float = 110,
+    kind: str = "plain",
+    on: Laid | None = None,
+) -> Solid | None:
     """Make a drawing solid. `unit` is metres per unit of the drawing."""
     marks = read(marks) if isinstance(marks, str) else marks
     heaps: dict[tuple[str, str], list[Shape]] = {}
@@ -706,7 +805,9 @@ def solid(marks: list[Mark] | str, unit: float, *, thick: float = 0.5, most: flo
     for (colour, how), shapes in heaps.items():
         v, f = join(*shapes)
         every.append(v)
-        out.parts[f"{colour} {how}"] = Part((v * unit, f), paint.paint(colour, kind if how == "plain" else how))
+        out.parts[f"{colour} {how}"] = Part(
+            (v * unit, f), paint.paint(colour, kind if how == "plain" else how)
+        )
     v = np.concatenate(every) * unit
     out.low, out.high = v[:, [0, 2]].min(axis=0), v[:, [0, 2]].max(axis=0)
     return out
