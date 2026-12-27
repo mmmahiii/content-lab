@@ -526,7 +526,7 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
 /** Whose clothes a place is coloured around: the first person ever seen in it. Taken afresh in each
  * scene, the car changed colour when the first of two people got out of it. */
 export function leadOf(scenes: DesignedReelProps['scenes'], index: number): CharacterLayer | undefined {
-  const where = (s: DesignedReelProps['scenes'][number]) => `${s.background.kind}|${s.background.world}|${s.background.made?.name ?? ''}`;
+  const where = (s: DesignedReelProps['scenes'][number]) => `${s.background.kind}|${(s.background.world ?? '').replace(/^moving-|-open-door$/g, '')}|${s.background.made?.name ?? ''}`;
   for (const s of scenes) {
     if (where(s) !== where(scenes[index]!)) continue;
     const first = s.layers.find((l): l is CharacterLayer => l.kind === 'character');

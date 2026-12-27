@@ -449,7 +449,7 @@ function aimOfAction(stage: Stage, who: number, a: Act, t: number): Aim | undefi
     if (wide < 110) return { to: [100, 392], k: 0.96, look: [150, 380], lk: 0.55 };
     return { to: rest.to, left: [rest.to[0] - 52, rest.to[1] + 8], k: 0.96, look: [150, 400], lk: 0.5 };
   }
-  if (has && rest && (HANDS_UP.has(a.action) || (!has.thing.over && !['throw', 'drop', 'give', 'hold-out', 'carry', 'lift'].includes(a.action))) && has.thing.w * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 200) {
+  if (has && rest && (HANDS_UP.has(a.action) || (!has.thing.over && !['throw', 'drop', 'give', 'hold-out', 'carry', 'lift'].includes(a.action))) && has.thing.w * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 150) {
     // Glad about the laptop they are holding: a fist in the air would put it in front of their face.
     return { to: rest.to, left: rest.left ?? [rest.to[0] - 60, rest.to[1] + 8], k: 0.96, look: [260, 230], lk: 0 };
   }
@@ -1140,7 +1140,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   }
   const race = roam(scene.background.world ?? '', cast.map((c) => c.layer), animals, scene.seconds);
   const roams = race !== undefined;
-  block(cast.map((c) => c.layer), ids, props, scene.seconds, animals.map((a) => ({ id: a.id, x: a.home[0], half: (extentOf(a.c).w * a.k) / 2 })), placeFor(scene.background.world) === 'car');
+  block(cast.map((c) => c.layer), ids, props, scene.seconds, animals.map((a) => ({ id: a.id, x: a.home[0], half: (extentOf(a.c).w * a.k) / 2 })), /^(moving-)?car(-open-door)?$/.test(placeFor(scene.background.world) ?? ''));
   cast.forEach((c, i) => actors.push({ ...c, id: ids[i]!, shape: shapeOf(c.layer, body) }));
   const made = new Map<Prop, Obj>();
   for (const p of props) {

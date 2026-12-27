@@ -359,6 +359,31 @@ function closeBy(all: Close[] | undefined, s: Shell): Plane[] {
   });
 }
 
+// Looked at from the bonnet, windscreen gone: two seats, the windows behind and beside them, the
+// dashboard in front. Whoever stands is outside, at the window: the doors are in front of them.
+const car = (now: 'parked' | 'driving' | 'open') => (s: Shell): { planes: Plane[]; near: Plane[] } => {
+  const open = now === 'open';
+  const go = now === 'driving' ? (s.t * 260 * s.speed) % 1880 : 0;
+  const body = s.col(0, '#c9503f');
+  const seat = s.calm(2, '#6b5a4e', 0.3);
+  return { planes: [
+    plane(0.4, s.openSky('#a9dcff', 1100), s.hills(1020, 200, '#8fb89a', 5), <g key="g" transform={`translate(${-go} 0)`}>{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <React.Fragment key={i}>{s.put(i % 3 ? 'tree' : 'pine', -300 + i * 470, 1130, 0.5, { shadow: false })}</React.Fragment>)}</g>, open ? s.k.box(-500, 1140, 2100, 900, 0, '#8d929c') : null),
+    plane(0.95,
+        <path key="c" d={`M-500 -300H1580V2200H-500ZM290 640Q296 600 336 600H670Q710 600 716 640L742 860Q744 892 712 892H284Q252 892 254 860ZM210 560L140 1090H-420V560ZM830 560L870 1090${open ? 'V1660' : ''}H1500V560Z`} fillRule="evenodd" fill={s.k.lit('#d9d2c4')} />,
+        // The door swung wide: the road outside it, and the door itself beyond the opening.
+        open ? <g key="o">{s.k.p('M1010 1070L1190 1010V1760L1010 1640Z', body)}{s.k.p('M1010 1070L1190 1010V560L1010 620Z', '#bcd7e6', 0.5)}{s.k.s('M1010 1640V620L1190 560', '#4a4650', 18)}{s.k.box(1046, 1150, 90, 26, 12, '#33303a')}</g> : null,
+        s.k.s(`M210 560L140 1090H-420M830 560L870 1090${open ? 'V1660' : 'H1500'}`, '#4a4650', 22), s.k.s('M290 640Q296 600 336 600H670Q710 600 716 640L742 860Q744 892 712 892H284Q252 892 254 860Z', '#4a4650', 16),
+        s.k.box(150, 1080, 710, 500, 60, down(seat, 0.22)),
+        s.k.s('M470 150L540 250', '#4a4650', 14), s.k.box(420, 236, 240, 84, 34, '#33303a'), s.k.box(434, 250, 212, 56, 24, '#bcd7e6'),
+        [300, 700].map((x) => <g key={x}>{s.k.box(x - 26, 960, 12, 90, 4, '#8b92a5')}{s.k.box(x + 14, 960, 12, 90, 4, '#8b92a5')}{s.k.box(x - 78, 880, 156, 110, 40, up(seat, 0.1))}{s.k.box(x - 150, 1030, 300, 560, 70, seat)}</g>)),
+    ], near: [{ depth: 1, node: <>
+      {s.k.p('M-500 1090H120Q150 1090 154 1120L176 1700H-500Z', body)}{open ? null : s.k.p('M1580 1090H916Q886 1090 882 1120L866 1700H1580Z', body)}
+      {s.k.box(-500, 1072, 640, 34, 14, '#33303a')}{open ? null : s.k.box(892, 1072, 688, 34, 14, '#33303a')}
+      {s.k.p('M-500 1560Q540 1410 1580 1560V2300H-500Z', '#3a3f52')}{s.k.box(470, 1530, 140, 60, 16, '#23262f')}
+      {s.k.s('M190 1590a130 116 0 1 1 260 0a130 116 0 1 1 -260 0', '#1b1c26', 30)}{s.k.s('M200 1590H440M320 1596V1700', '#1b1c26', 24)}{s.k.e(320, 1590, 40, 36, '#4a5068')}
+    </> }] };
+  };
+
 const PLACES: Record<string, Place> = {
   kitchen: { indoor: true, lamp: '#ffd9a0', draw: (s) => {
     const cab = s.calm(0, '#5f9ea0', 0.3);
@@ -495,27 +520,9 @@ const PLACES: Record<string, Place> = {
       plane(0.92, <path key="w" d={`M-400 -300H1480V2200H-400ZM60 420V1000Q60 1030 90 1030H480Q510 1030 510 1000V420Q510 390 480 390H90Q60 390 60 420ZM570 420V1000Q570 1030 600 1030H990Q1020 1030 1020 1000V420Q1020 390 990 390H600Q570 390 570 420Z`} fillRule="evenodd" fill={s.k.lit(s.col(0, '#e6d3b0'))} />, s.k.s('M-400 260H1480', '#ffc93c', 21), [120, 330, 540, 750, 960].map((x, i) => <g key={x} transform={`rotate(${4 * Math.sin(s.t * 3 + i)} ${x} 260)`}>{s.k.s(`M${x} 260V340`, '#5b4636', 9)}{s.k.s(`M${x - 28} 392a28 28 0 1 0 56 0a28 28 0 1 0 -56 0`, '#fffdf6', 11)}</g>), s.floor('#5b6070', 'carpet'), [90, 560, 1010].map((x) => <g key={x}>{s.k.box(x - 150, 1060, 300, 260, 40, s.calm(2, '#3f6fd8', 0.3))}{s.k.box(x - 160, 1290, 320, 90, 30, up(s.calm(2, '#3f6fd8', 0.3), 0.12))}{s.k.box(x - 120, 1380, 30, 80, 6, '#5b6070')}{s.k.box(x + 90, 1380, 30, 80, 6, '#5b6070')}</g>)),
     ], near: [{ depth: 1.15, node: <>{s.k.box(910, -300, 44, 2500, 20, '#ffc93c')}</> }] };
   } },
-  // Looked at from the bonnet, windscreen gone: two seats, the windows behind and beside them, the
-  // dashboard in front. Whoever stands is outside, at the window: the doors are in front of them.
-  car: { indoor: true, draw: (s) => {
-    const go = (s.t * 260 * s.speed) % 1880;
-    const body = s.col(0, '#c9503f');
-    const seat = s.calm(2, '#6b5a4e', 0.3);
-    return { planes: [
-      plane(0.4, s.openSky('#a9dcff', 1100), s.hills(1020, 200, '#8fb89a', 5), <g key="g" transform={`translate(${-go} 0)`}>{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <React.Fragment key={i}>{s.put(i % 3 ? 'tree' : 'pine', -300 + i * 470, 1130, 0.5, { shadow: false })}</React.Fragment>)}</g>),
-      plane(0.95,
-        <path key="c" d="M-500 -300H1580V2200H-500ZM290 640Q296 600 336 600H670Q710 600 716 640L742 860Q744 892 712 892H284Q252 892 254 860ZM210 560L140 1090H-420V560ZM830 560L870 1090H1500V560Z" fillRule="evenodd" fill={s.k.lit('#d9d2c4')} />,
-        s.k.s('M210 560L140 1090H-420M830 560L870 1090H1500', '#4a4650', 22), s.k.s('M290 640Q296 600 336 600H670Q710 600 716 640L742 860Q744 892 712 892H284Q252 892 254 860Z', '#4a4650', 16),
-        s.k.box(150, 1080, 710, 500, 60, down(seat, 0.22)),
-        s.k.s('M470 150L540 250', '#4a4650', 14), s.k.box(420, 236, 240, 84, 34, '#33303a'), s.k.box(434, 250, 212, 56, 24, '#bcd7e6'),
-        [300, 700].map((x) => <g key={x}>{s.k.box(x - 26, 960, 12, 90, 4, '#8b92a5')}{s.k.box(x + 14, 960, 12, 90, 4, '#8b92a5')}{s.k.box(x - 78, 880, 156, 110, 40, up(seat, 0.1))}{s.k.box(x - 150, 1030, 300, 560, 70, seat)}</g>)),
-    ], near: [{ depth: 1, node: <>
-      {s.k.p('M-500 1090H120Q150 1090 154 1120L176 1700H-500Z', body)}{s.k.p('M1580 1090H916Q886 1090 882 1120L866 1700H1580Z', body)}
-      {s.k.box(-500, 1072, 640, 34, 14, '#33303a')}{s.k.box(892, 1072, 688, 34, 14, '#33303a')}
-      {s.k.p('M-500 1560Q540 1410 1580 1560V2300H-500Z', '#3a3f52')}{s.k.box(470, 1530, 140, 60, 16, '#23262f')}
-      {s.k.s('M190 1590a130 116 0 1 1 260 0a130 116 0 1 1 -260 0', '#1b1c26', 30)}{s.k.s('M200 1590H440M320 1596V1700', '#1b1c26', 24)}{s.k.e(320, 1590, 40, 36, '#4a5068')}
-    </> }] };
-  } },
+  car: { indoor: true, draw: car('parked') },
+  'moving-car': { indoor: true, draw: car('driving') },
+  'car-open-door': { indoor: true, draw: car('open') },
   plane: { indoor: true, draw: (s) => ({ planes: [
     plane(0.4, s.openSky('#7cc6ff', 1500), [0, 1, 2, 3].map((i) => <ellipse key={i} cx={((s.t * -40 * s.speed + i * 520) % 2000 + 2000) % 2000 - 400} cy={860 + 80 * (i % 2)} rx={250} ry={60} fill="#fff" opacity={0.9} />)),
     plane(0.9, <path key="w" d="M-400 -300H1480V2200H-400ZM110 560V860A130 150 0 0 0 370 860V560A130 150 0 0 0 110 560ZM710 560V860A130 150 0 0 0 970 860V560A130 150 0 0 0 710 560Z" fillRule="evenodd" fill={s.k.lit(s.col(0, '#eef2f6'))} />, s.k.box(-400, 120, 1880, 150, 30, '#dfe4ea'), s.floor('#5b6070', 'carpet'), [120, 540, 960].map((x) => <g key={x}>{s.k.box(x - 150, 1030, 300, 330, 50, s.calm(2, '#3f6fd8', 0.3))}{s.k.box(x - 90, 1000, 180, 90, 36, '#fffdf6')}{s.k.box(x - 160, 1320, 320, 90, 30, up(s.calm(2, '#3f6fd8', 0.3), 0.12))}</g>)),
@@ -632,7 +639,7 @@ const PLACES: Record<string, Place> = {
 /** Other words for the same places. */
 export const PLACE_ALSO: Record<string, string> = {
   'coffee-house': 'cafe', 'coffee-shop': 'cafe', 'tea-room': 'cafe', 'call-centre': 'office', penthouse: 'living-room',
-  lounge: 'living-room', livingroom: 'living-room', sofa: 'living-room', home: 'living-room', house: 'living-room', flat: 'living-room', apartment: 'living-room', toilet: 'bathroom', shower: 'bathroom', corridor: 'hallway', hall: 'hallway', stairs: 'hallway', porch: 'doorstep', 'front-door': 'doorstep', doorway: 'hallway', store: 'shop', boutique: 'shop', grocery: 'supermarket', school: 'classroom', lecture: 'classroom', clinic: 'hospital', doctor: 'hospital', ward: 'hospital', theatre: 'stage', theater: 'stage', comedy: 'stage', nightclub: 'club', disco: 'club', party: 'living-room', diner: 'restaurant', meeting: 'boardroom', desk: 'office', studio: 'studio', backdrop: 'studio', plain: 'studio', train: 'bus', tube: 'bus', metro: 'bus', taxi: 'car', driving: 'car', city: 'street', town: 'street', road: 'street', pavement: 'street', roof: 'rooftop', balcony: 'rooftop', woods: 'forest', campsite: 'camp', camping: 'camp', seaside: 'beach', island: 'beach', countryside: 'field', meadow: 'field', hills: 'mountain', summit: 'mountain', winter: 'snow', 'ocean-floor': 'underwater', seabed: 'underwater', 'under-the-sea': 'underwater', 'bottom-of-the-sea': 'underwater', 'bottom-of-the-ocean': 'underwater', 'deep-sea': 'underwater', reef: 'underwater', 'coral-reef': 'underwater', 'sea-floor': 'underwater', moon: 'space', planet: 'space', yard: 'garden', backyard: 'garden', shed: 'workshop',
+  lounge: 'living-room', livingroom: 'living-room', sofa: 'living-room', home: 'living-room', house: 'living-room', flat: 'living-room', apartment: 'living-room', toilet: 'bathroom', shower: 'bathroom', corridor: 'hallway', hall: 'hallway', stairs: 'hallway', porch: 'doorstep', 'front-door': 'doorstep', doorway: 'hallway', store: 'shop', boutique: 'shop', grocery: 'supermarket', school: 'classroom', lecture: 'classroom', clinic: 'hospital', doctor: 'hospital', ward: 'hospital', theatre: 'stage', theater: 'stage', comedy: 'stage', nightclub: 'club', disco: 'club', party: 'living-room', diner: 'restaurant', meeting: 'boardroom', desk: 'office', studio: 'studio', backdrop: 'studio', plain: 'studio', train: 'bus', tube: 'bus', metro: 'bus', taxi: 'moving-car', driving: 'moving-car', 'parked-car': 'car', city: 'street', town: 'street', road: 'street', pavement: 'street', roof: 'rooftop', balcony: 'rooftop', woods: 'forest', campsite: 'camp', camping: 'camp', seaside: 'beach', island: 'beach', countryside: 'field', meadow: 'field', hills: 'mountain', summit: 'mountain', winter: 'snow', 'ocean-floor': 'underwater', seabed: 'underwater', 'under-the-sea': 'underwater', 'bottom-of-the-sea': 'underwater', 'bottom-of-the-ocean': 'underwater', 'deep-sea': 'underwater', reef: 'underwater', 'coral-reef': 'underwater', 'sea-floor': 'underwater', moon: 'space', planet: 'space', yard: 'garden', backyard: 'garden', shed: 'workshop',
 };
 
 export const PLACE_NAMES = Object.keys(PLACES);
