@@ -189,3 +189,12 @@ def test_only_the_opening_has_words_beside_the_captions():
         b.say, b.text = "She waits.", "stuck"
     beats = planner._captions_only(plan).beats
     assert beats[0].text == "stuck" and not any(b.text for b in beats[1:])
+
+
+def test_a_smooth_curve_is_trimmed_to_all_of_its_bulge() -> None:
+    from content_lab_factory.reels import propmaker
+
+    points = propmaker._points("M100 100 Q150 0 200 100 T300 100 Z")
+    assert points and max(y for _, y in points) == 200
+    points = propmaker._points("M0 0 C0 10 10 10 10 0 S20 -30 20 0")
+    assert points and (10.0, -10.0) in points
