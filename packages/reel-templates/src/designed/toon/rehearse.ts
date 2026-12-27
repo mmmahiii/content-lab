@@ -608,7 +608,7 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
       }
       const d = Math.abs(tx - cx);
       // A look at somebody across the room is a look, not a walk up to their face.
-      if (['peer', 'hold-out'].includes(a.action) && mate >= 0 && d < 720 * unit && d > 260 * unit) {
+      if (['peer', 'hold-out'].includes(a.action) && mate >= 0 && (sat || (d < 720 * unit && d > 260 * unit))) {
         a.facing = side < 0 ? 'left' : 'right';
         touched = true;
         continue;
