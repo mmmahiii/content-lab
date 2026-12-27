@@ -208,7 +208,8 @@ export function settleIn(a: Animal, world: World): void {
   const first = a.acts[0]!;
   const on = name && !['floor', 'air', 'wall', 'ground', 'front'].includes(name) ? world.spot(name, 0, a) : first.target && RESTS.has(first.action) && first.action !== 'look' && first.action !== 'stare' ? world.spot(first.target, 0, a) : undefined;
   if (on && on.kind === 'thing') {
-    a.home = [clamp(a.home[0], on.x - on.half * 0.5, on.x + on.half * 0.5), on.top];
+    // A mat is lain on, not stood up on like a step.
+    a.home = [clamp(a.home[0], on.x - on.half * 0.5, on.x + on.half * 0.5), on.foot - on.top < 70 ? Math.max(on.top, on.foot - 14) : on.top];
     if (within || (first.action !== 'look' && ['box', 'basket', 'suitcase', 'bucket', 'bath', 'bin'].some((k) => on.id.includes(k)) && !/^on-/.test(said))) {
       a.inside = on.id;
       a.home = [on.x, sunk(a, on)];
@@ -219,7 +220,7 @@ export function settleIn(a: Animal, world: World): void {
     const at = world.spot(first.target, 0, a);
     if (at) {
       const side = Math.sign(at.x - a.home[0]) || a.flip;
-      a.home = [at.x - side * standOff(a, first.action, at.half), at.kind === 'thing' && at.foot < world.feet - 60 ? at.foot : a.home[1]];
+      a.home = [at.x - side * standOff(a, first.action, at.half), at.kind === 'thing' && !at.held && at.foot < world.feet - 60 ? at.foot : a.home[1]];
       a.flip = side;
     }
   } else if (first.target) {

@@ -155,3 +155,49 @@ def test_the_title_is_on_the_first_picture_only() -> None:
 def test_somebody_left_off_the_cast_list_is_still_a_person() -> None:
     [sc] = drawn(plan({"people": [{"name": "nan"}]}))
     assert one(sc, "nan")["kind"] == "character"
+
+
+def test_inside_a_car_people_sit_in_its_seats_and_whoever_stands_is_at_the_window() -> None:
+    [scene] = to_board(
+        plan(
+            {
+                "place": "car",
+                "people": [
+                    {"name": "her", "spot": "right", "pose": "sitting", "on": "driver seat"},
+                    {"name": "him", "spot": "left", "pose": "standing"},
+                ],
+                "things": [
+                    {"name": "driver seat"},
+                    {"name": "car door"},
+                    {"name": "laptop", "on": "steering wheel"},
+                ],
+            }
+        )
+    )["scenes"]
+    here = {it["id"]: it for it in scene["here"]}
+    assert set(here) == {"her", "him"}  # the car has its own seats and doors
+    assert here["her"]["at"] == "left" and here["her"]["holding"] == "laptop"
+    assert float(here["him"]["at"]) > 900
+
+
+def test_a_dog_said_to_be_lying_down_lies_down_and_people_kneel_to_it() -> None:
+    cast = [{"name": "him", "look": "man"}, {"name": "rex", "look": "dog", "animal": "dog"}]
+    people = [
+        {"name": "him", "spot": "right", "pose": "sitting"},
+        {"name": "rex", "pose": "lying", "on": "doormat"},
+    ]
+    [scene] = to_board(plan({"people": people, "things": [{"name": "doormat"}]}, cast=cast))["scenes"]  # fmt: skip
+    assert {(a["who"], a["do"]) for a in scene["acts"]} == {("him", "kneel"), ("rex", "lie")}
+
+
+def test_a_bag_of_something_is_not_a_shopping_bag() -> None:
+    board = to_board(
+        plan({"people": [{"name": "her", "holding": "bin bag"}, {"name": "him", "holding": "shopping bag"}]})  # fmt: skip
+    )
+    assert board["draw"] == ["bin-bag: bin bag"]
+
+
+def test_nobody_picks_up_what_is_already_in_their_hand() -> None:
+    her = {"name": "her", "holding": "phone"}
+    [scene] = to_board(plan({"people": [her], "acts": [{"who": "her", "does": "pick-up", "to": "phone"}]}))["scenes"]  # fmt: skip
+    assert not scene["acts"]

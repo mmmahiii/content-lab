@@ -4,6 +4,7 @@
  * bin), what each person reaches for and looks at, and where the camera has to stand to show
  * it. Drawing (Stage.tsx) only asks it questions.
  */
+import { placeFor } from './Places';
 import type { CaptionsLayer, CharacterLayer, Layer, ObjectLayer, Scene, Shot } from '../schema';
 import { bonesOf, frameAt, inFigure, momentOf, onScreen, paceOf, palmOf, sorted, type Act, type Aim, type Moment, type Shape } from './acting';
 import { shapeOf } from './Actor';
@@ -448,9 +449,13 @@ function aimOfAction(stage: Stage, who: number, a: Act, t: number): Aim | undefi
     if (wide < 110) return { to: [100, 392], k: 0.96, look: [150, 380], lk: 0.55 };
     return { to: rest.to, left: [rest.to[0] - 52, rest.to[1] + 8], k: 0.96, look: [150, 400], lk: 0.5 };
   }
-  if (has && rest && HANDS_UP.has(a.action) && has.thing.w * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 200) {
+  if (has && rest && (HANDS_UP.has(a.action) || (!has.thing.over && !['throw', 'drop', 'give', 'hold-out', 'carry', 'lift'].includes(a.action))) && has.thing.w * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 200) {
     // Glad about the laptop they are holding: a fist in the air would put it in front of their face.
     return { to: rest.to, left: rest.left ?? [rest.to[0] - 60, rest.to[1] + 8], k: 0.96, look: [260, 230], lk: 0 };
+  }
+  if (has && rest && a.action === 'hold-out' && has.thing.h * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 170) {
+    // A sack held out at arm's length covers a face, theirs or the other one's: held out low.
+    return { to: [Math.max(170, rest.to[0]), Math.max(470, rest.to[1])], k: 0.96, look: [260, 230], lk: 0 };
   }
   if (rest && !rest.left && ONE_HANDED.has(a.action)) return { to: rest.to, k: 0.96, swap: true, look: [120, 240], lk: 0 };
   if (rest && (!LOOSE.has(a.action) || (has!.thing.over && !['throw', 'drop', 'give'].includes(a.action)))) return { to: rest.to, left: rest.left, k: 0.94, look: [260, 230], lk: 0 };
@@ -467,7 +472,7 @@ function holdAt(o: Obj, size: number): { to: Pt; left?: Pt } {
   if (g[1] * size < -190) return { to: [104, 520] }; // carried by a handle, arm hanging
   const over = h + g[1] * size;
   // Whatever its size, the top of it stays under the chin.
-  const y = clamp(342 + over, 408, 512);
+  const y = clamp(342 + over, 408, over > 190 ? 560 : 512);
   if ((w > 190 || h > 300) && Math.abs(g[0]) < 40 && h < 300) return { to: [116, Math.max(424, y)], left: [44, Math.max(424, y) + 16] };
   return { to: [112, y] };
 }
@@ -1135,7 +1140,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   }
   const race = roam(scene.background.world ?? '', cast.map((c) => c.layer), animals, scene.seconds);
   const roams = race !== undefined;
-  block(cast.map((c) => c.layer), ids, props, scene.seconds, animals.map((a) => ({ id: a.id, x: a.home[0], half: (extentOf(a.c).w * a.k) / 2 })));
+  block(cast.map((c) => c.layer), ids, props, scene.seconds, animals.map((a) => ({ id: a.id, x: a.home[0], half: (extentOf(a.c).w * a.k) / 2 })), placeFor(scene.background.world) === 'car');
   cast.forEach((c, i) => actors.push({ ...c, id: ids[i]!, shape: shapeOf(c.layer, body) }));
   const made = new Map<Prop, Obj>();
   for (const p of props) {

@@ -495,12 +495,26 @@ const PLACES: Record<string, Place> = {
       plane(0.92, <path key="w" d={`M-400 -300H1480V2200H-400ZM60 420V1000Q60 1030 90 1030H480Q510 1030 510 1000V420Q510 390 480 390H90Q60 390 60 420ZM570 420V1000Q570 1030 600 1030H990Q1020 1030 1020 1000V420Q1020 390 990 390H600Q570 390 570 420Z`} fillRule="evenodd" fill={s.k.lit(s.col(0, '#e6d3b0'))} />, s.k.s('M-400 260H1480', '#ffc93c', 21), [120, 330, 540, 750, 960].map((x, i) => <g key={x} transform={`rotate(${4 * Math.sin(s.t * 3 + i)} ${x} 260)`}>{s.k.s(`M${x} 260V340`, '#5b4636', 9)}{s.k.s(`M${x - 28} 392a28 28 0 1 0 56 0a28 28 0 1 0 -56 0`, '#fffdf6', 11)}</g>), s.floor('#5b6070', 'carpet'), [90, 560, 1010].map((x) => <g key={x}>{s.k.box(x - 150, 1060, 300, 260, 40, s.calm(2, '#3f6fd8', 0.3))}{s.k.box(x - 160, 1290, 320, 90, 30, up(s.calm(2, '#3f6fd8', 0.3), 0.12))}{s.k.box(x - 120, 1380, 30, 80, 6, '#5b6070')}{s.k.box(x + 90, 1380, 30, 80, 6, '#5b6070')}</g>)),
     ], near: [{ depth: 1.15, node: <>{s.k.box(910, -300, 44, 2500, 20, '#ffc93c')}</> }] };
   } },
+  // Looked at from the bonnet, windscreen gone: two seats, the windows behind and beside them, the
+  // dashboard in front. Whoever stands is outside, at the window: the doors are in front of them.
   car: { indoor: true, draw: (s) => {
     const go = (s.t * 260 * s.speed) % 1880;
+    const body = s.col(0, '#c9503f');
+    const seat = s.calm(2, '#6b5a4e', 0.3);
     return { planes: [
-      plane(0.4, s.openSky(s.col(0, '#a9dcff'), 1100), s.hills(1020, 200, '#8fb89a', 5), <g key="g" transform={`translate(${-go} 0)`}>{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <React.Fragment key={i}>{s.put(i % 3 ? 'tree' : 'pine', -300 + i * 470, 1130, 0.5, { shadow: false })}</React.Fragment>)}</g>),
-      plane(0.9, <path key="c" d="M-400 -300H1480V2200H-400ZM-60 1010L130 420Q140 390 180 390H900Q940 390 950 420L1140 1010Z" fillRule="evenodd" fill={s.k.lit('#3a3f52')} />, s.k.box(450, 330, 180, 74, 28, '#24222b')),
-    ], near: [{ depth: 1.06, node: <>{s.k.p('M-400 1500Q540 1300 1480 1500V2200H-400Z', '#2c3040')}<g transform={`rotate(${3 * Math.sin(s.t * 1.4)} 300 1700)`}>{s.k.s('M110 1690a190 190 0 1 1 380 0a190 190 0 1 1 -380 0', '#1b1c26', 44)}{s.k.s('M120 1690H480M300 1700V1870', '#1b1c26', 34)}{s.k.e(300, 1690, 56, 50, '#33384a')}</g></> }] };
+      plane(0.4, s.openSky('#a9dcff', 1100), s.hills(1020, 200, '#8fb89a', 5), <g key="g" transform={`translate(${-go} 0)`}>{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <React.Fragment key={i}>{s.put(i % 3 ? 'tree' : 'pine', -300 + i * 470, 1130, 0.5, { shadow: false })}</React.Fragment>)}</g>),
+      plane(0.95,
+        <path key="c" d="M-500 -300H1580V2200H-500ZM290 640Q296 600 336 600H670Q710 600 716 640L742 860Q744 892 712 892H284Q252 892 254 860ZM210 560L140 1090H-420V560ZM830 560L870 1090H1500V560Z" fillRule="evenodd" fill={s.k.lit('#d9d2c4')} />,
+        s.k.s('M210 560L140 1090H-420M830 560L870 1090H1500', '#4a4650', 22), s.k.s('M290 640Q296 600 336 600H670Q710 600 716 640L742 860Q744 892 712 892H284Q252 892 254 860Z', '#4a4650', 16),
+        s.k.box(150, 1080, 710, 500, 60, down(seat, 0.22)),
+        s.k.s('M470 150L540 250', '#4a4650', 14), s.k.box(420, 236, 240, 84, 34, '#33303a'), s.k.box(434, 250, 212, 56, 24, '#bcd7e6'),
+        [300, 700].map((x) => <g key={x}>{s.k.box(x - 26, 960, 12, 90, 4, '#8b92a5')}{s.k.box(x + 14, 960, 12, 90, 4, '#8b92a5')}{s.k.box(x - 78, 880, 156, 110, 40, up(seat, 0.1))}{s.k.box(x - 150, 1030, 300, 560, 70, seat)}</g>)),
+    ], near: [{ depth: 1, node: <>
+      {s.k.p('M-500 1090H120Q150 1090 154 1120L176 1700H-500Z', body)}{s.k.p('M1580 1090H916Q886 1090 882 1120L866 1700H1580Z', body)}
+      {s.k.box(-500, 1072, 640, 34, 14, '#33303a')}{s.k.box(892, 1072, 688, 34, 14, '#33303a')}
+      {s.k.p('M-500 1560Q540 1410 1580 1560V2300H-500Z', '#3a3f52')}{s.k.box(470, 1530, 140, 60, 16, '#23262f')}
+      {s.k.s('M190 1590a130 116 0 1 1 260 0a130 116 0 1 1 -260 0', '#1b1c26', 30)}{s.k.s('M200 1590H440M320 1596V1700', '#1b1c26', 24)}{s.k.e(320, 1590, 40, 36, '#4a5068')}
+    </> }] };
   } },
   plane: { indoor: true, draw: (s) => ({ planes: [
     plane(0.4, s.openSky('#7cc6ff', 1500), [0, 1, 2, 3].map((i) => <ellipse key={i} cx={((s.t * -40 * s.speed + i * 520) % 2000 + 2000) % 2000 - 400} cy={860 + 80 * (i % 2)} rx={250} ry={60} fill="#fff" opacity={0.9} />)),

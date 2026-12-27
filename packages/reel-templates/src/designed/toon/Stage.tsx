@@ -247,6 +247,8 @@ export const StageView: React.FC<{
   index: number;
   t: number;
   palette: string[];
+  /** Whoever the place's colours were first chosen around: the room stays that colour when they leave. */
+  lead?: CharacterLayer;
   styleId: string;
   /** Backgrounds that are not places (gradients, patterns, skies). */
   backdrop: React.ReactNode;
@@ -254,7 +256,7 @@ export const StageView: React.FC<{
   weather: React.ReactNode;
   /** Draws a designer's own SVG layer. */
   other: (layer: Layer, index: number) => React.ReactNode;
-}> = ({ scene, index, t, palette, styleId, backdrop, weather, other }) => {
+}> = ({ scene, index, t, palette, styleId, backdrop, weather, other, lead }) => {
   const style = useVisualStyle();
   const stage = useMemo(() => setStage(scene, style.body), [scene, style.body]);
   const seconds = scene.seconds;
@@ -263,7 +265,7 @@ export const StageView: React.FC<{
   const cam = cameraAt(stage, t);
   const lamps = lampsAt(stage, t);
   const colors = bg.colors?.length ? bg.colors : palette;
-  const star = stage.actors[0]?.layer;
+  const star = lead ?? stage.actors[0]?.layer;
   const how = { t, palette, lead: star ? star.colors?.[0] ?? star.top_color : undefined, colors, time: bg.time, style, keep: undefined, made: bg.made, seed: `s${bg.made?.name ?? bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine, bare: (!!bg.front && bg.front !== 'none') || stage.actors.length > 0 || stage.objects.some((o) => o.layer.place === 'ahead' || o.layer.y > stage.feet + 20), outside: (['rain', 'snow'] as const).find((w) => scene.atmosphere?.some((a) => a.kind === w)) };
   const place = name ? drawPlace(name, how) : null;
   let twin: ReturnType<typeof drawPlace> | undefined;
@@ -381,7 +383,9 @@ export const StageView: React.FC<{
     const settled = box && Math.abs(markOf(stage, box, t).x - m.x) < 50 && m.up < 5;
     const holder = m.by !== undefined ? stage.actors[m.by] : undefined;
     const under = stage.objects.find((o) => o.id !== a.inside && Math.abs(o.layer.x - m.x) < (o.thing.w * o.k) / 2 + 20 && m.y < o.layer.y - 24 && m.y > o.layer.y - o.thing.h * o.k - 40);
-    const z = settled ? zOf(box) - 0.2 : holder ? holder.layer.y + (holder.layer.h * 800) / 820 + 0.1 : under ? zOf(under) + 0.3 : m.up > 60 && m.up < 900 ? 9000 : m.y + 0.4;
+    // Flat out on the mat: in front of whoever stands beside it, not behind their legs.
+    const mat = stage.objects.find((o) => o.thing.sits !== 'wall' && o.thing.h * o.k < 80 && o.thing.w * o.k > 200 && Math.abs(o.layer.x - m.x) < (o.thing.w * o.k) / 2 && Math.abs(o.layer.y - m.y) < 40);
+    const z = settled ? zOf(box) - 0.2 : mat && !holder ? Math.max(zOf(mat), stage.feet) + 0.6 : holder ? holder.layer.y + (holder.layer.h * 800) / 820 + 0.1 : under ? zOf(under) + 0.3 : m.up > 60 && m.up < 900 ? 9000 : m.y + 0.4;
     goingOn(a.layer.fx, t, seconds).forEach((q) => items.push({ z: z + 0.2, node: <Happen key={`e${a.index}b${q.what}`} it={{ ...q, ...inkNow, ...beastBox(stage, i, t, OVERHEAD.has(q.what)), k: stage.scale, seed: a.index }} /> }));
     items.push({ z, node: <Creature key={`b${a.index}`} a={a} m={m} t={t} style={style} light={light} seed={a.index + index * 31} seconds={seconds} shadow={!settled && !holder} /> });
   });

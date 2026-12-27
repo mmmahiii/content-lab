@@ -296,6 +296,37 @@ def _what_is_in_it(sc: dict[str, Any]) -> None:
                 a["to"] = pan["name"]
 
 
+_BAGS = re.compile(r"\b(?!(?:shopping|carrier|paper|gift|tote|hand|school|sleeping|punch|tea)\b)[a-z]+[ -]bag\b|\b(?:bag|sack|packet) of\b")
+_HAS_IT = {"pick-up", "take", "reach", "point", "catch"}
+_NEEDS_ONE = {"open", "close", "press", "pick-up", "take", "put-down"}
+_CAR_PARTS = re.compile(r"\b(?:seats?|doors?|windows?|windscreen|dashboard|steering wheel|wheel|mirror|bonnet|boot|car|house)\b")  # fmt: skip
+
+
+def _in_the_car(sc: dict[str, Any]) -> None:
+    """The car is drawn with its seats, doors, windows and wheel. Listed as things as well, a house
+    door stood beside the driver. The one at the wheel sits where the wheel is, a passenger beside
+    them, and whoever stands is outside, at the window."""
+
+    if staging.place_name(sc["place"].partition(":")[0]) != "car":
+        return
+    inside = [p for p in sc["people"] if p["pose"] != "standing"]
+    drives = next((p for p in inside if "driv" in f"{p['name']} {p['on']}".lower()), None) or next((p for p in inside if "front" in p["on"].lower()), None)  # fmt: skip
+    drives = drives or next(iter(inside), None)
+    for p in inside:
+        p["spot"], p["on"], p["pose"] = "left" if p is drives else "710", "", "sitting"
+    for p in sc["people"]:
+        if p["pose"] == "standing":
+            p["spot"], p["on"] = "1010", ""
+    loose = [t for t in sc["things"] if not _CAR_PARTS.search(t["name"].lower())]
+    held = {staging.key(p["holding"]) for p in sc["people"]}
+    for t in loose:
+        # A laptop "on the steering wheel" is on somebody's knees.
+        by = next((p for p in inside if not _word(p["holding"])), None)
+        if staging.key(t["name"]) not in held and by:
+            by["holding"] = t["name"]
+    sc["things"] = [t for t in loose if any(staging.key(p["holding"]) == staging.key(t["name"]) for p in sc["people"])]  # fmt: skip
+
+
 def _still_in_it(scenes: list[dict[str, Any]], script: list[dict[str, Any]]) -> None:
     """Whoever sits in a bath is in it for as long as we are in that room. Left out of the one
     scene that looks at somebody else, he was gone from it, and back in the next."""
@@ -347,6 +378,9 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
     def named(name: str, look: str) -> str:
         """The thing's own name for how it looks here: "pan", and "pan-2" once it is burnt."""
         base = staging.key(name)
+        if not look and _BAGS.search(name.lower()) and not any(b == base for b, _ in looks):
+            # A bin bag and a bag of dog food were both a shopping bag.
+            look = name
         if not look:
             # Ordinary again, or not said again: the way it looked last.
             return next((v for (b, _), v in reversed(looks.items()) if b == base), base)
@@ -358,6 +392,12 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
 
     told = copy.deepcopy(form.get("scenes") or [])
     for sc in told:
+        # "Lifts a corner of the duvet" he is wrapped in: it is his, not a sheet in her hand.
+        if any(_word(p["wrapped_in"]) for p in sc["people"]):
+            for p in sc["people"]:
+                if _COVERS.search(p["holding"].lower()):
+                    p["holding"] = ""
+    for sc in told:
         for t in sc["things"]:
             t["name"] = _SAME_AS.get(staging.key(t["name"]), t["name"])
             t["on"] = _SAME_AS.get(staging.key(t["on"]), t["on"])
@@ -368,6 +408,7 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
         for p in sc["people"]:
             p["on"] = _SAME_AS.get(staging.key(p["on"]), p["on"])
         _what_is_in_it(sc)
+        _in_the_car(sc)
     _still_in_it(told, script)
     for i, sc in enumerate(told):
         row = script[sc["beat"]] if 0 <= sc.get("beat", i) < len(script) else {}
@@ -418,8 +459,14 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
             uncovered = shared or staging.thing_name(seat) in _BEDS and not _word(p["wrapped_in"])
             if staging.thing_name(seat) in _IN_WATER and not _word(p["wearing"]):
                 it["bathing"] = True
-            if p["pose"] != "standing" and staging.creature_name(known.get(who, {}).get("species")) is None:  # fmt: skip
-                acts.append({"at": -1, "who": p["name"], "do": "sit" if p["pose"] == "sitting" or uncovered else "sleep" if p["asleep"] else "lie", "feeling": it["feeling"]} | ({"target": seat} if seat else {}))  # fmt: skip
+            beast = staging.creature_name(known.get(who, {}).get("species")) is not None
+            if beast and p["pose"] != "standing":
+                # A dog flat out on the doormat was drawn on its feet.
+                acts.append({"at": -1, "who": p["name"], "do": "sit" if p["pose"] == "sitting" else "sleep" if p["asleep"] else "lie", "feeling": it["feeling"]})  # fmt: skip
+            elif p["pose"] != "standing":
+                # Down beside the dog, with nothing to sit on: a stool was found for them.
+                down = not seat and p["pose"] == "sitting" and any(staging.creature_name(known.get(staging.key(q["name"]), {}).get("species")) and q["pose"] != "standing" for q in people)  # fmt: skip
+                acts.append({"at": -1, "who": p["name"], "do": "kneel" if down else "sit" if p["pose"] == "sitting" or uncovered else "sleep" if p["asleep"] else "lie", "feeling": it["feeling"]} | ({"target": seat} if seat else {}))  # fmt: skip
                 if not seat and p["pose"] == "lying":
                     it["where"] = "floor"
             if _word(p["wrapped_in"]) and staging.thing_name(seat) not in _BEDS:
@@ -439,6 +486,10 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
             who, to = staging.key(a["who"]), staging.key(a["to"])
             p = next((p for p in people if staging.key(p["name"]) == who), None)
             if who not in shown or (p and (a["does"] in _ALREADY[p["pose"]])):
+                continue
+            has = staging.key(_word(p["holding"])) if p else ""
+            if has and to == has and a["does"] in _HAS_IT or a["does"] in _NEEDS_ONE and not to:
+                # Picking up what is already in their hand sent them across the room for it.
                 continue
             out: dict[str, Any] = {"at": max(0.0, a["at"]), "who": a["who"] if p else ids.get(who, who), "do": a["does"]}  # fmt: skip
             out["feeling"] = "asleep" if p and p["asleep"] else a["feeling"]

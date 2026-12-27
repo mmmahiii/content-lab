@@ -170,3 +170,15 @@ describe('out of the hand', () => {
     expect(egg.y).toBeLessThan(bowl.y + 10);
   });
 });
+
+describe('people beside animals and in cars', () => {
+  const dog = { kind: 'animal', species: 'dog', id: 'rex', x: 350, y: 1286, w: 380, facing: 'left', actions: [{ at: 0, action: 'lie' }] } as unknown as Layer;
+  it('gives to the dog, not to whoever else is there', () => {
+    const stage = stageOf([person('mia', 320, []), person('sam', 760, [{ at: 0.6, action: 'give', target: 'rex' }], { prop: 'sausage' }), dog], 'street');
+    expect(stage.actors[1]!.layer.x + stage.actors[1]!.layer.w / 2).toBeGreaterThan(700);
+  });
+  it('nobody climbs across a car to whisper', () => {
+    const stage = stageOf([person('mia', 300, []), person('sam', 1010, [{ at: 0.6, action: 'whisper', target: 'mia' }])], 'car');
+    expect(stage.actors[1]!.layer.x + stage.actors[1]!.layer.w / 2).toBeCloseTo(1010, 0);
+  });
+});
