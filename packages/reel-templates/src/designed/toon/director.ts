@@ -427,9 +427,9 @@ function aimOfAction(stage: Stage, who: number, a: Act, t: number): Aim | undefi
   const r = stage.reaches.get(reachKey(who, a));
   const has = held(stage, who, t);
   const rest = has ? holdAt(has, has.k / ((actor.layer.h / 820) * actor.shape.tall)) : undefined;
-  const big = !!has && !!rest && has.thing.w * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 150;
+  const big = !!has && !!rest && Math.max(has.thing.w, has.thing.h) * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 150;
   // A hand put up to somebody with a laptop in it: the laptop stays on their knees.
-  if (big && !has!.thing.over && ['stop', 'wave', 'point', 'point-up', 'point-self', 'shrug', 'refuse'].includes(a.action)) return { to: rest!.to, left: rest!.left, k: 0.96, look: [260, 230], lk: 0 };
+  if (big && !has!.thing.over && (HANDS_UP.has(a.action) || ['stop', 'wave', 'point', 'point-up', 'point-self', 'shrug', 'refuse'].includes(a.action))) return { to: rest!.to, left: rest!.left, k: 0.96, look: [260, 230], lk: 0 };
   if (SKILLS[a.action] && !actor.shape.being) {
     const work = workAim(stage, who, a, t);
     if (work || jobOf(stage, who, a)?.tool) return work;
@@ -1448,7 +1448,9 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   // An animal: its face, or all of it, and the camera runs along when it runs.
   if (named.animal !== undefined && size !== 'wide') {
     const i = named.animal;
-    const tight = size === 'close' || size === 'extreme';
+    const xs = times.map((t) => petAt(stage, i, t).x);
+    // Getting up for the sausage, all of it is worth seeing: its face alone was half out of the picture.
+    const tight = (size === 'close' || size === 'extreme') && Math.max(...xs) - Math.min(...xs) < 90 * stage.scale;
     let box: Box | undefined;
     let lo = Infinity;
     let hi = -Infinity;
