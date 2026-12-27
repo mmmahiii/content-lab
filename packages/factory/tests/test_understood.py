@@ -174,6 +174,15 @@ def test_blank_paper_round_a_drawing_is_cut_off():
     assert out["w"] < 200 and out["h"] < 150
 
 
+def test_trimming_keeps_the_label_on_the_thing_and_the_whole_curve():
+    svg = '<svg viewBox="0 0 400 400"><path d="M100 200 A100 100 0 0 1 300 200 L300 250 L100 250 Z" fill="#fff"/></svg>'  # fmt: skip
+    art = {"svg": svg, "w": 400, "h": 400, "words": [120, 210, 100, 30], "face": [120, 210, 90]}
+    out = propmaker.trimmed(art)
+    assert out["h"] == pytest.approx(158, abs=3)  # y 100 to 250, not 200 to 250
+    assert out["words"] == [120, 210, 100, 30]
+    assert out["face"][:2] == pytest.approx([24, 114], abs=3)
+
+
 def test_only_the_opening_has_words_beside_the_captions():
     plan = planner.draft_plan(canvas.open_canvas(canvas.blank_animation()), planner.PlanContext())
     for b in plan.beats:

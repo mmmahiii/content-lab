@@ -506,7 +506,7 @@ COLOURS = {
     "beige": "#d8c2a0", "cream": "#f1e6cf", "white": "#f4f2ec", "grey": "#9a9da8", "gray": "#9a9da8", "silver": "#c9ccd6",
     "black": "#2a2a33",
 }  # fmt: skip
-_HAIR_COLOURS = {"blonde": "#e6c25f", "blond": "#e6c25f", "ginger": "#c9622c", "red": "#b8482a", "grey": "#c3c2cc", "gray": "#c3c2cc", "silver": "#d5d5de", "white": "#eceaf0", "black": "#1d1a20", "brown": "#5a3a28", "dark": "#2b1d14", "auburn": "#7e3b22"}  # fmt: skip
+_HAIR_COLOURS = {"blonde": "#e6c25f", "blond": "#e6c25f", "ginger": "#c9622c", "red": "#b8482a", "grey": "#c3c2cc", "gray": "#c3c2cc", "silver": "#d5d5de", "white": "#eceaf0", "black": "#1d1a20", "brown": "#5a3a28", "dark": "#2b1d14", "auburn": "#7e3b22", "copper": "#b5532a", "sandy": "#c9a266", "chestnut": "#6b3a24", "honey": "#c9964a", "golden": "#dcb04f", "strawberry": "#d98a5a", "platinum": "#efe6cf", "mousy": "#8a6e52", "salt": "#a9a7ad"}  # fmt: skip
 
 #: Two words that are one garment or one hat; "a lab coat" is no overcoat, "a dressing gown" no ball gown.
 _PAIRS = re.compile(
@@ -647,6 +647,20 @@ def today(wears: str, who: dict[str, Any] | None = None) -> dict[str, Any]:
         if w in _FOOTWEAR and (c := _colour(said, at)):
             out["shoe_color"] = c
     return {k: v for k, v in out.items() if v}
+
+
+def a_man(said: str) -> bool:
+    """Whether words say somebody is a man: "boss man, 50, mild"."""
+
+    words = set(re.split(r"[^a-z]+", said.lower()))
+    return bool(words & (_MEN | {"male", "boy", "bloke", "lad", "he", "son", "uncle"})) and not words & _SHE
+
+
+def a_woman(said: str) -> bool:
+    """The same the other way round: "woman, 24, sleepy"."""
+
+    words = set(re.split(r"[^a-z]+", said.lower()))
+    return bool(words & _SHE) and not words & (_MEN | {"male", "boy", "bloke", "lad", "he"})
 
 
 def dress(person: dict[str, Any], also: str = "", *, reel_id: str = "") -> dict[str, Any]:

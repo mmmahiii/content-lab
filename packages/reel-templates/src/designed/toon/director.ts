@@ -1588,7 +1588,7 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
     }
   }
   // Sitting up moves a head just as far as walking does, and nobody has gone anywhere.
-  const walks = who.length === 1 && hi - lo > 190 * k && !times.some((t) => stage.actors[who[0]!] && lies(stage, who[0]!, t));
+  const walks = who.length === 1 && hi - lo > (size === 'close' || size === 'extreme' ? 100 : 190) * k && !times.some((t) => stage.actors[who[0]!] && lies(stage, who[0]!, t));
   if (walks && faces) {
     // Someone on the move: the camera goes with them instead of backing away.
     const wideFace = faces[2] - faces[0] - (hi - lo);

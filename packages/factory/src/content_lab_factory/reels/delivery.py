@@ -51,6 +51,17 @@ def _clip(text: str, room: int) -> str:
     return text if len(text) <= room else text[:room].rsplit(" ", 1)[0].strip(" .;,")
 
 
+TALK_PACE = "in the middle of a real conversation, quick and natural, not reading"
+
+
+def speak(sounds: str, how: str, text: str) -> str:
+    """The direction for somebody in the reel, saying their own line."""
+
+    turn = "" if how else inflection(text, first=False, last=False)
+    after = [p for p in (_clip(how, 70), turn, TALK_PACE) if p]
+    return "; ".join([_clip(sounds or "an ordinary person", ROOM - sum(len(p) + 2 for p in after)), *after])
+
+
 def direct(voice_style: str, lines: list[str], style: dict[str, Any] | None) -> list[str]:
     """The direction for each line. The pace always survives: it is never what gets cut."""
 

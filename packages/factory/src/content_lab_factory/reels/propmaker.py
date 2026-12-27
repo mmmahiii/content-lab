@@ -311,6 +311,33 @@ _NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?"
 _TAKES = {"M": 2, "L": 2, "T": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Q": 4, "A": 7, "Z": 0}
 
 
+def _along_arc(
+    a: tuple[float, float], b: tuple[float, float], arc: list[float]
+) -> list[tuple[float, float]]:
+    """Points along an SVG arc from a to b: its two ends say nothing about how far it bulges."""
+
+    rx, ry, lean, large, sweep = abs(arc[0]), abs(arc[1]), math.radians(arc[2]), arc[3], arc[4]
+    if not rx or not ry or a == b:
+        return []
+    c, s = math.cos(lean), math.sin(lean)
+    dx, dy = (a[0] - b[0]) / 2, (a[1] - b[1]) / 2
+    px, py = c * dx + s * dy, c * dy - s * dx
+    k = math.sqrt(max(1.0, (px / rx) ** 2 + (py / ry) ** 2))
+    rx, ry = rx * k, ry * k
+    q = (rx * py) ** 2 + (ry * px) ** 2
+    f = math.sqrt(max(0.0, ((rx * ry) ** 2 - q) / q)) * (1 if bool(large) != bool(sweep) else -1)
+    mx, my = f * rx * py / ry, -f * ry * px / rx
+    start = math.atan2((py - my) / ry, (px - mx) / rx)
+    turn = math.atan2((-py - my) / ry, (-px - mx) / rx) - start
+    if sweep and turn < 0:
+        turn += 2 * math.pi
+    elif not sweep and turn > 0:
+        turn -= 2 * math.pi
+    cx, cy = c * mx - s * my + (a[0] + b[0]) / 2, s * mx + c * my + (a[1] + b[1]) / 2
+    ways = [start + turn * i / 24 for i in range(1, 24)]
+    return [(cx + rx * math.cos(w) * c - ry * math.sin(w) * s, cy + rx * math.cos(w) * s + ry * math.sin(w) * c) for w in ways]  # fmt: skip
+
+
 def _points(d: str) -> list[tuple[float, float]] | None:
     """The points of a path, control points included. None when it can't be followed."""
 
@@ -336,7 +363,7 @@ def _points(d: str) -> list[tuple[float, float]] | None:
             else:
                 pairs = [part[5:7]] if up == "A" else [part[j : j + 2] for j in range(0, n, 2)]
                 spots = [(ox + a, oy + b) for a, b in pairs]
-                out += spots[:-1]
+                out += _along_arc((x, y), spots[-1], part) if up == "A" else spots[:-1]
                 x, y = spots[-1]
             if up == "M" and i == 0:
                 sx, sy = x, y
@@ -390,9 +417,9 @@ def trimmed(art: dict[str, Any]) -> dict[str, Any]:
     sx, sy = float(art["w"]) / w, float(art["h"]) / h
     out = {**art, "w": (right - left) * sx, "h": (low - top) * sy}
     out["svg"] = f"{svg[: box.start(1)]}{left:g} {top:g} {right - left:g} {low - top:g}{svg[box.end(4) :]}"  # fmt: skip
-    for name, n in (("face", 2), ("words", 2)):
-        if len(art.get(name) or []) >= n:
-            out[name] = [art[name][0] - (left - x0) * sx, art[name][1] - (top - y0) * sy, *art[name][2:]]
+    # `face` is measured from the corner of the thing; `words` stays in the drawing's own numbers.
+    if len(face := art.get("face") or []) >= 2:
+        out["face"] = [face[0] - (left - x0) * sx, face[1] - (top - y0) * sy, *face[2:]]
     return out
 
 

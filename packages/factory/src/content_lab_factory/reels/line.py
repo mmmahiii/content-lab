@@ -59,6 +59,7 @@ from content_lab_factory.reels import (
     quality,
     storyline,
     styles,
+    talk,
 )
 from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
@@ -1918,22 +1919,28 @@ class ReelLine:
         spoken = [b.say.strip() for b in plan.beats]
         drafted = source == "built-in" and not any(spoken)
         lines = [b.text.strip() for b in plan.beats] if drafted else spoken
+        told = [[talk.Turn("", t)] if t else [] for t in lines] if drafted else [talk.of(plan, i) for i in range(len(plan.beats))]  # fmt: skip
         if not any(lines):
             return silent
         seed = (page or {}).get("id") or reel_id
-        name = self.db.get_setting(f"narrator_voice:{seed}") or voice_provider.pick_voice(seed)
-        directions = delivery.direct(plan.voice_style, lines, look)
+        narrator = self.db.get_setting(f"narrator_voice:{seed}") or voice_provider.pick_voice(seed)
+        voice_of = talk.cast_voices(plan, narrator, seed=reel_id)
+        sounds = {v.who.strip(): v.sounds for v in plan.voices}
+        over = [" ".join(t.text for t in ts if not t.who) for ts in told]
+        directions = delivery.direct(plan.voice_style, over, look)
         spend = self.maker.spend
 
         takes = self.config.files_dir / "voice-takes" / reel_id
         # The configured models, before any beat drops one it can't use mid-reel.
         models = list(speaker.models)
 
-        def one(i: int, text: str) -> dict[str, Any] | None:
-            if not text:
-                return None
-            path = folder / f"voice-{i}.wav"
-            style = directions[i]
+        def one(i: int, n: int, turn: talk.Turn) -> dict[str, Any]:
+            text = turn.text
+            path = folder / f"voice-{i}-{n}.wav"
+            name = voice_of.get(turn.who, narrator)
+            style = (
+                delivery.speak(sounds.get(turn.who, ""), turn.how, text) if turn.who else directions[i]
+            )
             # A retry of this reel (pictures busy, a restart) says the same line in the same
             # voice and style: reuse the take already paid for instead of buying it again.
             key = hashlib.sha256(
@@ -1965,25 +1972,50 @@ class ReelLine:
                 reservation=token,
             )
             # Dead air trimmed and a slow read brought up to a brisk pace (pitch kept).
-            wav = voice_provider.tighten(said.wav, text, ffmpeg=self.config.ffmpeg_bin)
+            hurry = not turn.who or len(text.split()) > 4
+            wav = voice_provider.tighten(said.wav, text, ffmpeg=self.config.ffmpeg_bin, hurry=hurry)
             seconds = voice_provider.wav_seconds(wav)
             path.write_bytes(wav)
             _keep_take(takes, key, wav, {"seconds": seconds, "model": said.model})
             return {"path": str(path), "seconds": seconds, "text": text, "model": said.model}
 
         try:
-            jobs = [self._line_pool.submit(one, i, t) for i, t in enumerate(lines)]
-            voices = [j.result() for j in jobs]
+            jobs = [
+                [self._line_pool.submit(one, i, n, t) for n, t in enumerate(ts)]
+                for i, ts in enumerate(told)
+            ]
+            takes_of = [[j.result() for j in js] for js in jobs]
         except (voice_provider.VoiceError, SpendBlocked) as exc:
             self.db.log_event(reel_id, "narration_failed", {"error": str(exc)[:400]})
             self._voice_failed[reel_id] = str(exc)[:400]
             return silent
-        for v in voices:
-            if v:
-                v["voice"] = name
-        for v, how in zip(voices, directions, strict=True):
-            if v:
-                v["direction"] = how
+        voices: list[dict[str, Any] | None] = []
+        for i, (ts, got) in enumerate(zip(told, takes_of, strict=True)):
+            if not got:
+                voices.append(None)
+                continue
+            path = folder / f"voice-{i}.wav"
+            if len(got) == 1:
+                shutil.copyfile(got[0]["path"], path)
+                spans = [(0.0, got[0]["seconds"])]
+            else:
+                wav, spans = talk.join([Path(g["path"]).read_bytes() for g in got], [t.who for t in ts])
+                path.write_bytes(wav)
+            voices.append(
+                {
+                    **got[0],
+                    "path": str(path),
+                    "text": " ".join(t.text for t in ts),
+                    "seconds": spans[-1][0] + spans[-1][1],
+                    "voice": narrator if not ts[0].who else voice_of[ts[0].who],
+                    "direction": directions[i],
+                    "turns": [
+                        {"who": t.who, "text": t.text, "start": a, "seconds": s,
+                         "voice": voice_of.get(t.who, narrator)}
+                        for t, (a, s) in zip(ts, spans, strict=True)
+                    ],
+                }
+            )  # fmt: skip
         return voices
 
     def _spoken(self, reel_id: str) -> list[float] | None:
@@ -2006,14 +2038,42 @@ class ReelLine:
             if v
         ]
 
+    def _own_lips(self, scene: dict[str, Any], take: dict[str, Any], names: list[str], reel_id: str) -> None:
+        """A reel whose people speak: each mouth moves on that person's own lines and no others."""
+
+        layers = scene.get("layers") or []
+        own: dict[int, tuple[dict[str, Any], list[tuple[float, float]]]] = {}
+        for t in take["turns"]:
+            layer = talk.layer_of(t["who"], layers, names) if t["who"] else None
+            if layer is not None:
+                own.setdefault(id(layer), (layer, []))[1].append((t["start"], t["seconds"]))
+        try:
+            loud = voice_provider.mouth_envelope(
+                take["path"], seconds=float(scene.get("seconds") or take["seconds"])
+            )
+        except (OSError, EOFError, ValueError) as exc:
+            self.db.log_event(reel_id, "lip_sync_failed", {"error": str(exc)[:300]})
+            return
+        for layer in layers:
+            if layer.get("kind") not in ("character", "animal"):
+                continue
+            mine = own.get(id(layer), (layer, []))[1]
+            layer["voice"] = talk.mouth(loud, mine)
+            if mine:
+                talk.act_out(layer, mine)
+
     def _lip_sync(self, props: dict[str, Any], reel_id: str) -> None:
         """Whoever talks in a narrated scene, person or animal, says the narrator's words:
         their mouth follows the voice frame by frame. Anybody else goes on acting while the
         voice speaks over the picture (a sleeper who mouthed the narration looked wrong)."""
 
         voices = self._voices.get(reel_id) or []
+        names = list(dict.fromkeys(t["who"] for v in voices if v for t in v.get("turns") or [] if t["who"]))  # fmt: skip
         for scene, v in zip(props.get("scenes") or [], voices, strict=False):
             if not v:
+                continue
+            if names:
+                self._own_lips(scene, v, names, reel_id)
                 continue
             speakers = [
                 la
@@ -2042,9 +2102,12 @@ class ReelLine:
         palette = list((props.get("direction") or {}).get("palette") or [])
         scenes = props.get("scenes") or []
         near: float | None = None
+        # The first to speak has the usual colours, anybody after them their own.
+        who = dict.fromkeys(t["who"] for v in voices if v for t in v.get("turns") or [])
+        inks = {name: talk.INKS[min(n, len(talk.INKS) - 1)] for n, name in enumerate(who)}
         for i, scene in enumerate(scenes):
             v = voices[i] if i < len(voices) else None
-            said = plan.beats[i].say.strip() if i < len(plan.beats) else ""
+            said = talk.heard(plan, i)
             pauses: list[tuple[float, float]] = []
             if v and v.get("text"):
                 text, seconds = str(v["text"]), float(v.get("seconds") or 0)
@@ -2069,6 +2132,10 @@ class ReelLine:
                 near=near,
                 staged=art.staged(scene),
                 pauses=pauses,
+                turns=[
+                    {**t, "ink": inks[t["who"]][0], "lit": inks[t["who"]][1]}
+                    for t in (v or {}).get("turns") or []
+                ],
             )
             if layer is not None:
                 near = float(layer["y"])
@@ -2089,6 +2156,7 @@ class ReelLine:
             "lines": [v["text"] if v else "" for v in voices],
             "directions": [v.get("direction", "") if v else "" for v in voices],
             "seconds": round(sum(v["seconds"] for v in voices if v), 2),
+            "speakers": {t["who"]: t["voice"] for v in voices if v for t in v.get("turns") or [] if t["who"]},
         }
 
     def _score_sound(
@@ -2207,7 +2275,7 @@ class ReelLine:
                 math.ceil(
                     (
                         # A spoken beat with no screen line shows its words as captions.
-                        len((p.text or p.say).split()) / 3.0
+                        len((p.text or talk.heard(plan, i)).split()) / 3.0
                         + (0.6 if i else 0.3)
                         + (0.7 if i == last else 0)
                     )
@@ -2500,6 +2568,7 @@ class ReelLine:
             cuts_by_scene.append(cuts[k : k + len(records)])
             k += len(records)
         scenes = []
+        takes = list(self._voices.get(reel_id) or [])
         for i, (planned, records) in enumerate(zip(plan.beats, cut_records, strict=True)):
             lines = [r["text"] for r in records if r.get("text")] or (
                 [planned.text] if planned.text else []
@@ -2515,12 +2584,14 @@ class ReelLine:
                     "role": planned.role,
                     "seconds": round(sum(c.duration for c in cuts_by_scene[i]), 3),
                     "lines": lines,
-                    "said": planned.say,
+                    "said": talk.heard(plan, i),
+                    "talk": talk.script_of(plan, i, takes[i] if i < len(takes) else None),
                     "media": i,
                     "has_media": not blank,
                     "picture": f"{medium}: {shot.action} ({shot.setting})"[:240],
                     "action": shot.action[:600],
                     "setting": shot.setting[:200],
+                    "who": list(shot.cast_roles),
                 }
             )
         try:

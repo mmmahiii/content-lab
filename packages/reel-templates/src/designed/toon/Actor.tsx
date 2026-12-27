@@ -320,10 +320,11 @@ const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
       {f.tucked ? null : leg(b.hipL, b.kL, b.aL, f.aL, 'll', true)}
       {f.tucked ? null : leg(b.hipR, b.kR, b.aR, f.aR, 'lr', false)}
       <Torso cut={!!f.tucked} layer={layer} outfit={outfit} b={b} m={m} L={L} c={c} inks={inks} index={index} />
+      {layer.wrap ? <Wrap b={b} g={g} fill={lit(layer.wrap, L)} inks={inks} /> : null}
       {head}
       {low ? <g transform={`translate(${palm[0].toFixed(1)} ${palm[1].toFixed(1)})`}>{held(0)}</g> : null}
-      {f.front ? armL : null}
-      {armR}
+      {f.front && !layer.wrap ? armL : null}
+      {layer.wrap && !held ? null : armR}
     </g>
   );
 };
@@ -335,6 +336,35 @@ export const Shoe: React.FC<{ at: Pt; angle: number; fill: string; sole: string;
       <path d="M-21 -13 C-25 2 -26 10 -23 23 L50 23 C54 11 42 2 30 -1 C20 -4 17 -9 16 -14 Q-2 -20 -21 -13Z" fill={body} stroke={inks.edge(body)} strokeWidth={inks.w * 1.3} strokeLinejoin="round" />
       <path d="M-24 15 H51 Q53 24 46 25 H-19 Q-25 24 -24 15Z" fill={sole} stroke={inks.edge(body)} strokeWidth={inks.w * 0.8} />
       <path d="M12 -4 l12 5 M8 3 l11 5" stroke={sole} strokeWidth={3.4} strokeLinecap="round" />
+    </g>
+  );
+};
+
+/** A duvet or a towel pulled round somebody: thick strokes along the bones, so it goes with them
+ *  whether they stand, sit or lie. */
+const Wrap: React.FC<{ b: Bones; g: number; fill: string; inks: Inks }> = ({ b, g, fill, inks }) => {
+  const mid = (p: Pt, q: Pt): Pt => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  const chest = mid(b.sL, b.sR);
+  const shin = (k: Pt, a: Pt): Pt => [lerp(k[0], a[0], 0.62), lerp(k[1], a[1], 0.62)];
+  const low = mid(chest, b.pelvis);
+  const parts: Array<[Pt[], number]> = [
+    [[[b.sL[0], b.sL[1] + 34], [b.sR[0], b.sR[1] + 34]], 112],
+    [[mid(chest, low), low, b.pelvis], 226],
+    [[b.pelvis, b.kL, shin(b.kL, b.aL)], 184],
+    [[b.pelvis, b.kR, shin(b.kR, b.aR)], 184],
+  ];
+  const d = (pts: Pt[]) => `M${pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('L')}`;
+  const round = { fill: 'none', strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const };
+  const crease = shade(fill, 0.14);
+  const knee = mid(b.kL, b.kR);
+  const foot = mid(shin(b.kL, b.aL), shin(b.kR, b.aR));
+  return (
+    <g>
+      {parts.map(([p, w], i) => <path key={`e${i}`} data-ink d={d(p)} stroke={inks.w > 0 ? inks.edge(fill) : crease} strokeWidth={w * g + Math.max(6, inks.w * 2.4)} {...round} />)}
+      {parts.map(([p, w], i) => <path key={i} d={d(p)} stroke={fill} strokeWidth={w * g} {...round} />)}
+      <path d={`M${b.sL[0] - 20} ${b.sL[1] + 30}Q${chest[0]} ${chest[1] + 96} ${b.sR[0] + 20} ${b.sR[1] + 30}`} stroke={tintUp(fill, 0.45)} strokeWidth={30} {...round} />
+      <path d={`M${chest[0] + 8} ${chest[1] + 84}Q${b.pelvis[0] + 34} ${b.pelvis[1]} ${knee[0] + 6} ${knee[1]}T${foot[0] + 10} ${foot[1]}`} stroke={crease} strokeWidth={8} {...round} />
+      <path d={`M${chest[0] - 62} ${chest[1] + 120}Q${b.pelvis[0] - 40} ${b.pelvis[1] - 10} ${b.pelvis[0] - 64} ${b.pelvis[1] + 34}M${chest[0] + 72} ${chest[1] + 130}Q${b.pelvis[0] + 56} ${b.pelvis[1] + 20} ${b.pelvis[0] + 78} ${b.pelvis[1] + 50}`} stroke={crease} strokeWidth={6} {...round} />
     </g>
   );
 };
@@ -565,7 +595,7 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
   const lines = bare && lum(c.skin) < 0.16 ? '#fff6e6' : mix(shade(c.skin, 0.4), '#1b1420', 0.72);
   const id = `head${index}`;
   const iris = layer.eye_color ?? (lum(layer.skin ?? '#f1c27d') < 0.6 ? ['#5b3a22', '#3f2a1c', '#6b4426', '#4a2f1d'] : ['#5b3a22', '#3f2a1c', '#3d6b8c', '#4d7a4a', '#5b3a22', '#6b4426'])[Math.floor(q(1) * (lum(layer.skin ?? '#f1c27d') < 0.6 ? 4 : 6))]!;
-  const lashes = !layer.beard && ((!bare && q(2) > 0.62) || ['long', 'bob', 'bun', 'ponytail', 'wavy', 'braids', 'hijab', 'pixie'].includes(layer.hair ?? ''));
+  const lashes = !layer.beard && layer.lashes !== false && (layer.lashes || (!bare && q(2) > 0.62) || ['long', 'bob', 'bun', 'ponytail', 'wavy', 'braids', 'hijab', 'pixie'].includes(layer.hair ?? ''));
   const eyeY = fy(-6, 4);
   const hairDark = bare ? lines : mix(c.hair, '#000000', lum(c.hair) > 0.6 ? 0.35 : 0.1);
 
