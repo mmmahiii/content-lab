@@ -2606,6 +2606,8 @@ def _police_shots(
             if la["kind"] != "character" or str(la.get("id")) == but:
                 continue
             now = [a for a in la.get("actions") or [] if float(a["at"]) <= at]
+            if now and (to := now[-1].get("to")) is not None and not 0 < float(to) < W:
+                continue  # on the way out: a close-up of where they were is an empty wall
             if now and now[-1]["action"] not in _JUST_THERE:
                 return str(la.get("id"))
         return None
@@ -2675,6 +2677,10 @@ def _police_shots(
         doing = busy((q["at"] + end) / 2, who)
         if who and q.get("on") in people and q["on"] not in (who, doing) and q["size"] != "wide":
             q["on"] = who
+        # Nor on a thing for the whole of somebody's line: "yeah, alright" was said by a pile of paper.
+        whole = next((w for a, b, w in turns if q["at"] - 0.2 <= a and b <= end + 0.2), None)
+        if whole and q.get("on") in ids and q["on"] not in people:
+            q["on"] = whole
     return filled
 
 

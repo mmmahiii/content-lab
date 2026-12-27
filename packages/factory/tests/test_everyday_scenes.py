@@ -71,7 +71,7 @@ def test_an_egg_is_cracked_into_the_bowl() -> None:
 def test_leaning_on_somebody_beside_you_is_a_cuddle() -> None:
     cast = [{"id": "sam"}, {"id": "dev"}]
     sc = board([{"beat": 0, "place": "living-room", "here": ["sam on sofa @left", "dev on sofa @right"], "acts": ["0 sam lean > dev", "2 both smile"]}], cast)["scenes"][0]  # fmt: skip
-    assert does(sc, "sam")[0] == ("cuddle", "dev")
+    assert does(sc, "sam")[:2] == [("sit", "sofa"), ("cuddle", "dev")]
     assert [a for a, _ in does(sc, "dev")][-1] == does(sc, "sam")[-1][0]
 
 

@@ -319,6 +319,8 @@ def _schema_length(output: type[BaseModel]) -> int:
 def too_complex(output: type[BaseModel]) -> bool:
     """True when structured outputs would refuse this schema as too complex to compile."""
 
+    if getattr(output, "BY_TOOL", False):
+        return True
     optional = unions = 0
 
     def walk(node: Any) -> None:

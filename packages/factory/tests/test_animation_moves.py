@@ -235,10 +235,15 @@ def test_ninety_second_limit_includes_open_canvas(monkeypatch, tmp_path):
 def test_custom_animation_palette_reaches_policing():
     from unittest.mock import Mock
 
-    raw = _card_design()
+    from content_lab_factory.reels import form
+
+    raw = {
+        "direction": {"name": "Own", "palette": _card_design()["direction"]["palette"]},
+        "scenes": [{"beat": 0, "place": "kitchen", "people": [{"name": "her"}]}],
+    }
     writer = Mock(enabled=True)
     writer.active.estimate_gbp.return_value = 0.0
-    writer.active.structured.return_value = art.ReelDesign.model_validate(raw)
+    writer.active.structured.return_value = form.Form.model_validate(raw)
     design, _, _ = art.design_reel(
         writer=writer,
         script={},

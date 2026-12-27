@@ -108,7 +108,8 @@ def test_blind_prompt_hides_the_notes() -> None:
 
 
 def test_a_narrated_reel_is_read_without_its_stage_directions() -> None:
-    """The reader of REEL_0058 was told what every picture meant, so its riddles made sense."""
+    """It hears what a viewer hears. Read the pictures' descriptions as well it understood
+    everything, and only scripts that said out loud what is drawn passed without them."""
 
     from content_lab_factory.reels import canvas
     from content_lab_factory.reels.planner import PlanContext, draft_plan
@@ -118,10 +119,10 @@ def test_a_narrated_reel_is_read_without_its_stage_directions() -> None:
     for b in plan.beats:
         b.shot.action = "HER LAPTOP IS A TINY COUNTRY"
         b.say = "Day one. A button that is much too heavy for her."
-    assert "TINY COUNTRY" not in writing.blind_prompt(plan, template)
-    for b in plan.beats:
-        b.say = ""
-    assert "TINY COUNTRY" in writing.blind_prompt(plan, template)  # told in pictures alone
+    told = writing.blind_prompt(plan, template)
+    assert "much too heavy" in told
+    # What the camera sees is there as a picture, never as a note about what it means.
+    assert plan.intention not in told or not plan.intention
 
 
 def test_long_subjects_are_not_printed_as_a_label() -> None:

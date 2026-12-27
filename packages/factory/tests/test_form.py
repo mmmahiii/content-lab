@@ -1,0 +1,157 @@
+"""A scene plan filled in box by box becomes the storyboard it describes (reels/form.py)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from content_lab_factory.reels import form, intent, storyboard
+
+DIRECTION = {"name": "Night In", "palette": ["#20243a", "#efe6d2", "#141414", "#e0533d", "#3f8f7a", "#f2c14e"]}  # fmt: skip
+
+
+def plan(*scenes: dict[str, Any], cast: list[dict[str, Any]] | None = None, title: str = "") -> dict[str, Any]:  # fmt: skip
+    """A whole answer, the way a model gives it."""
+
+    return {
+        "direction": DIRECTION,
+        "cast": cast or [{"name": "her", "look": "woman, long hair"}, {"name": "him", "look": "man"}],
+        "title": title,
+        "scenes": [{"beat": i, "place": "living-room", "time": "night"} | sc for i, sc in enumerate(scenes)],
+    }
+
+
+def to_board(answer: dict[str, Any], script: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    return form.to_board(form.Form.model_validate(answer).model_dump(), script)
+
+
+def drawn(answer: dict[str, Any]) -> list[dict[str, Any]]:
+    return storyboard.compile_board(to_board(answer), exact=True)["scenes"]
+
+
+def one(scene: dict[str, Any], who: str) -> dict[str, Any]:
+    return next(la for la in scene["layers"] if la.get("id") == who)
+
+
+def sofa(*people: dict[str, Any], **more: Any) -> dict[str, Any]:
+    return {"people": list(people), "things": [{"name": "sofa"}]} | more
+
+
+def test_every_box_is_asked_for_and_a_sloppy_answer_is_still_read() -> None:
+    schema = form.Form.model_json_schema()
+    for box in ("Somebody", "Something", "Deed", "Look", "FormScene"):
+        node = schema["$defs"][box]
+        assert set(node["required"]) == set(node["properties"])
+    assert "facepalm" in json.dumps(schema)
+    got = form.Form.model_validate(plan({"people": [{"name": "her", "spot": "middle", "pose": "curled up", "holding": None}]}))  # fmt: skip
+    her = got.scenes[0].people[0]
+    assert (her.spot, her.pose, her.holding) == ("centre", "lying", "")
+
+
+def test_somebody_in_a_duvet_wears_it_and_the_bed_they_took_it_from_is_bare() -> None:
+    a, b = drawn(
+        plan(
+            {"place": "bedroom", "people": [{"name": "her", "on": "bed", "pose": "sitting"}], "things": [{"name": "bed"}]},
+            sofa({"name": "him", "on": "sofa", "pose": "sitting", "wrapped_in": "duvet", "asleep": True}),
+        )
+    )
+    assert one(a, "bed")["thing"] == "bare-bed"
+    assert one(b, "him")["wrap"] == form.DUVET
+    assert not any(la.get("thing") == "duvet" for la in b["layers"])
+
+
+def test_two_people_on_one_sofa_sit_whatever_the_plan_calls_it() -> None:
+    both = [{"name": n, "on": "sofa", "pose": "lying", "spot": s, "wrapped_in": "duvet"} for n, s in (("her", "left"), ("him", "right"))]  # fmt: skip
+    [sc] = drawn(plan(sofa(*both)))
+    assert [one(sc, n)["actions"][0]["action"] for n in ("her", "him")] == ["sit", "sit"]
+
+
+def test_whoever_walks_out_leaves_the_picture_and_nobody_looks_away() -> None:
+    answer = plan(
+        {
+            "people": [{"name": "her", "spot": "left"}, {"name": "him", "spot": "far-right"}],
+            "things": [{"name": "stairs", "spot": "far-right"}],
+            "acts": [{"at": 0.5, "who": "him", "does": "walk", "to": "stairs"}],
+            "shots": [{"at": 0, "size": "full", "on": "all"}, {"at": 1.6, "size": "close", "on": "her"}],
+        }
+    )
+    [sc] = drawn(answer)
+    assert one(sc, "him")["actions"][-1]["to"] > 1080
+    assert to_board(answer)["scenes"][0]["shots"][1]["at"] == 2.7
+    # And the stranger who judges the pictures gets one of him going.
+    design = {"scenes": [sc | {"seconds": 5.0, "cuts": [2.7]}]}
+    assert 30 in intent.marks(design, 30, 150)
+
+
+def test_a_thing_that_looks_different_later_is_a_thing_of_its_own() -> None:
+    pan = {"name": "pan", "looks": "pan of raw onions"}
+    got = to_board(plan({"things": [pan]}, {"things": [pan | {"looks": "pan of burnt onions"}]}, {"things": [{"name": "pan"}]}))  # fmt: skip
+    assert [sc["here"][0]["name"] for sc in got["scenes"]] == ["pan", "pan-2", "pan-2"]
+    assert got["draw"] == ["pan: pan of raw onions", "pan-2: pan of burnt onions"]
+
+
+def test_food_in_a_pan_somebody_carries_is_part_of_the_pan() -> None:
+    got = to_board(
+        plan(
+            {
+                "people": [{"name": "her", "holding": "frying pan"}],
+                "things": [{"name": "black garlic", "on": "frying pan", "looks": "burnt garlic"}, {"name": "bin"}],
+            }
+        )
+    )
+    assert got["draw"] == ["frying-pan: frying pan with burnt garlic"]
+    assert not any("garlic" in it["name"] for it in got["scenes"][0]["here"])
+
+
+def test_marks_already_written_on_a_thing_do_not_make_it_a_new_drawing() -> None:
+    got = to_board(plan({"things": [{"name": "fridge", "says": "IIII", "looks": "white door with four tally marks"}]}))  # fmt: skip
+    assert got["draw"] == []
+    assert got["scenes"][0]["here"][0]["says"] == "IIII"
+
+
+def test_the_bath_keeps_whoever_sits_in_it_and_nobody_baths_dressed() -> None:
+    in_it = {"name": "him", "on": "bath", "pose": "sitting"}
+    a, b = drawn(
+        plan(
+            {"place": "bathroom", "people": [in_it], "things": [{"name": "bath", "looks": "full of bubbles"}]},
+            {"place": "bathroom", "people": [{"name": "her", "spot": "left"}], "things": [{"name": "bath"}]},
+        )
+    )
+    assert one(a, "bath")["thing"] == "bath"  # still the one there is room in
+    assert one(b, "him") and one(a, "him")["outfit"] == "tank"
+
+
+def test_writing_brings_its_own_pen() -> None:
+    [sc] = drawn(
+        plan(
+            {
+                "people": [{"name": "her", "holding": "marker"}],
+                "things": [{"name": "fridge", "says": "I"}],
+                "acts": [{"at": 0.5, "who": "her", "does": "write", "to": "fridge"}],
+            }
+        )
+    )
+    assert not one(sc, "her").get("prop") and not any(la.get("thing") == "marker" for la in sc["layers"])  # fmt: skip
+
+
+def test_people_the_script_does_not_have_in_a_scene_stay_out_of_it() -> None:
+    script = [{"who": ["her"], "action": "She sits alone.", "talk": []}]
+    got = to_board(plan({"people": [{"name": "her"}, {"name": "him"}]}), script)
+    assert [it["name"] for it in got["scenes"][0]["here"]] == ["her"]
+
+
+def test_the_same_room_carries_on_with_everybody_said_again() -> None:
+    a, b = to_board(plan({"people": [{"name": "her"}]}, {"people": [{"name": "her"}, {"name": "him"}]}))["scenes"]  # fmt: skip
+    assert not a.get("same") and b["same"] and b["gone"] == ["her"]
+    assert [it["name"] for it in b["here"]] == ["her", "him"]
+
+
+def test_the_title_is_on_the_first_picture_only() -> None:
+    a, b = drawn(plan({"people": [{"name": "her"}]}, {"people": [{"name": "her"}]}, title="Who took the duvet?"))  # fmt: skip
+    assert [la["text"] for la in a["layers"] if la["kind"] == "text"] == ["WHO TOOK THE DUVET?"]
+    assert not [la for la in b["layers"] if la["kind"] == "text"]
+
+
+def test_somebody_left_off_the_cast_list_is_still_a_person() -> None:
+    [sc] = drawn(plan({"people": [{"name": "nan"}]}))
+    assert one(sc, "nan")["kind"] == "character"

@@ -136,6 +136,7 @@ def test_spoken_words_show_even_without_a_voice() -> None:
 
 def test_free_form_rules_are_short_and_say_what_to_aim_for() -> None:
     # Mahi 2026-12-23: scripts felt flat; ~7 KB of mostly "don't" rules nudged it to play safe.
-    assert len(writing.FREE_RULES) + len(writing.FREE_STORY) < 3500
+    # 2026-12-27: longer by how people talk, because scripts still "read very, very book-like".
+    assert len(writing.FREE_RULES) + len(writing.FREE_STORY) < 4500
     assert "Bold and specific beats safe and general" in writing.FREE_RULES
-    assert "A scene\ncan be silent" in writing.FREE_STORY
+    assert "A look with no words at all is often the\nbest line in it" in writing.FREE_STORY

@@ -41,14 +41,20 @@ def marks(design: dict[str, Any], fps: float, count: int) -> list[int]:
         seconds = float(scene.get("seconds") or 0)
         cuts = sorted({0.0, *(float(c) for c in scene.get("cuts") or [] if 0 < float(c) < seconds)})
         # Late in the shot: what was going to happen in it has happened.
-        found += [start + a + 0.7 * (b - a) for a, b in zip(cuts, [*cuts[1:], seconds], strict=True)]
-        whose += [n] * (len(found) - len(whose))
+        times = [start + a + 0.7 * (b - a) for a, b in zip(cuts, [*cuts[1:], seconds], strict=True)]
+        # Somebody who walks out of the picture is seen going, not just gone.
+        goes = [start + float(a["at"]) + 0.5 for la in scene.get("layers") or [] if la.get("kind") == "character"
+                for a in la.get("actions") or [] if a.get("to") is not None and not 0 < float(a["to"]) < 1080 and float(a["at"]) + 0.6 < seconds]  # fmt: skip
+        for g in goes[:1]:
+            times = sorted([*(t for t in times if abs(t - g) > 0.3), g])
+        found += times
+        whose += [-1 - n if t in goes else n for t in times]
         start += seconds
     while len(found) > MOST_PICTURES:
         # The two closest together say most nearly the same. The opening always stays, and so does
         # the only picture of a scene: a joke was judged without the scene it turns on.
         gaps = [b - a for a, b in itertools.pairwise(found[1:])]
-        spare = [g for g in range(len(gaps)) if whose.count(whose[2 + g]) > 1] or range(len(gaps))
+        spare = [g for g in range(len(gaps)) if whose[2 + g] >= 0 and whose.count(whose[2 + g]) > 1] or range(len(gaps))
         out = 2 + min(spare, key=lambda g: gaps[g])
         found.pop(out)
         whose.pop(out)
