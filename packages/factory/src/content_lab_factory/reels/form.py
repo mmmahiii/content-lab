@@ -457,7 +457,9 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
             look = name
         if not look:
             # Ordinary again, or not said again: the way it looked last.
-            return next((v for (b, _), v in reversed(looks.items()) if b == base), base)
+            # Never seen before, it is ordinary: a laptop that cracks later was cracked from the start.
+            last = next((v for (b, _), v in reversed(looks.items()) if b == base), "")
+            return last or looks.setdefault((base, ""), base)
         if (base, look.lower()) not in looks:
             n = sum(1 for b, _ in looks if b == base)
             looks[(base, look.lower())] = own = base if not n else f"{base}-{n + 1}"

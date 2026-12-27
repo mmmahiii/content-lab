@@ -345,6 +345,7 @@ def _points(d: str) -> list[tuple[float, float]] | None:
 
     x = y = sx = sy = 0.0
     out: list[tuple[float, float]] = []
+    bend, was = (0.0, 0.0), ""  # the last curve's control point, which S and T carry on from
     for cmd, rest in re.findall(r"([a-zA-Z])([^a-zA-Z]*(?:e[-+]?\d[^a-zA-Z]*)*)", d):
         up, n = cmd.upper(), _TAKES.get(cmd.upper())
         if n is None:
@@ -366,10 +367,18 @@ def _points(d: str) -> list[tuple[float, float]] | None:
                 pairs = [part[5:7]] if up == "A" else [part[j : j + 2] for j in range(0, n, 2)]
                 spots = [(ox + a, oy + b) for a, b in pairs]
                 out += _along_arc((x, y), spots[-1], part) if up == "A" else spots[:-1]
+                if up in "ST":
+                    carried = was in ("CS" if up == "S" else "QT")
+                    on = (2 * x - bend[0], 2 * y - bend[1]) if carried else (x, y)
+                    out.append(on)
+                    bend = spots[0] if up == "S" else on
+                elif up in "CQ":
+                    bend = spots[-2]
                 x, y = spots[-1]
             if up == "M" and i == 0:
                 sx, sy = x, y
             out.append((x, y))
+            was = up
     return out
 
 

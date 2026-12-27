@@ -108,6 +108,13 @@ def test_a_thing_that_looks_different_later_is_a_thing_of_its_own() -> None:
     assert got["draw"] == ["pan: pan of raw onions", "pan-2: pan of burnt onions"]
 
 
+def test_a_thing_that_breaks_later_is_whole_until_then() -> None:
+    laptop = {"name": "laptop"}
+    got = to_board(plan({"things": [laptop]}, {"things": [laptop | {"looks": "laptop with a cracked screen"}]}, {"things": [laptop]}))  # fmt: skip
+    assert [sc["here"][0]["name"] for sc in got["scenes"]] == ["laptop", "laptop-2", "laptop-2"]
+    assert got["draw"] == ["laptop-2: laptop with a cracked screen"]
+
+
 def test_food_in_a_pan_somebody_carries_is_part_of_the_pan() -> None:
     got = to_board(
         plan(
