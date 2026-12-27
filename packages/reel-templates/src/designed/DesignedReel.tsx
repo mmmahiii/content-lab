@@ -26,7 +26,7 @@ import {
   SvgView,
   Texture,
 } from './Pieces';
-import type { CaptionsLayer, DesignedReelProps, Layer, Scene, Transition } from './schema';
+import type { CaptionsLayer, CharacterLayer, DesignedReelProps, Layer, Scene, Transition } from './schema';
 import { drawnStyle } from './colours';
 import { artTime, Drawn, grainOf, Medium, StyleContext, StyleDefs } from './Style';
 import { FinishContext, Lit } from './light/Lit';
@@ -372,6 +372,7 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
           index={index}
           t={drawnAt}
           palette={props.direction.palette}
+          lead={leadOf(props.scenes, index)}
           styleId={styleId}
           backdrop={<BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={drawnAt} seconds={seconds} seed={seed} palette={props.direction.palette} />}
           weather={(scene.atmosphere ?? []).filter((a) => !(['rain', 'snow'].includes(a.kind) && scene.background.kind === 'world' && roofed(scene.background.world, scene.background.made))).map((a, i) => (
@@ -521,6 +522,18 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
     </FinishContext.Provider>
   );
 };
+
+/** Whose clothes a place is coloured around: the first person ever seen in it. Taken afresh in each
+ * scene, the car changed colour when the first of two people got out of it. */
+export function leadOf(scenes: DesignedReelProps['scenes'], index: number): CharacterLayer | undefined {
+  const where = (s: DesignedReelProps['scenes'][number]) => `${s.background.kind}|${(s.background.world ?? '').replace(/^moving-|-open-door$/g, '')}|${s.background.made?.name ?? ''}`;
+  for (const s of scenes) {
+    if (where(s) !== where(scenes[index]!)) continue;
+    const first = s.layers.find((l): l is CharacterLayer => l.kind === 'character');
+    if (first) return first;
+  }
+  return undefined;
+}
 
 /** What a camera or a phone recorded, so that nobody takes it for happening now. */
 const Viewfinder: React.FC<{ t: number; night: boolean }> = ({ t, night }) => {

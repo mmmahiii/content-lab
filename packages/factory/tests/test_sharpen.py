@@ -188,3 +188,16 @@ def test_the_writer_never_fills_in_the_edits_and_the_reel_page_shows_them(factor
     row = {"id": "R", "plan": plan, "recipe": {"beats": [{"parts": []}]}}
     lines = {x["label"]: x["value"] for x in history.made_with(factory.db, row)["lines"]}
     assert lines["Lines improved"] == "“they bought my belief” became “sale two was my mum”"
+
+
+def test_a_strong_rewrite_leaves_enough_to_record_the_voices() -> None:
+    from types import SimpleNamespace
+
+    from content_lab_factory.reels import planner
+
+    def writer(left: float) -> SimpleNamespace:
+        return SimpleNamespace(spend=SimpleNamespace(reel_left_gbp=lambda _: left))
+
+    assert planner._short_of_voices(writer(0.03), "REEL_0001")
+    assert not planner._short_of_voices(writer(0.06), "REEL_0001")
+    assert not planner._short_of_voices(writer(0.03), None)

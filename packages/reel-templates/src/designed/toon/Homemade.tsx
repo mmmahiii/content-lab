@@ -159,5 +159,7 @@ export function homemade(l: Pick<ObjectLayer, 'markup' | 'w' | 'h' | 'place' | '
       </g>
     );
   };
-  return { w, h, sits: l.place === 'wall' ? 'wall' : l.place === 'air' ? 'float' : l.sits ?? 'stand', ...(screen === undefined ? {} : { lit: true }), draw };
+  return { w, h, sits: l.place === 'wall' ? 'wall' : l.place === 'air' ? 'float' : l.sits ?? 'stand', ...(screen === undefined ? {} : { lit: true }), ...(kind === 'laptop' ? { grip: [0, -Math.min(12, h * 0.07)] as [number, number] }
+    // A sack is held by its neck and hangs: gripped low down, it stood in front of a face.
+    : h > 190 && h > w * 0.8 && l.place?.startsWith('hand') ? { grip: [0, -h * 0.72] as [number, number] } : {}), draw };
 }

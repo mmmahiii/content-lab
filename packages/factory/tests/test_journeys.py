@@ -11,7 +11,7 @@ from content_lab_factory.reels import form, journeys, places, propmaker, staging
 ROAD = "country road: outdoors, road, hills beyond"
 
 
-def board(scenes: list[dict[str, Any]]) -> dict[str, Any]:
+def board(scenes: list[dict[str, Any]], script: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     filled = form.Form.model_validate(
         {
             "direction": {"name": "x", "palette": ["#f6e7cf", "#e8743b", "#2f6f73", "#f2b84b", "#7a4a2e", "#d94f4f"]},
@@ -19,11 +19,11 @@ def board(scenes: list[dict[str, Any]]) -> dict[str, Any]:
             "scenes": [{"beat": i, "place": ROAD, **s} for i, s in enumerate(scenes)],
         }
     )  # fmt: skip
-    return form.to_board(filled.model_dump())
+    return form.to_board(filled.model_dump(), script)
 
 
 def compiled(*scenes: dict[str, Any], script: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    return storyboard.compile_board(board(list(scenes)), script=script, exact=True)["scenes"]
+    return storyboard.compile_board(board(list(scenes), script), script=script, exact=True)["scenes"]
 
 
 def who(scene: dict[str, Any], name: str) -> dict[str, Any]:
@@ -102,3 +102,23 @@ def test_what_is_underfoot_is_ground_and_not_a_slab() -> None:
 def test_a_car_door_is_not_a_front_door() -> None:
     assert staging.thing_name("car door") is None
     assert staging.thing_name("door") == "door"
+
+
+@pytest.mark.parametrize(("driver", "action"), [("ada", "Ada drives, Sam points"), ("car", "Ada drives, Sam points"), ("ada", "Ada and Sam in the car")])  # fmt: skip
+def test_a_scene_from_inside_the_car_is_left_to_the_inside_of_the_car(driver: str, action: str) -> None:
+    [sc] = compiled(
+        {"place": "car", "people": [in_car(on="driver's seat"), in_car("sam", "passenger seat")], "things": [{"name": "car"}], "acts": [{"who": driver, "does": "drive"}]},
+        script=[{"setting": "in the car", "action": action}],
+    )  # fmt: skip
+    assert sc["background"]["world"] == "moving-car"
+    assert not [la for la in sc["layers"] if la["kind"] == "object"]
+    assert not any(a["action"] == "ride" for n in ("ada", "sam") for a in who(sc, n).get("actions") or [])
+
+
+def test_a_car_seen_from_inside_that_is_stuck_stays_put() -> None:
+    [sc] = compiled(
+        {"place": "car", "people": [in_car(on="driver's seat")], "acts": [{"who": "ada", "does": "drive"}]},
+        script=[{"setting": "in the car", "action": "The car won't start"}],
+    )
+    assert sc["background"]["world"] == "car"
+    assert not any(a["action"] == "ride" for a in who(sc, "ada").get("actions") or [])

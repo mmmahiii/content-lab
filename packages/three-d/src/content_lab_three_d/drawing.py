@@ -325,7 +325,9 @@ def _holed(rings: list[Ring]) -> list[Ring]:
     out = []
     for r in rings:
         depth = sum(
-            len(o.points) > 2 and abs(_area(o.points)) > abs(_area(r.points)) and bool(_inside(r.points[:1], [o.points])[0])
+            len(o.points) > 2
+            and abs(_area(o.points)) > abs(_area(r.points))
+            and bool(_inside(r.points[:1], [o.points])[0])
             for o in rings
             if o is not r
         )
@@ -796,7 +798,8 @@ def _blocks(
         if mark.fill and areas and min(areas) < 0 < max(areas):
             # A ring is as thick as its rim, not as it is wide: a steering wheel was a drum.
             edge = sum(
-                float(np.linalg.norm(np.roll(r.points, -1, axis=0) - r.points, axis=1).sum()) for r in mark.rings
+                float(np.linalg.norm(np.roll(r.points, -1, axis=0) - r.points, axis=1).sum())
+                for r in mark.rings
             )
             small = min(small, 3.2 * abs(sum(areas)) / max(edge, 1.0))
         if mark.fill:

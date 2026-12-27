@@ -759,6 +759,8 @@ def plan_reel(
             # model. Only the last-chance edit, or a rewrite the reel's 10p cap can't afford,
             # drops to the cheap editor.
             rewrite_model = script_model if attempt == 1 else editor
+            if attempt == 1 and _short_of_voices(writer, subject):
+                rewrite_model = editor
             tokens_in, tokens_out = _script_tokens(prompt, model, again=attempt > 0)
             call = {
                 "purpose": "rewrite_script" if attempt else "plan_reel",
@@ -915,6 +917,18 @@ def fact_findings(plan: ReelPlan) -> list[Finding]:
 
 # What narration, design, editing and checks can still cost once the script is done.
 FINISHING_GBP = 0.025
+
+
+#: What a strong rewrite usually comes to.
+REWRITE_GBP = 0.015
+
+
+def _short_of_voices(writer: Any, subject: str | None) -> bool:
+    """Whether a strong rewrite would leave too little to record anybody. A reel in which nobody
+    could speak was the price of a slightly better script."""
+
+    left = getattr(getattr(writer, "spend", None), "reel_left_gbp", None)
+    return bool(subject and left and left(subject) < FINISHING_GBP + REWRITE_GBP)
 
 
 def _sharpen(

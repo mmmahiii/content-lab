@@ -357,7 +357,7 @@ const outOfBlankets = (a: Act, props: Prop[], bed: Prop | undefined): boolean =>
 const seated = (m: CharacterLayer): boolean => !!m.perch?.seat || sorted(m).some((a) => a.action === 'sit');
 
 /** Walk people to what they are about to touch, facing the right way. */
-export function block(actors: CharacterLayer[], ids: string[], props: Prop[], seconds: number, animals: Array<{ id: string; x: number; half: number }> = []): void {
+export function block(actors: CharacterLayer[], ids: string[], props: Prop[], seconds: number, animals: Array<{ id: string; x: number; half: number }> = [], still = false): void {
   const bed = actors.some((m) => m.perch?.bed) ? props.find((p) => nameOf(p.layer.thing) === 'bed') : undefined;
   if (bed) {
     // Visitors stand on the far side of the bed, not in it.
@@ -488,6 +488,15 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         touched = true;
         continue;
       }
+      if (still && !PACE[a.action]) {
+        // In a car, or at its window: they turn to it, and nobody climbs over anybody.
+        const m = ids.indexOf(key(a.target));
+        const x = m >= 0 && m !== who ? actors[m]!.x + actors[m]!.w / 2 : findProp(others, a.target)?.layer.x;
+        const me = layer.x + layer.w / 2;
+        if (x !== undefined && Math.abs(x - me) > 60) a.facing = x < me ? 'left' : 'right';
+        touched = true;
+        continue;
+      }
       const helps = a.action === 'hold-out' && ids.indexOf(key(a.target)) >= 0 && ids.indexOf(key(a.target)) !== who;
       const gap = helps ? (layer.prop && layer.prop !== 'none') || props.some((p) => p.hand === ids[who]) ? 330 : 250 : GAP[a.action];
       if (gap === undefined) continue;
@@ -531,7 +540,7 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
           continue;
         }
       }
-      const mate = mateId >= 0 && mateId !== who ? mateId : !prop && WITH_PEOPLE.has(a.action) ? other : -1;
+      const mate = mateId >= 0 && mateId !== who ? mateId : !prop && !beast && WITH_PEOPLE.has(a.action) ? other : -1;
       let tx: number;
       let want: number;
       if (prop && !prop.hand && !WITH_PEOPLE.has(a.action)) {
@@ -614,7 +623,7 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         continue;
       }
       // Already standing right for it.
-      if (gap && d > want * (a.action === 'write' || a.action === 'spray' ? 0.84 : 0.62) && d < want * 1.32) {
+      if (gap && d > want * (a.action === 'write' || a.action === 'spray' ? 0.84 : beast ? 0.4 : 0.62) && d < want * 1.32) {
         a.facing = side < 0 ? 'left' : 'right';
         touched = true;
         continue;

@@ -27,6 +27,7 @@ from .shapes import ball, flat, hoop, join, moved, slab, tube, turned
 from .shots import Camera, View
 from .stage import Stage
 
+IN_FRONT = -0.62  # metres: a dashboard is nearer than the knees behind it
 GROUND = 1440.0  # where the drawn wall meets the drawn floor (toon/Places.tsx)
 LENS = 47.0
 CAMERA_HIGH = 1.0
@@ -165,6 +166,7 @@ class Planned:
             DEEP.get(plan["things"][n]["thing"]) and drawing.wheels(plan["things"][n]["art"][0])
             for n in [*self.ridden, *self.driven]
         )
+        self.drifts: dict[str, tuple[float, float]] = {}  # what goes by on its own (px a second, and round)
         self._build_place()
         self.people = [self._cast(i, p) for i, p in enumerate(plan["people"])]
         self.turns = [self._turns(p) for p in plan["people"]]
@@ -201,6 +203,9 @@ class Planned:
             d = plane["depth"]
             d = 1 - (1 - d) * 0.55 if d > 0.78 else d
             y = min((1 / max(d, 0.05) - 1) * self.away, 16.0) + (0.55 if self.plan["indoor"] else 0.35 + room)
+            front = bool(plane.get("front"))
+            if front:
+                y = IN_FRONT
             k = (self.away + y) / self.away
             unit = self.m * k
             heaps: dict[int, list[Mark]] = {}
@@ -208,7 +213,10 @@ class Planned:
             for mark in drawing.read(plane["art"]):
                 if mark.words is None and not mark.rings:
                     continue
-                if mark.rings:
+                if mark.rings and mark.fill and len(mark.rings) > 1 and self._see_through(mark):
+                    # The inside of a car: a wall that is mostly windows.
+                    self.wall, back = y, max(back, y)
+                elif mark.rings and not front:
                     p = np.concatenate([r.points for r in mark.rings])
                     (x0, y0), (x1, y1) = p.min(axis=0), p.max(axis=0)
                     if y1 > 1900:
@@ -242,7 +250,12 @@ class Planned:
                                     f"wall{n}",
                                     things.Thing(
                                         {
-                                            "wall": things._p(
+                                            "wall": things.Part(
+                                                slab((60, 0.1, 34), (0, 0, 9), corner=0.001),
+                                                paint.light(_clear(mark.fill), 0.25 if self.night else 1.1),
+                                            )
+                                            if plane["depth"] < 0.6  # the sky, through a window
+                                            else things._p(
                                                 slab((14, 0.1, 9), (0, 0, 4.5), corner=0.001),
                                                 mark.fill,
                                                 "wall",
@@ -303,8 +316,8 @@ class Planned:
                             )
                         )
                         continue
-                if mark.rings and y0 > GROUND + 10 and not mark.fill:
-                    continue
+                    if y0 > GROUND + 10 and not mark.fill:
+                        continue
                 # What is on a wall is one picture; what stands in front of it is things.
                 heaps.setdefault(0 if on else mark.group, []).append(mark)
             other: dict[int, list[Mark]] = {}
@@ -320,9 +333,18 @@ class Planned:
                     z = -float(made.low[1])
                 else:
                     z = CAMERA_HIGH + ((GROUND + 26) * self.m - CAMERA_HIGH) * k
+                if front:
+                    z += 0.34  # up to their chests, whatever the camera looks down on
                 self.set.append(
-                    (f"set{n}-{group}", made.thing(), put(x, y - (0.0 if on else 0.002 * group), z), unit)
+                    (
+                        f"set{n}-{group}",
+                        made.thing(),
+                        put(x, y - (0.0 if on else (0.045 if front else 0.002) * group), z),
+                        unit,
+                    )
                 )
+                if plane.get("drift"):
+                    self.drifts[f"set{n}-{group}"] = (plane["drift"]["by"], plane["drift"]["round"])
                 if on is None and any(m.words for m in other.get(group, [])):
                     # Its mirror image has its own words, so a shop's name still reads.
                     turned_ = drawing.solid(other[group], unit, thick=0.45, most=170)
@@ -357,6 +379,11 @@ class Planned:
                 None,
             )
         )
+
+    @staticmethod
+    def _see_through(mark: Mark) -> bool:
+        spans = [np.ptp(r.points, axis=0) for r in mark.rings]
+        return spans[0][0] > 1500 and spans[0][1] > 1500 and any(w > 200 and h > 200 for w, h in spans[1:])
 
     def _long(self) -> float:
         """How much further than usual the ground goes, for a scene that goes along it."""
@@ -401,6 +428,9 @@ class Planned:
             i, j, k = _at(self.trip, t * self.fps)
             here = self.trip[i] + (self.trip[j] - self.trip[i]) * k
         for name, made, at, unit in self.set:
+            if name in self.drifts and unit:
+                by, round_ = self.drifts[name]
+                at = Matrix.Translation((-((by * t) % round_) * unit, 0, 0)) @ at
             if not self.roams or unit is None:
                 made.draw(self.stage, f"{self.name} {name}", at)
                 continue

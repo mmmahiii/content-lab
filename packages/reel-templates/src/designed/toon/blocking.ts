@@ -94,7 +94,7 @@ export interface Blocking {
   palette: string[];
   lamps: number | null;
   /** The place as planes at their depth (1 is with the people, less is further away), drawn on the 1080x1920 frame. */
-  planes: Array<{ depth: number; corner: number; art: string; again?: string }>;
+  planes: Array<{ depth: number; corner: number; art: string; again?: string; drift?: { by: number; round: number }; front?: true }>;
   indoor: boolean;
   /** The camera goes along with somebody, so the place repeats for as long as they go, every second time mirrored. */
   roams: boolean;
@@ -234,12 +234,14 @@ function blockScene(scene: Scene, props: DesignedReelProps, fps: number, index: 
   const lamps = lampsAt(stage, 0);
   const drawn = (mirrored: boolean) => (name ? drawPlace(name, { mirrored, t: 0, palette: props.direction.palette, lead: star ? star.colors?.[0] ?? star.top_color : undefined, colors, time: bg.time, style, made: bg.made, seed: `s${bg.made?.name ?? bg.world}${colors[0]}`, speed: bg.speed, lamps: lamps ?? 1, decor: bg.decor, taken: stage.taken, mine: stage.mine, bare: true }) : null);
   const place = drawn(false);
+  // The doors, the dashboard and the wheel of a car are between us and whoever sits in it.
+  const inside = /^(moving-)?car(-open-door)?$/.test(name ?? '') ? place?.near ?? [] : [];
   // The same drawn to be mirrored, where that is different: a shop's name still reads.
   const other = stage.roams ? drawn(true) : null;
   return {
-    planes: (place?.planes ?? []).map((p, i) => {
+    planes: [...(place?.planes ?? []), ...inside].map((p, i) => {
       const [art, again] = [flat(p.node), other?.planes[i] ? flat(other.planes[i]!.node) : undefined];
-      return { depth: p.depth, corner: p.corner ?? 0, art, ...(again?.includes('<text') ? { again } : {}) };
+      return { depth: p.depth, corner: p.corner ?? 0, art, ...(again?.includes('<text') ? { again } : {}), ...(p.drift ? { drift: p.drift } : {}), ...(inside.includes(p) ? { front: true as const } : {}) };
     }),
     roams: !!stage.roams,
     indoor: name ? roofed(bg.world, bg.made) : true,

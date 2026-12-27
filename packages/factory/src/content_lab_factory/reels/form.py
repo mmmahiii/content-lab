@@ -206,12 +206,16 @@ towel round her, holding a soggy letter, while Joe stares at the hole in the cei
 def catalogue(*, hair: list[str], outfits: list[str]) -> str:
     return "\n".join(
         [
-            (f"PLACES with furniture of their own: {', '.join(p for p in staging.PLACES if p != places.NAME)}. "
-            "Use one of these names when the script's place is one of them. Anywhere else: name it and say what "
-            "it is made of, 'courtroom: indoors, panelled walls, arched windows, wooden floor'."),
+            (
+                f"PLACES with furniture of their own: {', '.join(p for p in staging.PLACES if p != places.NAME)}. "
+                "Use one of these names when the script's place is one of them. Anywhere else: name it and say what "
+                "it is made of, 'courtroom: indoors, panelled walls, arched windows, wooden floor'."
+            ),
             "THINGS: any object by its plain name; everything can be drawn.",
-            (f"`cast`: hair {', '.join(hair)}; outfit {', '.join(outfits)}. People in one reel look clearly different "
-            "from each other: hair, skin and the colour of their clothes."),
+            (
+                f"`cast`: hair {', '.join(hair)}; outfit {', '.join(outfits)}. People in one reel look clearly different "
+                "from each other: hair, skin and the colour of their clothes."
+            ),
         ]
     )
 
@@ -276,7 +280,12 @@ def _what_is_in_it(sc: dict[str, Any]) -> None:
     listed = {staging.key(t["name"]): t for t in sc["things"]}
     for t in list(sc["things"]):
         on = staging.key(t["on"])
-        if not on or on == staging.key(t["name"]) or t["says"] or not (on in held or _HOLLOW.search(on)):
+        if (
+            not on
+            or on == staging.key(t["name"])
+            or t["says"]
+            or not (on in held or _HOLLOW.search(on))
+        ):
             continue
         if any(staging.key(p["holding"]) == staging.key(t["name"]) for p in sc["people"]):
             continue
@@ -299,6 +308,95 @@ def _what_is_in_it(sc: dict[str, Any]) -> None:
                 a["to"] = pan["name"]
 
 
+_OPEN_DOOR = re.compile(
+    r"(?<!front )(?<!house )\bdoors? (?:is |swung |wide |hanging |left )*open\b|\bopen (?:car |back |passenger )?door\b"
+)
+_DRIVING = re.compile(
+    r"\bdriv(?:es|ing)\b|\bmotorway\b|\btraffic\b|\bmoving (?:car|van|taxi)\b|\bon the road\b|\btaxi\b"
+)
+#: What comes in a bag, a box or a packet: written on it, or nobody knows what was handed over.
+_CONTENTS = re.compile(
+    r"\b(?:(?P<a>(?:\w+ )?(?:food|flour|rice|sugar|coffee|tea|compost|cement|sand|pasta|crisps|litter|seeds?|salt|biscuits|treats|cereal|vitamins|plasters)) (?:bag|sack|box|packet|tin)|(?:bag|sack|box|packet|tin) of (?P<b>[\w ]{3,18}))$"
+)
+_BAGS = re.compile(
+    r"\b(?!(?:shopping|carrier|paper|gift|tote|hand|school|sleeping|punch|tea)\b)[a-z]+[ -]bag\b|\b(?:bag|sack|packet) of\b"
+)
+_HAS_IT = {"pick-up", "take", "reach", "point", "catch"}
+_NEEDS_ONE = {"open", "close", "press", "pick-up", "take", "put-down"}
+_CAR_PARTS = re.compile(r"\b(?:seats?|doors?|windows?|windscreen|dashboard|steering wheel|wheel|mirror|bonnet|boot|car|house)\b")  # fmt: skip
+
+
+def _whoever_talks(sc: dict[str, Any], row: dict[str, Any]) -> None:
+    """Somebody who says a line out loud is in the picture. "Why's my dog having a sausage?" came
+    from nowhere while a man held one. Whoever is far off (`how`), or on the phone and so not among
+    the scene's people, stays out of it."""
+
+    there = {staging.key(n) for n in row.get("who") or []}
+    here = {staging.key(p["name"]) for p in sc["people"]}
+    for t in row.get("talk") or []:
+        who = staging.key(t.get("who"))
+        if who not in there or t.get("how") or who in here or not here:
+            continue
+        taken = {p["spot"] for p in sc["people"]}
+        spot = next((s for s in ("left", "right", "far-left", "far-right", "centre") if s not in taken), "left")  # fmt: skip
+        sc["people"].append({"name": t["who"], "spot": spot, "pose": "standing", "on": "", "wrapped_in": "", "holding": "", "wearing": "", "feeling": "neutral", "asleep": False})  # fmt: skip
+        here.add(who)
+
+
+def _say_what_is_in_it(sc: dict[str, Any]) -> None:
+    """DOG FOOD on the bag of dog food. Without a word on it, it was "a yellow box"."""
+
+    listed = {staging.key(t["name"]): t for t in sc["things"]}
+    for name in [t["name"] for t in sc["things"]] + [p["holding"] for p in sc["people"]]:
+        m = _CONTENTS.search(name.lower())
+        if not m:
+            continue
+        t = listed.get(staging.key(name))
+        if t is None:
+            t = {"name": name, "spot": "centre", "on": "", "looks": "", "says": "", "now": ""}
+            sc["things"].append(t)
+            listed[staging.key(name)] = t
+        t["says"] = t["says"] or (m["a"] or m["b"]).upper()
+
+
+def _in_the_car(sc: dict[str, Any], row: dict[str, Any]) -> None:
+    """The car is drawn with its seats, doors, windows and wheel. Listed as things as well, a house
+    door stood beside the driver. The one at the wheel sits where the wheel is, a passenger beside
+    them, and whoever stands is outside, at the window."""
+
+    if staging.place_name(sc["place"].partition(":")[0]) not in (
+        "car",
+        "moving-car",
+        "car-open-door",
+    ):
+        return
+    told = f"{row.get('setting') or ''} {row.get('action') or ''}".lower()
+    doors = [
+        t for t in sc["things"] if "door" in t["name"].lower() and "front" not in t["name"].lower()
+    ]
+    if any("open" in f"{t['name']} {t['looks']} {t['now']}".lower() for t in doors) or _OPEN_DOOR.search(told):  # fmt: skip
+        # Getting out is only seen when there is a way out.
+        sc["place"] = "car-open-door"
+    elif _DRIVING.search(told) and "parked" not in told:
+        sc["place"] = "moving-car"
+    inside = [p for p in sc["people"] if p["pose"] != "standing"]
+    drives = next((p for p in inside if "driv" in f"{p['name']} {p['on']}".lower()), None) or next((p for p in inside if "front" in p["on"].lower()), None)  # fmt: skip
+    drives = drives or next(iter(inside), None)
+    for p in inside:
+        p["spot"], p["on"], p["pose"] = "left" if p is drives else "710", "", "sitting"
+    for p in sc["people"]:
+        if p["pose"] == "standing":
+            p["spot"], p["on"] = "1010", ""
+    loose = [t for t in sc["things"] if not _CAR_PARTS.search(t["name"].lower())]
+    held = {staging.key(p["holding"]) for p in sc["people"]}
+    for t in loose:
+        # A laptop "on the steering wheel" is on somebody's knees.
+        by = next((p for p in inside if not _word(p["holding"])), None)
+        if staging.key(t["name"]) not in held and by:
+            by["holding"] = t["name"]
+    sc["things"] = [t for t in loose if any(staging.key(p["holding"]) == staging.key(t["name"]) for p in sc["people"])]  # fmt: skip
+
+
 def _still_in_it(scenes: list[dict[str, Any]], script: list[dict[str, Any]]) -> None:
     """Whoever sits in a bath is in it for as long as we are in that room. Left out of the one
     scene that looks at somebody else, he was gone from it, and back in the next."""
@@ -317,7 +415,9 @@ def _still_in_it(scenes: list[dict[str, Any]], script: list[dict[str, Any]]) -> 
                 on, who = staging.key(p["on"]), staging.key(p["name"])
                 if on not in _IN_WATER | _BEDS or on in taken or who in names:
                     continue
-                if re.search(r"\bempty\b|\bgone\b|\bleaves\b", str(row.get("action") or "").lower()):
+                if re.search(
+                    r"\bempty\b|\bgone\b|\bleaves\b", str(row.get("action") or "").lower()
+                ):
                     continue
                 if not any(staging.key(t["name"]) == on for t in sc["things"]):
                     continue
@@ -334,7 +434,9 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
     for m in form.get("cast") or []:
         p = {"id": m["name"]} | {k: m[k] for k in ("look", "skin", "hair", "hair_color", "outfit", "top_color", "thing", "back") if _word(m.get(k) or "")}  # fmt: skip
         if _word(m.get("animal") or ""):
-            p = {"id": m["name"], "species": m["animal"]} | ({"back": p["back"]} if "back" in p else {})
+            p = {"id": m["name"], "species": m["animal"]} | (
+                {"back": p["back"]} if "back" in p else {}
+            )
         cast.append(p)
     known = {staging.key(p["id"]): p for p in cast}
     for p in (p for sc in form.get("scenes") or [] for p in sc["people"]):
@@ -350,6 +452,9 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
     def named(name: str, look: str) -> str:
         """The thing's own name for how it looks here: "pan", and "pan-2" once it is burnt."""
         base = staging.key(name)
+        if not look and _BAGS.search(name.lower()) and not any(b == base for b, _ in looks):
+            # A bin bag and a bag of dog food were both a shopping bag.
+            look = name
         if not look:
             # Ordinary again, or not said again: the way it looked last.
             return next((v for (b, _), v in reversed(looks.items()) if b == base), base)
@@ -361,6 +466,12 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
 
     told = copy.deepcopy(form.get("scenes") or [])
     for sc in told:
+        # "Lifts a corner of the duvet" he is wrapped in: it is his, not a sheet in her hand.
+        if any(_word(p["wrapped_in"]) for p in sc["people"]):
+            for p in sc["people"]:
+                if _COVERS.search(p["holding"].lower()):
+                    p["holding"] = ""
+    for sc in told:
         for t in sc["things"]:
             t["name"] = _SAME_AS.get(staging.key(t["name"]), t["name"])
             t["on"] = _SAME_AS.get(staging.key(t["on"]), t["on"])
@@ -370,7 +481,11 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
                 t["looks"] = ""
         for p in sc["people"]:
             p["on"] = _SAME_AS.get(staging.key(p["on"]), p["on"])
+        row = script[sc["beat"]] if 0 <= sc["beat"] < len(script) else {}
         _what_is_in_it(sc)
+        _whoever_talks(sc, row)
+        _in_the_car(sc, row)
+        _say_what_is_in_it(sc)
     _still_in_it(told, script)
     for i, sc in enumerate(told):
         row = script[sc["beat"]] if 0 <= sc.get("beat", i) < len(script) else {}
@@ -401,7 +516,11 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
                 it["says"] = t["says"]
             if own in _BEDS or staging.thing_name(own) in _BEDS:
                 covered = [p for p in people if staging.key(p["on"]) == own and p["wrapped_in"]]
-                it |= {"colors": [_cover(covered[0]["wrapped_in"])]} if covered else {"name": "bare-bed", "thing": "bare-bed"}
+                it |= (
+                    {"colors": [_cover(covered[0]["wrapped_in"])]}
+                    if covered
+                    else {"name": "bare-bed", "thing": "bare-bed"}
+                )
             here.append(it)
             if t["now"]:
                 acts.append({"at": -1, "who": ids[own], "do": _STATE[t["now"]]})
@@ -421,8 +540,14 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
             uncovered = shared or staging.thing_name(seat) in _BEDS and not _word(p["wrapped_in"])
             if staging.thing_name(seat) in _IN_WATER and not _word(p["wearing"]):
                 it["bathing"] = True
-            if p["pose"] != "standing" and staging.creature_name(known.get(who, {}).get("species")) is None:  # fmt: skip
-                acts.append({"at": -1, "who": p["name"], "do": "sit" if p["pose"] == "sitting" or uncovered else "sleep" if p["asleep"] else "lie", "feeling": it["feeling"]} | ({"target": seat} if seat else {}))  # fmt: skip
+            beast = staging.creature_name(known.get(who, {}).get("species")) is not None
+            if beast and p["pose"] != "standing":
+                # A dog flat out on the doormat was drawn on its feet.
+                acts.append({"at": -1, "who": p["name"], "do": "sit" if p["pose"] == "sitting" else "sleep" if p["asleep"] else "lie", "feeling": it["feeling"]})  # fmt: skip
+            elif p["pose"] != "standing":
+                # Down beside the dog, with nothing to sit on: a stool was found for them.
+                down = not seat and p["pose"] == "sitting" and any(staging.creature_name(known.get(staging.key(q["name"]), {}).get("species")) and q["pose"] != "standing" for q in people)  # fmt: skip
+                acts.append({"at": -1, "who": p["name"], "do": "kneel" if down else "sit" if p["pose"] == "sitting" or uncovered else "sleep" if p["asleep"] else "lie", "feeling": it["feeling"]} | ({"target": seat} if seat else {}))  # fmt: skip
                 if not seat and p["pose"] == "lying":
                     it["where"] = "floor"
             if _word(p["wrapped_in"]) and staging.thing_name(seat) not in _BEDS:
@@ -442,6 +567,10 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
             who, to = staging.key(a["who"]), staging.key(a["to"])
             p = next((p for p in people if staging.key(p["name"]) == who), None)
             if who not in shown or (p and (a["does"] in _ALREADY[p["pose"]])):
+                continue
+            has = staging.key(_word(p["holding"])) if p else ""
+            if has and to == has and a["does"] in _HAS_IT or a["does"] in _NEEDS_ONE and not to:
+                # Picking up what is already in their hand sent them across the room for it.
                 continue
             out: dict[str, Any] = {"at": max(0.0, a["at"]), "who": a["who"] if p else ids.get(who, who), "do": a["does"]}  # fmt: skip
             out["feeling"] = "asleep" if p and p["asleep"] else a["feeling"]
@@ -466,7 +595,10 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
                         q["at"] = round(a["at"] + 2.2, 2)
         place, _, _made = sc["place"].partition(":")
         board: dict[str, Any] = {"beat": sc["beat"], "place": sc["place"], "time": sc["time"], "footage": sc["recording"], "here": here, "acts": acts, "shots": shots}  # fmt: skip
-        if before is not None and (staging.key(place), sc["time"], sc["recording"]) == before["key"]:
+        if (
+            before is not None
+            and (staging.key(place), sc["time"], sc["recording"]) == before["key"]
+        ):
             # The same room a moment later, with everybody said again from scratch.
             board |= {"same": True, "gone": before["names"], "place": before["place"]}
         before = {

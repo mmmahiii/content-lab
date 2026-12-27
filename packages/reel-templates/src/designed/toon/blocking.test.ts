@@ -38,3 +38,11 @@ it('brings things in, turns them round and takes them away when the drawing does
   expect(drawing.steps[0].slice(0, 2)).toEqual([300, 1100]);
   expect(drawing.here.every((v) => v === 1)).toBe(true);
 });
+
+it('puts the dashboard of a car in front of whoever is in it, and lets the trees go by', () => {
+  const inside = (world: string) => blockingFor({ ...props, scenes: [{ ...props.scenes[0], background: { kind: 'world', world } } as unknown as DesignedReelProps['scenes'][number]] }, 10)[0]!.planes;
+  expect(inside('moving-car').map((p) => [!!p.front, p.drift?.round])).toEqual([[false, undefined], [false, 1410], [false, undefined], [false, undefined], [true, undefined]]);
+  expect(inside('car').some((p) => p.drift)).toBe(false);
+  expect(inside('car').at(-1)!.front).toBe(true);
+  expect(inside('kitchen').some((p) => p.front || p.drift)).toBe(false);
+});

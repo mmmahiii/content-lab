@@ -21,6 +21,8 @@ RIDES = {
 OPEN_TOP = {"convertible", "bare-car"}
 #: Whoever is in one of these is behind its walls: the picture is of the thing itself.
 CLOSED = {"bus", "van", "lorry", "train", "ambulance", "fire-engine", "tractor", "plane", "helicopter", "rocket", "submarine", "ship", "airship"}  # fmt: skip
+#: Places that are the inside of a car.
+FROM_INSIDE = {"car", "moving-car", "car-open-door"}
 _SEAT = re.compile(
     r"\b(?:driver|driving|passenger|front|back)(?:'?s)?-seat|\bbehind-the-wheel|\bsteering-wheel"
 )
@@ -105,6 +107,11 @@ def aboard(
     ridden: set[str] = set()
     under_way: tuple[Any, ...] | None = None  # the last scene somebody drove in, and what
     for sc in scenes:
+        if staging.place_name(staging.key(str(sc.get("place") or "").partition(":")[0])) in FROM_INSIDE:  # fmt: skip
+            # Seen from the seats: form.py has put them there, and the road goes by outside.
+            under_way = None
+            _from_inside(sc, cast, script)
+            continue
         here = sc.get("here") or []
         for it in list(here):
             who = staging.key(it.get("id"))
@@ -137,6 +144,26 @@ def aboard(
         it["name"] = own
         if it.get("thing"):
             it["thing"] = own
+
+
+def _from_inside(sc: dict[str, Any], cast: dict[str, dict[str, Any]], script: list[dict[str, Any]]) -> None:  # fmt: skip
+    """ "She drives", in the driver's seat, found her a bicycle to ride. The car goes, she sits."""
+
+    def going(a: dict[str, Any]) -> bool:
+        do = staging.action_name(a.get("do")) or staging.key(a.get("do"))
+        who, target = staging.key(a.get("who")), a.get("target")
+        if target and _vehicle(target) not in OPEN_TOP | {"car", "taxi"} and not _SEAT.search(staging.key(target)):  # fmt: skip
+            return False
+        return do in ("ride", "drive") if who in cast else do in _GOES and _vehicle(who) is not None
+
+    acts = sc.get("acts") or []
+    row = script[sc["beat"]] if 0 <= sc.get("beat", -1) < len(script) else {}
+    if not any(going(a) for a in acts):
+        return
+    sc["acts"] = [a for a in acts if not going(a)]
+    name, colon, rest = str(sc["place"]).partition(":")
+    if staging.place_name(staging.key(name)) == "car" and not _STOPPED.search(f"{row.get('action') or ''} {row.get('said') or ''}"):  # fmt: skip
+        sc["place"] = f"moving-car{colon}{rest}"
 
 
 def _together(sc: dict[str, Any], it: dict[str, Any], kind: str, cast: dict[str, dict[str, Any]], words: str, *, going: bool) -> bool:  # fmt: skip

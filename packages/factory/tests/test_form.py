@@ -15,9 +15,12 @@ def plan(*scenes: dict[str, Any], cast: list[dict[str, Any]] | None = None, titl
 
     return {
         "direction": DIRECTION,
-        "cast": cast or [{"name": "her", "look": "woman, long hair"}, {"name": "him", "look": "man"}],
+        "cast": cast
+        or [{"name": "her", "look": "woman, long hair"}, {"name": "him", "look": "man"}],
         "title": title,
-        "scenes": [{"beat": i, "place": "living-room", "time": "night"} | sc for i, sc in enumerate(scenes)],
+        "scenes": [
+            {"beat": i, "place": "living-room", "time": "night"} | sc for i, sc in enumerate(scenes)
+        ],
     }
 
 
@@ -51,8 +54,20 @@ def test_every_box_is_asked_for_and_a_sloppy_answer_is_still_read() -> None:
 def test_somebody_in_a_duvet_wears_it_and_the_bed_they_took_it_from_is_bare() -> None:
     a, b = drawn(
         plan(
-            {"place": "bedroom", "people": [{"name": "her", "on": "bed", "pose": "sitting"}], "things": [{"name": "bed"}]},
-            sofa({"name": "him", "on": "sofa", "pose": "sitting", "wrapped_in": "duvet", "asleep": True}),
+            {
+                "place": "bedroom",
+                "people": [{"name": "her", "on": "bed", "pose": "sitting"}],
+                "things": [{"name": "bed"}],
+            },
+            sofa(
+                {
+                    "name": "him",
+                    "on": "sofa",
+                    "pose": "sitting",
+                    "wrapped_in": "duvet",
+                    "asleep": True,
+                }
+            ),
         )
     )
     assert one(a, "bed")["thing"] == "bare-bed"
@@ -72,7 +87,10 @@ def test_whoever_walks_out_leaves_the_picture_and_nobody_looks_away() -> None:
             "people": [{"name": "her", "spot": "left"}, {"name": "him", "spot": "far-right"}],
             "things": [{"name": "stairs", "spot": "far-right"}],
             "acts": [{"at": 0.5, "who": "him", "does": "walk", "to": "stairs"}],
-            "shots": [{"at": 0, "size": "full", "on": "all"}, {"at": 1.6, "size": "close", "on": "her"}],
+            "shots": [
+                {"at": 0, "size": "full", "on": "all"},
+                {"at": 1.6, "size": "close", "on": "her"},
+            ],
         }
     )
     [sc] = drawn(answer)
@@ -95,7 +113,10 @@ def test_food_in_a_pan_somebody_carries_is_part_of_the_pan() -> None:
         plan(
             {
                 "people": [{"name": "her", "holding": "frying pan"}],
-                "things": [{"name": "black garlic", "on": "frying pan", "looks": "burnt garlic"}, {"name": "bin"}],
+                "things": [
+                    {"name": "black garlic", "on": "frying pan", "looks": "burnt garlic"},
+                    {"name": "bin"},
+                ],
             }
         )
     )
@@ -113,8 +134,16 @@ def test_the_bath_keeps_whoever_sits_in_it_and_nobody_baths_dressed() -> None:
     in_it = {"name": "him", "on": "bath", "pose": "sitting"}
     a, b = drawn(
         plan(
-            {"place": "bathroom", "people": [in_it], "things": [{"name": "bath", "looks": "full of bubbles"}]},
-            {"place": "bathroom", "people": [{"name": "her", "spot": "left"}], "things": [{"name": "bath"}]},
+            {
+                "place": "bathroom",
+                "people": [in_it],
+                "things": [{"name": "bath", "looks": "full of bubbles"}],
+            },
+            {
+                "place": "bathroom",
+                "people": [{"name": "her", "spot": "left"}],
+                "things": [{"name": "bath"}],
+            },
         )
     )
     assert one(a, "bath")["thing"] == "bath"  # still the one there is room in
@@ -155,3 +184,80 @@ def test_the_title_is_on_the_first_picture_only() -> None:
 def test_somebody_left_off_the_cast_list_is_still_a_person() -> None:
     [sc] = drawn(plan({"people": [{"name": "nan"}]}))
     assert one(sc, "nan")["kind"] == "character"
+
+
+def test_inside_a_car_people_sit_in_its_seats_and_whoever_stands_is_at_the_window() -> None:
+    [scene] = to_board(
+        plan(
+            {
+                "place": "car",
+                "people": [
+                    {"name": "her", "spot": "right", "pose": "sitting", "on": "driver seat"},
+                    {"name": "him", "spot": "left", "pose": "standing"},
+                ],
+                "things": [
+                    {"name": "driver seat"},
+                    {"name": "car door"},
+                    {"name": "laptop", "on": "steering wheel"},
+                ],
+            }
+        )
+    )["scenes"]
+    here = {it["id"]: it for it in scene["here"]}
+    assert set(here) == {"her", "him"}  # the car has its own seats and doors
+    assert here["her"]["at"] == "left" and here["her"]["holding"] == "laptop"
+    assert float(here["him"]["at"]) > 900
+
+
+def test_a_dog_said_to_be_lying_down_lies_down_and_people_kneel_to_it() -> None:
+    cast = [{"name": "him", "look": "man"}, {"name": "rex", "look": "dog", "animal": "dog"}]
+    people = [
+        {"name": "him", "spot": "right", "pose": "sitting"},
+        {"name": "rex", "pose": "lying", "on": "doormat"},
+    ]
+    [scene] = to_board(plan({"people": people, "things": [{"name": "doormat"}]}, cast=cast))["scenes"]  # fmt: skip
+    assert {(a["who"], a["do"]) for a in scene["acts"]} == {("him", "kneel"), ("rex", "lie")}
+
+
+def test_a_bag_of_something_is_not_a_shopping_bag() -> None:
+    board = to_board(
+        plan(
+            {
+                "people": [
+                    {"name": "her", "holding": "bin bag"},
+                    {"name": "him", "holding": "shopping bag"},
+                ]
+            }
+        )
+    )
+    assert board["draw"] == ["bin-bag: bin bag"]
+
+
+def test_nobody_picks_up_what_is_already_in_their_hand() -> None:
+    her = {"name": "her", "holding": "phone"}
+    [scene] = to_board(plan({"people": [her], "acts": [{"who": "her", "does": "pick-up", "to": "phone"}]}))["scenes"]  # fmt: skip
+    assert not scene["acts"]
+
+
+def test_whoever_speaks_in_a_scene_is_in_it_unless_they_are_somewhere_else() -> None:
+    answer = plan({"people": [{"name": "him"}]})
+    row = {"who": ["her", "him"], "talk": [{"who": "her", "words": "oi."}, {"who": "boss", "words": "hello?"}]}  # fmt: skip
+    [scene] = to_board(answer, [row])["scenes"]
+    assert {it["id"] for it in scene["here"]} == {"her", "him"}  # the boss is on the phone
+    row["talk"][0]["how"] = "from the shower"
+    [scene] = to_board(answer, [row])["scenes"]
+    assert {it["id"] for it in scene["here"]} == {"him"}
+
+
+def test_a_bag_of_dog_food_says_so() -> None:
+    [scene] = to_board(plan({"people": [{"name": "her", "holding": "dog food bag"}]}))["scenes"]
+    assert [it.get("says") for it in scene["here"] if it["id"] != "her"] == ["DOG FOOD"]
+
+
+def test_a_car_door_that_opens_is_drawn_open_and_a_car_only_moves_when_driven() -> None:
+    def place(**row: str) -> str:
+        return to_board(plan({"place": "car", "people": [{"name": "her", "pose": "sitting"}]}), [row])["scenes"][0]["place"]  # fmt: skip
+
+    assert place(action="She sits with the back door open.") == "car-open-door"
+    assert place(setting="parked car, front door open behind") == "car"
+    assert place(action="She is driving down a motorway.") == "moving-car"
