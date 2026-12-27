@@ -115,7 +115,11 @@ export function equip(cast: CharacterLayer[], ids: string[], props: Array<Prop &
       const on = findProp(props, a.target);
       const kind = on ? nameOf(on.layer.thing) ?? '' : '';
       // "Sits in the bath", "swings on the swing", "drives": all of them are riding it.
-      if ((a.action === 'sit' && kind in MOUNTS) || (a.action === 'swing' && kind === 'swing')) a.action = 'ride';
+      if ((a.action === 'sit' && kind in MOUNTS) || (a.action === 'swing' && kind === 'swing')) {
+        // Only sitting in it: parked, until somebody drives.
+        if (a.action === 'sit' && MOUNTS[kind]!.pace) a.still = true;
+        a.action = 'ride';
+      }
       if (a.action === 'ride') saddle(layer, a, id, on, props, add, who);
       if (a.action === 'climb' && !on) {
         add({ kind: 'object', thing: 'ladder', id: `${id}-ladder`, x: clamp(layer.x + layer.w / 2 + (layer.facing === 'left' ? -130 : 130), 160, 920), y: 0, place: 'floor' }, 945 + who);
@@ -147,6 +151,7 @@ export function equip(cast: CharacterLayer[], ids: string[], props: Array<Prop &
   });
 }
 
+const OPEN_TOP = new Set(['convertible', 'bare-car']);
 function saddle(layer: CharacterLayer, a: Act, id: string, on: Prop | undefined, props: Array<Prop & { index: number }>, add: (l: ObjectLayer, index: number) => void, who: number): void {
   let p = on && (nameOf(on.layer.thing) ?? '') in MOUNTS ? on : props.find((q) => (nameOf(q.layer.thing) ?? '') in MOUNTS && MOUNTS[nameOf(q.layer.thing)!]!.pace);
   if (!p) {
@@ -166,7 +171,7 @@ function saddle(layer: CharacterLayer, a: Act, id: string, on: Prop | undefined,
   // A second one in the same car sits in the back.
   const taken = p.rider !== undefined && p.rider !== id;
   if (!taken) p.rider = id;
-  layer.perch = { mount: kind, size: p.k / ((layer.h / 820) * (layer.age === 'kid' ? 0.72 : 1)), ...(taken ? { side: MOUNTS[kind]!.over ? -150 : -90, lead: p.driver } : {}) };
+  layer.perch = { mount: kind, size: p.k / ((layer.h / 820) * (layer.age === 'kid' ? 0.72 : 1)), ...(taken ? { side: OPEN_TOP.has(kind) ? -215 : MOUNTS[kind]!.over ? -150 : -90, lead: p.driver } : {}) };
   if (!taken) p.driver = layer;
 }
 

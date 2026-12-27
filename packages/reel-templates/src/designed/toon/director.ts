@@ -1147,6 +1147,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   const race = goesOn(scene) ? roam(cast.map((c) => c.layer), animals, scene.seconds) ?? convoy(props, cast.length + animals.length, scene.seconds) : undefined;
   const roams = race !== undefined;
   block(cast.map((c) => c.layer), ids, props, scene.seconds, animals.map((a) => ({ id: a.id, x: a.home[0], half: (extentOf(a.c).w * a.k) / 2 })));
+  load(props);
   cast.forEach((c, i) => actors.push({ ...c, id: ids[i]!, shape: shapeOf(c.layer, body) }));
   const made = new Map<Prop, Obj>();
   for (const p of props) {
@@ -1172,6 +1173,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
     o.inside = p.inside;
     o.flat = p.flat;
   }
+  if (race && !race.convoy) shed(made, race);
   // Painting the wall, or knocking a nail in: the big furniture has been moved out of the way.
   const onTheWall = actors.some(({ layer }) => sorted(layer).some((a) => ['paint', 'hammer', 'drill'].includes(a.action) && !findProp(props, a.target)));
   const stage: Stage = { roams, seconds: scene.seconds, scale, feet, actors, objects, animals, reaches: new Map(), jobs: new Map(), shots: [], frames: [], zones: [], captioned: scene.layers.some((l) => l.kind === 'captions'), taken: new Set([...takenBy(objects), ...(titled(scene) ? ['lettering'] : []), ...(onTheWall ? BULKY : [])]), mine: objects.filter((o) => o.segs.length < 2 || o.segs[1]!.t > 0).filter((o) => o.being !== undefined || o.thing.w * o.k < 420).map((o) => [o.layer.x - (o.thing.w * o.k) / 2 - 12, o.layer.y - o.thing.h * o.k - 10, o.thing.w * o.k + 24, o.thing.h * o.k + 10]) };
@@ -1192,10 +1194,13 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
       if (race.convoy) continue;
       const mv = (o.layer.moves ?? []).find((q) => ['fly', 'roll', 'slide', 'drive'].includes(q.do));
       if (!mv || mv.at > race.at + 0.8 || Math.sign((mv.x ?? o.layer.x + race.dir) - o.layer.x) !== race.dir) continue;
-      const ahead = race.x + race.dir * (race.half + (o.thing.w * o.k) / 2 + 80 * scale);
+      // Wheels that come off roll on ahead of the car; whatever goes along with somebody keeps beside them.
+      const car = race.convoy ? undefined : objects.find((q) => q !== o && OPEN_TOPS.has(kindOf(q.layer)));
+      const off = !!car && mv.do === 'roll';
+      const ahead = (off ? car.layer.x : race.x) + race.dir * ((off ? car.thing.w * car.k * 0.5 : race.half + 80 * scale) + (o.thing.w * o.k) / 2);
       o.layer.moves = (o.layer.moves ?? []).filter((q) => q !== mv);
       const y = o.layer.y;
-      o.segs.push({ t: race.at - 0.01, kind: mv.do === 'drive' || mv.do === 'slide' ? 'drive' : 'roll', steady: true, from: [ahead, y], to: [ahead + race.dir * race.pace * (race.until - race.at), y], dur: race.until - race.at });
+      o.segs.push({ t: race.at - 0.01, kind: mv.do === 'drive' || mv.do === 'slide' ? 'drive' : 'roll', steady: true, from: [ahead, y], to: [ahead + race.dir * race.pace * (off ? 1.45 : 1) * (race.until - race.at), y], dur: race.until - race.at });
       o.changes.push({ t: race.at, what: 'on', to: 1, over: 0.05 });
     }
   }
@@ -1432,8 +1437,10 @@ export function awayAt(stage: Stage, id: string, t: number): boolean {
 }
 
 function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
-  const size = shot.size ?? 'medium';
   const on = word(shot.on) || 'lead';
+  // Everybody and everything, on the road, is them and all of what they drive.
+  const driving = on === 'all' && shot.size === 'medium' && !!stage.roams && stage.actors.some((_, i) => mountOf(stage, i, Math.min(end, shot.at + 0.1)));
+  const size = driving ? 'full' : shot.size ?? 'medium';
   const mid0: Framing = { c: [540, 960], s: [540, 960], z: 1, roll: 0 };
   const times: number[] = [];
   const span = Math.max(0.1, end - shot.at);
@@ -1716,6 +1723,8 @@ const OPEN = new Set(['park', 'field', 'forest', 'beach', 'snow', 'mountain', 'g
 /** The same of a place the script described, a country road or the open sea, if it is out of doors. */
 const goesOn = ({ background: bg }: Scene): boolean => OPEN.has(bg.world ?? '') || bg.made?.indoor === false;
 
+const PARTS = /\b(?:bumper|door|bonnet|hood|boot|wing|mirror|exhaust|roof|number-plate|licence-plate)\b/;
+const OPEN_TOPS = new Set(['convertible', 'bare-car']);
 interface Race {
   at: number;
   until: number;
@@ -1728,13 +1737,46 @@ interface Race {
   convoy?: string[];
 }
 
+/** What falls off or flies up while they drive was on the car until then, and is left behind on the road. */
+function shed(made: Map<Prop, Obj>, race: Race): void {
+  const [car, on] = [...made].find(([p]) => p.ridden && OPEN_TOPS.has(nameOf(p.layer.thing) ?? '')) ?? [];
+  if (!car || !on) return;
+  for (const [p, o] of made) {
+    // A door off the car is no bigger than the door it had.
+    if (p !== car && !p.hand && p.being === undefined && PARTS.test(p.id)) p.k = o.k = Math.min(p.k, (car.thing.w * car.k * 0.42) / Math.max(p.thing.w, p.thing.h));
+    const mv = p.on || p.hand || p.being !== undefined || p === car ? undefined : (p.layer.moves ?? []).find((q) => q.do === 'fall' || q.do === 'fly');
+    if (!mv) continue;
+    const front = mv.do === 'fly' || /^(?:front-|loose-)?bumper/.test(p.id) || (p.layer.x - car.layer.x) * race.dir > 0 ? 1 : -1;
+    // On it long enough to see where it came from.
+    mv.at = Math.max(mv.at, race.at + 0.85);
+    p.k = o.k = Math.min(p.k, (car.thing.w * car.k * 0.42) / p.thing.w);
+    o.segs[0]!.host = { on, dx: race.dir * front * car.thing.w * car.k * (mv.do === 'fly' ? 0.3 : 0.44), dy: -car.thing.h * car.k * (mv.do === 'fly' ? 0.7 : 0.2) };
+  }
+}
+
+/** What comes along in an open car is piled up behind the driver, not in their lap. */
+function load(props: Prop[]): void {
+  for (const car of props) {
+    if (!car.ridden || !OPEN_TOPS.has(nameOf(car.layer.thing) ?? '')) continue;
+    const way = car.layer.flip ? -1 : 1;
+    let top = car.layer.y - 168 * car.k;
+    for (const p of props) {
+      if (p.on !== car || p.hand || p.being !== undefined) continue;
+      p.k = Math.min(p.k, (215 * car.k) / Math.max(p.thing.w, p.thing.h * 0.8));
+      p.layer.x = car.layer.x - way * 262 * car.k;
+      p.layer.y = top;
+      top -= p.thing.h * p.k;
+    }
+  }
+}
+
 /** Whoever is left to run with nowhere to get to keeps running, and the world goes by. */
 function roam(cast: CharacterLayer[], animals: Animal[], seconds: number): Race | undefined {
-  type Run = { act: { at: number; action: string; to?: number; target?: string }; from: number; dir: number; pace: number; until: number };
+  type Run = { act: { at: number; action: string; to?: number; target?: string; still?: boolean }; from: number; dir: number; pace: number; until: number };
   const runs: Array<Run | undefined> = [];
   const pick = (acts: Run['act'][], pace: (action: string) => number | undefined, at: (t: number) => { x: number; dir: number }) => {
-    const aboard = acts.findIndex((a) => a.action === 'ride' && pace('ride') !== undefined);
-    const i = aboard >= 0 ? aboard : acts.findIndex((a) => pace(a.action) !== undefined && a.action !== 'fly');
+    const aboard = acts.findIndex((a) => a.action === 'ride' && !a.still && pace('ride') !== undefined);
+    const i = aboard >= 0 ? aboard : acts.findIndex((a) => pace(a.action) !== undefined && !a.still && a.action !== 'fly');
     const act = acts[i];
     if (!act || (act.target && act.action !== 'ride')) return runs.push(undefined);
     // Waving from the car doesn't stop it: only getting out does.

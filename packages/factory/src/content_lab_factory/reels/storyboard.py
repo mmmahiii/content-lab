@@ -21,7 +21,15 @@ from typing import Annotated, Any
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
 from pydantic.json_schema import SkipJsonSchema
 
-from content_lab_factory.reels import casting, colour, places, scriptwise, shorthand, staging
+from content_lab_factory.reels import (
+    casting,
+    colour,
+    journeys,
+    places,
+    scriptwise,
+    shorthand,
+    staging,
+)
 
 SHOT_SIZES = ["wide", "full", "medium", "close", "extreme"]
 SHOT_MOVES = ["still", "drift", "push", "pull", "follow", "handheld", "shake", "rise", "sink", "tilt", "pan"]  # fmt: skip
@@ -455,6 +463,8 @@ def compile_board(
     _no_wall_between(told, cast)
     _face_to_face(told, cast)
     _show_the_thing(told, cast)
+    journeys.life_size(told, board.get("draw") or [], cast)
+    journeys.aboard(told, cast, board.get("draw") or [], script)
     for i, sc in enumerate(told):
         out.append(_scene(_sort_out(sc, cast, reel_id), i, cast))
     return {"direction": dict(board.get("direction") or {}), "scenes": out}
@@ -832,7 +842,7 @@ def _somebody_or_not(scenes: list[dict[str, Any]], cast: dict[str, dict[str, Any
                 a.pop("feeling", None)
 
 
-_SEATS = {"bare-bed", "sofa", "armchair", "chair", "office-chair", "stool", "bench", "bed"}
+_SEATS = {"bare-bed", "sofa", "armchair", "car-seat", "chair", "office-chair", "stool", "bench", "bed"}
 _TABLES = {"table", "round-table", "desk"}
 _PAYS = {"pay", "tip", "buy"}
 _TILLS = {"till", "cash-register", "market-stall", "flower-stall", "counter", "ticket-booth"}

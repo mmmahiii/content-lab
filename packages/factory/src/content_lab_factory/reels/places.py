@@ -293,6 +293,19 @@ def _word(text: str, names: list[str], also: dict[str, str]) -> str | None:
     return None
 
 
+_OPEN_AIR = re.compile(r"\b(?:sky|tarmac|roadside|country road|verges?|hedges?|hedgerow|fields|meadow|hills|horizon|open road)\b")
+_LIES = {"verge": "grass", "verges": "grass", "field": "grass", "fields": "grass", "track": "dirt", "path": "dirt", "dust": "dirt", "gravel": "dirt", "lane": "road", "lanes": "road", "motorway": "road", "highway": "road"}  # fmt: skip
+
+
+def _underfoot(low: str) -> tuple[str, str] | None:
+    """The ground a phrase describes, and what it says lies around it."""
+
+    what, _, rest = re.sub(r"\b(?:between|through|across|with|under|along|lined|winding|and)\b", "|", low, count=1).partition("|")  # fmt: skip
+    last = (re.findall(r"[a-z]+", what) or [""])[-1]
+    ground = last if last in GROUNDS else _GROUND_WORDS.get(last) or _LIES.get(last)
+    return (ground, rest.strip()) if ground else None
+
+
 def made(line: Any) -> dict[str, Any] | None:
     """ "courtroom: indoors, panelled walls, podium @centre" as the renderer takes it.
 
@@ -314,6 +327,8 @@ def made(line: Any) -> dict[str, Any] | None:
     things: list[dict[str, Any]] = []
     others: list[dict[str, Any]] = []
     inside: bool | None = None
+    if not re.search(r"\b(?:indoors?|inside|interior|floor|ceiling|windows?)\b", told.lower()) and _OPEN_AIR.search(f"{name} {told}".lower()):  # fmt: skip
+        inside = False  # nobody wrote "outdoors", but there is a road through a field
     for part in (p.strip() for p in re.split(r"[,;]", told)):
         low = part.lower()
         if not low or _MOOD.fullmatch(low):
@@ -323,6 +338,8 @@ def made(line: Any) -> dict[str, Any] | None:
             inside = True
         elif re.fullmatch(r"(?:outdoors?|outside|exterior|open air)", low):
             inside = False
+        elif inside is False and re.search(r"\b(?:low|garden|dry|field|crumbling)\b.*\bwalls?\b", low):
+            continue  # one to lean on at the roadside, not one with a room behind it
         elif re.search(r"\bwalls?\b", low) and not re.search(r"\b(?:on|brick) (?:the )?wall\b|\bbeyond\b", low):  # fmt: skip
             out["wall"] = _word(low, WALLS, _WALL_WORDS) or "plain"
             out |= {"wall_color": tint} if tint else {}
@@ -342,6 +359,14 @@ def made(line: Any) -> dict[str, Any] | None:
             out |= {"ground_color": tint} if tint else {}
         elif low in BEYOND:
             beyond.append(low)
+        elif inside is False and "@" not in low and (lies := _underfoot(low)):
+            # "grey tarmac between grassy fields" is what is underfoot. As a thing of its own it
+            # was drawn as a slab standing at the side of the road.
+            under, rest = lies
+            if "ground" not in out or under == "road":
+                out["ground"] = under
+            if rest and (far := _word(rest, BEYOND, _BEYOND_WORDS)):
+                beyond.append(far)
         elif low in ("bats", "a bat", "flying bats") and "cave" in _flat(name):
             continue  # not the sort you hit a ball with
         elif item := _item(shorthand.there(part)):
@@ -349,6 +374,8 @@ def made(line: Any) -> dict[str, Any] | None:
     if inside is None:
         inside = "wall" in out or bool(_ROOMY.search(_flat(name))) or bool(usual and usual["indoor"] and "ground" not in out and not beyond)  # fmt: skip
     out["indoor"] = inside
+    if not inside and "ground" not in out and re.search(r"\b(?:road|roadside|motorway|highway|lane|street)\b", _flat(name)):  # fmt: skip
+        out["ground"] = "road"
     if usual and usual["indoor"] == inside:
         if "wall" not in out:
             out |= {k: usual[k] for k in ("wall", "wall_color") if k in usual}

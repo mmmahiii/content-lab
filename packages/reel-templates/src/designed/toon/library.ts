@@ -227,7 +227,7 @@ export const ALSO: Record<string, string> = {
   'coffee-table': 'round-table',
   'dining-table': 'table', 'kitchen-table': 'table',
   worktop: 'counter',
-  couch: 'sofa', settee: 'sofa',
+  couch: 'sofa', settee: 'sofa', 'drivers-seat': 'car-seat', 'passenger-seat': 'car-seat', 'bucket-seat': 'car-seat',
   crib: 'cot',
   bookcase: 'bookshelf', shelves: 'bookshelf',
   closet: 'wardrobe',

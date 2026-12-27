@@ -1859,6 +1859,11 @@
    "h": 250,
    "sits": "stand"
   },
+  "bare-car": {
+   "w": 740,
+   "h": 212,
+   "sits": "stand"
+  },
   "motorbike": {
    "w": 500,
    "h": 330,
@@ -2884,6 +2889,11 @@
    "h": 540,
    "sits": "stand",
    "holds": true
+  },
+  "car-seat": {
+   "w": 300,
+   "h": 520,
+   "sits": "stand"
   },
   "armchair": {
    "w": 400,
@@ -4524,6 +4534,9 @@
   "worktop": "counter",
   "couch": "sofa",
   "settee": "sofa",
+  "drivers-seat": "car-seat",
+  "passenger-seat": "car-seat",
+  "bucket-seat": "car-seat",
   "crib": "cot",
   "bookcase": "bookshelf",
   "shelves": "bookshelf",

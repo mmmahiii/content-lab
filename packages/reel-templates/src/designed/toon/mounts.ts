@@ -39,6 +39,7 @@ export const MOUNTS: Record<string, Mount> = {
   'magic-carpet': { seat: [-20, -44], feet: [110, -34], pace: 380, air: 210 },
   sled: { seat: [-40, -108], feet: [96, -84], hands: [120, -120], lean: -14, pace: 560 },
   convertible: CAR,
+  'bare-car': { ...CAR, seat: [-26, -56], hands: [52, -188], left: [34, -174], as: undefined },
   car: CAR,
   taxi: CAR,
   boat: { seat: [70, -96], inside: true, over: true, pace: 150 },

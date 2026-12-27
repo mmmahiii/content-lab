@@ -320,6 +320,19 @@ def wheels(markup: str) -> list[tuple[float, float, float, str]]:
     return out
 
 
+def _holed(rings: list[Ring]) -> list[Ring]:
+    """Outlines filled "evenodd", each running the way that makes the ones inside others holes."""
+    out = []
+    for r in rings:
+        depth = sum(
+            len(o.points) > 2 and abs(_area(o.points)) > abs(_area(r.points)) and bool(_inside(r.points[:1], [o.points])[0])
+            for o in rings
+            if o is not r
+        )
+        out.append(Ring(r.points[::-1], r.closed) if (_area(r.points) > 0) == bool(depth % 2) else r)
+    return out
+
+
 def read(markup: str, *, wheels: bool = True) -> list[Mark]:
     """The shapes of an SVG drawing in the order they were drawn."""
     text = re.sub(r"\s(?:xlink:|xml:)(\w+)=", r" \1=", markup)
@@ -417,6 +430,8 @@ def read(markup: str, *, wheels: bool = True) -> list[Mark]:
         stroke = colour_of(own["stroke"])
         width = float(_number.search(str(own["stroke-width"])).group()) * size  # type: ignore[union-attr]
         rings = [Ring(_move(r.points, m), r.closed) for r in _shape_rings(node, tag)]
+        if said.get("fill-rule", node.get("fill-rule")) == "evenodd":
+            rings = _holed(rings)
         over = None
         for cut in cuts:
             if fill and not all(_convex(k) for k in cut) or fill and len(cut) > 1:
@@ -777,6 +792,13 @@ def _blocks(
         front, colour, share = under(np.concatenate([p * 0.94 + inner * 0.06, inner[None]]))
         low, high = p.min(axis=0), p.max(axis=0)
         small = float(min(high - low))
+        areas = [_area(r.points) for r in mark.rings if len(r.points) > 2]
+        if mark.fill and areas and min(areas) < 0 < max(areas):
+            # A ring is as thick as its rim, not as it is wide: a steering wheel was a drum.
+            edge = sum(
+                float(np.linalg.norm(np.roll(r.points, -1, axis=0) - r.points, axis=1).sum()) for r in mark.rings
+            )
+            small = min(small, 3.2 * abs(sum(areas)) / max(edge, 1.0))
         if mark.fill:
             if mark.fill in SHADOWS and mark.opacity < 0.6 or mark.fill in SHINES and mark.opacity < 0.45:
                 continue

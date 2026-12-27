@@ -171,6 +171,9 @@ place written the same way, same names, everybody and everything that is still t
 whole place. A thing they use is between them or beside its user.
 - Mouths move by themselves on each one's own lines. Whoever listens reacts with their face.
 - The thing the joke or the point depends on must be seen in the scene where it matters.
+- Going somewhere: whoever drives or rides is in `people`, sitting `on` the car, bike or boat; that is \
+in `things`; and the act is the driver's: `drive`. The place is the road or the water they are on, and it \
+goes past them by itself. What they carry along is in `things`, `on` the car. Parked, or stuck: no `drive`.
 - `now` is only for what we see coming off a thing at that moment: burning means flames, burnt food at most smokes.
 - `title` says what the reel is about, as somebody would search for it. It never gives away the turn or the ending.
 - We must tell at a glance who is who: people look like the voice they have (woman or man, age), with \
