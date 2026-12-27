@@ -236,7 +236,7 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
     case 'think':
       return { hRx: 20, hRy: 330, eR: 2, oR: 172, kR: 1, handR: 'pinch', hLx: 44, hLy: 456, handL: 'flat', front: true, tilt: 6 + 2 * s(u * 1.4), pitch: -0.25, gx: 0.6 * s(u * 0.9), gy: -0.75, brow: 0.35, knit: -0.15, smile: -0.05, hip: 9 };
     case 'scratch-head':
-      return { hRx: 104, hRy: 128 + 9 * s(u * 14), handR: 'pinch', eR: 1, oR: 120, kR: 1, tilt: 8, brow: 0.4, knit: 0.5, smile: -0.2, gy: -0.6, gx: -0.4 };
+      return { hLx: -108, hLy: 128 + 9 * s(u * 14), handL: 'pinch', eL: 1, oL: 240, kL: 1, tilt: 8, brow: 0.4, knit: 0.5, smile: -0.2, gy: -0.6, gx: -0.4 };
     case 'cry': {
       const h = s(u * 15);
       return { hLx: -36, hLy: 224, hRx: 42, hRy: 224, oL: 160, oR: 200, kL: 0.7, kR: 0.7, handL: 'fist', handR: 'fist', front: true, curl: 26 + 3 * h, pitch: 0.55, lid: 1, knit: 1, smile: -1, open: 0.5, round: 0.2, shL: 12 + 5 * h, shR: 12 + 5 * h, tears: true };

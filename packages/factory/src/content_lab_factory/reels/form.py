@@ -223,6 +223,7 @@ _MARKS = re.compile(r"\b(?:tall(?:y|ies)|marks?|written|writing|words?|label\w*|
 _PENS = re.compile(r"\b(?:marker|pen|pencil|chalk|crayon|felt tip|sharpie|paintbrush|brush)\b")
 _IN_WATER = {"bath", "shower", "hot-tub", "paddling-pool"}
 _ON_THE_MOVE = {"walk", "run", "sneak", "march", "walk-sad", "crawl"}
+_HOLLOW = re.compile(r"\b(?:pan|pot|wok|bowl|tray|saucepan|mug|cup|basket)\b")
 _NOTHING = {"", "none", "nothing", "no", "n-a", "empty", "floor", "ground"}
 
 
@@ -248,6 +249,42 @@ def _belongs(who: str, scene: dict[str, Any], row: dict[str, Any]) -> bool:
     told = str(row.get("action") or "").lower()
     pronoun = {"her": r"\bshe\b|\bher\b", "him": r"\bhe\b|\bhim\b"}.get(who, rf"\b{re.escape(who.replace('-', ' '))}\b")  # fmt: skip
     return bool(re.search(pronoun, told))
+
+
+def _already_there(p: dict[str, Any], to: str, sc: dict[str, Any]) -> bool:
+    spots = {t["spot"] for t in sc["things"] if staging.key(t["name"]) == to}
+    return staging.key(p["on"]) == to or p["spot"] in spots
+
+
+def _what_is_in_it(sc: dict[str, Any]) -> None:
+    """Food "on" a pan is what the pan looks like. As things of their own a whole onion and a heap
+    of garlic hung over the pan somebody carried."""
+
+    held = {staging.key(p["holding"]) for p in sc["people"] if _word(p["holding"])}
+    listed = {staging.key(t["name"]): t for t in sc["things"]}
+    for t in list(sc["things"]):
+        on = staging.key(t["on"])
+        if not on or on == staging.key(t["name"]) or t["says"] or not (on in held or _HOLLOW.search(on)):
+            continue
+        if any(staging.key(p["holding"]) == staging.key(t["name"]) for p in sc["people"]):
+            continue
+        pan = listed.get(on)
+        if pan is None:
+            if on not in held:
+                continue
+            pan = {**t, "name": t["on"], "on": "floor", "looks": "", "now": ""}
+            listed[on] = pan
+            sc["things"].append(pan)
+        inside = _word(t["looks"]) or t["name"]
+        pan["looks"] = f"{pan['looks']}, and {inside}" if "with " in pan["looks"] else f"{pan['looks'] or t['on']} with {inside}"  # fmt: skip
+        pan["now"] = pan["now"] or t["now"]
+        sc["things"].remove(t)
+        for s in sc["shots"]:
+            if staging.key(s["on"]) == staging.key(t["name"]):
+                s["on"] = pan["name"]
+        for a in sc["acts"]:
+            if staging.key(a["to"]) == staging.key(t["name"]):
+                a["to"] = pan["name"]
 
 
 def _still_in_it(scenes: list[dict[str, Any]], script: list[dict[str, Any]]) -> None:
@@ -310,10 +347,13 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
         for t in sc["things"]:
             t["name"] = _SAME_AS.get(staging.key(t["name"]), t["name"])
             t["on"] = _SAME_AS.get(staging.key(t["on"]), t["on"])
-            if t["says"] and _MARKS.search(t["looks"].lower()):
+            plain = staging.thing_name(staging.key(t["name"])) or ""
+            if plain in _IN_WATER | _BEDS or (t["says"] and _MARKS.search(t["looks"].lower())):
+                # Somebody gets into it: drawn again from words, it had no room for them.
                 t["looks"] = ""
         for p in sc["people"]:
             p["on"] = _SAME_AS.get(staging.key(p["on"]), p["on"])
+        _what_is_in_it(sc)
     _still_in_it(told, script)
     for i, sc in enumerate(told):
         row = script[sc["beat"]] if 0 <= sc.get("beat", i) < len(script) else {}
@@ -359,7 +399,9 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
                 here.append({"id": on, "name": on, "at": p["spot"], "where": "floor"})
             if seat:
                 it["where"] = seat
-            uncovered = staging.thing_name(seat) in _BEDS and not _word(p["wrapped_in"])
+            shared = seat and staging.thing_name(seat) not in _BEDS and sum(staging.key(q["on"]) == on for q in people) > 1  # fmt: skip
+            # Two people do not lie along one sofa: they sit in it side by side, eyes shut or not.
+            uncovered = shared or staging.thing_name(seat) in _BEDS and not _word(p["wrapped_in"])
             if staging.thing_name(seat) in _IN_WATER and not _word(p["wearing"]):
                 it["bathing"] = True
             if p["pose"] != "standing" and staging.creature_name(known.get(who, {}).get("species")) is None:  # fmt: skip
@@ -388,6 +430,9 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
             out["feeling"] = "asleep" if p and p["asleep"] else a["feeling"]
             if to in SPOTS:
                 out["to"] = to
+            elif p and a["does"] in _ON_THE_MOVE and to in ids and _already_there(p, to, sc):
+                # Up the stairs they stand on, through the door they are at: out of the picture.
+                out["to"] = "far-left" if "left" in p["spot"] else "far-right"
             elif to and (to in shown or to == "camera"):
                 out["target"] = next((q["name"] for q in people if staging.key(q["name"]) == to), ids.get(to, to))  # fmt: skip
             elif p and a["does"] in _ON_THE_MOVE:

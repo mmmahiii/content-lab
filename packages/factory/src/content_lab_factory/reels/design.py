@@ -1873,7 +1873,7 @@ def police_design(
     out_scenes = []
     earlier: list[str] = []
     for i, spec in enumerate(scenes):
-        spec = {**spec, "earlier": list(earlier)}
+        spec = {**spec, "earlier": list(earlier), "exact": bool(design.get("exact"))}
         earlier += list(spec["lines"])
         sc = by_beat.get(i)
         if sc is None and out_scenes:
@@ -3370,7 +3370,9 @@ def _keep_script(
             for w in ([] if layer["kind"] == "object" else _layer_words(layer))
             if w not in script_words and w not in allowance and not w.isdigit()
         ]
-        if len(extra) > 3:
+        # The title is the one thing on the glass that is nobody's line.
+        title = bool(spec.get("exact")) and index == 0 and layer["kind"] == "text"
+        if len(extra) > 3 and not title:
             notes.append(f"scene {index}: removed text not in the script ({' '.join(extra[:6])})")
             layers.remove(layer)
     shown = {w for la in layers for w in _layer_words(la)}

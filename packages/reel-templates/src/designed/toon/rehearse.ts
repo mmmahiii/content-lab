@@ -388,6 +388,7 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
       m.x = (way > 0 ? clamp(mid, 480 * unit, 780) : clamp(mid, 300, 1080 - 480 * unit)) - m.w / 2;
     }
   }
+  const homes = actors.map((m) => m.x + m.w / 2);
   const close: Array<{ a: CharacterLayer; b: CharacterLayer; at: number; gap: number }> = [];
   actors.forEach((layer, who) => {
     const unit = layer.h / 820;
@@ -434,9 +435,13 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         if (seat && SEATS.has(nameOf(seat.layer.thing) ?? '')) {
           a.target = seat.id;
           layer.perch = { seat: nameOf(seat.layer.thing) === 'stool' ? 150 : 165 };
-          const taken = actors.findIndex((m, n) => n < who && m.perch?.seat && Math.abs(m.x + m.w / 2 - seat.layer.x) < 60);
+          // Whoever was put on the left sits on the left.
+          const beside = actors.filter((m, n) => n !== who && (m.actions ?? []).some((b) => b.action === 'sit' && (n < who ? b.target === seat.id : findProp(props, b.target) === seat)));
           const roomy = seat.thing.w * seat.k > 480;
-          const spot = roomy && actors.length > 1 ? seat.layer.x + (taken >= 0 || who > 0 ? 1 : -1) * 0.25 * seat.thing.w * seat.k * (layer.x + layer.w / 2 < (actors[1 - Math.min(1, who)]?.x ?? 0) + 210 ? -1 : 1) * (who > 0 ? 1 : -1) : seat.layer.x;
+          const mates = beside.map((m) => actors.indexOf(m));
+          const before = mates.filter((n) => homes[n]! < homes[who]! || (homes[n] === homes[who] && n < who)).length;
+          const share = !roomy || actors.length < 2 ? 0 : mates.length ? (before / mates.length - 0.5) * 0.5 : homes[who]! < homes[other]! ? -0.25 : 0.25;
+          const spot = seat.layer.x + share * seat.thing.w * seat.k;
           if (i === 0 || !touched) {
             const from = i > 0 ? momentOf({ ...layer, actions: acts.slice(0, i) }, a.at, seconds).moved : 0;
             const far = spot - (layer.x + layer.w / 2 + from);
@@ -516,12 +521,12 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
       }
       if (a.action === 'drop' && prop && !prop.hand && props.some((p) => p.hand === ids[who]) && (surfaceOf(prop.layer.thing) !== undefined || prop.thing.w * prop.k > 120)) a.action = 'put-down'; // into the bowl, not beside it
       const mateId = ids.indexOf(key(a.target));
-      if (sat && CLOSE.has(a.action)) {
+      if (sat && (CLOSE.has(a.action) || a.action === 'push')) {
         // Close enough to do it from where they sit.
         const n = mateId >= 0 && mateId !== who ? mateId : other;
         const m = actors[n];
         if (m && seated(m) && !m.being) {
-          close.push({ a: layer, b: m, at: a.at, gap: 250 * unit });
+          close.push({ a: layer, b: m, at: a.at, gap: (layer.wrap || m.wrap ? 250 : 190) * unit });
           a.facing = m.x + m.w / 2 < layer.x + layer.w / 2 ? 'left' : 'right';
           continue;
         }
@@ -553,8 +558,9 @@ export function block(actors: CharacterLayer[], ids: string[], props: Prop[], se
         if (SKILLS[a.action]?.on === 'over' && ['watering-can', 'kettle', 'measuring-jug', 'bucket'].includes(nameOf(findProp(props, a.tool)?.layer.thing ?? props.find((p) => p.hand === ids[who])?.layer.thing) ?? '')) want += 74 * unit;
         if ((a.action === 'push' || a.action === 'pull') && big > 60) want = big + 70 * unit;
         // Beside the board, so that what it says can be read.
-        if (a.action === 'write' && prop.thing.sits === 'wall' && big > 150 * unit) want = big + 20 * unit;
-        if (kind === 'fridge') tx = prop.layer.x - 138 * prop.k;
+        const beside = a.action === 'write' && big > (prop.thing.sits === 'wall' ? 150 : 90) * unit;
+        if (beside) want = big + 20 * unit;
+        if (kind === 'fridge' && !beside) tx = prop.layer.x - 138 * prop.k;
         if (kind === 'door') tx = prop.layer.x + 128 * prop.k * (prop.layer.flip ? -1 : 1);
         // On a table the body stops at the edge; the arm does the rest.
         const g2 = prop.thing.h * prop.k;
