@@ -1448,9 +1448,9 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   // An animal: its face, or all of it, and the camera runs along when it runs.
   if (named.animal !== undefined && size !== 'wide') {
     const i = named.animal;
-    const xs = times.map((t) => petAt(stage, i, t).x);
+    const stirs = times.some((t) => ['eat', 'jump', 'pounce', 'take'].includes(petAt(stage, i, t).act.action)) || Math.max(...times.map((t) => petAt(stage, i, t).x)) - Math.min(...times.map((t) => petAt(stage, i, t).x)) > 90 * stage.scale;
     // Getting up for the sausage, all of it is worth seeing: its face alone was half out of the picture.
-    const tight = (size === 'close' || size === 'extreme') && Math.max(...xs) - Math.min(...xs) < 90 * stage.scale;
+    const tight = (size === 'close' || size === 'extreme') && !stirs;
     let box: Box | undefined;
     let lo = Infinity;
     let hi = -Infinity;
