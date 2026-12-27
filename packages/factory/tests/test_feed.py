@@ -1,3 +1,4 @@
+import json
 import random
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from content_lab_factory import feed, hunches, scrollers, server, winners
+from content_lab_factory.db import dumps
 from content_lab_factory.eyes import weight
 from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels.planner import PlanContext
@@ -396,16 +398,17 @@ def test_its_own_questions_are_scored_blind_and_anything_noticed_is_kept(
 def test_it_writes_new_questions_only_while_comparing(factory, live, monkeypatch):
     monkeypatch.setattr(type(factory.writer), "enabled", property(lambda self: True))
     ask = {"about": "sound", "question": "How often does the sound stop?", "hits": "go quiet more"}
-    asked = []
+    asked, shown = [], []
 
     def answer(**kw):
         if kw["output"] is feed.Lessons:
             asked.append(kw["system"])
+            shown.append(json.loads(kw["prompt"])["videos"])
             return feed.Lessons(lessons=[], questions=[ask])
         if kw["output"] is feed.Interests:
             return feed.Interests(searches=["crispy", "pasta", "leftovers"])
         if kw["output"] is feed.Matches:
-            return feed.Matches(matches=[])
+            return feed.Matches(matches=[feed.Match(hit=1, like_it=2)])
         return feed.Picks(numbers=list(range(1, 60)))
 
     monkeypatch.setattr(factory.writer, "structured", answer)
@@ -416,6 +419,19 @@ def test_it_writes_new_questions_only_while_comparing(factory, live, monkeypatch
     scroll(factory, force=True)
     assert "new questions" in asked[-1]
     assert [q["about"] for q in card(factory)["own_questions"]["asking"]] == ["sound"]
+    # Videos without a twin are never shown as if they were a pair.
+    assert not any("pair" in v for v in shown[-1])
+    basil = next(n for n in scrollers.npcs(factory.db) if n["name"] == "Basil")
+    hit = factory.db.one("SELECT id, reading FROM sightings WHERE status='read'")
+    reading = {**hit["reading"], "pair": "P", "did": winners.HIT}
+    factory.db.execute("UPDATE sightings SET reading=? WHERE id=?", (dumps(reading), hit["id"]))
+    factory.db.execute(
+        "INSERT INTO sightings(id, source, status, reading, created_at, updated_at)"
+        " SELECT 'twin', source, 'not_a_reel', ?, created_at, updated_at FROM sightings WHERE id=?",
+        (dumps({**reading, "did": winners.ORDINARY}), hit["id"]),
+    )
+    feed.refresh_lessons(factory, basil)
+    assert sorted(v["ordinary"] for v in shown[-1] if "pair" in v) == [False, True]
 
 
 def test_youtube_errors_are_plain_and_safe(monkeypatch):

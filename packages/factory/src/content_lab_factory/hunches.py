@@ -45,7 +45,8 @@ class Answer(BaseModel):
 SYSTEM = """
 
 Also write new questions to test. Videos with the same pair number come from one channel: one \
-spread, the ordinary one didn't. Look for anything the hits do more than their twins, on any part \
+spread, the ordinary one didn't. Videos without a pair number have no twin here: never compare \
+them as if they did. Look for anything the hits do more than their twins, on any part \
 of a video, however small: timing, a pause, humour, how people talk, a sound, a cut, a camera \
 move, colour, words, how it builds, how it ends, or something nobody has a name for. Each question \
 must be about one thing, make sense for any video on the page's subject, and be answered only by \

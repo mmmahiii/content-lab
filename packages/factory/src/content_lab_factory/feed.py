@@ -944,7 +944,9 @@ def refresh_lessons(f: Factory, npc: dict[str, Any]) -> list[dict[str, Any]]:
     if len(notes) < MIN_FOR_LESSONS or not f.writer.enabled:
         return lessons(f, npc["id"])
     twins = [{"reading": plain} for _, plain in winners.pairs(f.db, npc["id"])[-8:]]
-    pair = {t["reading"]["pair"]: n for n, t in enumerate(twins, 1)}
+    hits = {n["reading"].get("pair") for n in notes}
+    # Only when both videos are in front of it. All others carry no pair number at all.
+    pair = {p: n for n, t in enumerate(twins, 1) if (p := t["reading"]["pair"]) in hits}
     comparing = winners.is_on(f.db)
     keys = ("topic", "first_frame", "hook_text", "develops", "ending", "why_it_works", "lesson")
     answer = _ask(
@@ -960,7 +962,7 @@ def refresh_lessons(f: Factory, npc: dict[str, Any]) -> list[dict[str, Any]]:
                         "number": n,
                         "outside": bool(note["reading"].get("outside")),
                         "ordinary": n > len(notes),
-                        "pair": pair.get(note["reading"].get("pair") or "", 0),
+                        **({"pair": pair[p]} if (p := note["reading"].get("pair")) in pair else {}),
                         **{k: note["reading"].get(k) or "" for k in keys},
                         "noticed": [
                             f"{x['about']}: {x['what']} ({x['effect']})"[:220]
