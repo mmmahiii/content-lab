@@ -157,7 +157,8 @@ def build(
         ),
         encoding="utf-8",
     )
-    _draw(program, job, lambda done: say(done, of))
+    with blender.awake():
+        _draw(program, job, lambda done: say(done, of))
     filmed: list[str | None] = []
     for n, scene in enumerate(plans):
         if scene is None:

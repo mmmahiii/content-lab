@@ -5,6 +5,8 @@ Nothing is installed: Blender's own ready-to-run copy is unpacked into the app's
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
 import hashlib
 import os
 import shutil
@@ -13,6 +15,7 @@ import sys
 import threading
 import urllib.request
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 
 VERSION = "5.3.1"
@@ -96,3 +99,18 @@ def quietly() -> dict[str, int]:
             "creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
         }
     return {}
+
+
+@contextlib.contextmanager
+def awake() -> Iterator[None]:
+    """Keep Windows from going to sleep by itself while it draws, often all night."""
+
+    if sys.platform != "win32":
+        yield
+        return
+    keep, now_on = 0x80000000, 0x00000001  # ES_CONTINUOUS, ES_SYSTEM_REQUIRED
+    ctypes.windll.kernel32.SetThreadExecutionState(keep | now_on)
+    try:
+        yield
+    finally:
+        ctypes.windll.kernel32.SetThreadExecutionState(keep)
