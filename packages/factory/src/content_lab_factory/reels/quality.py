@@ -50,13 +50,13 @@ LEVELS[FILMED] = {
 }
 
 # Built and drawn in Blender by this computer (reels/modelled.py). Free, but slow: a 30 s reel is
-# 450 pictures. From one timing of test scenes on the laptop, 2026-12-27, until reels of it exist.
+# 450 pictures. A 13 s test reel took the laptop 44 minutes on 2026-12-27, so this is for 30 s.
 MODELLED = "modelled"
 LEVELS[MODELLED] = {
     "name": "Real 3D",
     "look": "Modelled people, animals and places with real light, like a toy cartoon film. The"
     " slowest: best left to run overnight. The first one also fetches Blender, which is free.",
-    "extra_minutes": 60,
+    "extra_minutes": 100,
 }
 
 # Levels whose scenes arrive as finished clips, with the 3D look as the way back when they can't.

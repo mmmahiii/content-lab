@@ -42,7 +42,9 @@ def find(tools: Path) -> str | None:
     if named and Path(named).is_file():
         return named
     ours = tools / NAME / "blender.exe"
-    return str(ours) if ours.is_file() else shutil.which("blender")
+    # Python from the Microsoft Store is quietly given a private copy of AppData. Windows only starts
+    # Blender from the folder's true address there.
+    return os.path.realpath(ours) if ours.is_file() else shutil.which("blender")
 
 
 def home(data: Path) -> Path:

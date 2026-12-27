@@ -32,7 +32,8 @@ FPS = 15
 # Sharpness against the 1080 x 1920 movie, and how clean each picture is.
 SCALE = 0.667
 # With a graphics chip Blender's quick way of drawing is the faster one; without, its careful one.
-ENGINE, SAMPLES = ("cycles", 16) if sys.platform.startswith("linux") else ("eevee", 8)
+ENGINE = "cycles" if sys.platform.startswith("linux") else "eevee"
+SAMPLES = 16
 # The first picture takes about a minute on the laptop and the rest seconds, so this long with
 # nothing new means that it is stuck.
 STUCK_S = 900
