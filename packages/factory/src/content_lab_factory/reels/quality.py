@@ -50,29 +50,29 @@ LEVELS[FILMED] = {
 }
 
 # Built and drawn in Blender by this computer (reels/modelled.py). All free: they differ in how long
-# each picture is worked on. The first one also fetches Blender, which is free too.
+# each picture is worked on. The first one also fetches Blender, which is free too. The minutes are
+# for 30 s, from a whole 13 s test reel at each level on the laptop, 2026-12-27.
 ROUGH, QUICK, GOOD, MODELLED = "modelled-rough", "modelled-quick", "modelled-good", "modelled"
 LEVELS |= {
     ROUGH: {
         "name": "Rough 3D",
         "look": "Like somebody's first try in Blender: plain plastic colours and hard shadows.",
-        "extra_minutes": 0,
+        "extra_minutes": 4,
     },
     QUICK: {
         "name": "Simple 3D",
         "look": "Modelled people and places with real light, a little soft and choppy.",
-        "extra_minutes": 0,
+        "extra_minutes": 7,
     },
     GOOD: {
         "name": "Good 3D",
         "look": "The same with smoother movement and a sharper picture.",
-        "extra_minutes": 0,
+        "extra_minutes": 21,
     },
     MODELLED: {
         "name": "Best 3D",
         "look": "The finest detail, like a toy cartoon film. By far the slowest: best left to run"
         " overnight.",
-        # A 13 s test reel took the laptop 44 minutes on 2026-12-27, so this is for 30 s.
         "extra_minutes": 100,
     },
 }
