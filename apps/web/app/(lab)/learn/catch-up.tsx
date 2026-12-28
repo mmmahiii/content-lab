@@ -8,6 +8,8 @@ export interface CatchUpView {
   next: Stage | null;
   /** That part began and didn’t finish. */
   started: boolean;
+  /** Out of today’s free searches: it carries on by itself tomorrow. */
+  waiting: boolean;
   error: string | null;
   spent_gbp: number;
   /** The second limit includes the first. */
@@ -43,10 +45,10 @@ export function CatchUp({
     <div className="mt-4 border-t border-line pt-4">
       <b>Find out now if this works</b>
       <p className="mt-1 text-fg-muted">
-        Compares up to {view.pairs} pairs for each NPC in one go instead of over weeks, then tests
-        whether it can guess the hit. It only happens once.
+        Compares up to {view.pairs} pairs for each NPC, then tests whether it can guess the hit. It
+        only happens once. If YouTube’s free searches run out, it carries on the next day by itself.
       </p>
-      {next ? (
+      {next && !view.waiting ? (
         <Button
           className="mt-3"
           size="sm"
@@ -64,7 +66,7 @@ export function CatchUp({
       <p className="mt-2 text-xs text-fg-subtle">
         {pence(view.spent_gbp)} spent so far, outside the daily learning limit. Pairs: {pairs}.
       </p>
-      {result && next ? (
+      {result && next && !view.started ? (
         <p className="mt-2">
           The small test is done.{' '}
           {result.apart === null

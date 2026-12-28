@@ -1,17 +1,21 @@
 """A one-off run that compares many hits with ordinary videos at once.
 
 Three pairs a day would take weeks to show whether comparing teaches anything. This collects up to
-PAIRS for every NPC in one go, in two stages the owner starts with a button. The first is a small
-batch, to check that the matching and the scores make sense. The second does the rest and then
-says, once, whether the app guesses a hit better than luck. The money is separate from the daily
+PAIRS for every NPC in two stages the owner starts with a button. The first is a small batch, to
+check that the matching and the scores make sense. The second does the rest and then says, once,
+whether the app guesses a hit better than luck. Searches are what YouTube gives
+least of, so it takes several pairs from every good channel, starting with the ones it knows. If
+the searches still run out, the second stage carries on by itself the next day. The money is separate from the daily
 learning limit, approved by those buttons and never renewed (see SpendGuard.CATCH_UP_GBP).
 """
 
 from __future__ import annotations
 
 import random
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from content_lab_factory import feed, scrollers, winners
 from content_lab_factory.factory import Factory
@@ -23,9 +27,13 @@ STATE, APPROVED = "catch_up", "catch_up_approved"
 FIRST, REST = "first", "rest"
 FIRST_PAIRS = 5  # new ones for each NPC
 PAIRS = 40  # for each NPC, those it already had included
-BATCH = 8
+FROM_ONE_CHANNEL = 3  # more would only show what that channel does
+CHANNELS = 10  # looked through for one batch, about 2 of YouTube's 10,000 free units each
 SEARCHES = 4  # for one batch
-SEARCHES_A_DAY = 24  # for each NPC: YouTube gives 100 in all, and the daily scroll needs some
+SEARCHES_A_DAY = 72  # for all NPCs: YouTube gives 100, and the daily scroll needs some
+MOST_DAYS = 5  # then it answers with the pairs it has
+TOMORROW = "YouTube's free searches for today are used. It carries on by itself tomorrow."
+YOUTUBE_DAY = ZoneInfo("America/Los_Angeles")  # where the free searches start again at midnight
 DEAREST_VIDEO_GBP = 0.004
 LIMIT = "It reached the price limit you approved."
 
@@ -40,6 +48,25 @@ def _state(f: Factory) -> dict[str, Any]:
 
 def _have(f: Factory, npc: dict[str, Any]) -> int:
     return len(winners.pairs(f.db, npc["id"]))
+
+
+def _today(now: datetime) -> str:
+    return f"{now.astimezone(YOUTUBE_DAY):%F}"
+
+
+def due(f: Factory, now: datetime | None = None) -> bool:
+    """True when the approved second stage has a new day's searches to carry on with."""
+
+    state = _state(f)
+    return (
+        state.get("stage") == REST
+        and state.get("finished") != REST
+        and state.get("day") != _today(now or datetime.now(UTC))
+        and winners.is_on(f.db)
+        and not f.spend.paused
+        and feed.ready(f)
+        and f.writer.enabled
+    )
 
 
 def approve(f: Factory, stage: str) -> None:
@@ -84,19 +111,27 @@ def run(
         return learned
     try:
         watcher = watcher or feed.watcher_for(f)
-        if state.get("day") != f"{now:%F}":  # new videos appear, so every search is fresh again
-            state.update(day=f"{now:%F}", searched={})
+        if state.get("day") != _today(now):  # new videos appear, so every search is fresh again
+            state.update(
+                day=_today(now),
+                searched={},
+                known={},
+                waiting={},
+                days=int(state.get("days") or 0) + 1,
+            )
         state["error"] = None
         everyone = [{**n, "purse": "CATCHUP"} for n in scrollers.npcs(f.db)]
-        goals, turn, finished = state["goals"], 0, True
+        goals, turn, finished, short = state["goals"], 0, True, False
+        last_day = state["stage"] == REST and int(state.get("days") or 0) >= MOST_DAYS
         waiting = [n for n in everyone if _have(f, n) < goals.get(n["id"], 0)]
         try:
             try:
                 while waiting:
                     for npc in list(waiting):
                         if not winners.is_on(f.db):
-                            raise feed.FeedError("Comparing was turned off.")
+                            raise NotNow("Comparing was turned off.")
                         found_any = _batch(f, npc, state, turn, now, watcher, rng)
+                        short |= not found_any
                         if not found_any or _have(f, npc) >= goals[npc["id"]]:
                             waiting.remove(npc)
                         f.db.set_setting(STATE, state)
@@ -104,8 +139,14 @@ def run(
             except SpendBlocked as exc:
                 if exc.reason != "learning":
                     raise
-                state["error"] = LIMIT  # what it did collect still becomes lessons
-            if state["stage"] == REST:
+                state["error"], short = LIMIT, False  # what it collected still becomes lessons
+            except feed.FeedError as exc:  # such as no free searches left: tomorrow may be better
+                if not last_day:
+                    raise
+                state["error"] = str(exc)[:300]
+            if short and state["stage"] == REST and not last_day:
+                state["error"], finished = TOMORROW, False
+            elif state["stage"] == REST:
                 for npc in everyone:
                     learned.add(npc["id"])
                     feed.refresh_lessons(f, npc)
@@ -113,7 +154,7 @@ def run(
             state["error"] = LIMIT if exc.reason == "learning" else str(exc)[:300]
             # Out of its own money is an ending. A pause or the monthly limit is not.
             finished = exc.reason == "learning"
-        except (feed.FeedError, WriterUnavailable) as exc:
+        except (feed.FeedError, WriterUnavailable, NotNow) as exc:
             state["error"], finished = str(exc)[:300], False
         except Exception:  # noqa: BLE001 - say something safe; details could contain a key
             state["error"], finished = "It stopped early. You can carry on from here.", False
@@ -136,6 +177,86 @@ def _keep_for_lessons(f: Factory, state: dict[str, Any]) -> None:
             raise SpendBlocked(LIMIT, reason="learning")
 
 
+def _search(
+    f: Factory,
+    npc: dict[str, Any],
+    state: dict[str, Any],
+    turn: int,
+    now: datetime,
+    rng: random.Random,
+) -> list[dict[str, Any]] | None:
+    """New channels that make this page's kind of video. None when there is nothing to search."""
+
+    searched = state["searched"]
+    used = searched.setdefault(npc["id"], [])
+    left = SEARCHES_A_DAY - sum(map(len, searched.values()))
+    first = turn % len(npc["pages"])
+    for page in npc["pages"][first:] + npc["pages"][:first]:
+        words = feed.interests(f, npc, page, now)
+        # Once every search was made, the same words by views bring up other channels.
+        ways = [(x, x, "relevance") for x in words]
+        ways += [(f"{x} (most watched)", x, "viewCount") for x in words]
+        own = [w for w in ways if w[0] not in used][: max(0, min(SEARCHES, left))]
+        if own:
+            break
+    else:
+        return None
+    key, region = f.config.env["YOUTUBE_API_KEY"], rng.choice(feed.REGIONS)
+    found: dict[str, dict[str, Any]] = {}
+    for name, words, order in own:
+        used.append(name)
+        f.db.set_setting(STATE, state)  # first, so a restart can't forget a search it made
+        for v in feed.find(f, key, words, region, now, feed.OWN_REACH, order):
+            if v.get("uploads"):
+                found.setdefault(v["uploads"], v)
+    videos = [v for v in found.values() if v["uploads"] not in state["known"][npc["id"]]]
+    chosen = feed.pick(f, npc, page, videos[: feed.CHOOSE_FROM], 2 * CHANNELS)
+    return [{"uploads": v["uploads"], "handle": v["handle"], "page": page["id"]} for v in chosen]
+
+
+def _pairs_from(
+    f: Factory,
+    npc: dict[str, Any],
+    page: dict[str, Any],
+    channels: list[dict[str, Any]],
+    want: int,
+    now: datetime,
+) -> list[dict[str, Any]]:
+    """Hits followed by their ordinary twins, a few from each channel, taking turns."""
+
+    key = f.config.env["YOUTUBE_API_KEY"]
+    have = Counter(hit.get("page_handle") for hit, _ in winners.pairs(f.db, npc["id"]))
+    groups = []
+    for channel in channels:
+        room = FROM_ONE_CHANNEL - have[channel["handle"]]
+        if room > 0:
+            try:
+                groups += feed.hits_of(f, key, {**channel, "outside": False}, now)[: room + 1]
+            except feed.FeedError:
+                continue  # a channel that hides its videos
+    ours = {
+        v["id"] for v in feed.pick(f, npc, page, [hit for hit, _ in groups], max(1, len(groups)))
+    }
+    out: list[list[dict[str, Any]]] = []
+    taken: set[str] = set()
+    turns: Counter[str] = Counter()
+    for hit, twin in feed.match(f, npc, [g for g in groups if g[0]["id"] in ours]):
+        n, handle = turns[hit["handle"]], hit["handle"]
+        if twin["id"] in taken or n >= FROM_ONE_CHANNEL - have[handle]:
+            continue
+        taken.add(twin["id"])
+        turns[handle] += 1
+        pair = feed.sighting_id(hit["id"])
+        while len(out) <= n:
+            out.append([])
+        out[n] += [
+            {**hit, "pair": pair, "did": winners.HIT},
+            {**twin, "pair": pair, "did": winners.ORDINARY},
+        ]
+    # Everyone's first pair, then everyone's second: whatever is cut off, many channels remain.
+    return [v for turn in out for v in turn][: 2 * want]
+
+
 def _batch(
     f: Factory,
     npc: dict[str, Any],
@@ -145,29 +266,29 @@ def _batch(
     watcher: feed.Watcher,
     rng: random.Random,
 ) -> bool:
-    """Look for some pairs and watch them. False when this NPC has nothing left to search."""
+    """Look for some pairs and watch them. False when this NPC has nothing left to look through."""
 
     _keep_for_lessons(f, state)
-    used = state["searched"].setdefault(npc["id"], [])
-    pages = npc["pages"][turn % len(npc["pages"]) :] + npc["pages"][: turn % len(npc["pages"])]
-    for page in pages:
-        fresh = [x for x in feed.interests(f, npc, page, now) if x not in used]
-        own = fresh[: min(SEARCHES, SEARCHES_A_DAY - len(used))]
-        if own:
-            break
-    else:
-        return False
-    key, region = f.config.env["YOUTUBE_API_KEY"], rng.choice(feed.REGIONS)
-    found: dict[str, dict[str, Any]] = {}
-    for x in own:
-        used.append(x)
-        f.db.set_setting(STATE, state)  # first, so a restart can't forget a search it made
-        for v in feed.find(f, key, x, region, now, feed.OWN_REACH, "relevance"):
-            found.setdefault(v["id"], v)
-    want = min(BATCH, state["goals"][npc["id"]] - _have(f, npc))
-    chosen = feed.pick(f, npc, page, list(found.values())[: feed.CHOOSE_FROM], 3 * BATCH)
-    mine = [{**v, "outside": False} for v in chosen]
-    queue = feed.in_pairs(f, npc, key, mine, now, want)
+    known = state.setdefault("known", {})
+    waiting = state.setdefault("waiting", {})
+    if npc["id"] not in known:
+        known[npc["id"]] = []
+        waiting[npc["id"]] = feed.known_channels(f, f.config.env["YOUTUBE_API_KEY"], npc)
+    if not waiting[npc["id"]]:
+        found = _search(f, npc, state, turn, now, rng)
+        if found is None:
+            return False
+        waiting[npc["id"]] = found
+    todo = waiting[npc["id"]]
+    if not todo:
+        return True  # nothing new this time; other searches may do better
+    page_id = todo[0]["page"]
+    page = next((p for p in npc["pages"] if p["id"] == page_id), npc["pages"][0])
+    now_ones = [c for c in todo if c["page"] == page_id][:CHANNELS]
+    waiting[npc["id"]] = [c for c in todo if c not in now_ones]
+    known[npc["id"]] += [c["uploads"] for c in now_ones]
+    want = state["goals"][npc["id"]] - _have(f, npc)
+    queue = _pairs_from(f, npc, page, now_ones, want, now)
     feed._NOW.update(npc_id=npc["id"], done=0, total=len(queue))
     failures = 0
     for video in queue:
@@ -196,6 +317,7 @@ def overview(f: Factory) -> dict[str, Any]:
     return {
         "next": None if done == REST else REST if done == FIRST else FIRST,
         "started": bool(state.get("stage")) and state.get("stage") != done,
+        "waiting": state.get("error") == TOMORROW and state.get("day") == _today(datetime.now(UTC)),
         "error": state.get("error"),
         "spent_gbp": round(f.spend.catch_up_spent(), 5),
         "limits_gbp": f.spend.CATCH_UP_GBP,

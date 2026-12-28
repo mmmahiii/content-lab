@@ -145,6 +145,7 @@ it('can be turned off', async () => {
 const catchUp = {
   next: 'first' as const,
   started: false,
+  waiting: false,
   error: null,
   spent_gbp: 0,
   limits_gbp: { first: 0.06, rest: 0.45 },
@@ -175,4 +176,62 @@ it('says at the end whether it beats luck, and never before', async () => {
   render(<ScrollCard />);
   expect(await screen.findByText(/Not shown to be better than luck/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /up to/ })).toBeNull();
+});
+
+it('waits for tomorrow without a button when today’s searches are used', async () => {
+  const error = 'It carries on by itself tomorrow.';
+  serve({
+    ...view,
+    comparing: true,
+    catch_up: { ...catchUp, next: 'rest', started: true, waiting: true, error },
+  });
+  render(<ScrollCard />);
+  expect(await screen.findByText(error)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /up to/ })).toBeNull();
+});
+
+it('shows ideas it made up, which held up, and what it noticed', async () => {
+  const idea = { about: 'pauses', hits: 'wait longer before the joke', hit: 9, of: 10 };
+  serve({
+    ...view,
+    comparing: true,
+    npcs: [
+      npc('NPC_001', 'Basil', {
+        watched: 1,
+        own_questions: {
+          asking: [
+            { ...idea, id: 'own1', held_up: true },
+            {
+              id: 'own2',
+              about: 'sound',
+              hits: 'cut the sound more',
+              hit: 0,
+              of: 0,
+              held_up: false,
+            },
+          ],
+          dropped: ['use more red'],
+        },
+        recent: [
+          {
+            id: 'a',
+            link: null,
+            at: '2026-12-27T10:00:00Z',
+            topic: 'pans',
+            outside: false,
+            first_frame: 'smoke',
+            lesson: 'start late',
+            notices: [{ about: 'a silence', what: 'nobody speaks', effect: 'you lean in' }],
+          },
+        ],
+      }),
+    ],
+  });
+  render(<ScrollCard />);
+  expect(
+    await screen.findByText(/Held up so far, used in reels: true for 9 of the 10/),
+  ).toBeTruthy();
+  expect(screen.getByText('Still testing, not used yet.')).toBeTruthy();
+  expect(screen.getByText(/Hits use more red/)).toBeTruthy();
+  expect(screen.getByText(/Noticed about a silence: nobody speaks/)).toBeTruthy();
 });

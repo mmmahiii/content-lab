@@ -66,6 +66,11 @@ async def _daily_checks() -> None:
             await run_in_threadpool(_scroll)
         except Exception:  # noqa: BLE001 - keep polling after a failed background check
             logging.getLogger(__name__).warning("Scrolling session interrupted")
+        try:
+            if catch_up.due(factory()):
+                await run_in_threadpool(_catch_up)
+        except Exception:  # noqa: BLE001 - keep polling after a failed background check
+            logging.getLogger(__name__).warning("Catch-up run interrupted")
         await asyncio.sleep(900)
 
 
