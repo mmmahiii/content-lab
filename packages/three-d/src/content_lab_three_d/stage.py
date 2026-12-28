@@ -22,14 +22,33 @@ def _woven(verts: np.ndarray, around: int) -> np.ndarray:
     return np.stack([np.tile(round_it, len(rings)), np.repeat(along, around)], axis=-1)
 
 
+def _pieces(faces: Any, count: int) -> np.ndarray:
+    """Which separate piece each corner is of. Pieces were joined one after another (shapes.join), so
+    a new one starts wherever no face reaches back over the gap."""
+    reach = np.arange(count)
+    for face in faces:
+        first = min(face)
+        reach[first] = max(reach[first], max(face))
+    furthest = np.maximum.accumulate(reach)
+    starts = np.zeros(count, int)
+    starts[1:] = furthest[:-1] < np.arange(1, count)
+    return np.cumsum(starts)
+
+
 class Crude:
-    """A shape with most of its corners thrown away: every corner in the same box becomes one."""
+    """A shape with most of its corners thrown away: in each separate piece of it, every corner in the
+    same box becomes one. By piece, or a dog's legs and head go into the same few boxes as its back."""
 
     def __init__(self, shape: Shape, boxes: int) -> None:
         verts = np.asarray(shape[0], float).reshape(-1, 3)
-        low, size = verts.min(axis=0), np.maximum(np.ptp(verts, axis=0), 1e-6)
-        box = np.minimum((verts - low) / size * boxes, boxes - 1e-6).astype(int)
-        _, self.into = np.unique(box @ (1, boxes, boxes * boxes), return_inverse=True)
+        piece = _pieces(shape[1], len(verts))
+        many = int(piece[-1]) + 1
+        low, high = np.full((many, 3), np.inf), np.full((many, 3), -np.inf)
+        np.minimum.at(low, piece, verts)
+        np.maximum.at(high, piece, verts)
+        size = np.maximum(high - low, 1e-6)
+        box = np.minimum((verts - low[piece]) / size[piece] * boxes, boxes - 1e-6).astype(int)
+        _, self.into = np.unique(box @ (1, boxes, boxes * boxes) + piece * boxes**3, return_inverse=True)
         self.count = np.bincount(self.into)
         faces = []
         for face in shape[1]:
