@@ -168,7 +168,8 @@ the later scene gives the new look. If it turns on words, a number or marks, put
 4. ACTS: what moves. One or two a scene, that the script says or that go with the words (a point, a \
 shrug, a shake of the head). `to` is the person or thing it is done to. Being somewhere, sitting, \
 lying, holding or being wrapped is not an act: it is already in the boxes above. No invented business.
-5. SHOTS: first one that shows who and what together; then, if the scene is over 2.5 seconds, a close \
+5. SILENCES: where it says "nobody speaks", the script wants that moment watched. Know what it is for (a face taking it in, somebody quietly doing something, the thing itself), start that act or feeling as the silence starts, and have a shot of it begin there and stay. Don't cut inside it.
+6. SHOTS: first one that shows who and what together; then, if the scene is over 2.5 seconds, a close \
 one on the face or the thing that matters right then.
 
 Rules:
@@ -228,7 +229,25 @@ _COVERS = re.compile(r"\b(?:duvet|blanket|quilt|cover|covers|bedding|towel|throw
 _COVER_COLOURS = {"towel": "#e9d9c6", "blanket": "#c98a5b", "throw": "#c98a5b"}
 DUVET = "#f3eee2"
 #: Being somewhere is in the boxes; written again as an act it had people sitting down twice.
-_ALREADY = {"standing": {"idle"}, "sitting": {"sit", "idle"}, "lying": {"lie", "sleep", "idle"}}
+#: How the script says an animal has nothing left, or pretends to.
+_LIMP = re.compile(r"\b(?:limp(?:ly)?|flat(?:ter)?|flop(?:s|ped)?|collapse[sd]?|slump(?:s|ed)?|play(?:s|ing)? dead|faint(?:s|ed)?|sprawl(?:s|ed)?|lifeless(?:ly)?|weakly|exhausted|starving)\b")  # fmt: skip
+
+
+def _limp(sc: dict[str, Any], row: dict[str, Any], before: set[str]) -> set[str]:
+    """Who lies there with nothing left. The dog that pretended to starve for a sausage lay with its
+    head up, smiling, and nobody saw what it was up to."""
+
+    told = str(row.get("action") or "").lower()
+    out = set()
+    for p in sc["people"]:
+        who, name = staging.key(p["name"]), re.escape(p["name"].lower())
+        said = re.search(rf"\b{name}\b.{{0,40}}?{_LIMP.pattern}|{_LIMP.pattern}\s+(?:\w+\s+)?{name}\b", told)  # fmt: skip
+        if p["pose"] == "lying" and not p["asleep"] and (said or who in before):
+            out.add(who)
+    return out
+
+
+_ALREADY = {"standing": {"idle"}, "sitting": {"sit", "idle"}, "lying": {"lie", "flop", "sleep", "idle"}}
 _BEDS = {"bed"}
 #: Another name for something the engine draws standing where it belongs: a "hob" lay on the floor.
 _SAME_AS = {"hob": "cooker", "stove": "cooker", "stovetop": "cooker", "cooktop": "cooker", "oven": "cooker", "bathtub": "bath", "bubble-bath": "bath", "tub-of-water": "bath", "couch": "sofa", "mattress": "bed", "bare-bed": "bed"}  # fmt: skip
@@ -321,7 +340,8 @@ _CONTENTS = re.compile(
 _BAGS = re.compile(
     r"\b(?!(?:shopping|carrier|paper|gift|tote|hand|school|sleeping|punch|tea)\b)[a-z]+[ -]bag\b|\b(?:bag|sack|packet) of\b"
 )
-_HAS_IT = {"pick-up", "take", "reach", "point", "catch"}
+#: Hugging the bag they hold is holding it, and a hug is drawn with a laugh: "speechless" was not.
+_HAS_IT = {"pick-up", "take", "reach", "point", "catch", "hug"}
 _NEEDS_ONE = {"open", "close", "press", "pick-up", "take", "put-down"}
 _CAR_PARTS = re.compile(r"\b(?:seats?|doors?|windows?|windscreen|dashboard|steering wheel|wheel|mirror|bonnet|boot|car|house)\b")  # fmt: skip
 
@@ -518,8 +538,10 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
         _say_what_is_in_it(sc)
         _a_chair_each(sc)
     _still_in_it(told, script)
+    limp: set[str] = set()
     for i, sc in enumerate(told):
         row = script[sc["beat"]] if 0 <= sc.get("beat", i) < len(script) else {}
+        limp = _limp(sc, row, limp)
         people = [p for p in sc["people"] if staging.key(p["name"]) and (p.get("stays") or _belongs(staging.key(p["name"]), sc, row))]  # fmt: skip
         crowd = {staging.key(p["name"]) for p in people}
         ids: dict[str, str] = {}
@@ -574,7 +596,7 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
             beast = staging.creature_name(known.get(who, {}).get("species")) is not None
             if beast and p["pose"] != "standing":
                 # A dog flat out on the doormat was drawn on its feet.
-                acts.append({"at": -1, "who": p["name"], "do": "sit" if p["pose"] == "sitting" else "sleep" if p["asleep"] else "lie", "feeling": it["feeling"]})  # fmt: skip
+                acts.append({"at": -1, "who": p["name"], "do": "sit" if p["pose"] == "sitting" else "sleep" if p["asleep"] else "flop" if who in limp else "lie", "feeling": it["feeling"]})  # fmt: skip
             elif p["pose"] != "standing":
                 # Down beside the dog, with nothing to sit on: a stool was found for them.
                 down = not seat and p["pose"] == "sitting" and any(staging.creature_name(known.get(staging.key(q["name"]), {}).get("species")) and q["pose"] != "standing" for q in people)  # fmt: skip

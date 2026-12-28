@@ -280,3 +280,11 @@ def test_two_people_on_a_chair_have_a_chair_each() -> None:
         assert len(chairs) == 2
         ada, sam = (next(la for la in sc["layers"] if la.get("id") == n) for n in ("ada", "sam"))
         assert sam["x"] - ada["x"] > 300 and ada["place"] != sam["place"]
+
+
+def test_an_animal_the_script_calls_limp_lies_flat_until_it_gets_up() -> None:
+    dog = {"name": "dog", "pose": "lying", "feeling": "smug"}
+    scenes = [{"beat": n, "people": [dog]} for n in range(3)] + [{"beat": 3, "people": [dog | {"pose": "standing"}]}]
+    told = [{"action": a} for a in ("A dog lies on a doormat.", "She strokes the limp dog.", "He stares.", "The dog trots off.")]
+    got = to_board(plan(*scenes, cast=[{"name": "dog", "animal": "dog"}]), told)["scenes"]
+    assert [[a["do"] for a in sc["acts"]] for sc in got] == [["lie"], ["flop"], ["flop"], []]

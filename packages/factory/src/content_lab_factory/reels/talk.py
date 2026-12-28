@@ -50,6 +50,7 @@ class Turn:
     who: str  # "" is a voice over the picture
     text: str
     how: str = ""  # "from the shower", "whispering"
+    rest: float | None = None  # seconds of silence before it; below 0 cuts the last one off
 
 
 def _same(name: str) -> str:
@@ -64,12 +65,32 @@ def speakers(plan: Any) -> list[str]:
     return list(dict.fromkeys(n for n in named if n.strip()))
 
 
-def turns(say: str, known: Iterable[str]) -> list[Turn]:
-    """The lines of one scene. A name nobody has ("step 1: salt") is part of the words."""
+#: "[1.4s]" is that long with nobody speaking, "[cut in]" is not waiting for the other to finish.
+REST = re.compile(r"\[\s*(?:(\d*\.?\d+)\s*(?:s|secs?|seconds?)?|(cut(?:s|ting)? in|interrupt(?:s|ing)?))\s*\]", re.IGNORECASE)
+CUT_IN = -0.22
+LONGEST = 4.0
+
+
+def _rest(m: re.Match[str]) -> float:
+    return CUT_IN if m[2] else min(LONGEST, float(m[1]))
+
+
+def _together(a: float | None, b: float | None) -> float | None:
+    if a is None or b is None:
+        return a if b is None else b
+    return min(LONGEST, a + b) if a >= 0 and b >= 0 else b
+
+
+def _read(say: str, known: Iterable[str]) -> tuple[list[Turn], float | None]:
+    """The turns of a scene, and the silence written after the last one."""
 
     names = {_same(n): n.strip() for n in known}
     out: list[Turn] = []
+    wait: float | None = None
     for line in re.split(r"[\r\n]+", say or ""):
+        while m := REST.match(line.strip()):  # "[0.6s] her: here." waits before she speaks
+            wait = _together(wait, _rest(m))
+            line = line.strip()[m.end() :]
         if not line.strip():
             continue
         m = _TURN.match(line)
@@ -78,13 +99,32 @@ def turns(say: str, known: Iterable[str]) -> list[Turn]:
             turn = Turn("" if who in NARRATOR else names[who], m[3].strip(" \"“”"), (m[2] or "").strip())
         else:
             turn = Turn("", line.strip())
-        if not turn.text:
-            continue
-        if out and out[-1].who == turn.who and out[-1].how == turn.how:
-            out[-1].text += " " + turn.text  # one breath, one take
-        else:
-            out.append(turn)
-    return out
+        at = 0
+        for mark in [*REST.finditer(turn.text), None]:
+            text = turn.text[at : mark.start() if mark else None].strip(" \"“”")
+            if re.search(r"\w", text) or (text and wait is None and mark is None):
+                if out and wait is None and (out[-1].who, out[-1].how) == (turn.who, turn.how):
+                    out[-1].text += " " + text  # one breath, one take
+                else:
+                    out.append(Turn(turn.who, text, turn.how, wait))
+                wait = None
+            if mark:
+                wait = _together(wait, _rest(mark))
+                at = mark.end()
+    return out, wait
+
+
+def turns(say: str, known: Iterable[str]) -> list[Turn]:
+    """The lines of one scene. A name nobody has ("step 1: salt") is part of the words."""
+
+    return _read(say, known)[0]
+
+
+def hold(plan: Any, index: int) -> float | None:
+    """How long the picture stays after the last word, when the script says."""
+
+    after = _read(plan.beats[index].say, speakers(plan))[1] if index < len(plan.beats) else None
+    return None if after is None else max(0.0, after)
 
 
 def of(plan: Any, index: int) -> list[Turn]:
@@ -132,13 +172,21 @@ def _sex(text: str) -> str:
     return "she" if she else "he" if he else ""
 
 
-def join(takes: Sequence[bytes], who: Sequence[str]) -> tuple[bytes, list[tuple[float, float]]]:
+def _gap(who: Sequence[str], rests: Sequence[float | None], n: int) -> float:
+    if n < len(rests) and rests[n] is not None:
+        return max(0.0, rests[n] or 0.0) if n == 0 else rests[n] or 0.0
+    return 0.0 if n == 0 else GAP if who[n] != who[n - 1] else 0.2
+
+
+def join(
+    takes: Sequence[bytes], who: Sequence[str], rests: Sequence[float | None] = ()
+) -> tuple[bytes, list[tuple[float, float]]]:
     """One take of a scene from its turns, and where in it each turn is (start, seconds)."""
 
     import numpy as np
 
     rate = voice.SAMPLE_RATE
-    parts: list[Any] = []
+    parts: list[tuple[int, Any]] = []
     spans: list[tuple[float, float]] = []
     at = 0
     for n, wav in enumerate(takes):
@@ -150,14 +198,20 @@ def join(takes: Sequence[bytes], who: Sequence[str]) -> tuple[bytes, list[tuple[
         if own != rate and len(pcm):
             size = round(len(pcm) * rate / own)
             pcm = np.interp(np.linspace(0, len(pcm) - 1, size), np.arange(len(pcm)), pcm)
-        if n:
-            rest = np.zeros(int(rate * (GAP if who[n] != who[n - 1] else 0.2)))
-            parts.append(rest)
-            at += len(rest)
-        parts.append(_level(pcm))
+        before = at
+        at = max(0, at + int(rate * _gap(who, rests, n)))
+        if n and at < before:
+            # Talked over: heard to the end, but the mouth and the words on screen give way.
+            start, length = spans[-1]
+            at = max(at, int((start + length / 2) * rate))
+            spans[-1] = (start, at / rate - start)
+        parts.append((at, _level(pcm)))
         spans.append((at / rate, len(pcm) / rate))
         at += len(pcm)
-    whole = np.clip(np.concatenate(parts), -32767, 32767).astype("<i2")
+    mixed = np.zeros(max((a + len(p) for a, p in parts), default=0), dtype=np.float32)
+    for a, p in parts:
+        mixed[a : a + len(p)] += p
+    whole = np.clip(mixed, -32767, 32767).astype("<i2")
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
@@ -251,12 +305,37 @@ def script_of(plan: Any, index: int, take: dict[str, Any] | None) -> list[dict[s
     spans = [(t["start"], t["seconds"]) for t in (take or {}).get("turns") or []]
     if len(spans) != len(told):
         at, spans = 0.0, []
-        for t in told:
+        for n, t in enumerate(told):
             length = max(0.5, len(t.text.split()) / voice.TARGET_WPS)
+            at = max(0.0, at + _gap([x.who for x in told], [x.rest for x in told], n))
             spans.append((at, length))
-            at += length + GAP
+            at += length
     return [
         {"at": round(a + 0.15, 1), "until": round(a + s + 0.15, 1), "who": t.who, "words": t.text}
         | ({"how": t.how} if t.how else {})
         for t, (a, s) in zip(told, spans, strict=True)
     ]
+
+
+def rests(plan: Any) -> list[float | None] | None:
+    """How long each scene stays after its last word (None: as long as usual). None for a reel in
+    which nobody talks and no silence is written: that one keeps the narrator's timing."""
+
+    after = [hold(plan, i) for i in range(len(plan.beats))]
+    return after if talks(plan) or any(h is not None for h in after) else None
+
+
+def quiet(plan: Any, index: int, take: dict[str, Any] | None) -> list[tuple[float, float]]:
+    """The silences the script asks for, in seconds from the start of the scene."""
+
+    told, rows = of(plan, index), script_of(plan, index, take)
+    out = [
+        (float(rows[n - 1]["until"]) if n else 0.0, float(rows[n]["at"]))
+        for n, t in enumerate(told)
+        if (t.rest or 0) >= 0.5
+    ]
+    after = hold(plan, index) or 0.0
+    if rows and after >= 0.5:
+        end = float(rows[-1]["until"])
+        out.append((end, round(end + after, 1)))
+    return out
