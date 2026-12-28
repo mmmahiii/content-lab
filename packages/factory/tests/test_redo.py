@@ -172,7 +172,8 @@ def test_a_reel_whose_pictures_failed_keeps_its_script_and_voices_once(factory, 
     _not_understood(factory, old)
     kept = client.post("/reels/redo/preview", json={"reel_ids": [old]}).json()
     assert kept["same_script"] == 1
-    assert kept["estimate_gbp"]["typical_gbp"] < whole["estimate_gbp"]["typical_gbp"]
+    # REEL_0064's price: two rounds of scenes and nothing else.
+    assert kept["estimate_gbp"]["typical_gbp"] == redo.DRAW_AGAIN_GBP
 
     [made] = client.post("/reels/redo", json={"reel_ids": [old]}).json()["made"]
     new = made["id"]

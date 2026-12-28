@@ -20,7 +20,7 @@ import { down, inkOf, Kit, up, sagging } from './kit';
 import { nameOf } from './library';
 import { drawPlace, lightIn, placeFor, type Plane } from './Places';
 import { clamp, DAYLIGHT, lerp, LightContext, mix, shade, type Light } from './rig';
-import { aimOf, bedOf, brokenFor, cameraAt, carrierOf, faceOf, find, heldBy, hostOf, bearerOf, lampsAt, lyingAt, markOf, mirrored, mountOf, petAt, petBounds, petHead, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
+import { aimOf, bedOf, brokenFor, cameraAt, carrierOf, dustAt, faceOf, find, heldBy, hostOf, bearerOf, lampsAt, lyingAt, markOf, mirrored, mountOf, petAt, petBounds, petHead, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
 import { Fx, fxBeneath } from './Fx';
 import { MOUNTS } from './mounts';
 import { FLAT } from './rehearse';
@@ -347,7 +347,9 @@ export const StageView: React.FC<{
       return o.layer.acts ? ([-(o.thing.face?.half ?? o.thing.w * 0.4) * 0.9, grip[1]] as const) : grip;
     };
     const hold = !has ? undefined : use ? drawIn(has, '', use.grip, use.angle, !!use.mirror) : drawIn(has, '', plain(has), tipOf(m.cur.action, m.u), mirrored(has.thing));
-    items.push({ z: zActor(who), node: <ActorView key={`a${who}`} layer={a.layer} t={t} sceneSeconds={seconds} index={a.index + index * 31} aim={aimOf(stage, who, t)} held={hold} under={use?.under} worn={use?.at} second={other ? drawIn(other, 'b', plain(other), 0, mirrored(other.thing)) : undefined} /> });
+    const gone = dustAt(a.layer, t);
+    if (gone >= 1) return;
+    items.push({ z: zActor(who), node: <div key={`a${who}`} style={gone ? { opacity: 1 - gone } : undefined}><ActorView layer={a.layer} t={t} sceneSeconds={seconds} index={a.index + index * 31} aim={aimOf(stage, who, t)} held={hold} under={use?.under} worn={use?.at} second={other ? drawIn(other, 'b', plain(other), 0, mirrored(other.thing)) : undefined} /></div> });
     // What the work throws up: water, crumbs, notes in the air.
     if (!a.shape.being) doingsOf(stage, who, t, style.ink ?? '#1b1b1b', lineWeight(style)).forEach((d, n) => items.push({ z: zActor(who) + (d.over && !fxBeneath(d.action) ? 0.35 : -0.15), node: <Fx key={`f${who}-${n}`} doing={d} /> }));
   });

@@ -735,6 +735,7 @@ def dress(person: dict[str, Any], also: str = "", *, reel_id: str = "") -> dict[
             "bow",
             "party-hat",
             "headband",
+            "helmet",
         ):
             put("accent", near(at, COLOURS))
     for w in words:

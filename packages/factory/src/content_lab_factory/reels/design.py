@@ -2318,6 +2318,8 @@ def _open_strong(scenes: list[dict[str, Any]]) -> None:
         for m in la.get("moves") or []
     )
     hold = OPENING_HOLD if busy else OPENING_STILL
+    # Two guards turned to dust while the camera was already on somebody's face.
+    hold = max([hold, *(float(m["at"]) + 0.9 for la in scene["layers"] for m in [*(la.get("moves") or []), *(la.get("fx") or [])] if m.get("do") in ("crumble", "explode"))])  # fmt: skip
     then = shots[1]["at"] if len(shots) > 1 else seconds
     if then <= hold + 0.2 or seconds < hold + 0.6:
         return

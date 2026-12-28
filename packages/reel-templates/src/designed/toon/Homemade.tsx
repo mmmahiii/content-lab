@@ -133,7 +133,8 @@ export function homemade(l: Pick<ObjectLayer, 'markup' | 'w' | 'h' | 'place' | '
   const parts = partsOf(inside);
   const screen = parts && SCREENS.has(kind) ? screenOf(parts) : undefined;
   const s = Math.min(w / (bw || w), h / (bh || h));
-  const at = l.words_at?.length === 4 ? labelRoom(l.words_at, [bx, by, bw, bh]) : undefined;
+  // The artist isn't always told that it says something: then the words go across the middle.
+  const at = labelRoom(l.words_at?.length === 4 ? l.words_at : [bx + bw / 2, by + bh / 2, 0, 0], [bx, by, bw, bh]);
   const draw = (k: Kit) => {
     if (!parts) return <svg x={-w / 2} y={-h} width={w} height={h} viewBox={box} overflow="visible" dangerouslySetInnerHTML={{ __html: inside }} />;
     const pen = k.ink.w > 0 ? 1 / s : 0;
@@ -154,8 +155,8 @@ export function homemade(l: Pick<ObjectLayer, 'markup' | 'w' | 'h' | 'place' | '
             </g>
           );
         })}
-        {at?.plate && k.says && !k.plain ? <path d={rr(at.x, at.y, at.w, at.h, at.h * 0.2)} fill={k.lit('#fffaf0')} /> : null}
-        {at ? k.words(k.says, at.x + at.pad, at.y, at.w - 2 * at.pad, at.h, { fill: '#1d1a22' }) : null}
+        {at.plate && k.says && !k.plain ? <path d={rr(at.x, at.y, at.w, at.h, at.h * 0.2)} fill={k.lit('#fffaf0')} /> : null}
+        {k.says ? k.words(k.says, at.x + at.pad, at.y, at.w - 2 * at.pad, at.h, { fill: '#1d1a22' }) : null}
       </g>
     );
   };

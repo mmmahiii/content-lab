@@ -211,6 +211,14 @@ export function headgear(kind: string | undefined, o: { accent: string; top: str
             <path d={`M-8 -104 C-10 -168 60 -190 92 -150 C64 -152 38 -138 20 -102Z`} {...line(o.accent)} />
           </g>
         );
+      if (o.outfit === 'superhero')
+        // Down over the ears, open at the face. The other one is for a bike.
+        return (
+          <g>
+            <path d="M-92 40 C-104 -84 -56 -130 0 -130 C56 -130 104 -84 92 40 Q86 62 66 58 L60 -20 Q0 -52 -60 -20 L-66 58 Q-86 62 -92 40Z" {...line(o.accent)} />
+            <path d="M-13 -128 L-10 -40 H10 L13 -128Z" fill={shade(o.accent, 0.25)} />
+          </g>
+        );
       return (
         <g>
           <path d="M-90 -28 C-92 -104 -46 -126 2 -126 C54 -126 94 -98 92 -28 Q0 -56 -90 -28Z" {...line(o.accent)} />

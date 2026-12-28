@@ -1949,7 +1949,7 @@ def _moves_of(do: str, kind: str | None) -> list[str]:
 
     if do in ("burn", "sparkle") and (kind in _LIT or (staging.THINGS.get(kind or "") or {}).get("lit")):  # fmt: skip
         return ["on"]
-    return {"ring": ["ring", "shake"], "spark": ["spark", "shake"], "explode": ["explode", "vanish"]}.get(do, [do])  # fmt: skip
+    return {"ring": ["ring", "shake"], "spark": ["spark", "shake"], "explode": ["explode", "vanish"], "crumble": ["crumble", "vanish"]}.get(do, [do])  # fmt: skip
 
 
 def _come_alive(

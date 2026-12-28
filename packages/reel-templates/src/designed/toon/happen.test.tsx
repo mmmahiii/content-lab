@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { CharacterLayer, Layer, ObjectLayer, Scene } from '../schema';
-import { kindOf, markOf, setStage, type Stage } from './director';
+import { awayAt, dustAt, kindOf, markOf, setStage, type Stage } from './director';
 import { goingOn, Happen, HAPPENS } from './Happen';
 import { doingsOf } from './work';
 
@@ -24,6 +24,20 @@ describe('what goes on by itself', () => {
     expect(goingOn(fire, 0, 4).map((g) => g.what)).toEqual(['burn']);
     expect(goingOn(fire, 1.6, 4).map((g) => g.what)).toEqual(['burn', 'smoke']);
     expect(goingOn(fire, 3, 4).map((g) => g.what)).toEqual(['smoke']);
+  });
+});
+
+describe('turning to dust', () => {
+  const guard = person('guard', 700, [{ at: 0, action: 'idle' }], { fx: [{ at: 1, do: 'crumble' }] });
+  it('takes somebody away bit by bit, and the camera stops waiting for them', () => {
+    const stage = stageOf([person('titan', 300, [{ at: 0, action: 'idle' }]), guard]);
+    expect(dustAt(guard, 0.9)).toBe(0);
+    expect(dustAt(guard, 1.4)).toBeCloseTo(0.5);
+    expect([0.5, 1.4, 2].map((t) => awayAt(stage, 'guard', t))).toEqual([false, false, true]);
+    expect(awayAt(stage, 'titan', 2)).toBe(false);
+  });
+  it('leaves its heap when the thing itself is gone', () => {
+    expect(goingOn([{ at: 1, do: 'crumble' }, { at: 1.1, do: 'vanish' }], 3.5, 4).map((g) => g.what)).toContain('crumble');
   });
 });
 

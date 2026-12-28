@@ -122,7 +122,8 @@ export function treatment(style: VisualStyle): Treatment | undefined {
     // Hair and wood too: a boss with turquoise hair is a joke nobody wrote.
     if (part !== 'place' && (part === 'piece' ? skinny(c, 0.125, 0.45) && chroma(c) > 0.012 : skinny(c, 0.125, 0.2) && chroma(c) > 0.02)) return [c[0], c[1] * 0.92, c[2] * 0.92];
     // Grey hair and grey laptops are grey, warmed by the paper: mid-grey used to land in the turquoise pot.
-    if (part !== 'place' && chroma(c) < 0.02 && c[0] > 0.4 && c[0] < 0.88) return [c[0], paper[1] * 0.6, paper[2] * 0.6];
+    // So is a stone wall: it came out bright orange.
+    if (chroma(c) < 0.02 && c[0] > 0.4 && c[0] < 0.88) return [part === 'place' ? L : c[0], paper[1] * 0.6, paper[2] * 0.6];
     for (const p of pots) {
       const grey = chroma(c) < 0.035;
       const d = (c[0] - p[0]) ** 2 * (grey ? 1.2 : 0.35) + (c[1] - p[1]) ** 2 * 3 + (c[2] - p[2]) ** 2 * 3 + (!grey && chroma(p) < 0.04 ? 0.03 : 0);
