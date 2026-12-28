@@ -166,7 +166,7 @@ def test_the_catalogue_offers_what_can_really_be_drawn() -> None:
         recent_looks=[],
         page=None,
     )
-    for word in ("goose", "spacesuit", "note", "underwater", "facepalm", "RETURNING: Nova"):
+    for word in ("living-room", "spacesuit", "underwater", "ponytail", "RETURNING: Nova"):
         assert word in text
 
 

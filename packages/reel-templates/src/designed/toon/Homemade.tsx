@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import type { ObjectLayer } from '../schema';
-import { oval, rr, type Kit, type Thing } from './kit';
+import { blend, oval, rr, type Kit, type Thing } from './kit';
 
 interface Part {
   d: string;
@@ -16,6 +16,8 @@ interface Part {
   opacity: number;
   /** How much of the box it takes up, roughly. */
   area: number;
+  /** Where it is, for a plain rectangle: x, y, width, height. */
+  box?: [number, number, number, number];
 }
 
 const attrs = (text: string): Record<string, string> => {
@@ -47,6 +49,7 @@ export function partsOf(inside: string): Part[] | undefined {
     if (a.transform || /url\(/.test(`${a.fill}${a.stroke}`)) return undefined;
     let d = '';
     let area = 0;
+    let plain: Part['box'];
     switch (m[2]!.toLowerCase()) {
       case 'path':
         d = a.d ?? '';
@@ -55,6 +58,7 @@ export function partsOf(inside: string): Part[] | undefined {
       case 'rect':
         d = rr(n('x'), n('y'), n('width'), n('height'), Math.min(n('rx', n('ry')), n('width') / 2, n('height') / 2));
         area = n('width') * n('height');
+        plain = [n('x'), n('y'), n('width'), n('height')];
         break;
       case 'circle':
         d = oval(n('cx'), n('cy'), n('r'));
@@ -78,10 +82,13 @@ export function partsOf(inside: string): Part[] | undefined {
     if (!d || d === 'M') continue;
     const line = m[2]!.toLowerCase() === 'line' || m[2]!.toLowerCase() === 'polyline';
     const fill = line || a.fill === 'none' || a.fill === 'transparent' ? undefined : a.fill ?? '#2c2b36';
-    parts.push({ d, fill, stroke: a.stroke && a.stroke !== 'none' ? a.stroke : undefined, width: n('stroke-width', 1), opacity: n('opacity', 1) * n('fill-opacity', 1), area });
+    parts.push({ d, fill, stroke: a.stroke && a.stroke !== 'none' ? a.stroke : undefined, width: n('stroke-width', 1), opacity: n('opacity', 1) * n('fill-opacity', 1), area, box: plain });
   }
   return parts.length ? parts : undefined;
 }
+
+/** Things that are mostly a screen. */
+export const SCREENS = new Set(['laptop', 'phone', 'tablet', 'tv', 'monitor', 'computer']);
 
 const INK = /^(ink|currentcolor|black|#000|#000000|#111|#1[0-9a-f]1[0-9a-f]1[0-9a-f])$/i;
 
@@ -103,13 +110,28 @@ export function labelRoom(words: number[], [bx, by, bw, bh]: [number, number, nu
   };
 }
 
-export function homemade(l: Pick<ObjectLayer, 'markup' | 'w' | 'h' | 'place' | 'words_at' | 'sits'>): Thing {
+type Box = NonNullable<Part['box']>;
+const within_ = ([x, y, w, h]: Box, [X, Y, W, H]: Box) => x >= X && y >= Y && x + w <= X + W && y + h <= Y + H;
+
+/** The screen of a laptop, a phone, a telly: the biggest rectangle set in another one. The script
+ * says the laptop goes dark, and a drawn one used to stay lit. */
+export function screenOf(parts: Part[]): number | undefined {
+  let best: number | undefined;
+  parts.forEach((p, i) => {
+    if (!p.box || !p.fill || !parts.some((q, n) => n < i && q.box && q.area > p.area && within_(p.box!, q.box))) return;
+    if (best === undefined || p.area > parts[best]!.area) best = i;
+  });
+  return best;
+}
+
+export function homemade(l: Pick<ObjectLayer, 'markup' | 'w' | 'h' | 'place' | 'words_at' | 'sits'>, kind = ''): Thing {
   const w = l.w && l.w > 10 ? l.w : 200;
   const h = l.h && l.h > 10 ? l.h : 200;
   const inside = (l.markup ?? '').replace(/^\s*<svg[^>]*>/i, '').replace(/<\/svg>\s*$/i, '');
   const box = /viewBox=["']([^"']+)["']/i.exec(l.markup ?? '')?.[1] ?? `0 0 ${w} ${h}`;
   const [bx = 0, by = 0, bw = w, bh = h] = box.trim().split(/[\s,]+/).map(Number);
   const parts = partsOf(inside);
+  const screen = parts && SCREENS.has(kind) ? screenOf(parts) : undefined;
   const s = Math.min(w / (bw || w), h / (bh || h));
   const at = l.words_at?.length === 4 ? labelRoom(l.words_at, [bx, by, bw, bh]) : undefined;
   const draw = (k: Kit) => {
@@ -119,14 +141,16 @@ export function homemade(l: Pick<ObjectLayer, 'markup' | 'w' | 'h' | 'place' | '
       <g transform={`translate(${-(bw * s) / 2} ${-bh * s}) scale(${s}) translate(${-bx} ${-by})`}>
         {parts.map((p, i) => {
           const inked = p.stroke !== undefined && (INK.test(p.stroke) || p.fill !== undefined);
+          // On a dark screen nothing shows but the crack in the glass.
+          const shows = screen !== undefined && i > screen && p.fill && p.box && within_(p.box, parts[screen]!.box!) ? k.on : 1;
           const body = p.fill && p.area > bw * bh * 0.08 && inked;
           return (
-            <g key={i} opacity={p.opacity < 1 ? p.opacity : undefined}>
-              {p.fill ? k.f(p.d, k.c(i === 0 ? 0 : 99, p.fill)) : null}
+            <g key={i} opacity={p.opacity * shows < 1 ? p.opacity * shows : undefined}>
+              {p.fill ? k.f(p.d, i === screen ? blend('#15161f', k.c(99, p.fill), k.on) : k.c(i === 0 ? 0 : 99, p.fill)) : null}
               {/* The side away from the light, as on everything else. */}
               {body ? k.within(p.d, <rect x={k.L.from < 0 ? bx + bw * 0.7 : bx} y={by} width={bw * 0.3} height={bh} fill="#1c1440" opacity={0.13} />) : null}
               {inked && p.fill ? <path d={p.d} fill="none" {...k.line(p.fill, pen)} /> : null}
-              {p.stroke && !p.fill ? <path d={p.d} fill="none" stroke={INK.test(p.stroke) ? k.ink.edge(k.lit('#5a5566')) : k.lit(p.stroke)} strokeWidth={INK.test(p.stroke) ? Math.max(k.ink.w / s, p.width * 0.6) : p.width} strokeLinecap="round" strokeLinejoin="round" /> : null}
+              {p.stroke && !p.fill ? <path d={p.d} fill="none" stroke={blend(screen !== undefined && i > screen ? '#dfe7ee' : INK.test(p.stroke) ? k.ink.edge(k.lit('#5a5566')) : k.lit(p.stroke), INK.test(p.stroke) ? k.ink.edge(k.lit('#5a5566')) : k.lit(p.stroke), k.on)} strokeWidth={INK.test(p.stroke) ? Math.max(k.ink.w / s, p.width * 0.6) : p.width} strokeLinecap="round" strokeLinejoin="round" /> : null}
             </g>
           );
         })}
@@ -135,5 +159,7 @@ export function homemade(l: Pick<ObjectLayer, 'markup' | 'w' | 'h' | 'place' | '
       </g>
     );
   };
-  return { w, h, sits: l.place === 'wall' ? 'wall' : l.place === 'air' ? 'float' : l.sits ?? 'stand', draw };
+  return { w, h, sits: l.place === 'wall' ? 'wall' : l.place === 'air' ? 'float' : l.sits ?? 'stand', ...(screen === undefined ? {} : { lit: true }), ...(kind === 'laptop' ? { grip: [0, -Math.min(12, h * 0.07)] as [number, number] }
+    // A sack is held by its neck and hangs: gripped low down, it stood in front of a face.
+    : h > 190 && h > w * 0.8 && l.place?.startsWith('hand') ? { grip: [0, -h * 0.72] as [number, number] } : {}), draw };
 }

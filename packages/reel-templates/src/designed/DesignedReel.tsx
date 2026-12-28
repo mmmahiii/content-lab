@@ -26,7 +26,7 @@ import {
   SvgView,
   Texture,
 } from './Pieces';
-import type { CaptionsLayer, DesignedReelProps, Layer, Scene, Transition } from './schema';
+import type { CaptionsLayer, CharacterLayer, DesignedReelProps, Layer, Scene, Transition } from './schema';
 import { drawnStyle } from './colours';
 import { artTime, Drawn, grainOf, Medium, StyleContext, StyleDefs } from './Style';
 import { FinishContext, Lit } from './light/Lit';
@@ -372,6 +372,7 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
           index={index}
           t={drawnAt}
           palette={props.direction.palette}
+          lead={leadOf(props.scenes, index)}
           styleId={styleId}
           backdrop={<BackgroundView bg={scene.background} media={props.media} base={props.assetBase} t={drawnAt} seconds={seconds} seed={seed} palette={props.direction.palette} />}
           weather={(scene.atmosphere ?? []).filter((a) => !(['rain', 'snow'].includes(a.kind) && scene.background.kind === 'world' && roofed(scene.background.world, scene.background.made))).map((a, i) => (
@@ -380,6 +381,7 @@ const StagedScene: React.FC<{ scene: Scene; index: number; props: DesignedReelPr
           other={(layer, i) => <LayerView layer={layer} t={drawnAt} seconds={seconds} index={i + index * 31} props={props} frame={frame} />}
         />
         )}
+        {scene.footage ? <Viewfinder t={t} night={scene.background.time === 'night'} /> : null}
         <AbsoluteFill style={ownSheet ? OWN_SHEET : undefined}>
           {glass.map(([layer, i]) => (
             <LayerView key={`g${i}`} layer={layer} t={t} seconds={seconds} index={i + index * 31} props={props} frame={frame} />
@@ -518,6 +520,39 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
     </AbsoluteFill>
     </StyleContext.Provider>
     </FinishContext.Provider>
+  );
+};
+
+/** Whose clothes a place is coloured around: the first person ever seen in it. Taken afresh in each
+ * scene, the car changed colour when the first of two people got out of it. */
+export function leadOf(scenes: DesignedReelProps['scenes'], index: number): CharacterLayer | undefined {
+  const where = (s: DesignedReelProps['scenes'][number]) => `${s.background.kind}|${(s.background.world ?? '').replace(/^moving-|-open-door$/g, '')}|${s.background.made?.name ?? ''}`;
+  for (const s of scenes) {
+    if (where(s) !== where(scenes[index]!)) continue;
+    const first = s.layers.find((l): l is CharacterLayer => l.kind === 'character');
+    if (first) return first;
+  }
+  return undefined;
+}
+
+/** What a camera or a phone recorded, so that nobody takes it for happening now. */
+const Viewfinder: React.FC<{ t: number; night: boolean }> = ({ t, night }) => {
+  const [l, r, top, low] = [54, 1026, 150, 1770];
+  const clock = `${night ? '03:07' : '14:26'}:${String(12 + Math.floor(t)).padStart(2, '0')}`;
+  return (
+    <AbsoluteFill>
+      <AbsoluteFill style={{ background: 'radial-gradient(ellipse 80% 70% at 50% 50%, transparent 60%, rgba(6,10,16,0.45) 100%)' }} />
+      <svg viewBox="0 0 1080 1920" width="100%" height="100%">
+        {([[l, top, 1, 1], [r, top, -1, 1], [l, low, 1, -1], [r, low, -1, -1]] as const).map(([x, y, sx, sy]) => (
+          <path key={`${x}${y}`} d={`M${x + 110 * sx} ${y} H${x} V${y + 110 * sy}`} fill="none" stroke="#fff" strokeWidth={9} strokeLinecap="round" strokeLinejoin="round" />
+        ))}
+        {t % 1 < 0.6 ? <circle cx={l + 62} cy={top + 66} r={17} fill="#ff3b30" /> : null}
+        <g fill="#fff" fontFamily="monospace" fontWeight={700} fontSize={46}>
+          <text x={l + 94} y={top + 82}>REC</text>
+          <text x={r - 40} y={top + 82} textAnchor="end">{clock}</text>
+        </g>
+      </svg>
+    </AbsoluteFill>
   );
 };
 

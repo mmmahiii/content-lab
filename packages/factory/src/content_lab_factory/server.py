@@ -183,6 +183,7 @@ class SettingsIn(BaseModel):
     monthly_cap_gbp: float | None = Field(default=None, ge=0, le=100_000)
     reel_cap_gbp: float | None = Field(default=None, ge=0, le=100)
     paused: bool | None = None
+    strong_scenes: bool | None = None
 
 
 @app.put("/settings")
@@ -194,6 +195,8 @@ def update_settings(body: SettingsIn) -> dict[str, Any]:
         f.spend.set_reel_cap(body.reel_cap_gbp)
     if body.paused is not None:
         f.spend.set_paused(body.paused)
+    if body.strong_scenes is not None:
+        f.spend.set_strong_scenes(body.strong_scenes)
     return f.spend.status().as_dict()
 
 

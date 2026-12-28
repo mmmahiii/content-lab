@@ -229,7 +229,7 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
   }
 
   // Whoever is talking says the narrator's words; for everybody else it is a voice over the picture.
-  if (layer.voice?.length && SAYING.has(f.moment.cur.action)) {
+  if (layer.voice?.length && (SAYING.has(f.moment.cur.action) || (layer.speaks && f.moment.cur.action !== 'sleep'))) {
     const i = clamp(Math.floor(since * 30), 0, layer.voice.length - 1);
     const v = layer.voice[i] ?? 0;
     const near = Math.max(layer.voice[i - 2] ?? 0, layer.voice[i + 2] ?? 0, v);
@@ -241,8 +241,8 @@ export function frameAt(layer: CharacterLayer, since: number, sceneSeconds: numb
       f.pitch += -0.12 * v;
       f.tilt += 2.4 * v * Math.sin(since * 6);
       f.brow += 0.35 * Math.max(0, v - 0.45);
-      f.lid = Math.min(f.lid, 0.6);
-    } else f.open = Math.min(f.open, 0.05);
+      if (f.moment.cur.expression !== 'asleep') f.lid = Math.min(f.lid, 0.6); // sleep-talking is done with the eyes shut
+    } else if (SAYING.has(f.moment.cur.action)) f.open = Math.min(f.open, 0.05);
   }
   if (aim?.swap) {
     const q = clamp(aim.k / 0.9, 0, 1);

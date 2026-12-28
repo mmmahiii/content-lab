@@ -250,8 +250,25 @@ def layer_for(
     near: float | None = None,
     staged: bool = False,
     pauses: Sequence[tuple[float, float]] = (),
+    turns: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any] | None:
-    found = chunks(text, VOICE_START, seconds, pauses)
+    """``turns``: who says which part of it and when ({text, start, seconds, ink, lit})."""
+
+    found = []
+    for turn in turns or [{"text": text, "start": 0.0, "seconds": seconds}]:
+        start, length = float(turn["start"]), float(turn["seconds"])
+        own = [
+            (max(a, start) - start, min(b, start + length) - start)
+            for a, b in pauses
+            if a < start + length and b > start
+        ]
+        part = chunks(turn["text"], VOICE_START + start, length, own)
+        if found and part:
+            found[-1]["end"] = min(found[-1]["end"], part[0]["at"])
+        for chunk in part:
+            if turn.get("ink"):
+                chunk |= {"color": turn["ink"], "accent": turn["lit"]}
+        found += part
     if not found:
         return None
     # Two rows of big type, or one row of smaller type where only that misses the cast.

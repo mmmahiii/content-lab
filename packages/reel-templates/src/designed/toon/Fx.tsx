@@ -40,7 +40,7 @@ const star = (r: number) => `M0 ${-r}L${r * 0.22} ${-r * 0.22}L${r} 0L${r * 0.22
 const pow = (r: number) => Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * Math.PI * 2; const d = i % 2 ? r * 0.52 : r * (0.86 + 0.24 * rnd(i)); return `${i ? 'L' : 'M'}${(c(a) * d).toFixed(1)} ${(s(a) * d).toFixed(1)}`; }).join('') + 'Z';
 const NOTE = 'M-7 8a8 6 0 1 0 1 2V-22L16 -28V-4a8 6 0 1 0 5 5V-40L-12 -31V0Z';
 
-const WET: Record<string, string> = { milk: '#fdfdf8', coffee: '#6b4327', mug: '#6b4327', 'tea-cup': '#a8672f', 'wine-bottle': '#8e1b3b', 'wine-glass': '#8e1b3b', juice: '#ffa53c', honey: '#f0a81e', potion: '#9b5de5', 'paint-bucket': '#4a9df0', 'flour-bag': '#fffaf0', salt: '#ffffff', popcorn: '#fff1b8', toothpaste: '#e6fbff', pot: '#d8743c', bowl: '#d8743c', cauldron: '#6fd36b' };
+const WET: Record<string, string> = { milk: '#fdfdf8', coffee: '#6b4327', mug: '#6b4327', 'tea-cup': '#a8672f', 'wine-bottle': '#8e1b3b', 'wine-glass': '#8e1b3b', juice: '#ffa53c', honey: '#f0a81e', potion: '#9b5de5', 'paint-bucket': '#4a9df0', 'flour-bag': '#fffaf0', salt: '#ffffff', popcorn: '#fff1b8', 'shopping-bag': '#f3dc9c', box: '#f3dc9c', toothpaste: '#e6fbff', pot: '#d8743c', bowl: '#d8743c', cauldron: '#6fd36b' };
 
 /** Dust: soft puffs that swell and go. */
 const puffs = (at: Pt, way: number, k: number, u: number, n: number, fill: string, far = 120, rise = 40): React.ReactNode =>
@@ -56,9 +56,13 @@ function draw(d: Doing): React.ReactNode {
       if (open <= 0) return null;
       const end = work ? work[1] + 104 * k : floor;
       const col = WET[kind ?? ''] ?? '#7fcdf5';
-      if (action === 'water' || kind === 'hose' || kind === 'salt' || kind === 'flour-bag' || kind === 'popcorn') {
+      if (action === 'water' || kind === 'hose' || kind === 'salt' || kind === 'flour-bag' || kind === 'popcorn' || kind === 'shopping-bag' || kind === 'box') {
         const far = kind === 'hose' ? 190 : 46;
         return <g>{stream(u - 0.4, 26, 0.62).map(({ i, turn, q }) => { const a = (rnd(i + turn * 5) - 0.4) * far * k; return <ellipse key={i} cx={tip[0] + flip * (a * q + 18 * k * q)} cy={lerp(tip[1], end, q * q * 0.8 + q * 0.2)} rx={4.6 * k} ry={(kind === 'salt' || kind === 'flour-bag' ? 4.6 : 9) * k} fill={col} opacity={0.95} />; })}</g>;
+      }
+      if (kind === 'pan' || kind === 'tray' || kind === 'plate') {
+        // What was cooked in it slides out in lumps.
+        return <g>{stream(u - 0.4, 14, 0.7).map(({ i, turn, q }) => <ellipse key={i} cx={tip[0] + flip * ((rnd(i + turn * 5) - 0.3) * 60 + 14 * q) * k} cy={lerp(tip[1], end, q * q)} rx={(9 + 6 * rnd(i + 3)) * k} ry={(6 + 4 * rnd(i + 8)) * k} transform={`rotate(${Math.round(360 * q * rnd(i))} ${tip[0]} ${lerp(tip[1], end, q * q)})`} fill={['#2b211b', '#efdcb2', '#4a3527'][i % 3]} {...edge} strokeWidth={1.6 * lw * k} />)}</g>;
       }
       const w = 9 * k * open;
       const wob = 2.6 * k * s(u * 23);

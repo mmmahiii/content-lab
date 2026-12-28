@@ -166,6 +166,8 @@ export interface SpendStatus {
   avg_reel_gbp: number;
   top_reel_gbp: number;
   setup_gbp: number;
+  strong_scenes: boolean;
+  strong_scenes_gbp: number;
 }
 
 export interface Capability {

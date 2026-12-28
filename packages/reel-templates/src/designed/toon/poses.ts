@@ -86,6 +86,7 @@ export const FEELINGS: Record<string, Partial<Frame>> = {
   angry: { smile: -0.55, knit: -1, brow: -0.5, lid: 0.12, lean: 10, shL: 8, shR: 8, teeth: 1 },
   smug: { smile: 0.65, lid: 0.38, brow: 0.2, tilt: 5, pitch: -0.2, lean: -8 },
   tired: { smile: -0.25, lid: 0.55, knit: 0.35, pitch: 0.25, curl: 18, shL: -10, shR: -10 },
+  asleep: { smile: 0.15, lid: 1, curl: 14, tilt: 5, pitch: 0.2 },
   love: { smile: 1, cheek: 0.7, brow: 0.6, tilt: 7, knit: 0.35 },
   scared: { smile: -0.5, wide: 1, brow: 0.8, knit: 0.9, shL: 18, shR: 18, curl: 10, lean: -14, open: 0.25, teeth: 1 },
   proud: { smile: 0.6, lid: 0.25, cheek: 0.3, pitch: -0.35, curl: -14, lean: -6 },
@@ -235,7 +236,7 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
     case 'think':
       return { hRx: 20, hRy: 330, eR: 2, oR: 172, kR: 1, handR: 'pinch', hLx: 44, hLy: 456, handL: 'flat', front: true, tilt: 6 + 2 * s(u * 1.4), pitch: -0.25, gx: 0.6 * s(u * 0.9), gy: -0.75, brow: 0.35, knit: -0.15, smile: -0.05, hip: 9 };
     case 'scratch-head':
-      return { hRx: 104, hRy: 128 + 9 * s(u * 14), handR: 'pinch', eR: 1, oR: 120, kR: 1, tilt: 8, brow: 0.4, knit: 0.5, smile: -0.2, gy: -0.6, gx: -0.4 };
+      return { hLx: -108, hLy: 128 + 9 * s(u * 14), handL: 'pinch', eL: 1, oL: 240, kL: 1, tilt: 8, brow: 0.4, knit: 0.5, smile: -0.2, gy: -0.6, gx: -0.4 };
     case 'cry': {
       const h = s(u * 15);
       return { hLx: -36, hLy: 224, hRx: 42, hRy: 224, oL: 160, oR: 200, kL: 0.7, kR: 0.7, handL: 'fist', handR: 'fist', front: true, curl: 26 + 3 * h, pitch: 0.55, lid: 1, knit: 1, smile: -1, open: 0.5, round: 0.2, shL: 12 + 5 * h, shR: 12 + 5 * h, tears: true };

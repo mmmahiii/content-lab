@@ -23,7 +23,7 @@ from content_lab_factory.reels import staging
 INDOORS = {
     "kitchen", "bedroom", "office", "cafe", "classroom", "gym", "stage", "living-room", "boardroom",
     "restaurant", "bathroom", "hallway", "supermarket", "shop", "library", "hospital", "studio",
-    "room", "workshop", "garage", "bus", "car", "plane", "airport", "club",
+    "room", "workshop", "garage", "bus", "car", "moving-car", "car-open-door", "plane", "airport", "club",
 }  # fmt: skip
 
 # The air of each drawn world, and how far under the scene's sounds it sits.
@@ -40,6 +40,8 @@ WORLD_AIR: dict[str, tuple[str, float]] = {
     "shop": ("city", -15.0),
     "bus": ("city", -11.0),
     "car": ("city", -13.0),
+    "moving-car": ("city", -13.0),
+    "car-open-door": ("city", -11.0),
     "plane": ("wind", -13.0),
     "alley": ("city", -14.0),
     "rooftop": ("city", -14.0),

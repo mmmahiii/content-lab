@@ -4,11 +4,12 @@
  * bin), what each person reaches for and looks at, and where the camera has to stand to show
  * it. Drawing (Stage.tsx) only asks it questions.
  */
+import { placeFor } from './Places';
 import type { CaptionsLayer, CharacterLayer, Layer, ObjectLayer, Scene, Shot } from '../schema';
 import { bonesOf, frameAt, inFigure, momentOf, onScreen, paceOf, palmOf, sorted, type Act, type Aim, type Moment, type Shape } from './acting';
 import { shapeOf } from './Actor';
 import { aliveBounds, aliveOf, liveliness, placed, stanceOf, topAlive } from './alive';
-import { homemade } from './Homemade';
+import { homemade, SCREENS } from './Homemade';
 import { LIBRARY, nameOf, thingFor } from './library';
 import { block, dress, findProp, idOf, LIES, SEATS, staysPut, type Prop, FLAT, rimOf, surfaceOf } from './rehearse';
 import { planShots, stayWith } from './shots';
@@ -426,6 +427,9 @@ function aimOfAction(stage: Stage, who: number, a: Act, t: number): Aim | undefi
   const r = stage.reaches.get(reachKey(who, a));
   const has = held(stage, who, t);
   const rest = has ? holdAt(has, has.k / ((actor.layer.h / 820) * actor.shape.tall)) : undefined;
+  const big = !!has && !!rest && Math.max(has.thing.w, has.thing.h) * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 150;
+  // A hand put up to somebody with a laptop in it: the laptop stays on their knees.
+  if (big && !has!.thing.over && (HANDS_UP.has(a.action) || ['stop', 'wave', 'point', 'point-up', 'point-self', 'shrug', 'refuse'].includes(a.action))) return { to: rest!.to, left: rest!.left, k: 0.96, look: [260, 230], lk: 0 };
   if (SKILLS[a.action] && !actor.shape.being) {
     const work = workAim(stage, who, a, t);
     if (work || jobOf(stage, who, a)?.tool) return work;
@@ -448,9 +452,13 @@ function aimOfAction(stage: Stage, who: number, a: Act, t: number): Aim | undefi
     if (wide < 110) return { to: [100, 392], k: 0.96, look: [150, 380], lk: 0.55 };
     return { to: rest.to, left: [rest.to[0] - 52, rest.to[1] + 8], k: 0.96, look: [150, 400], lk: 0.5 };
   }
-  if (has && rest && HANDS_UP.has(a.action) && has.thing.w * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 200) {
+  if (has && rest && (HANDS_UP.has(a.action) || (!has.thing.over && !['throw', 'drop', 'give', 'hold-out', 'carry', 'lift'].includes(a.action))) && has.thing.w * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 150) {
     // Glad about the laptop they are holding: a fist in the air would put it in front of their face.
     return { to: rest.to, left: rest.left ?? [rest.to[0] - 60, rest.to[1] + 8], k: 0.96, look: [260, 230], lk: 0 };
+  }
+  if (has && rest && a.action === 'hold-out' && has.thing.h * (has.k / ((actor.layer.h / 820) * actor.shape.tall)) > 170) {
+    // A sack held out at arm's length covers a face, theirs or the other one's: held out low.
+    return { to: [Math.max(170, rest.to[0]), Math.max(470, rest.to[1])], k: 0.96, look: [260, 230], lk: 0 };
   }
   if (rest && !rest.left && ONE_HANDED.has(a.action)) return { to: rest.to, k: 0.96, swap: true, look: [120, 240], lk: 0 };
   if (rest && (!LOOSE.has(a.action) || (has!.thing.over && !['throw', 'drop', 'give'].includes(a.action)))) return { to: rest.to, left: rest.left, k: 0.94, look: [260, 230], lk: 0 };
@@ -467,7 +475,7 @@ function holdAt(o: Obj, size: number): { to: Pt; left?: Pt } {
   if (g[1] * size < -190) return { to: [104, 520] }; // carried by a handle, arm hanging
   const over = h + g[1] * size;
   // Whatever its size, the top of it stays under the chin.
-  const y = clamp(342 + over, 408, 512);
+  const y = clamp(342 + over, 408, over > 190 ? 560 : 512);
   if ((w > 190 || h > 300) && Math.abs(g[0]) < 40 && h < 300) return { to: [116, Math.max(424, y)], left: [44, Math.max(424, y) + 16] };
   return { to: [112, y] };
 }
@@ -673,6 +681,8 @@ function perform(stage: Stage, who: number, a: Act, next: number, after: Act | u
     if (a.action === 'open') target.changes.push({ t: touch, what: 'on', to: 1, over: 0.45 });
     else if (a.action === 'knock' && !staysPut(target) && !(target.layer.moves ?? []).some((m) => m.at > t - 0.2)) topple(stage, target, touch, flip);
     else if (a.action === 'knock') target.changes.push({ t: touch, what: 'shake', to: 1, over: 0.3 });
+    // A hand on a laptop doesn't switch it off; one on a dark screen wakes it.
+    else if (SCREENS.has(key) && lit) target.changes.push({ t: touch, what: 'bounce', to: 0.4, over: 0.2 });
     else if (LAMPS.has(key) || target.thing.lit) target.changes.push({ t: touch + 0.08, what: 'on', to: lit ? 0 : 1, over: 0.08 });
     else if (key === 'note') target.changes.push({ t: touch, what: 'on', to: 0, over: 0.2 });
     else target.changes.push({ t: touch, what: 'bounce', to: 1, over: 0.3 });
@@ -1047,7 +1057,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   const world_ = human || !cast.length ? 1 : liveliness(cast.map((c) => c.layer));
   const wantedBy = (l: ObjectLayer) => word(l.place).startsWith('hand') || scene.layers.some((q) => (q.kind === 'character' || q.kind === 'animal') && (q.actions ?? []).some((a) => a.target && [word(l.id), word(l.thing)].includes(word(a.target))));
   const add = (l: ObjectLayer, index: number) => {
-    const known = l.markup ? homemade(l) : thingFor(l.thing);
+    const known = l.markup ? homemade(l, nameOf(l.thing)) : thingFor(l.thing);
     // Nobody has drawn it. A box with its name on is worse than nothing, unless somebody has it in their hands.
     if (!known && !wantedBy(l)) return;
     const thing = known ?? LIBRARY.box!;
@@ -1133,7 +1143,7 @@ export function setStage(scene: Scene, body: string | undefined): Stage {
   }
   const race = roam(scene.background.world ?? '', cast.map((c) => c.layer), animals, scene.seconds);
   const roams = race !== undefined;
-  block(cast.map((c) => c.layer), ids, props, scene.seconds, animals.map((a) => ({ id: a.id, x: a.home[0], half: (extentOf(a.c).w * a.k) / 2 })));
+  block(cast.map((c) => c.layer), ids, props, scene.seconds, animals.map((a) => ({ id: a.id, x: a.home[0], half: (extentOf(a.c).w * a.k) / 2 })), /^(moving-)?car(-open-door)?$/.test(placeFor(scene.background.world) ?? ''));
   cast.forEach((c, i) => actors.push({ ...c, id: ids[i]!, shape: shapeOf(c.layer, body) }));
   const made = new Map<Prop, Obj>();
   for (const p of props) {
@@ -1438,7 +1448,9 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
   // An animal: its face, or all of it, and the camera runs along when it runs.
   if (named.animal !== undefined && size !== 'wide') {
     const i = named.animal;
-    const tight = size === 'close' || size === 'extreme';
+    const stirs = times.some((t) => ['eat', 'jump', 'pounce', 'take'].includes(petAt(stage, i, t).act.action)) || Math.max(...times.map((t) => petAt(stage, i, t).x)) - Math.min(...times.map((t) => petAt(stage, i, t).x)) > 90 * stage.scale;
+    // Getting up for the sausage, all of it is worth seeing: its face alone was half out of the picture.
+    const tight = (size === 'close' || size === 'extreme') && !stirs;
     let box: Box | undefined;
     let lo = Infinity;
     let hi = -Infinity;
@@ -1556,7 +1568,7 @@ function frameShot(stage: Stage, shot: Shot, end: number, zone: Zone): Framing {
     }
   }
   // Sitting up moves a head just as far as walking does, and nobody has gone anywhere.
-  const walks = who.length === 1 && hi - lo > 190 * k && !times.some((t) => stage.actors[who[0]!] && lies(stage, who[0]!, t));
+  const walks = who.length === 1 && hi - lo > (size === 'close' || size === 'extreme' ? 100 : 190) * k && !times.some((t) => stage.actors[who[0]!] && lies(stage, who[0]!, t));
   if (walks && faces) {
     // Someone on the move: the camera goes with them instead of backing away.
     const wideFace = faces[2] - faces[0] - (hi - lo);

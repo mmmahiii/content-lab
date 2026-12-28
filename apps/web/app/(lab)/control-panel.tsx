@@ -85,6 +85,10 @@ export function describeEvent(event: ActivityEvent): string {
       return 'API keys updated';
     case 'reel_cap_changed':
       return `Per-reel limit set to ${pence(Number(d.reel_cap_gbp))}`;
+    case 'strong_scenes_changed':
+      return `Stronger scene planning turned ${d.on ? 'on' : 'off'}`;
+    case 'not_understood':
+      return `${event.subject} stopped: its pictures didn't make sense`;
     case 'balance_set':
       return `${d.provider === 'anthropic' ? 'Claude' : 'Gemini'} balance set to ${money(Number(d.amount), d.currency === 'USD' ? 'USD' : 'GBP')}`;
     case 'topped_up':
@@ -234,6 +238,41 @@ function ReelLimit({ spend, onChange }: { spend: SpendStatus; onChange: () => vo
         A reel that would go over reuses pictures from the bank instead, or stops. It never
         overspends.
       </p>
+      <StrongScenes spend={spend} onChange={onChange} />
+    </div>
+  );
+}
+
+function StrongScenes({ spend, onChange }: { spend: SpendStatus; onChange: () => void }) {
+  const notify = useToast();
+  const [busy, setBusy] = useState(false);
+  const on = spend.strong_scenes;
+  const flip = async () => {
+    setBusy(true);
+    try {
+      await sendJson('/settings', 'PUT', { strong_scenes: !on });
+      onChange();
+      notify(`Stronger scene planning is ${on ? 'off' : 'on'}`, 'success');
+    } catch (err) {
+      notify((err as Error).message, 'danger');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-4">
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium">
+          Stronger scene planning for animation: {on ? 'on' : 'off'}
+        </div>
+        <p className="mt-1 text-xs text-fg-muted">
+          A better AI plans what is drawn. It adds about 5p to each animation reel, and never more
+          than {pence(spend.strong_scenes_gbp)}, on top of the limit above.
+        </p>
+      </div>
+      <Button size="sm" variant="ghost" onClick={flip} disabled={busy}>
+        {on ? 'Turn off' : 'Turn on'}
+      </Button>
     </div>
   );
 }

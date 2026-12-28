@@ -9,6 +9,8 @@ from zipfile import ZipFile
 
 from PIL import Image, ImageOps
 
+from content_lab_factory.reels import talk
+
 # Caption budget, cover time fraction, approximate right and bottom UI margins.
 PROFILES = {
     "instagram": (2200, 0.10, 0.15, 0.27),
@@ -26,7 +28,8 @@ def copy_for(plan: dict, platform: str) -> dict[str, str]:
     limit = PROFILES[platform][0]
     variants = plan.get("captions") or [""]
     beats = plan.get("beats") or []
-    lines = [b.get("say") or b.get("text") for b in beats]
+    names = [v["who"] for v in plan.get("voices") or []]
+    lines = [" ".join(t.text for t in talk.turns(b.get("say") or "", names)) or b.get("text") for b in beats]
     script = next(filter(None, lines), "")
     hook = plan.get("hook") or script or plan.get("subject") or variants[0]
     index = list(PROFILES).index(platform)

@@ -213,21 +213,37 @@ What makes a scene work:
 it is said. If she peels a note off the wall, there is a note on the wall that says its words, \
 she does `peel > note`, and it is gone from the wall afterwards. If the point hinges on what a \
 phone, note, sign or list says, it `says` those words.
-- ACTING. Something happens every second or so, 3 to 6 acts in a scene: somebody does \
-something, somebody reacts. Give the act a target (`> mug`) so hands touch the real thing; people \
-walk there by themselves. Everyone in the scene has something to do. A person standing in a room \
-is not a scene.
-- ANYTHING CAN BE SOMEBODY. When a thing tells the story or the story is about it (a shelf, a \
-sock, a receipt), put it in `cast` with `thing`: it gets a face, arms and legs and acts like \
-anyone else, next to people and animals. It wants something, does things and is surprised; it \
-does not only talk.
+- ONE CLEAR ACTION A SCENE. Pick the single thing the line is about and let us see all of it: \
+the hand going to it, what it does, the face that reacts. That is two or three acts, each with a \
+second or more to be seen (four in a scene over 5 seconds). Leave out business the line does not \
+mention (checking a watch, scratching a head, a thing that shakes for no reason): a viewer takes every \
+move for part of the story. Give the act a target (`> mug`) so hands touch the real thing; people walk there \
+by themselves. Somebody is always doing something, but only what the words say.
+- THINGS ARE THINGS. Chips, a laptop or a bed have no face and no feelings. Only when the script \
+itself makes a thing a character (it talks, wants, is afraid) does it go in `cast` with \
+`thing`: then it gets a face, arms and legs and acts like anyone else.
+- WHO HAS WHAT. What is in a hand is written on the person: `mum holding comb @left`. What somebody wears is \
+`mum in blue pyjamas`. Never hang a thing on a person as `towel on dad`. Things nobody uses any more go in `gone`.
+- LOOKS THAT CHANGE. A thing changes how it looks between two scenes, not in the middle of one: put the old \
+one in `gone` and the new one in `here`, in the same spot.
 - THINGS COME AND GO WHEN THE WORDS SAY SO. "Then a spider" means no spider before that word: \
 `2.7 spider arrive`, `1.5 paint land`, `3 mum leave`. What happened stays happened: a scene in the \
 same place is `same`, and starts how the last one ended.
-- WHO SPEAKS. The voice is a narrator over the picture, so nobody's lips move unless they \
-`talk`, `shout` or `whisper`; then the mouth says the words being heard. Use it when the \
-words are theirs. If the script is one person telling us something ("I", "you"), they can say \
-it to us: `talk > camera`, mixed with things they do and pick up while talking.
+- WHO SPEAKS. A line with somebody's name is theirs: they are on screen saying it, near enough for us \
+to see the face (unless it comes from another room), and their mouth moves by itself. Whoever it is said to \
+is there and takes it: a look, a stare, a slow turn. Put the two of them \
+where they face each other. `talk > camera` is for saying it to us. A voice over is nobody's lips. If the \
+voice over is one person telling us something ("I", "you"), they can `talk > camera`, mixed with things \
+they do.
+- LET THEM ACT. When people talk, the talking is the scene: a face, a small gesture that goes with the \
+line, and how the other one takes it. Don't invent business for their hands. Two people stand or sit a \
+step apart, `@left` and `@right`, and only come closer to touch or hand something over. What they hold \
+is held low, never up in front of a face. Nobody trips, falls or shakes unless the script says so.
+- A SOUND IS NOT A THING. A crack, a bang or a ring is heard: show whoever hears it flinch, never a \
+burst, lines or a symbol in the air.
+- SEEN ON A RECORDING. When the script shows what a camera or a phone caught, the scene IS the recording: \
+`footage: true` puts a camera's frame round it. Only whoever was there is in it; whoever watches it now is \
+heard, not drawn. A picture inside a drawn phone is too small to see.
 - ONE THING AT A TIME. A stranger, once, half listening, must be able to say what is happening. In \
 a scene are only the one or two people the line is about (a third only if they do something to them) \
 and the one to three things it needs; everyone else goes in `gone`. The thing the reel is about is \
@@ -238,9 +254,10 @@ script imagines something tiny or huge, stage it as ordinary people with an ordi
 thing it is on, never to `here`: say so in `draw` ("laptop: open, a jagged crack down the screen \
 stitched with red thread"). If it changes on the way, the later one has its own name and its own \
 `draw` line ("buttoned laptop"). When the story turns on how a thing looks, it must have a `draw` line.
-- CAMERA. A new shot every 1.2 to 2.2 seconds, cut on what happens: wide or full to see \
-where we are and the whole body, medium for hands at work, close or extreme for a face or a \
-small thing. Never the same size twice running. Leave `shots` out and it is cut for you.
+- CAMERA. One or two shots a scene, three only when it is over 5 seconds, cut on what happens. The first \
+shot of a scene shows who and what together (full or medium), so we know what we are looking at; \
+then go close on the one thing or face that matters. A small thing seen alone, with nobody near it, says \
+nothing. Never the same size twice running. Leave `shots` out and it is cut for you.
 - THE FIRST FRAME is the thumbnail: the subject itself, big, already mid-action at 0 \
 seconds, with something slightly wrong or surprising to look at. The first act at 0 is the thing \
 being done, never `idle` or waiting, and it changes something we can see within a second (it slips, \
@@ -248,9 +265,8 @@ opens, falls, gets a reaction). An object that leads the reel moves too, or some
 - THE LAST FRAME flows back into the first: something is still happening in it when it ends (a \
 look, a hand on its way, a thing still rolling), never an empty room or somebody standing still.
 - RANGE. Let the script pick the place, hour, weather and people, and move somewhere new when it \
-does: a lone person in a dim room is one choice out of thousands. Use cartoon licence: \
-things grow, fly, drive, talk back, pile up to the ceiling; imagined scenes on the moon or \
-under the sea; crowds of three; a cat as the lead; an object as the hero.
+does. Where the script is an ordinary room, it is that ordinary room; where it goes to the moon, \
+grows a thing to the ceiling or has a cat for a lead, go all the way with it.
 - WORDS. What the narrator says appears by itself as captions low on the screen. Add your \
 own words (`layers`) only when they earn their place: a short title, a price, a label, a \
 timestamp. They live in the top third.
@@ -333,18 +349,18 @@ def catalogue(*, atmospheres: list[str], hair: list[str], outfits: list[str], ac
     )
 
 
-EXAMPLE = """How two scenes read (another reel, never copy it):
+EXAMPLE = """How two scenes read (another reel, in which the script has a talking sock; never copy it):
 "cast": [{"id": "sock", "thing": "sock", "colors": ["#e4572e"]},
          {"id": "nan", "age": "old", "hair": "bun", "hair_color": "#d5cfe0", "skin": "#e8b48c", "outfit": "sweater", "top_color": "#5cb8b0"}],
 "scenes": [
  {"beat": 0, "place": "bathroom", "time": "night",
   "here": ["washing machine on floor @right", "sock on washing machine", "basket: laundry basket on floor @left"],
-  "acts": ["0 sock look-around (worried)", "1.0 sock talk > camera (sad)", "2.2 sock point > basket", "2.9 basket shake", "3.1 sock shock (surprised)"],
-  "shots": ["0 close sock push", "1.0 medium sock", "2.2 full all", "3.1 extreme sock snap"]},
+  "acts": ["0 sock point > basket (worried)", "1.6 sock talk > camera (sad)"],
+  "shots": ["0 full all", "1.6 close sock push"]},
  {"beat": 1, "same": true, "time": "dawn",
-  "here": ["nan @left", "poster: note on wall says 'MISSING: one sock'"],
-  "acts": ["0 nan arrive (tired)", "1.4 nan pick-up > basket", "1.6 sock wave > nan (excited)", "2.8 nan leave", "3.0 sock collapse (sad)"],
-  "shots": ["0 full all", "1.4 medium nan", "2.0 close sock", "2.8 wide place"]}]"""
+  "here": ["nan in blue pyjamas @left"],
+  "acts": ["0 nan pick-up > basket (tired)", "1.8 sock wave > nan (excited)"],
+  "shots": ["0 full all", "1.8 medium sock"]}]"""
 
 
 # ---- from a storyboard to a scene document -----------------------------------------------
@@ -372,11 +388,15 @@ def compile_board(
     reel_id: str = "",
     script: list[dict[str, Any]] | None = None,
     subject: str = "",
+    voices: dict[str, str] | None = None,
+    exact: bool = False,
 ) -> dict[str, Any]:
     """The scene document (design.py's ReelDesign shape) a storyboard describes.
 
     ``reel_id`` makes somebody nobody described look different from one reel to the next;
-    ``script`` is what the board was drawn from, for whatever it left out (scriptwise.py)."""
+    ``script`` is what the board was drawn from, for whatever it left out (scriptwise.py);
+    ``voices`` says how everybody who talks sounds ("man, 50, mild"). ``exact``: the board says
+    in full who is in each scene (form.py), so nobody is sent home."""
 
     script = script or []
 
@@ -388,13 +408,25 @@ def compile_board(
                 kind = p.pop("species", None)
                 if kind and not p.get("thing") and staging.thing_name(kind):
                     p["thing"] = kind
-            cast[staging.key(p["id"])] = casting.dress(p, reel_id=reel_id)
+            who = staging.key(p["id"])
+            cast[who] = casting.dress(p, reel_id=reel_id)
+            if casting.a_man(f"{who} {(voices or {}).get(who, '')}"):
+                cast[who]["lashes"] = False
+            elif casting.a_woman(f"{who} {(voices or {}).get(who, '')}"):
+                cast[who]["lashes"] = True
     out = []
     told = [_each_of_them(_gather(sc)) for sc in board.get("scenes") or [] if isinstance(sc, dict)]
+    drawn = {staging.key(str(line).partition(":")[0]) for line in board.get("draw") or []}
+    for it in (it for sc in told for it in sc["here"]):
+        # "cooker: oven open and hot" is the cooker, unless a drawing of its own was asked for.
+        name, own = staging.key(it.get("name")), staging.key(it.get("id"))
+        if name and name != own and name not in drawn and own not in cast and not _known(name) and staging.thing_name(own) and shorthand.head(str(it["name"])) not in _PEOPLE:  # fmt: skip
+            it["name"] = own
     names = [*cast, *(staging.key(it.get(k)) for sc in told for it in sc["here"] for k in ("id", "name", "thing") if it.get(k))]  # fmt: skip
     for sc in told:
         sc["acts"] = [shorthand.by_name(a, names) for a in sc["acts"]]
     for sc in told:
+        _is_them(sc, cast)
         _as_they_are(sc)
     about = " ".join([subject, *(f"{s.get('action') or ''} {s.get('setting') or ''}" for s in script)])  # fmt: skip
     scriptwise.among_plants(cast, told, about)
@@ -403,8 +435,11 @@ def compile_board(
         _somebody_or_not(told, cast)
     for name in _strangers(told):
         cast.setdefault(name, casting.dress({"id": name}, _told_of(name, told), reel_id=reel_id))
+    _whose_hands(told, cast)
+    _the_one_they_mean(told)
+    _what_they_use(told, cast, drawn)
     told = shorthand.carry_over(told)
-    if script:
+    if script and not exact:
         _onlookers(told, script, cast)
     rated = bool(scriptwise.stars_in(" ".join(f"{s.get('action') or ''} {s.get('said') or ''}" for s in script)))  # fmt: skip
     for i, sc in enumerate(told):
@@ -417,6 +452,9 @@ def compile_board(
         scriptwise.written(sc, scriptwise.of(sc, i, script), rated=rated)
         scriptwise.no_blanks(sc)
     scriptwise.droops(told, cast, script, subject)
+    _no_wall_between(told, cast)
+    _face_to_face(told, cast)
+    _show_the_thing(told, cast)
     for i, sc in enumerate(told):
         out.append(_scene(_sort_out(sc, cast, reel_id), i, cast))
     return {"direction": dict(board.get("direction") or {}), "scenes": out}
@@ -506,6 +544,137 @@ def _as_they_are(sc: dict[str, Any]) -> None:
             sc["acts"].insert(0, {"at": 0.0, "who": who, "feeling": it.get("feeling"), **does})
         elif it.get("feeling") and mine and not any(a.get("feeling") for a in mine):
             mine[0]["feeling"] = it["feeling"]
+
+
+def _people_of(cast: dict[str, dict[str, Any]]) -> list[str]:
+    return [n for n, p in cast.items() if not p.get("thing") and not p.get("species")]
+
+
+#: What is put on, for a line like "towel on dad": nothing that hangs in the air beside them.
+_CLOTHES = {
+    "towel", "heel", "heels", "shoe", "shoes", "boots", "slippers", "trainers", "sock", "socks", "glove", "gloves", "mitt",
+    "mitts", "hat", "cap", "beanie", "scarf", "glasses", "sunglasses", "watch", "earring", "earrings", "ring", "necklace", "coat",
+    "jacket", "hoodie", "dress", "shirt", "t-shirt", "jumper", "sweater", "suit", "tie", "apron", "pyjamas", "pajamas", "robe",
+    "dressing-gown", "trousers", "jeans", "shorts", "skirt", "headphones", "helmet", "mask", "crown", "bow-tie", "blanket", "cape",
+}  # fmt: skip
+
+
+def _is_them(sc: dict[str, Any], cast: dict[str, dict[str, Any]]) -> None:
+    """ "Dad fully dressed @right" is dad, not a stranger of that name, and "towel on dad" is what
+    dad is wearing."""
+
+    people = _people_of(cast)
+    here: list[dict[str, Any]] = []
+    worn: dict[str, list[str]] = {}
+    for it in sc["here"]:
+        name = staging.key(it.get("id"))
+        who = max((p for p in people if name.startswith(f"{p}-")), key=len, default=None)
+        if who and name not in cast and name == staging.key(it.get("name")) and (name.startswith(f"{who}-and-") or not _known(name)):  # fmt: skip
+            how = name[len(who) + 1 :].replace("-", " ")
+            it = {**it, "id": who, "name": who, "wears": f"{how} {it.get('wears') or ''}".strip()}
+        at = staging.key(it.get("where")).removeprefix("in-")
+        if it.get("id") in people and set(at.split("-")) & _CLOTHES:
+            # "dad in bath towel wrap": that is what he has on, not where he is.
+            it = {k: v for k, v in it.items() if k != "where"}
+            it["wears"] = f"{it.get('wears') or ''} {at.replace('-', ' ')}".strip()
+        on = staging.key(it.get("where")).removeprefix("on-")
+        if on in people and staging.key(it.get("id")) not in cast and shorthand.head(str(it.get("name") or it.get("id"))).split("-")[-1] in _CLOTHES:  # fmt: skip
+            worn.setdefault(on, []).append(str(it.get("name") or it.get("id")))
+            continue
+        here.append(it)
+        kind, load = staging.thing_name(it.get("name")), it.get("holding")
+        if name not in cast and kind in _CARRIERS and load and staging.thing_name(load) and not it.get("_is"):  # fmt: skip
+            # "baking tray with golden chips": a tray, and chips on it.
+            it.pop("holding")
+            here.append({"id": staging.key(load), "name": load, "where": it.get("id")})
+    for who, what in worn.items():
+        them = next((it for it in here if staging.key(it.get("id")) == who), None)
+        if them is None:
+            here.append(them := {"id": who, "name": who})
+        them["wears"] = " ".join([str(them.get("wears") or ""), *what]).strip()
+    sc["here"] = here
+
+
+def _what_they_use(
+    scenes: list[dict[str, Any]], cast: dict[str, dict[str, Any]], drawn: set[str]
+) -> None:
+    """ "She sits on the bed" and "she takes off an earring", and nobody listed a bed or an
+    earring: they are there all the same, and in the next scene they still are."""
+
+    people = _people_of(cast)
+    seen: set[str] = set()
+    for sc in scenes:
+        listed = {n for it in sc["here"] for k in ("id", "name", "thing", "holding") if (n := staging.key(it.get(k)))}  # fmt: skip
+        seen = (seen if sc.get("same") else set()) | listed
+        kinds = {staging.thing_name(n) for n in seen}
+        full = {shorthand.holder(it.get("where")) for it in sc["here"]} | {staging.key(it.get("id")) for it in sc["here"] if it.get("holding")}  # fmt: skip
+        for a in sc["acts"]:
+            who, aim, does = staging.key(a.get("who")), staging.key(a.get("target")), staging.action_name(a.get("do"))  # fmt: skip
+            kind = staging.thing_name(aim)
+            if who not in people or not aim or aim in seen or aim in cast or kind in kinds and kind or any(aim in n.split("-") for n in seen):  # fmt: skip
+                continue
+            if kind in _SEATS | _TOPS and does in ("sit", "lie", "sleep", "put-down", "jump"):
+                if staging.thing_name(sc.get("front")) != kind:
+                    sc["here"].append({"id": aim, "name": aim, "where": "floor", "at": "centre"})
+            elif does in ("take", "pick-up", "peel") and who not in full and (aim in drawn or (kind and not (staging.THINGS.get(kind) or {}).get("holds") and staging._portable(kind))):  # fmt: skip
+                a["do"] = "hold-out"
+                sc["here"].append({"id": aim, "name": aim, "where": f"hand of {who}"})
+                full.add(who)
+            else:
+                continue
+            seen.add(aim)
+            kinds.add(kind)
+
+
+def _whose_hands(scenes: list[dict[str, Any]], cast: dict[str, dict[str, Any]]) -> None:
+    """ "Mug in both hands" is in the hands of whoever is busy with it, or of the only one there."""
+
+    people = _people_of(cast)
+    for sc in scenes:
+        there = [n for it in sc["here"] if (n := staging.key(it.get("id"))) in people]
+        for it in sc["here"]:
+            if shorthand.holder(it.get("where")) != shorthand.SOMEBODY:
+                continue
+            mine = staging.key(it.get("id"))
+            uses = [staging.key(a.get("who")) for a in sc["acts"] if staging.key(a.get("target")) == mine]  # fmt: skip
+            does = [staging.key(a.get("who")) for a in sc["acts"]]
+            who = next((n for n in [*uses, *does, *there, *people] if n in people), None)
+            if who:
+                it["where"] = f"hand of {who}"
+            else:
+                it.pop("where")
+
+
+def _the_one_they_mean(scenes: list[dict[str, Any]]) -> None:
+    """She holds the limp chip and "picks up > fries": it's the chip in her hand that is meant, not
+    the heap behind her. And chips that "fall > tray" end up on the tray, not on the floor."""
+
+    for sc in scenes:
+        for a in sc["acts"]:
+            who, target = staging.key(a.get("who")), staging.key(a.get("target"))
+            kind = staging.thing_name(target)
+            if not kind:
+                continue
+            if staging.action_name(a.get("do")) in ("pick-up", "take", "lift", "hold-out"):
+                held = next((t for t in sc["here"] if shorthand.holder(t.get("where")) == who and staging.thing_name(_word(t)) == kind), None)  # fmt: skip
+                hands = next((staging.key(t.get("holding")) for t in sc["here"] if staging.key(t.get("id")) == who), "")  # fmt: skip
+                if staging.thing_name(hands) == kind:
+                    a["target"] = hands
+                elif held and staging.key(held.get("id") or held.get("name")):
+                    a["target"] = staging.key(held.get("id") or held.get("name"))
+            elif staging.key(a.get("do")) in ("fall", "land"):
+                falls = next((t for t in sc["here"] if staging.key(_word(t)) == who), None)
+                if kind in _CARRIERS and (falls is None or not falls.get("where")):
+                    if falls is None:
+                        falls = {"id": who, "name": who}
+                        sc["here"].append(falls)
+                    falls.pop("at", None)
+                    falls["where"] = target
+                    a["do"] = "land"
+
+
+def _word(t: dict[str, Any]) -> str:
+    return str(t.get("id") or t.get("name") or t.get("thing") or "")
 
 
 def _each_of_them(sc: dict[str, Any]) -> dict[str, Any]:
@@ -636,7 +805,7 @@ def _onlookers(
 
 
 #: What is done to a thing as easily as by somebody. Anything more (talking, waving) is a character.
-_KNOCKED_ABOUT = {"swing", "push", "pull", "shake", "lean", "roll", "tip", "slide", "sway", "wobble", "rock", "turn", "wink"}  # fmt: skip
+_KNOCKED_ABOUT = {"spill", "droop", "spread", "flop", "sag", "bend", "dangle", "snap", "crumble", "drip", "pour", "curl", "scatter", "stick", "swing", "push", "pull", "shake", "lean", "roll", "tip", "slide", "sway", "wobble", "rock", "turn", "wink"}  # fmt: skip
 
 
 def _somebody_or_not(scenes: list[dict[str, Any]], cast: dict[str, dict[str, Any]]) -> None:
@@ -644,13 +813,16 @@ def _somebody_or_not(scenes: list[dict[str, Any]], cast: dict[str, dict[str, Any
     and legs in the next, because "swing" had been written next to its name."""
 
     mine: dict[str, list[dict[str, Any]]] = {}
-    things = set()
+    things: dict[str, Any] = {}
     for sc in scenes:
-        things |= {staging.key(it.get("id") or it.get("name")) for it in sc["here"]}
+        for it in sc["here"]:
+            things.setdefault(staging.key(it.get("id") or it.get("name")), it.get("name"))
         for a in sc["acts"]:
             mine.setdefault(staging.key(a.get("who")), []).append(a)
     for name, acts in mine.items():
-        if name not in things or name in cast or not staging.thing_name(name) or staging.creature_name(name):
+        if name in cast or staging.creature_name(name):
+            continue
+        if not staging.thing_name(name) and not staging.thing_name(things.get(name)):
             continue
         lively = [a for a in acts if staging.key(a.get("do")) not in ("", "idle") and not thing_move(a.get("do"))]  # fmt: skip
         if all(_KNOCKED_ABOUT & set(staging.verb_forms(staging.key(a.get("do")))) for a in lively):
@@ -660,13 +832,16 @@ def _somebody_or_not(scenes: list[dict[str, Any]], cast: dict[str, dict[str, Any
                 a.pop("feeling", None)
 
 
-_SEATS = {"sofa", "armchair", "chair", "office-chair", "stool", "bench", "bed"}
+_SEATS = {"bare-bed", "sofa", "armchair", "chair", "office-chair", "stool", "bench", "bed"}
 _TABLES = {"table", "round-table", "desk"}
 _PAYS = {"pay", "tip", "buy"}
 _TILLS = {"till", "cash-register", "market-stall", "flower-stall", "counter", "ticket-booth"}
 #: What kitchen and desk things stand on, and the things that do.
 _TOPS = {"table", "round-table", "desk", "counter", "cooker", "nightstand", "drawers"}
 _KEPT_UP = {
+    "baking-tray",
+    "fries",
+    "chopping-board",
     "salt",
     "mug",
     "coffee",
@@ -688,7 +863,6 @@ _KEPT_UP = {
     "ladle",
     "grater",
     "rolling-pin",
-    "chopping-board",
     "measuring-jug",
     "toaster",
     "blender",
@@ -907,8 +1081,22 @@ def _where_things_are(things: list[dict[str, Any]]) -> None:
     # "salt", and nothing about where: nobody keeps it on the floor when there is a cooker.
     tops = [t for t in things if staging.thing_name(t.get("thing")) in _TOPS]
     for t in things:
-        if tops and not t.get("where") and t.get("at") is None and staging.thing_name(t.get("thing")) in _KEPT_UP:  # fmt: skip
+        lost = staging.key(t.get("where")).removeprefix("in-")
+        if lost and lost != staging.key(t.get("where")) and not staging.thing_name(lost) and not any(lost in _called(o) for o in things):  # fmt: skip
+            t.pop("where")  # "chips in one layer": that is no place
+        if t.get("where") or staging.thing_name(t.get("thing")) not in _KEPT_UP:
+            continue
+        # "tray on counter" says there is a counter, listed or not.
+        spoken = (staging.key(o.get("where")).removeprefix("on-").removeprefix("the-") for o in things)  # fmt: skip
+        top = next((w for w in spoken if staging.thing_name(w) in _TOPS or w == "front"), None)
+        if tops and t is not tops[0]:
             t["where"] = staging.key(tops[0].get("id") or tops[0].get("thing"))
+        elif not tops and top:
+            t["where"] = top
+    for t in things:
+        # "x1.8" on a chip in the hand is the camera's job: that chip hid the cook.
+        if shorthand.holder(staging.key(t.get("where"))) and float(t.get("size") or 1) > 1.25:
+            t["size"] = 1.25
 
 
 def _settle(
@@ -1244,7 +1432,9 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
         if who and who in cast and who not in listed and who not in beasts:
             present.append({"id": who})
             listed.add(who)
+    _pull_up_a_chair(present, things, acts)
     _settle(present, things, acts, cast)
+    _held_low(acts, things)
     things += _under(sc, present, animals, things, cast)
     acts = _comings_and_goings(acts, present, animals, cast, things)
     holding = {
@@ -1259,6 +1449,7 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
         if base and p.get("at") is None:
             p["at"] = base["at"]
     xs = [_x(p.get("at"), spots[n]) for n, p in enumerate(present)]
+    _elbow_room(present, xs, acts)
     _make_room(things, [p.get("_spot", x) for p, x in zip(present, xs, strict=True)], present)
     layers += [_thing(t) for t in things]
     for n, p in enumerate(present):
@@ -1269,6 +1460,9 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
         ]
         mine, happens = _what_happens_to(who, mine, thing=bool(look.get("thing")))
         _put_out(happens, acts, {who})
+        for a in mine:
+            if staging.action_name(a.get("do")) == "comb-hair" and not a.get("target") and len(present) > 1:  # fmt: skip
+                a["target"] = who  # their own hair, not that of whoever is next to them
         if (
             mine
             and float(mine[0].get("at") or 0) > 0.6
@@ -1281,6 +1475,8 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
             # "leo asleep on sofa": that is how the scene finds them.
             rest = mine[1:] if mine and staging.key(mine[0].get("do")) == "idle" else mine
             mine = [{"at": 0, "do": p["pose"], "feeling": p.get("feeling") or (mine[0] if mine else {}).get("feeling")}, *rest]  # fmt: skip
+        if p.get("_place") and not look.get("thing"):
+            mine = _seated(p["_place"], mine, things)
         others = [x for m, x in enumerate(xs) if m != n]
         facing = p.get("facing")
         if facing not in ("left", "right"):
@@ -1288,7 +1484,7 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
             facing = "left" if xs[n] > toward + 30 else "right"
         layer: dict[str, Any] = {
             **look,
-            **casting.today(p.get("wears") or ""),
+            **casting.today(p.get("wears") or "", {**look, "id": who}),
             "kind": "character",
             "id": who,
             "x": xs[n] - 210,
@@ -1307,11 +1503,14 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
             layer["delay"] = p["delay"]
             for a in layer["actions"]:
                 a["at"] = round(max(0.0, float(a["at"]) - p["delay"]), 2)
-        layer |= {k: p[k] for k in ("sag", "perks") if p.get(k) is not None}
+        if p.get("bathing"):
+            # Nobody baths in the jumper they had on in the kitchen.
+            layer |= {"outfit": "tank", "top_color": look.get("skin") if look.get("lashes") is False else "#f4f1ea"}  # fmt: skip
+        layer |= {k: p[k] for k in ("sag", "perks", "wrap") if p.get(k) is not None}
         if p.get("_place"):
             layer["place"] = p["_place"]
-        elif p.get("pose") == "lie":
-            layer["place"] = "ground"
+        elif p.get("pose") == "lie" or (staging.key(p.get("where")) == "floor" and any(staging.action_name(a.get("do")) in ("lie", "sleep") for a in mine)):  # fmt: skip
+            layer["place"] = "ground"  # "him on floor", and he lies down: not in the bed
         if look.get("thing"):
             layer = _living(layer, look, p)
         if p.get("holding") and who not in holding:
@@ -1369,6 +1568,7 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
         "camera": "none",
         "shots": [s for s in sc.get("shots") or [] if isinstance(s, dict)],
         **({"tint": sc["tint"]} if sc.get("tint") else {}),
+        **({"footage": True} if sc.get("footage") else {}),
     }
 
 
@@ -1407,6 +1607,211 @@ def _under(
             queue.append(more[-1])
             here |= {on, name}
     return more
+
+
+def _no_wall_between(told: list[dict[str, Any]], cast: dict[str, dict[str, Any]]) -> None:
+    """`front: desk` is for one person behind a desk. With two who talk it was a brown wall over
+    half the picture, with the thing the reel was about lost behind it: they stand at one."""
+
+    people = _people_of(cast)
+    wide = False
+    for sc in told:
+        if not sc.get("same"):
+            wide = False
+        front = staging.thing_name(sc.get("front"))
+        if front not in _TABLES | {"counter"}:
+            continue
+        wide = wide or sum(staging.key(it.get("id")) in people for it in sc["here"]) > 1
+        if not wide:
+            continue
+        sc["front"] = None
+        if not any(front in _called(it) for it in sc["here"]):
+            sc["here"].append({"id": front, "name": front, "thing": front, "where": "floor", "at": "centre"})  # fmt: skip
+        for it in sc["here"]:
+            if staging.key(it.get("where")) == "front":
+                it["where"] = front
+
+
+def _show_the_thing(told: list[dict[str, Any]], cast: dict[str, dict[str, Any]]) -> None:
+    """The cut to a face takes in the thing that has just turned up, and so does the last picture.
+
+    Every scene of a cheaper plan went "everybody, then close on him", so the laptop taped down to
+    a strip, which was the joke, was only ever seen past somebody's ear."""
+
+    people = _people_of(cast)
+    seen: set[str] = set()
+    for n, sc in enumerate(told):
+        if not sc.get("same"):
+            seen = set()
+        here = {staging.key(it.get("id")): it for it in sc["here"]}
+        small = [w for w, it in here.items() if w and w not in people and not _furniture(it)]
+        fresh = [w for w in small if w not in seen]
+        seen |= set(small)
+        shots = [s for s in sc.get("shots") or [] if isinstance(s, dict)]
+        if not shots or any(staging.key(s.get("on")) in small for s in shots):
+            continue  # it has a picture of its own
+        cut = shots[-1]
+        who = staging.key(cut.get("on"))
+        if who not in people or cut.get("size") not in ("close", "extreme"):
+            continue
+        used = [staging.key(a.get(k)) for a in sc["acts"] for k in ("target", "tool") if a.get(k)]
+        wanted = [w for w in used if w in fresh] + fresh
+        if n == len(told) - 1:
+            wanted += [w for w in used if w in small]
+        if wanted:
+            cut["size"], cut["on"] = "medium", f"{who}+{wanted[0]}"
+
+
+def _furniture(it: dict[str, Any]) -> bool:
+    kind = staging.thing_name(it.get("thing")) or ""
+    if kind in {"fridge", "oven", "cooker", "door", "sink", "chair", "stool", "lamp", "plant"}:
+        return True
+    size = staging.THINGS.get(kind) or {}
+    return float(size.get("w") or 0) >= 300 or float(size.get("h") or 0) >= 330
+
+
+#: How far apart two people stand who talk: both faces whole, and what they hold in front of
+#: themselves and not of the other.
+_TALKING = (330.0, 750.0)
+#: The same with something on the table between them that we are meant to look at.
+_ACROSS = (285.0, 815.0)
+
+
+def _face_to_face(told: list[dict[str, Any]], cast: dict[str, dict[str, Any]]) -> None:
+    """Two people who share a place keep a talking distance from each other for as long as they
+    are in it. "@centre" and "@right" is shoulder to shoulder: one of them, or what is in a hand,
+    hides the other. Whatever one of them sits on moves with them."""
+
+    runs: list[list[dict[str, Any]]] = []
+    for sc in told:
+        if runs and sc.get("same"):
+            runs[-1].append(sc)
+        else:
+            runs.append([sc])
+    for run in runs:
+        spots: dict[str, float] = {}
+        for sc in run:
+            for it in sc["here"]:
+                who = staging.key(it.get("id"))
+                if who in cast and not cast[who].get("thing") and not cast[who].get("species"):
+                    if it.get("at") is not None:
+                        spots.setdefault(who, _x(it["at"], 540.0))
+                    else:
+                        spots.setdefault(who, -1.0)
+        if len(spots) != 2 or -1.0 in spots.values():
+            continue  # nobody said where: they are spread out anyway
+        (a, xa), (b, xb) = sorted(spots.items(), key=lambda kv: kv[1])
+        between = any(
+            staging.thing_name(it.get("where")) in _TABLES | {"counter"} and not _furniture(it)
+            for sc in run
+            for it in sc["here"]
+        )
+        left, right = _ACROSS if between else _TALKING
+        if not 1 <= xb - xa < right - left:
+            continue
+        by = {a: left - xa, b: right - xb}
+        for sc in run:
+            seats = {}
+            for who in (a, b):
+                them = next((it for it in sc["here"] if staging.key(it.get("id")) == who), {})
+                on = [them.get("where")] + [x.get("target") for x in sc["acts"] if staging.key(x.get("who")) == who and staging.action_name(x.get("do")) in ("sit", "lie", "sleep")]  # fmt: skip
+                seats.update({staging.key(x).removeprefix("on-").removeprefix("the-"): who for x in on if x})  # fmt: skip
+            for it in sc["here"]:
+                who = staging.key(it.get("id"))
+                who = who if who in by else next((seats[n] for n in _called(it) if n in seats), "")
+                if who and it.get("at") is not None and abs(_x(it["at"], 540.0) - spots[who]) < 60:
+                    it["at"] = spots[who] + by[who]
+
+
+def _seated(
+    place: str, mine: list[dict[str, Any]], things: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """ "her on sofa" is sitting on it when the scene opens, whatever she does there. She stood in
+    front of it. Lying on a sofa is curled up on it: a bed used to appear in the living room."""
+
+    seat = next((t for t in things if place in _called(t)), None)
+    if seat is None or staging.thing_name(seat.get("thing")) not in _SEATS - {"bed"}:
+        return mine
+    mine = [{**a, "do": "sit", "target": place} if staging.action_name(a.get("do")) == "lie" else a for a in mine]  # fmt: skip
+    first = mine[0] if mine else {}
+    does = staging.action_name(first.get("do")) or staging.key(first.get("do"))
+    if float(first.get("at") or 0) <= 0.3 and (does == "sit" or does in shorthand.GETS_UP):
+        return mine
+    return [{"at": -1, "do": "sit", "target": place}, *mine]
+
+
+def _pull_up_a_chair(
+    present: list[dict[str, Any]], things: list[dict[str, Any]], acts: list[dict[str, Any]]
+) -> None:
+    """ "boss sit > desk" is a chair at his side of it. He used to walk into the middle of the desk
+    and sit down there, on top of whoever was talking to him."""
+
+    for a in acts:
+        aim = staging.key(a.get("target"))
+        if staging.action_name(a.get("do")) != "sit" or not aim:
+            continue
+        table = next((t for t in things if aim in _called(t)), None)
+        kind = staging.thing_name(table.get("thing") if table else aim)
+        if kind not in _TABLES | {"counter"}:
+            continue
+        who = staging.key(a.get("who"))
+        chair = f"{who}-chair"
+        them = next((p for p in present if staging.key(p.get("id")) == who), {})
+        on = staging.key(them.get("where")).removeprefix("on-")
+        if staging.thing_name(on) in _SEATS:
+            a["target"] = on  # in it already
+            continue
+        if not any(chair in _called(t) for t in things):
+            things.append({"id": chair, "thing": "chair", "where": "floor", "at": _x(them.get("at"), 330.0)})  # fmt: skip
+        a["target"] = chair
+
+
+#: What is worth holding up over your head. Anything else held up there is in front of a face.
+_HELD_HIGH = {"trophy", "barbell", "dumbbell", "kettlebell", "medal", "flag", "crown", "umbrella", "sign", "weight", "weights", "baby"}  # fmt: skip
+
+
+def _held_low(acts: list[dict[str, Any]], things: list[dict[str, Any]]) -> None:
+    """ "her lift > pyjama bottoms" shows them to us, and her face with them."""
+
+    for a in acts:
+        if staging.action_name(a.get("do")) != "lift" or not a.get("target"):
+            continue
+        name = staging.key(a["target"])
+        it = next((t for t in things if name in _called(t)), {})
+        kinds = {name.rsplit("-", 1)[-1], staging.thing_name(it.get("thing") or name)}
+        if not kinds & _HELD_HIGH:
+            a["do"] = "hold-out"
+
+
+def _elbow_room(
+    present: list[dict[str, Any]], xs: list[float], acts: list[dict[str, Any]]
+) -> None:
+    """Two people never stand, or stop, on the same spot: one of them would hide the other."""
+
+    if len(present) != 2:
+        return
+    apart = 260.0
+    free = [not p.get("_place") and not p.get("_spot") and p.get("how") is None and 0 < x < 1080 for p, x in zip(present, xs, strict=True)]  # fmt: skip
+    if abs(xs[0] - xs[1]) < 200 and any(free):
+        n = 1 if free[1] else 0
+        other = xs[1 - n]
+        side = 1 if xs[n] > other or (xs[n] == other and other <= 540) else -1
+        if not 100 <= other + side * apart <= 980:
+            side = -side
+        xs[n] = present[n]["at"] = other + side * apart
+    for n, p in enumerate(present):
+        there = present[1 - n].get("_spot", xs[1 - n])
+        if any(staging.key(a.get("who")) == staging.key(present[1 - n].get("id")) and a.get("to") is not None for a in acts):  # fmt: skip
+            continue  # both on the move: the drawing sees to it
+        for a in acts:
+            if staging.key(a.get("who")) != staging.key(p.get("id")) or a.get("to") is None or a.get("target"):  # fmt: skip
+                continue
+            to = _x(a["to"], 540.0)
+            if 0 < to < 1080 and abs(to - there) < 220:
+                side = 1 if xs[n] > there else -1
+                if not 100 <= there + side * apart <= 980:
+                    side = -side
+                a["to"] = there + side * apart
 
 
 def _make_room(
@@ -1625,6 +2030,9 @@ def _in_order(kind: Any, colours: list[str]) -> list[str]:
     return [next((c for c in colours if c != leaves), "#e08a5b"), leaves]
 
 
+_GIANT = re.compile(r"giant|huge|massive|enormous|gigantic|towering")
+
+
 def _thing(t: dict[str, Any]) -> dict[str, Any]:
     layer: dict[str, Any] = {
         "kind": "object",
@@ -1634,6 +2042,11 @@ def _thing(t: dict[str, Any]) -> dict[str, Any]:
         "x": _x(t.get("at"), 760.0),
         "effect": "none",
     }
+    size = t.get("size")
+    if size and float(size) > 1 and not _GIANT.search(f"{t.get('id')} {t.get('name')}".lower()):
+        # "x1.6, so we can see it" made a laptop as wide as a door. The camera goes close instead.
+        w = float((staging.THINGS.get(staging.thing_name(t.get("thing")) or "") or {}).get("w") or t.get("w") or 150)  # fmt: skip
+        t = {**t, "size": round(max(1.0, min(float(size), 300 / w, 1.6)), 2)}
     for name in ("size", "colors", "says", "many", "on", "w", "h", "sag", "perks"):
         if t.get(name) is not None:
             layer[name] = t[name]

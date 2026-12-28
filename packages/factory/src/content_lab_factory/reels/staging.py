@@ -66,6 +66,7 @@ _FELT = {
     "angry": "furious cross mad annoyed irritated livid raging grumpy fuming outraged jealous bitter resentful frustrated indignant offended glaring stern scowling seething grumbling",
     "smug": "sarcastic sly judging judgmental judgemental superior sassy unimpressed petty mischievous wry deadpan haughty snooty knowing side-eye side-eyeing smirking teasing ironic cunning scheming cocky snobby snarky dry",
     "tired": "sleepy exhausted weary drained yawning drowsy worn-out knackered burnt-out",
+    "asleep": "sleepwalking sleeping eyes-shut eyes-closed dozing",
     "love": "loving adoring lovestruck smitten affectionate infatuated enamoured romantic besotted dreamy",
     "scared": "afraid frightened terrified fearful panicked panicking horrified alarmed petrified spooked trembling",
     "proud": "triumphant victorious boastful heroic accomplished",
@@ -110,6 +111,8 @@ def thing_name(name: Any) -> str | None:
         for form in (k, re.sub(r"s$", "", k), re.sub(r"es$", "", k)):
             if form in THINGS:
                 return form
+            if form == "card" and _A_SHEET.search(whole):
+                return None  # black card to cut up is a sheet of card, not a judge's score card
             if form in _ALSO:
                 return _ALSO[form]
         # "old desk lamp": the words at the end say what it is.
@@ -117,6 +120,9 @@ def thing_name(name: Any) -> str | None:
     return None
 
 
+_A_SHEET = re.compile(
+    r"^(?:.+-)?(?:black|white|grey|gray|brown|red|orange|yellow|green|blue|purple|pink|stiff|thick|cut|strips?-of|pieces?-of|sheets?-of)-card$"
+)
 _ABOUT_IT = re.compile(
     r"-(?:in|inside|with|on|for|from|by|at|holding|wearing|under|beside|next-to|leaning|carried|held|full-of|made-of|covered-in)-"
 )
@@ -804,6 +810,8 @@ def _is_done(word: str, low: str, at: int) -> bool:
     follows = not after or after[0] in _AFTER_A_VERB
     if last in ("and", "then", "to"):
         return does and bool(after) and follows
+    if f"{word}s" in _ALSO_DONE and after and after[0] in _WHATS_DONE_TO:
+        return last not in _WHATS_DONE_TO  # "hands in oven gloves slide the tray in"
     if word not in _ALSO_DONE or not follows:
         return False
     if after and after[0] in _WHATS_DONE_TO:
@@ -825,6 +833,9 @@ def things_in(text: str) -> list[tuple[int, str]]:
     out: list[tuple[int, str]] = []
     i = 0
     while i < len(words):
+        if i + 1 < len(words) and words[i + 1][1] in ("key", "keys") and words[i][1] in THINGS:
+            # "car keys" are keys, and no car.
+            i += 1
         for n in (3, 2, 1):
             run = words[i : i + n]
             if len(run) < n:
@@ -834,11 +845,13 @@ def things_in(text: str) -> list[tuple[int, str]]:
             if n == 1 and forms & _NOT_A_THING and not forms & _KEEP_ANYWAY:
                 continue
             hit = next((THINGS.get(f) and f or _ALSO.get(f) for f in sorted(forms, key=len, reverse=True) if f in THINGS or f in _ALSO), None)  # fmt: skip
+            if hit == "palm" and n == 1 and not re.search(r"\bpalms?\s+(?:trees?|leaves|fronds?)|beach|island|desert|tropic", low):  # fmt: skip
+                continue  # "she holds up one palm": a hand, not a tree in the office
             if hit and n == 1 and _is_done(said, low, run[0][0]):
                 continue
             if n == 1 and said in ("button", "buttons") and _ON_A_SCREEN.search(low):
                 continue
-            if n == 1 and forms & _PART_OF and i:
+            if n == 1 and forms & _PART_OF and i and said != "keys":
                 owner = re.sub(r"[^a-z]", "", words[i - 1][1])
                 if owner in THINGS or owner in PLACES or owner in _PART_OF_THESE:
                     continue
@@ -914,6 +927,8 @@ def creatures_in(text: str) -> list[tuple[int, int, str]]:
     low = text.lower()
     for m in _CREATURE.finditer(low):
         name = creature_name(m.group(1)) or ("dog" if m.group(1) == "pet" else None)
+        if m.group(1) in ("calf", "calves") and re.search(r"\b(?:his|her|their|my|your|its|one)\s+(?:\w+\s+)?$", low[: m.start(1)]):
+            continue  # the back of a leg
         if name in CATCHES and not _IN_WATER.search(low) and not _ALIVE.search(low[m.end(1) :]):
             continue  # what the cat walks off with
         if name and not _DENIED.search(text.lower()[: m.start()]):
@@ -1272,14 +1287,21 @@ def stage(
             _things_for(sc, want["things"], notes, beat)
             continue  # drawn another way (an animal, the designer's own artwork)
         lead = people[0]
-        _things_for(sc, want["things"], notes, beat)
+        _eyes_shut(people, str(spec.get("action") or ""))
+        busy = [a for la in people for a in _acts_of(la) if a["action"] not in _FILLER]
+        if len(busy) < 2 or not any(_portable_thing(la) for la in _figures(sc, "object")):
+            # A scene the designer staged keeps to what it staged: every noun of the script beside
+            # it (a second box of chips, a t-shirt on a table) is one more thing to puzzle over.
+            _things_for(sc, want["things"], notes, beat)
         # The designer's "grab" is the script's "picks up".
         shown = {action_name(a["action"]) or a["action"] for la in people for a in _acts_of(la)}
         missing = [e for e in want["events"] if not _alike(e[1]) & shown]
         if missing:
             lead = _doer(people, str(spec.get("action") or ""), missing[0][0])
             meant = shown - _FILLER
-            if len(meant) >= 2:
+            if len(meant) >= 3 or meant & {"sleep", "lie"}:
+                missing = []  # enough is going on, and nobody is woken up to do more
+            elif len(meant) >= 2:
                 missing = _fit_in(lead, missing, want["events"], spec)
             else:
                 _act_it_out(lead, want["events"], spec)
@@ -1289,6 +1311,31 @@ def stage(
             )
         _together(sc, lead, people, cast, palette, notes, beat)
         _seat(sc, people, any(a["action"] in CONTACT for a in _acts_of(lead)))
+
+
+_EYES_SHUT = re.compile(
+    r"\beyes (?:still |tight(?:ly)? |half )?(?:shut|closed)|\bsleep-?walk\w*|\bsleep-?eat\w*|\bin (?:his|her|their) sleep\b|\bfast asleep\b"
+)
+
+
+def _eyes_shut(people: list[dict[str, Any]], text: str) -> None:
+    """Eating at 3am with their eyes shut: the joke is lost on a face that is wide awake."""
+
+    if not (m := _EYES_SHUT.search(text.lower())):
+        return
+    who = _doer(people, text, m.start())
+    for a in who.get("actions") or []:
+        if isinstance(a, dict):
+            a["expression"] = "asleep"
+    who["expression"] = "asleep"
+
+
+def _portable_thing(layer: dict[str, Any]) -> bool:
+    """Something the scene is about, and not the table it stands on."""
+
+    kind = thing_name(layer.get("thing"))
+    spec = THINGS.get(kind or "") or {}
+    return kind is None or not (spec.get("holds") or spec.get("sits") == "wall" or kind in ("chair", "lamp"))
 
 
 def show_subject(

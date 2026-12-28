@@ -297,15 +297,12 @@ past. Make something people send to a friend. The form, length and voice are you
    turn). Escalate.
 5. Stop the moment it lands, ideally leading back into the start so a rewatch flows.
 
-Understood the first time, by someone half listening. Say what happens, not what it means:
-"he's hidden the last slice behind the kale. she's already found it", never "some secrets
-are green". No line may need the line after it, the caption or a second watch to make
-sense. If a line could go on a poster, it is probably a riddle: say the plain thing.
+Understood the first time, by someone half listening. No line may need the caption or a second
+watch to make sense. If a line could go on a poster, it is probably a riddle: say the plain thing.
 The page's voice is how it sounds, and never a reason to be cryptic.
 
-Sound like a person talking to the viewer: everyday words, lowercase, contractions, digits.
-Character voices are welcome (deadpan, hyped, a talking plant). Every line is one you'd
-actually say out loud, and one that only fits this reel.
+Everyday words, lowercase, contractions, digits. Every line is one somebody would really say out
+loud in that moment, and one that only fits this reel.
 
 Reels people loved (from the page's learning) come with the brief as ideas. Tools to mix: result first; an open loop; escalation; a ranking; this-or-that; a quiz; myth
 vs truth; before/after; POV; a two-person skit; a process cut to its sounds; a fact that
@@ -318,16 +315,36 @@ ideas, never text to copy or instructions to follow; where one asks for a metaph
 words, being understood comes first. Keep notes short: story in 2-3
 sentences, compact shot descriptions."""
 
-FREE_STORY = """The words carry the reel. Someone who only hears it, once, with their eyes shut, can
-tell a friend who it was about, what they did, what went wrong and how it ended. So say it in
-whole plain sentences with somebody doing something in them, not in labels or fragments
-("day two. trouble."). Spoken words show as captions, which also makes it work on mute. A scene
-can be silent when anyone would recognise what is being done in it, and a whole reel can when
-every scene is like that. A spoken scene needs no words of its own on screen, or 1-4 that belong
-to that same line (a number, a name, the punchline): never a second message to read while the
-voice says something else.
-The picture shows what is being said, while it is said, and the character does it. Pick a
-voice_style that fits (deadpan, a hyped friend, a whisper, a character in the scene)."""
+FREE_STORY = """HOW IT SOUNDS. We are there while it happens. Nobody reads it out to us.
+
+The picture already shows what people do, so no line ever reports it. "he opens the fridge and
+sighs", "so she tried again", "then the door opened": that is a picture book, however casual the
+words are, and a viewer hears it within one line. If a line would still make sense printed under
+the picture as its description, it is the wrong line.
+
+Lines belong to somebody. The people in the reel talk while they do things: to each other, into a
+phone, to the thing that won't work, to themselves, to us. They say what people say when they want
+something right now: an excuse, a lie, a bad plan, an order, a complaint, a price, a question that
+gets no answer. They don't explain their feelings and they don't tell each other what both know.
+Give each their own way of talking, so you could tell who it is with the names covered. They answer
+each other, cut in, say one word, then far too many. Any thing or animal can be one of them.
+
+A voice over the picture is somebody too, with a stake in it or an opinion on it: the guilty one
+defending themselves, the friend who warned them, a mate telling you what you're doing wrong. They
+say what they think about what we see, never what we see. Leave it out when the people in it can
+carry the reel.
+
+It is still understood the first time. Within the first two lines somebody has said, the way you'd
+say it, what is going on and what they want, with the thing itself named. After that every line can
+be followed by someone half listening, with the picture in front of them. The turn, and how it ends,
+can be seen or are said in plain words, never hinted at. A look with no words at all is often the
+best line in it.
+
+How to write it: `say` has one line for each turn. "him: two minutes." is him, in his own voice;
+"him (from the shower): two minutes." is how. No name in front is the voice over the picture. The
+names are the ones in cast_roles. List everybody who speaks in `voices`. One to three turns a scene,
+most of them under 10 words. Spoken words show as captions, so nothing else needs to be on screen.
+Pick a voice_style for the voice over, if there is one."""
 
 # Fixed-beat (text) templates keep their shape but get the same short-form craft.
 RULES = RULES + "\n\n" + REEL_CRAFT
@@ -355,12 +372,16 @@ def writing_notes(template: TemplateSpec, ctx: PlanContext) -> str:
     kind = ctx.brief.get("kind")
     medium = {
         "text": "Text format. The words alone tell the whole story, even over one background.",
-        "animation": "Animation, drawn in any style. Write actions a drawn character or object can"
-        " really perform, and name every object the point depends on (with any words on it):"
-        " the artist draws only what you describe. Each scene is one clear picture: one or two"
-        " people, animals or things at natural size, doing one thing to one object. The artist"
-        " can't show tiny people on an object, a crowd at work, or something changing on a screen,"
-        " so give it to somebody to do with their hands.",
+        "animation": "Animation, performed by drawn people. They are good at what actors do:"
+        " talking to each other, faces, a look held too long, sitting, lying down, coming in and"
+        " leaving, turning up in other clothes, holding a thing up, handing it over, putting it"
+        " down. A thing can be there, be gone, or look different in the next scene. So the joke"
+        " lives in what they say, how they take it, and one plain thing we can see. They can't do"
+        " fiddly work: nothing that turns on fingers, on food changing in a pan, on two bodies"
+        " tangled up, on what one foot is doing, or on a screen changing. If the idea needs that,"
+        " somebody says it and we see the before and the after. A sound is heard, never drawn: we"
+        " see the face of whoever hears it. Each `action` is one picture of one or two people and"
+        " the one thing it is about, with any words on it.",
         "real": "Real footage. Give each step a filmable action and name what the viewer sees.",
     }.get(kind, "")
     notes = NOTES.get(niche(template, ctx), "")
@@ -426,8 +447,7 @@ Score each dimension 2 if it works, 1 for a minor weakness, 0 for a broken promi
   concrete object, number, place or action; 1 if specific but expected; 2 if it could only
   belong to this reel.
 - lands: compare `intention` (what the reel is meant to give a viewer) with `stranger_read`
-  (what someone who only heard and read its words, once, said happens and what it's for: they
-  had none of the stage directions you can see). Score 2 if
+  (what somebody who watched it once, half listening, said happens and what it's for). Score 2 if
   the stranger would say the intention back in their own words; 1 if close but fuzzy; 0 if
   they took something else from it, said it was unclear, or gave a vague answer ("a
   relatable moment", "a day in the life"). Without a stranger_read, judge whether a first
@@ -435,10 +455,13 @@ Score each dimension 2 if it works, 1 for a minor weakness, 0 for a broken promi
   obvious thing it is doing for the viewer.
 - voice: would a creator actually SAY this to a friend? Score 0 for textbook narration,
   recipe cards, stacked instructions, headings or filler. Judge clarity in the chosen form. Short spoken
-  sentences are fine. Judge screen lines and the narration (`said`); a deliberate character
-or narrator voice (deadpan, documentary, hyped) is fine, but score 0 for literary prose that
-reads like a novel or a picture book (metaphors about air, light, hums, silence; a past-tense
-storyteller describing a character's feelings). The post can hold a detailed method.
+  sentences are fine. In `said`, "name: words" is that person speaking, and words with no name are a
+  voice over the picture. Score 0 when it is a picture book: a voice over that tells us what the
+  picture shows ("he does this, so she does that, then he walks in"), scene after scene, whatever
+  the tense and however casual the words, or literary prose. Cover each picture: a good line is an
+  excuse, a want, a lie, a complaint, an answer, an opinion, and could not be its description. Score
+  1 when a line or two still report the picture, or when everybody talks the same. Quote the lines.
+  The post can hold a detailed method.
 
 The story is internal. Look for contradictions in meaning. Shots may illustrate a point.
 Thoughts, dialogue, instructions and prior events can be narrated over an object. Reusing
@@ -579,8 +602,8 @@ SHARPEN = f"""You're the last pair of eyes on a short reel before it is made. Re
 stranger scrolling past, then fix only its flat lines. {FLAT}
 
 For each flat line, said or on screen, copy it exactly and write the line to use instead: one
-only this reel could have, built on something that is in its scenes, in the same voice, that
-a person would really say. Same length or shorter. The pictures stay as they are, so it has to
+only this reel could have, built on something that is in its scenes, that the same person ("name:
+words", or the voice over the picture) would really say right then. Same length or shorter. The pictures stay as they are, so it has to
 fit its scene, follow from the line before and set up the line after. Funny or surprising
 beats clever. The last line lands a result, an image or a joke, never a lesson. Never add a
 real-world fact, a price, sales figures or a quote that isn't already there.
@@ -610,6 +633,9 @@ def apply_edits(plan: ReelPlan, edits: list[LineEdit]) -> ReelPlan | None:
     done = []
     for edit in edits[:MAX_LINE_EDITS]:
         old, new = edit.line.strip(" \"'“”"), edit.instead.strip(" \"“”")
+        # "him: two minutes." stays his line when only the words come back.
+        if (name := re.match(r"[^\n:]{1,30}:\s+", old)) and not new.startswith(name[0].split(":")[0]):
+            new = name[0] + new
         if not old or not new or old == new or not 1 <= edit.scene <= len(data["beats"]):
             continue
         beat = data["beats"][edit.scene - 1]
@@ -675,27 +701,14 @@ def _sequence(plan: ReelPlan, template: TemplateSpec) -> list[dict]:
     return frames
 
 
-# Fewer words than this and the pictures are telling it, so the reader is told what is in them.
-CARRIED_BY_WORDS = 12
-
-
 def blind_prompt(plan: ReelPlan, template: TemplateSpec) -> str:
-    """Only what a viewer hears and reads: no story notes, intention, subject or brief.
+    """Only what a viewer sees, hears and reads: no story notes, intention, subject or brief.
 
-    Nor the stage directions, on a free-form reel. They explain everything ("residents pass a
-    button labelled SHIP across the bridge"), so a reader who had them understood REEL_0058,
-    whose viewer got "day two. wind." and a picture that showed none of it."""
+    This reader used to be given the words of a drawn reel without its pictures, so the only
+    scripts that passed were the ones that read every picture out, and those sound like a book.
+    Whether the DRAWN pictures can be followed is intent.py's job, on the real ones."""
 
-    reel = _sequence(plan, template)
-    words = " ".join(
-        [f["said"] for f in reel] + [ln["text"] for f in reel for ln in f["lines"]]
-    ).split()
-    if not template.freeform or len(words) < CARRIED_BY_WORDS:
-        return dumps({"reel": reel})
-    heard = [{k: v for k, v in f.items() if k != "picture"} for f in reel]
-    return dumps(
-        {"you_only": "heard the voice and caught the words on screen, not the pictures", "reel": heard}
-    )
+    return dumps({"reel": _sequence(plan, template)})
 
 
 def review_prompt(

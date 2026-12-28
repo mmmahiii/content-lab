@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { labelRoom, partsOf } from './Homemade';
+import { homemade, labelRoom, partsOf, screenOf } from './Homemade';
 
 describe('things drawn for one reel', () => {
   it('reads the simple shapes a drawing is made of', () => {
@@ -8,6 +8,17 @@ describe('things drawn for one reel', () => {
   });
   it('leaves anything it does not know to be drawn as it is', () => {
     expect(partsOf('<text>hi</text>')).toBeUndefined();
+  });
+});
+
+describe('a laptop drawn for one reel', () => {
+  const markup = '<svg viewBox="0 0 560 400"><rect x="40" y="330" width="480" height="40" fill="#ccc"/><rect x="90" y="20" width="380" height="300" fill="#999" stroke="ink"/><rect x="110" y="40" width="340" height="250" fill="#bfe3f2"/><rect x="130" y="70" width="180" height="8" fill="#5b8fb0"/><polyline points="300,40 290,110 312,150" fill="none" stroke="#222"/></svg>';
+  it('has a screen that can go dark', () => {
+    expect(screenOf(partsOf(markup.replace(/<\/?svg[^>]*>/g, ''))!)).toBe(2);
+    expect(homemade({ markup, w: 280, h: 200 }, 'laptop').lit).toBe(true);
+  });
+  it('is the only kind of thing that does', () => {
+    expect(homemade({ markup, w: 280, h: 200 }, 'picture-frame').lit).toBeUndefined();
   });
 });
 

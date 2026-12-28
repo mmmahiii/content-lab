@@ -33,6 +33,10 @@ class Idea(BaseModel):
     idea: str = Field(description="What we see happen, concretely, in one or two plain sentences")
     first_picture: str = Field(description="What is on screen at 0 seconds, under 15 words")
     reaction: str = Field(description="Who reacts how, and to what in it, under 15 words")
+    said: str = Field(
+        default="",
+        description="The line from it people would quote to each other, and who in it says it",
+    )
 
 
 class IdeaPool(BaseModel):
@@ -61,6 +65,7 @@ class ChosenIdea(BaseModel):
     idea: str
     first_picture: str = ""
     reaction: str = ""
+    said: str = ""
     plainly: str = ""
     keeps_going: str = ""
     why: str = ""
@@ -84,7 +89,17 @@ GOALS = """What makes an idea strong:
   and what goes wrong are plain. The surprise is in what somebody does, never in decoding it.
 - It can be drawn clearly: one to three people, animals or things at their natural size, each
   doing something you could act out in front of a friend. Not tiny people living on an object,
-  not a crowd, and nothing that only happens on a screen."""
+  not a crowd, and nothing that only happens on a screen. Nothing hangs on fiddly work, a tangled
+  pose, food changing in a pan or a sound: what carries it is who is there, what they say, their
+  faces, and one big plain thing that is there, gone, or different.
+- What bodies and things do tells it. It still works if nobody can read a word in the picture:
+  nothing hangs on a label, a card, a button, a list or an app's features.
+- You can hear it. Somebody in it says something: an excuse, a lie, a promise, a question nobody
+  should ask. Watching them say it is half the fun, and what they say and what we see don't agree.
+- It ends on something. What happens last is because of what happened first, nobody saw it coming,
+  and it is the funniest or strongest thing in it. "And then they were fine" is not an ending.
+- It has few parts: one or two people, one main thing big enough to see, two or three places at most.
+  Every extra object or character is one more thing a viewer has to work out."""
 
 LIMITS = """Stay on the topic: a viewer must be able to tell it was the subject. When the topic
 is already a complete idea, keep it whole and look for the strongest way to do it. When it is
@@ -101,9 +116,22 @@ THINK = f"""You think up ideas for short animated reels. Give {POOL}.
 
 {LIMITS}
 
-Go past the obvious: the first ideas that come to mind are the ones everyone has made. Make the
-{POOL} differ in what happens, who or what it is about and the feeling they leave, not only in the
-wording. Rough and bold is better than polished and safe."""
+Start from life, not from a concept. Who does this topic really happen to? What went wrong for them
+on an ordinary day, what daft or stubborn thing did they do about it, what did somebody say, where did
+it leave them? The best one sounds like something a friend tells you because it really happened, and
+the surprise is how far the person goes.
+
+Plain is not the same as dull. Somebody at home doing the topic, slightly inconvenienced, is a moment
+that passes, and nobody sends that on. Something has to matter to them, it gets out of hand or takes a
+turn nobody saw coming, and we see where they end up. Said flat, that alone gets the laugh or the wince.
+
+Don't send the topic somewhere else. A ferry, a shopkeeper, a judge, a machine or a creature that has
+no business in it is a gimmick: the viewer has to work out what it has to do with the subject, and
+scrolls on. If the link needs "as if", "like" or "represents", leave it out. One impossible thing is
+fine when it is the joke itself and everything around it is ordinary.
+
+Make the {POOL} differ in what happens, who it happens to and the feeling they leave, not only in the
+wording. Leave out anything you would have to explain."""
 
 PICK = f"""You choose the idea for a short animated reel, before anyone writes the script.
 You get the brief and a pool of rough ideas in no particular order.
@@ -112,13 +140,16 @@ You get the brief and a pool of rough ideas in no particular order.
 
 {LIMITS}
 
-First rule out every idea a friend would answer with "meaning what?", however original it is.
+First tell yourself each idea in one breath, as you would to a friend in a queue. Rule out every one
+they'd answer with "meaning what?" or "why would they?", every one that brings in a trade, machine or
+creature that has nothing to do with the topic, and every one that needs something read off a prop,
+however original it is. Between a clever idea and a plain one that is funny or true, the plain one wins.
 Then add up to 2 ideas of your own, only where you can beat the pool. Compare every idea
 against the others on the brief's own viewers, and pick the one people would stop for and send
 on. Judge what happens in it, not how nicely it is worded, and give your own ideas no advantage.
-Then strengthen the winner: make its details more particular, push it further, and remove
-whatever is expected or needs explaining. Never strengthen it by adding a second layer of meaning.
-Keep it one simple idea. Do not write lines, scenes or
+Then make the winner plainer and more particular: the exact thing, the exact mistake, how it ends.
+Take out every character, object and event it can do without. Add none, and no second layer of
+meaning. Keep it one simple idea. Do not write lines, scenes or
 a structure: those belong to the writer."""
 
 
@@ -236,7 +267,7 @@ def lines(idea: ChosenIdea) -> str:
 
     return (
         "THE IDEA FOR THIS REEL, picked from many. Write this one, not another. It says what the"
-        " reel is and nothing about its form, scenes or lines: those are yours. Sharpen it"
-        " wherever you can, but keep what makes someone react to it.\n"
-        + dumps(idea.model_dump(include={"idea", "plainly", "first_picture", "reaction", "keeps_going"}))
+        " reel is and nothing about its form, scenes or lines: those are yours. Keep it as plain as"
+        " it is: no characters, objects or turns it doesn't have.\n"
+        + dumps(idea.model_dump(include={"idea", "plainly", "first_picture", "reaction", "said", "keeps_going"}))
     )

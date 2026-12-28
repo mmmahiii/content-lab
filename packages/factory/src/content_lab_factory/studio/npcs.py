@@ -25,7 +25,7 @@ from content_lab_factory.reels import looks
 from content_lab_factory.reels.history import film_extra, typical_cost
 from content_lab_factory.reels.quality import FILMED
 from content_lab_factory.reels.templates import TemplateStore
-from content_lab_factory.spend import FILM_CAP_GBP
+from content_lab_factory.spend import FILM_CAP_GBP, SCENES_CAP_GBP
 from content_lab_factory.studio.formats import KINDS, template_kind
 
 SCHEMA = """
@@ -945,6 +945,10 @@ def split_count(count: int, template_ids: list[str], scores: dict[str, float] | 
     return [(t, n) for t, n in base.items() if n > 0]
 
 
+# One plan from the strong model, by REEL_0060's token counts.
+SCENES_TYPICAL_GBP = 0.05
+
+
 def estimate(
     db: Database,
     templates: TemplateStore,
@@ -952,19 +956,26 @@ def estimate(
     cap_gbp: float = 0.10,
     quality: str = "",
 ) -> dict[str, float]:
-    typical = 0.0
+    typical, drawn = 0.0, 0
     each = {kind: typical_cost(db, kind) for kind in KINDS}
     for template_id, n in plan:
         row = templates.get(template_id) if template_id else None
         kind = template_kind(db, row) if row else "animation"
         typical += each[kind] * n
+        drawn += n if kind == "animation" else 0
     count = sum(n for _, n in plan)
     films = sum(n for template_id, n in plan if not template_id) if quality == FILMED else 0
+    planned = drawn if db.get_setting("strong_scenes", False) else 0
     return {
         "typical_gbp": round(
-            min(typical, count * cap_gbp) + (films * film_extra(db) if films else 0), 2
+            min(typical, count * cap_gbp)
+            + (films * film_extra(db) if films else 0)
+            + planned * SCENES_TYPICAL_GBP,
+            2,
         ),
-        "most_gbp": round(count * cap_gbp + films * FILM_CAP_GBP, 2),
+        "most_gbp": round(
+            count * cap_gbp + films * FILM_CAP_GBP + planned * SCENES_CAP_GBP, 2
+        ),
     }
 
 

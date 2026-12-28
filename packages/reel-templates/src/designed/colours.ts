@@ -117,19 +117,20 @@ export function treatment(style: VisualStyle): Treatment | undefined {
     const L = sunk(c[0], part);
     let best = pots[0]!;
     let near = Infinity;
-    // Faces and hands: never blue or green because that pot happened to be the right strength.
-    const skin = chroma(c) > 0.02 && skinny(c, 0.125, 0.2);
+    // Faces and hands are never one of the pots: a brown face printed in the tomato pot is a red one.
+    // People keep their own colour, a touch quieter so that they still belong to the print.
+    // Hair and wood too: a boss with turquoise hair is a joke nobody wrote.
+    if (part !== 'place' && (part === 'piece' ? skinny(c, 0.125, 0.45) && chroma(c) > 0.012 : skinny(c, 0.125, 0.2) && chroma(c) > 0.02)) return [c[0], c[1] * 0.92, c[2] * 0.92];
+    // Grey hair and grey laptops are grey, warmed by the paper: mid-grey used to land in the turquoise pot.
+    if (part !== 'place' && chroma(c) < 0.02 && c[0] > 0.4 && c[0] < 0.88) return [c[0], paper[1] * 0.6, paper[2] * 0.6];
     for (const p of pots) {
-      if (skin && chroma(p) > 0.03 && turn(p, warm) > 0.3) continue;
       const grey = chroma(c) < 0.035;
-      const d = (c[0] - p[0]) ** 2 * (grey ? 1.2 : 0.35) + (c[1] - p[1]) ** 2 * 3 + (c[2] - p[2]) ** 2 * 3 + (!grey && !skin && chroma(p) < 0.04 ? 0.03 : 0);
+      const d = (c[0] - p[0]) ** 2 * (grey ? 1.2 : 0.35) + (c[1] - p[1]) ** 2 * 3 + (c[2] - p[2]) ** 2 * 3 + (!grey && chroma(p) < 0.04 ? 0.03 : 0);
       if (d < near) [best, near] = [p, d];
     }
     // The pot's own colour, let down with light or dark as far as the drawing asks.
     const to = clamp01(L * 0.72 + (night && part === 'place' ? L : best[0]) * 0.28);
     const fade = Math.max(0.3, 1 - Math.abs(to - best[0]) * 1.1);
-    // Bare paper for skin keeps a little warmth, or people look ill.
-    if (skin && chroma(best) < 0.04) return [to, best[1] + c[1] * 0.55, best[2] + c[2] * 0.55];
     return [to, best[1] * fade, best[2] * fade];
   };
   const mono = (c: Lab, part: Part): Lab => {

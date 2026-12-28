@@ -2903,6 +2903,11 @@
    "sits": "stand",
    "holds": true
   },
+  "bare-bed": {
+   "w": 900,
+   "h": 430,
+   "sits": "stand"
+  },
   "cot": {
    "w": 420,
    "h": 380,
@@ -5180,6 +5185,8 @@
   "garage",
   "bus",
   "car",
+  "moving-car",
+  "car-open-door",
   "plane",
   "airport",
   "street",
@@ -5245,8 +5252,9 @@
   "train": "bus",
   "tube": "bus",
   "metro": "bus",
-  "taxi": "car",
-  "driving": "car",
+  "taxi": "moving-car",
+  "driving": "moving-car",
+  "parked-car": "car",
   "city": "street",
   "town": "street",
   "road": "street",
@@ -5999,6 +6007,7 @@
   "angry",
   "smug",
   "tired",
+  "asleep",
   "love",
   "scared",
   "proud",

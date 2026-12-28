@@ -17,7 +17,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import AnswerUnreadable, ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import canvas, facts, ideas, storyline, writing
+from content_lab_factory.reels import canvas, facts, ideas, storyline, talk, writing
 from content_lab_factory.reels.facts import FactCheck
 from content_lab_factory.reels.spec import TemplateSpec
 from content_lab_factory.sounds import WORDS as _SOUND_WORDS
@@ -75,6 +75,15 @@ class PlannedCut(BaseModel):
     who: str = Field(default="", description="Chat look only: 'her' or 'him' (who sent it)")
 
 
+class PlannedVoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    who: str = Field(description="Their name exactly as in `say` and in the shots' cast_roles")
+    sounds: str = Field(
+        description="Who they are and how they talk, under 12 words: 'man, 30, breezy, thinks he's"
+        " on time'"
+    )
+
+
 class PlannedBeat(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -88,8 +97,9 @@ class PlannedBeat(BaseModel):
     text: str = Field(description="On-screen text for this beat ('' when the beat has none)")
     say: str = Field(
         default="",
-        description="What is SAID aloud over this beat (narrator or character), adding to the "
-        "screen line rather than repeating it; '' for a beat that plays without words",
+        description="What is HEARD in this beat, one line for each turn: 'him: two minutes.' or"
+        " 'him (from the shower): two minutes.'. A line with no name is a voice over the picture."
+        " '' for a beat that plays without words",
     )
     shot: PlannedShot
     cuts: list[PlannedCut] = Field(
@@ -173,6 +183,9 @@ class ReelPlan(BaseModel):
     # What the script states as true and what the sources say (see facts.py).
     facts: SkipJsonSchema[FactCheck | None] = None
     concept: str = Field(description="The reel's idea in one sentence")
+    voices: list[PlannedVoice] = Field(
+        default_factory=list, description="Everybody who speaks a line. Empty when nobody does"
+    )
     hook: str = Field(description="Opening line, empty for a purely visual opening")
     beats: list[PlannedBeat]
     captions: list[str] = Field(description="Post caption variants, without hashtags")
@@ -229,6 +242,7 @@ class Repair(BaseModel):
     pinned_comment: str | SkipJsonSchema[None] = _CLEARABLE
     alt_text: str = ""
     voice_style: str = ""
+    voices: list[PlannedVoice] = Field(default_factory=list)
     fact_checks: list[str] | SkipJsonSchema[None] = _CLEARABLE
 
 
@@ -556,6 +570,34 @@ def _with_screen_text(plan: ReelPlan) -> ReelPlan:
     return plan.model_copy(update={"beats": beats})
 
 
+def _says_the_same(beat: PlannedBeat) -> bool:
+    """The opening's own words are the ones being heard: they would stand there twice."""
+
+    shown = re.findall(r"\w+", " ".join([beat.text, *(c.text for c in beat.cuts)]).lower())
+    said = set(re.findall(r"\w+", beat.say.lower()))
+    return bool(shown) and all(w in said for w in shown)
+
+
+def _captions_only(plan: ReelPlan) -> ReelPlan:
+    """After the opening, a spoken scene of a drawn reel shows its captions and nothing over them.
+
+    REEL_0060 wrote "rejected", "he picks a side" and "stuck" above what the voice was saying: a
+    second story to follow while watching the first."""
+
+    beats = [
+        beat.model_copy(
+            update={
+                "text": "",
+                "cuts": [c.model_copy(update={"text": "", "kicker": ""}) for c in beat.cuts],
+            }
+        )
+        if beat.say.strip() and (n or talk.talks(plan) or _says_the_same(beat))
+        else beat
+        for n, beat in enumerate(plan.beats)
+    ]
+    return plan.model_copy(update={"beats": beats})
+
+
 def _free_rules(template: TemplateSpec) -> str:
     return (
         f"{template.caption.variants} caption variants,"
@@ -568,6 +610,8 @@ def _free_rules(template: TemplateSpec) -> str:
         " Leave `logic` and `posting_note` empty."
         " Max 8 words on EACH cut. Put a scene's line on its first cut; later cuts may be"
         " empty, and a spoken scene may have no line at all (its words show as captions)."
+        " In animation leave the lines of a spoken scene empty: a second sentence over the captions"
+        " is one too many. Only the opening may show a few words of its own."
         " Leave `text` on the beat empty: it is filled in from its cuts."
         " Use [] for unsure_facts unless a claim actually in your script cannot be verified."
     )
@@ -715,6 +759,8 @@ def plan_reel(
             # model. Only the last-chance edit, or a rewrite the reel's 10p cap can't afford,
             # drops to the cheap editor.
             rewrite_model = script_model if attempt == 1 else editor
+            if attempt == 1 and _short_of_voices(writer, subject):
+                rewrite_model = editor
             tokens_in, tokens_out = _script_tokens(prompt, model, again=attempt > 0)
             call = {
                 "purpose": "rewrite_script" if attempt else "plan_reel",
@@ -743,6 +789,8 @@ def plan_reel(
                 plan = answer
             if template.freeform:
                 plan = _with_screen_text(plan)
+                if ctx.brief.get("kind") == "animation":
+                    plan = _captions_only(plan)
             plan.review = None
             plan.idea = idea
             plan.sent_back = list(sent_back)
@@ -869,6 +917,18 @@ def fact_findings(plan: ReelPlan) -> list[Finding]:
 
 # What narration, design, editing and checks can still cost once the script is done.
 FINISHING_GBP = 0.025
+
+
+#: What a strong rewrite usually comes to.
+REWRITE_GBP = 0.015
+
+
+def _short_of_voices(writer: Any, subject: str | None) -> bool:
+    """Whether a strong rewrite would leave too little to record anybody. A reel in which nobody
+    could speak was the price of a slightly better script."""
+
+    left = getattr(getattr(writer, "spend", None), "reel_left_gbp", None)
+    return bool(subject and left and left(subject) < FINISHING_GBP + REWRITE_GBP)
 
 
 def _sharpen(
@@ -1308,9 +1368,14 @@ def _spoken(text: str) -> str:
     """A narration line as the voice should read it: no emoji, hashtags or stage directions,
     and never a monologue (at most 40 words)."""
 
-    text = re.sub(r"\[[^\]]*\]|\*[^*]*\*", " ", _EMOJI.sub("", text).replace("#", ""))
-    words = text.split()
-    return " ".join(words[:40])
+    text = re.sub(r"\[[^\]]*\]|\*[^*\n]*\*", " ", _EMOJI.sub("", text).replace("#", ""))
+    out, room = [], 40
+    for line in text.splitlines():  # one for each turn (talk.py)
+        words = line.split()[:room]
+        room -= len(words)
+        if words:
+            out.append(" ".join(words))
+    return "\n".join(out)
 
 
 def _clean(text: str) -> str:
