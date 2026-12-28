@@ -154,3 +154,8 @@ def test_each_level_shows_more_than_the_one_below() -> None:
     assert [x.fps for x in looks] == sorted({x.fps for x in looks})
     assert all(30 % x.fps == 0 for x in looks)
     assert looks[0].boxes < looks[1].boxes and not looks[2].boxes and not looks[3].boxes
+
+
+def test_real_light_gets_its_colour_back_and_the_other_levels_stay_as_drawn() -> None:
+    graded = [k for k, look in modelled.LOOKS.items() if "saturation" in modelled._finish(look)]
+    assert graded == [modelled.quality.MODELLED]

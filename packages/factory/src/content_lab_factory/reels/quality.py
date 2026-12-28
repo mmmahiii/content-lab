@@ -51,30 +51,31 @@ LEVELS[FILMED] = {
 
 # Built and drawn in Blender by this computer (reels/modelled.py). Blender is free; the first reel
 # also fetches it. Each step up changes what is seen: more shape, then a sharper and smoother
-# picture, then real light. The minutes are for 30 s of reel on the laptop.
+# picture, then real light. The minutes are for 30 s of reel, from a 13 s one timed at every level on
+# the laptop, 2026-12-28 (0.7, 1.1, 4.7 and 23 minutes).
 ROUGH, QUICK, GOOD, MODELLED = "modelled-rough", "modelled-quick", "modelled-good", "modelled"
 LEVELS |= {
     ROUGH: {
         "name": "Terrible 3D",
         "look": "Like a very old handheld game: big pixels, hardly any shapes, and it shakes. The"
         " cheapest AI writes the story too.",
-        "extra_minutes": 1,
+        "extra_minutes": 2,
     },
     QUICK: {
         "name": "Blocky 3D",
         "look": "Like somebody's first try in Blender: everything is cut from flat, hard-edged"
         " pieces and moves in jerks.",
-        "extra_minutes": 2,
+        "extra_minutes": 3,
     },
     GOOD: {
         "name": "Plastic 3D",
         "look": "Round, shiny plastic toys with hard shadows, like an early computer cartoon.",
-        "extra_minutes": 7,
+        "extra_minutes": 11,
     },
     MODELLED: {
         "name": "Best 3D",
         "look": "Real light, soft shadows and smooth movement, like a toy cartoon film.",
-        "extra_minutes": 45,
+        "extra_minutes": 52,
     },
 }
 BUILT = {ROUGH, QUICK, GOOD, MODELLED}
@@ -88,7 +89,7 @@ CLIPS = {FILMED} | BUILT
 # one for writing the script once. Voices and checks are the same at every level.
 THRIFT = {ROUGH: "all", QUICK: "some"}
 # What such a reel should cost, until some have been made. Worked out from the size of each request.
-THRIFTY_GBP = {ROUGH: 0.02, QUICK: 0.065}
+THRIFTY_GBP = {ROUGH: 0.03, QUICK: 0.065}
 
 
 def known(level: object) -> str:

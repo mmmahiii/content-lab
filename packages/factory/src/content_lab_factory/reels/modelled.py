@@ -49,6 +49,8 @@ class Look:
     shake: float = 0.0
     # How many colours there are, for the look of an old screen. 0 for all of them.
     colours: int = 0
+    # Colour put back into the pictures afterwards: real light comes out paler than flat paint.
+    grade: str = ""
 
 
 LOOKS = {
@@ -56,7 +58,7 @@ LOOKS = {
     quality.QUICK: Look("workbench", 1, 0.4, 10, shadows=False, boxes=5),
     quality.GOOD: Look("workbench", 1, 0.667, 15),
     # Two goes over and a clean-up can't be told from the sixteen it had, which took five times as long.
-    quality.MODELLED: Look("cycles", 2, 0.5, 30),
+    quality.MODELLED: Look("cycles", 2, 0.5, 30, grade="eq=contrast=1.15:saturation=1.12"),
 }
 # The first picture takes about a minute on the laptop and the rest seconds, so this long with
 # nothing new means that it is stuck.
@@ -157,6 +159,8 @@ def _finish(look: Look) -> str:
     from dots, and its pixels stay square when they are blown up."""
 
     sharpen = "scale=1080:1920:flags=lanczos"
+    if look.grade:
+        sharpen = f"{look.grade},{sharpen}"
     if look.colours:
         few = f"palettegen=max_colors={look.colours}"
         dots = "paletteuse=dither=bayer:bayer_scale=2,format=rgb24"
