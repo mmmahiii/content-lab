@@ -471,8 +471,10 @@ def run(f: Factory, *, watcher: feed.Watcher | None = None) -> set[str]:
                 try:
                     feed.refresh_lessons(f, {**npc, "purse": PURSE})
                     learned.add(npc_id)
-                except (SpendBlocked, WriterUnavailable):
+                except SpendBlocked:
                     break  # the next daily scroll writes them
+                except WriterUnavailable:
+                    continue  # one bad answer says nothing about the next NPC's
         _save(f, state)
         return learned
     finally:

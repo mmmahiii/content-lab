@@ -34,6 +34,7 @@ from content_lab_factory import (
     instagram,
     own_results,
     scrollers,
+    title_test,
     winners,
 )
 from content_lab_factory.assets.bank import AssetError
@@ -84,6 +85,11 @@ async def _daily_checks() -> None:
                 await run_in_threadpool(_full_test)
         except Exception:  # noqa: BLE001 - keep polling after a failed background check
             logging.getLogger(__name__).warning("Full test interrupted")
+        try:
+            if title_test.due(factory()):
+                await run_in_threadpool(lambda: title_test.run(factory()))
+        except Exception:  # noqa: BLE001 - keep polling after a failed background check
+            logging.getLogger(__name__).warning("Title test interrupted")
         await asyncio.sleep(900)
 
 
@@ -1547,6 +1553,7 @@ def feed_overview() -> dict[str, Any]:
         **feed.overview(factory()),
         "catch_up": catch_up.overview(factory()),
         "full_test": full_test.overview(factory()),
+        "title_test": title_test.overview(factory()),
     }
 
 
@@ -1618,6 +1625,22 @@ def start_full_test(tasks: BackgroundTasks) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     feed.expect(factory(), None)
     tasks.add_task(_full_test)
+    return feed_overview()
+
+
+@app.post("/feed/title-test")
+def start_title_test(tasks: BackgroundTasks) -> dict[str, Any]:
+    """Pressing the button approves its price limit, which is written on it."""
+
+    from content_lab_factory.studio.routes import studio
+
+    studio()
+    try:
+        title_test.approve(factory())
+    except title_test.NotNow as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    feed.expect(factory(), None)
+    tasks.add_task(lambda: title_test.run(factory()))
     return feed_overview()
 
 

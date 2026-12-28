@@ -46,6 +46,16 @@ def digest(db: Database, npc_id: str) -> dict[str, Any]:
     return dict(db.get_setting(f"feed_lessons:{npc_id}") or {}) if npc_id else {}
 
 
+TITLE_RULES = "title_rules"  # saved by title_test.py, only when they beat luck
+
+
+def title_rules(db: Database, page_id: str | None) -> list[str]:
+    """Which topics and titles spread, for whoever chooses what a reel is about."""
+
+    saved = db.get_setting(f"{TITLE_RULES}:{owner(db, page_id)}") if winners.is_on(db) else None
+    return [f"{r['rule']} (seen on: youtube)" for r in (saved or {}).get("rules", [])]
+
+
 def advice(db: Database, page_id: str | None) -> list[str]:
     """What this page's own NPC learned about any part of a video, best proven first."""
 
