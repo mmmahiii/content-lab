@@ -355,6 +355,8 @@ export interface ReelSummary {
 export interface RedoPreview {
   ready: string[];
   skipped: { id: string; why: string }[];
+  /** How many keep their script and voices, because only their pictures failed. */
+  same_script?: number;
   estimate_gbp: { typical_gbp: number; most_gbp: number };
 }
 

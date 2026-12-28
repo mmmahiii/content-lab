@@ -77,7 +77,9 @@ class Watched(writing.BlindRead):
 
 
 WATCH = """You are scrolling and just watched a short cartoon once. You get pictures from it in order,
-and what the voice said while each was on screen. You know nothing else about it.
+and what the voice said while each was on screen. You know nothing else about it. If you are told who
+its page is for, you are one of them: you know what they all know, such as who the famous characters
+are and what they are famous for, and nothing about this cartoon.
 
 First describe each picture from what is drawn in it, not from the words: if the voice says laptop
 and you can't see one, there is no laptop. People in it may talk to each other: you heard them, so
@@ -119,6 +121,7 @@ def check(
     subject: str | None,
     seconds: Sequence[float],
     budget: float = float("inf"),
+    audience: str = "",
 ) -> dict[str, Any] | None:
     """{"stranger": Watched dict, "lands": int, "missing": str}. None when there is nothing
     to check with; {"lands": None, "why": str} when the check was tried and failed."""
@@ -135,6 +138,8 @@ def check(
             start += length
         said.append(f"Picture {n} (scene {beat + 1}, {t:.1f}s), voice: {plan.beats[beat].say or '(nothing)'}")
     prompt = "\n".join(said)
+    if audience.strip():
+        prompt = f"The page it was on is for: {audience.strip()[:200]}\n\n{prompt}"
     model = {"model": MODEL} if str(getattr(writer, "model", "")).startswith("claude-") else {}
     try:
         tokens = len(prompt.encode()) // 3 + 900 + 500 * len(pictures)
@@ -219,20 +224,26 @@ def warning(design_record: dict[str, Any], intention: str) -> str:
     )[:600]
 
 
-def verdict(design_record: dict[str, Any], intention: str) -> str:
+def verdict(design_record: dict[str, Any], intention: str, *, again: bool = False) -> str:
     """Why this reel must not be drawn in full; empty when it may be.
 
     REEL_0060 scored 0 twice and was still drawn for seven minutes and handed over. Only a plain
-    miss stops a reel: a fuzzy one, or a check that couldn't run, never does."""
+    miss stops a reel: a fuzzy one, or a check that couldn't run, never does. ``again``: this
+    script had already been drawn and stopped once, so the next redo writes another."""
 
     result = last(design_record)
     if result is None or result.get("lands") != 0:
         return ""
     point = str((result.get("stranger") or {}).get("point") or "unclear").strip().rstrip(".")
+    then = (
+        "Redo it to try a new idea."
+        if again
+        else "Redo it to draw the same script again: its script and voices are already paid for."
+    )
     return (
         "Stopped before the full drawing, because its pictures don't make sense to somebody seeing"
         f" them for the first time. It's meant to be: “{intention.strip()[:200]}” They took it as:"
-        f" “{point[:200]}”. Redo it to try a new idea."
+        f" “{point[:200]}”. {then}"
     )
 
 

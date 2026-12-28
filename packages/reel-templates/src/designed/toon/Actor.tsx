@@ -168,6 +168,18 @@ const Marks: React.FC<{ layer: CharacterLayer; f: Frame & { moment: { cur: { act
       </g>,
     );
   }
+  if (cur.action === 'snap' && u > 0.46 && u < 0.9) {
+    const k = smooth((u - 0.46) / 0.2);
+    const [px, py] = [b.pR[0] * flip * tall, 800 + (b.pR[1] - f.air - 800) * tall];
+    out.push(
+      <g key="snap" stroke="#ffe27a" strokeWidth={10} strokeLinecap="round" opacity={1 - smooth((u - 0.66) / 0.24)}>
+        {[-150, -110, -70, -30, 10].map((a) => {
+          const r = (a * Math.PI) / 180;
+          return <path key={a} d={`M${px + Math.cos(r) * (44 + 34 * k)} ${py - 18 + Math.sin(r) * (44 + 34 * k)} L${px + Math.cos(r) * (58 + 78 * k)} ${py - 18 + Math.sin(r) * (58 + 78 * k)}`} />;
+        })}
+      </g>,
+    );
+  }
   if (f.zzz) {
     out.push(
       <g key="z" fill="#fff" fontFamily="cl-bungee, sans-serif" fontWeight={900}>
@@ -286,13 +298,17 @@ const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     const inward = front ? (key === 'r' ? -1 : 1) : 0;
     // The palm, where a held thing sits.
     const palm = turn([wristAt[0], wristAt[1] + 20], wristAt, handAngle);
-    const hand = <Hand at={wristAt} angle={handAngle} kind={kind} mirror={key === 'l' && raised} skin={c.skin} dark={shade(c.skin)} line={inks.edge(c.skin)} lw={inks.w} up={180 - handAngle} size={0.9 + 0.14 * g} />;
+    const glove = key === 'r' && layer.glove ? lit(layer.glove, L) : undefined;
+    const palmed = glove ?? c.skin;
+    const hand = <Hand at={wristAt} angle={handAngle} kind={kind} mirror={key === 'l' && raised} skin={palmed} dark={shade(palmed)} line={inks.edge(palmed)} lw={inks.w} up={180 - handAngle} size={(0.9 + 0.14 * g) * (glove ? 1.16 : 1)} />;
     return (
       <g key={key}>
         {limb('skin', line, 38 * g, 27 * g, c.skin, 0, 0.92, inward)}
         {sleeve ? limb('sleeve', line, 47 * g * puffy, (coat || outfit === 'suit' ? 40 : 36) * g * puffy ** (outfit === 'robe' ? 3 : 1.4), jacket, 0, sleeve, inward) : outfit === 'tank' || outfit === 'apron' && !layer.top_color ? null : limb('tee', line, 48 * g, 44 * g, cloth, 0, 0.3, inward)}
         {sleeve && (outfit === 'hoodie' || outfit === 'sweater') ? limb('cuff', line, 42 * g, 38 * g, shade(cloth, 0.14), 0.85, 0.92) : null}
         {sleeve && outfit === 'suit' ? limb('cuff', line, 34 * g, 32 * g, c.white, 0.89, 0.93) : null}
+        {glove ? limb('glove', line, 46 * g * Math.min(puffy, 1.15), 40 * g * Math.min(puffy, 1.15), glove, 0.6, 0.94, inward) : null}
+        {glove ? limb('band', line, 52 * g * Math.min(puffy, 1.15), 50 * g * Math.min(puffy, 1.15), shade(glove, 0.18), 0.56, 0.66) : null}
         {holds ? (
           <g>
             <g transform={`translate(${palm[0].toFixed(1)} ${palm[1].toFixed(1)})`}>{holds(handAngle)}</g>

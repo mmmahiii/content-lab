@@ -17,7 +17,7 @@ from typing import Annotated, Any, ClassVar
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
 
-from content_lab_factory.reels import places, propmaker, staging, styles
+from content_lab_factory.reels import casting, places, propmaker, staging, styles
 
 SPOTS = ["far-left", "left", "centre", "right", "far-right"]
 POSES = ["standing", "sitting", "lying"]
@@ -27,6 +27,8 @@ _STATE = {"smoking": "smoke", "burning": "burn", "steaming": "steam", "leaking":
 THING_DOES = ["appear", "vanish", "fall", "slide", "roll", "open", "close", "on", "off", "smoke", "burn", "steam", "leak", "ring", "sparkle", "explode", "shake", "bounce", "spin", "drive", "fly"]  # fmt: skip
 DOES = [*staging.ACTIONS, "arrive", "leave", *[d for d in THING_DOES if d not in staging.ACTIONS]]
 SIZES = ["full", "medium", "close"]
+#: How big somebody is drawn, feet to hair. An ordinary grown-up is 820.
+BUILDS = {"tiny": 215.0, "small": 430.0, "normal": 820.0, "giant": 1190.0}
 
 
 def _one_of(names: list[str], fallback: str, read: Any = None) -> Any:
@@ -75,11 +77,25 @@ class _Box(BaseModel):
     )
 
 
+def _build(value: Any) -> str | None:
+    k = staging.key(value)
+    if not k:
+        return None
+    return "tiny" if _TINY.search(k.replace("-", " ")) else "giant" if re.search(r"giant|huge|enormous|towering", k) else "small" if "small" in k else "normal"  # fmt: skip
+
+
+_ROOM = re.compile(r"(?:(?:bare|plain|grey|gray|white|stone|brick|concrete|back|empty|wooden)\s+)*(?:walls?|floor|ceiling)")
+_DUST = re.compile(r"\b(?:dust|ash|ashes)-(?:cloud|clouds|pile|heap|swirl|puff|mound)s?$|^(?:cloud|pile|heap)-of-(?:dust|ash|ashes)$")
+_TINY = re.compile(r"\b(?:tiny|miniature|minuscule|shrunk(?:en)?|(?:ant|thumb|bug|insect|doll|mouse|toy|pocket|finger)[ -]?sized?|size of an? (?:ant|thumb|bug|coin|mouse|toy|doll|finger))\b", re.IGNORECASE)  # fmt: skip
+Build = _one_of(list(BUILDS), "normal", _build)
+
+
 class Somebody(_Box):
     name: Text = Field(description="who, exactly as in `cast`")
+    size: Build = Field(default="normal", description="how big next to an ordinary person: tiny = fits in a hand, small = knee high, giant = half as tall again")  # type: ignore[valid-type]  # fmt: skip
     spot: Spot = "centre"  # type: ignore[valid-type]
     pose: Pose = "standing"  # type: ignore[valid-type]
-    on: Text = Field(default="", description="what they sit or lie on or are in: sofa, bed, bath, car. '' = the floor")  # fmt: skip
+    on: Text = Field(default="", description="what they sit, stand or lie on or are in: sofa, bed, bath, car. Somebody tiny can be on a person: 'joe's shoulder', 'joe's head', 'joe's hand'. '' = the floor")  # fmt: skip
     wrapped_in: Text = Field(default="", description="duvet, blanket or towel round or over them. '' = nothing")  # fmt: skip
     holding: Text = Field(default="", description="the one thing in their hand, by its name in `things` style. '' = empty hands")  # fmt: skip
     wearing: Text = Field(default="", description="only if not their usual clothes: 'pyjamas', 'wet hair, towel'")  # fmt: skip
@@ -160,7 +176,7 @@ Work through each scene like this:
 1. Read "what happens (draw it)" and, where it is given, "in this order". That is often only how a scene ends up. Work out what a stranger has to SEE HAPPEN to get it, and the state it starts from.
 2. PEOPLE: everybody in the scene, as it starts, and nobody else. Someone who is only talked about, or heard \
 from another room, is not in it. For each: standing, sitting or lying? On what? Wrapped in \
-something? What is in their hand? Asleep? One person is one entry, never "hands of".
+something? What is in their hand (a gauntlet or a glove too)? Asleep? Tiny or giant, if the story says so? One person is one entry, never "hands of".
 3. THINGS: only what the line needs, one to four, whatever people sit or lie on included. What \
 somebody holds or is wrapped in goes in their own boxes, not here. If the story turns on how a \
 thing looks (black, cracked, empty, full), say so in `looks`, whole and concrete; when it changes, \
@@ -189,6 +205,8 @@ goes past them by itself. What they carry along is in `things`, `on` the car. Pa
 - `title` says what the reel is about, as somebody would search for it. It never gives away the turn or the ending.
 - We must tell at a glance who is who: people look like the voice they have (woman or man, age), with \
 hair and clothes to match. `look` is what they look like, never how they sound.
+- Somebody tiny is `tiny` in every scene they are tiny in, and `on` whatever carries them: a shoulder, a \
+hand, a table. They stay there until the script moves them. Never list a shoulder or a hand as a thing.
 - A thing has no face unless the script makes it a character; then it goes in `cast` with `thing`.
 - If the script only speaks of hands or "the cook", it is one whole person: put them in `cast` and show them.
 - The first scene opens on the subject itself, already happening.
@@ -254,6 +272,7 @@ def _limp(sc: dict[str, Any], row: dict[str, Any], before: set[str]) -> set[str]
 _ALREADY = {"standing": {"idle"}, "sitting": {"sit", "idle"}, "lying": {"lie", "flop", "sleep", "idle", "talk", "shout", "whisper"}}  # fmt: skip
 _BEDS = {"bed"}
 _WORN = re.compile(r"\b(?:cape|cloak|scarf|crown|glasses|apron|helmet)\b")
+_OFF = re.compile(r"\b(?:spare|second|another|extra|empty|fallen|dropped|discarded|lying|crumpled|folded)\b")  # fmt: skip
 #: Another name for something the engine draws standing where it belongs: a "hob" lay on the floor.
 _SAME_AS = {"hob": "cooker", "stove": "cooker", "stovetop": "cooker", "cooktop": "cooker", "oven": "cooker", "bathtub": "bath", "bubble-bath": "bath", "tub-of-water": "bath", "couch": "sofa", "mattress": "bed", "bare-bed": "bed"}  # fmt: skip
 #: What `says` already says.
@@ -294,6 +313,97 @@ def _belongs(who: str, scene: dict[str, Any], row: dict[str, Any]) -> bool:
 def _already_there(p: dict[str, Any], to: str, sc: dict[str, Any]) -> bool:
     spots = {t["spot"] for t in sc["things"] if staging.key(t["name"]) == to}
     return staging.key(p["on"]) == to or p["spot"] in spots
+
+
+_PART = re.compile(r"^(?:on |in |the )*(?P<who>.+?)(?:['’]?s?['’]?)[ -](?:left |right |open |raised )?(?P<part>shoulders?|heads?|hat|hands?|palm|fingers?|fingertip|arms?|knees?|lap)$")  # fmt: skip
+_WHERE_ON = {"head": "head", "hat": "head", "hand": "hand", "palm": "hand", "finger": "hand", "fingertip": "hand"}  # fmt: skip
+_GLOVE = re.compile(r"\b(?:gauntlet|(?<!oven )(?<!boxing )gloves?)\b")
+
+
+def _glove_colour(*said: str) -> str:
+    """Of the glove that is on somebody's hand: a gauntlet drawn as a thing of its own was a vase
+    with fingers that he held by the stem."""
+
+    for text in said:
+        low = text.lower()
+        if m := _GLOVE.search(low):
+            words = re.findall(r"[a-z]+", low[max(0, m.start() - 30) : m.end() + 30] if len(low) > 60 else low)  # fmt: skip
+            if hue := next((casting.COLOURS[w] for w in ("gold", "golden", *words) if w in words and w in casting.COLOURS), None):  # fmt: skip
+                return hue
+    return "#e0a83a" if any("gauntlet" in t.lower() for t in said) else "#f4f1ea"
+
+
+def _somebody_s(text: str, people: list[str]) -> tuple[str, str]:
+    """("titan", "shoulder") from "titan's left shoulder". ("", "") when it is nobody's."""
+
+    said = " ".join(str(text or "").lower().replace("-", " ").split())
+    m = _PART.match(said)
+    whose = staging.key(m["who"] if m else said)
+    # "thanos' shoulder": the s is his own.
+    who = next((n for n in people if n and whose in (n, f"the-{n}", *([n[:-1], f"the-{n[:-1]}"] if m and n.endswith("s") else []))), "")  # fmt: skip
+    return (who, _WHERE_ON.get(m["part"].rstrip("s"), "shoulder") if m else "shoulder") if who else ("", "")  # fmt: skip
+
+
+def _who_is_on_whom(
+    sc: dict[str, Any],
+    known: dict[str, dict[str, Any]],
+    before: dict[str, tuple[str, str]],
+    gloves: dict[str, str],
+) -> dict[str, tuple[str, str]]:
+    """Tiny Scott sat "on" a thing called "titan's shoulder". Nothing is called that, so he was a
+    man of ordinary size on a stool next to him, and the joke of REEL_0063 was gone."""
+
+    names = [staging.key(p["name"]) for p in sc["people"]]
+    aboard: dict[str, tuple[str, str]] = {}
+    for p in sc["people"]:
+        who = staging.key(p["name"])
+        others = [n for n in names if n != who]
+        if p.get("size", "normal") == "normal" and _TINY.search((known.get(who) or {}).get("look") or ""):  # fmt: skip
+            p["size"] = "tiny"
+        p.setdefault("size", "normal")
+        host, part = _somebody_s(p["on"], others)
+        if not host and staging.key(p["on"]) not in ("", "none"):
+            before.pop(who, None)  # said to be on the floor, or on something else: they got off
+        if not host and p["size"] == "tiny" and not _word(p["on"]) and (last := before.get(who)) and last[0] in others:  # fmt: skip
+            host, part = last  # still there: only this scene forgot to say so
+        if host:
+            p["on"] = ""
+            if p["size"] == "tiny":
+                aboard[who] = (host, part)
+    for t in list(sc["things"]):
+        if _PART.match(t["name"].lower().replace("-", " ")) and _somebody_s(t["name"], names)[0]:
+            sc["things"].remove(t)  # a shoulder is part of somebody
+            continue
+        host, part = _somebody_s(t["on"], names)
+        if _ROOM.fullmatch(t["name"].strip().lower()) and "indoors" in str(sc.get("place") or "").lower():  # fmt: skip
+            key = staging.key(t["name"])
+            if not any(staging.key(q) == key for q in [*(a["to"] for a in sc["acts"]), *(p["on"] for p in sc["people"])]):  # fmt: skip
+                sc["things"].remove(t)  # the room has walls already: another one stood in it
+            continue
+        if _GLOVE.search(t["name"].lower()):
+            wearer = host or next((n for n in names if _GLOVE.search((known.get(n) or {}).get("look") or "")), "")  # fmt: skip
+            if wearer and staging.key(t["on"]) in ("", "floor", "none") or host:
+                gloves[wearer] = _glove_colour(f"{t['looks']} {t['name']}")
+                sc["things"].remove(t)
+            continue
+        if not host:
+            continue
+        p = next(p for p in sc["people"] if staging.key(p["name"]) == host)
+        if part == "hand" and not _word(p["holding"]):
+            p["holding"] = t["name"]
+        elif not _WORN.search(t["name"].lower()):
+            sc["things"].remove(t)  # a label on a shoulder lay on the floor
+    for p in sc["people"]:
+        who, look = staging.key(p["name"]), (known.get(staging.key(p["name"])) or {}).get("look") or ""  # fmt: skip
+        if _GLOVE.search(p["holding"].lower()):
+            listed = next((t for t in sc["things"] if staging.key(t["name"]) == staging.key(p["holding"])), None)  # fmt: skip
+            gloves[who] = _glove_colour(f"{(listed or {}).get('looks', '')} {p['holding']}", look)
+            p["holding"] = ""
+            if listed:
+                sc["things"].remove(listed)
+        elif _GLOVE.search(look) and who not in gloves:
+            gloves[who] = _glove_colour(look)
+    return aboard
 
 
 def _what_is_in_it(sc: dict[str, Any]) -> None:
@@ -479,6 +589,27 @@ def _still_in_it(scenes: list[dict[str, Any]], script: list[dict[str, Any]]) -> 
                 names.add(who)
 
 
+def _still_on_them(scenes: list[dict[str, Any]], known: dict[str, dict[str, Any]]) -> None:
+    """Tiny, and on somebody before and after this scene: they are on them now as well."""
+
+    def riders(sc: dict[str, Any]) -> dict[str, tuple[dict[str, Any], str]]:
+        names = [staging.key(p["name"]) for p in sc["people"]]
+        out = {}
+        for p in sc["people"]:
+            who = staging.key(p["name"])
+            tiny = p.get("size") == "tiny" or _TINY.search((known.get(who) or {}).get("look") or "")
+            if tiny and (host := _somebody_s(p["on"], [n for n in names if n != who])[0]):
+                out[who] = (p, host)
+        return out
+
+    for i in range(1, len(scenes) - 1):
+        sc, last, then = scenes[i], riders(scenes[i - 1]), riders(scenes[i + 1])
+        names = {staging.key(p["name"]) for p in sc["people"]}
+        for who, (p, host) in last.items():
+            if who in then and then[who][1] == host and host in names and who not in names:
+                sc["people"].append({**p, "stays": True})
+
+
 def _as_the_script_has_it(seen: list[str]) -> dict[str, str]:
     """{"shield": "round-shield"} from "round vibranium shield": the kind the script asks for, where
     the library has one of its own. The plan only says "shield", and got a knight's."""
@@ -523,6 +654,11 @@ def to_board(
     def named(name: str, look: str) -> str:
         """The thing's own name for how it looks here: "pan", and "pan-2" once it is burnt."""
         base = staging.key(name)
+        if _DUST.search(base):
+            # Rising, hanging or settling, it is one heap that stays put. A "dust cloud" was a white
+            # rain cloud, and then four different rocks.
+            draw.setdefault("dust-pile", "a low, soft heap of dust with a flat bottom")
+            return "dust-pile"
         if not look and _BAGS.search(name.lower()) and not any(b == base for b, _ in looks):
             # A bin bag and a bag of dog food were both a shopping bag.
             look = name
@@ -569,11 +705,16 @@ def to_board(
         _say_what_is_in_it(sc)
         _a_chair_each(sc)
     _still_in_it(told, script)
+    _still_on_them(told, known)
+    carried: dict[str, tuple[str, str]] = {}
+    gloves: dict[str, str] = {}  # once on, it stays on
     limp: set[str] = set()
     for i, sc in enumerate(told):
         row = script[sc["beat"]] if 0 <= sc.get("beat", i) < len(script) else {}
         limp = _limp(sc, row, limp)
         people = [p for p in sc["people"] if staging.key(p["name"]) and (p.get("stays") or _belongs(staging.key(p["name"]), sc, row))]  # fmt: skip
+        aboard = _who_is_on_whom(sc | {"people": people}, known, carried, gloves)
+        carried |= aboard
         crowd = {staging.key(p["name"]) for p in people}
         ids: dict[str, str] = {}
         here: list[dict[str, Any]] = []
@@ -584,7 +725,9 @@ def to_board(
                 continue
             if _COVERS.search(t["name"].lower()) and any(p["wrapped_in"] for p in people):
                 continue  # it is round somebody
-            if (worn := _WORN.search(t["name"].lower())) and any(
+            put = staging.key(t["on"])  # a helmet on a table is another helmet, or it's been taken off
+            apart = put not in ("", "floor", *crowd) or _OFF.search(f"{t['name']} {t['looks']}".lower())
+            if not apart and (worn := _WORN.search(t["name"].lower())) and any(
                 worn[0] in (known.get(staging.key(p["name"]), {}).get("look") or "").lower()
                 for p in people
             ):
@@ -618,10 +761,19 @@ def to_board(
             it = {"id": p["name"], "name": p["name"], "at": p["spot"], "feeling": "asleep" if p["asleep"] else p["feeling"]}  # fmt: skip
             on = staging.key(_word(p["on"]))
             seat = ids.get(on) or next((ids[n] for n in ids if on and (n == on or on.endswith(f"-{n}") or n.endswith(f"-{on}"))), on)  # fmt: skip
+            up = aboard.get(who)
+            if up:
+                it["aboard"] = {"on": next(q["name"] for q in people if staging.key(q["name"]) == up[0]), "part": up[1]}  # fmt: skip
+            if who in gloves:
+                it["glove"] = gloves[who]
+            if p["size"] != "normal":
+                it["tall"] = BUILDS[p["size"]]
             if on and seat == on and on not in ids and on not in ("stairs", "wall"):
                 # Sat on something nobody listed.
                 ids[on] = on
                 here.append({"id": on, "name": on, "at": p["spot"], "where": "floor"})
+            if p["size"] == "tiny" and seat and not up:
+                it["aboard"], seat = {"on": seat}, ""  # on the table, not at it
             if seat:
                 it["where"] = seat
             shared = seat and staging.thing_name(seat) not in _BEDS and sum(staging.key(q["on"]) == on for q in people) > 1  # fmt: skip

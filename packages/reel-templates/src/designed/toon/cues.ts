@@ -136,6 +136,7 @@ const NOISES: Record<string, Array<[number, string, number]>> = {
   kiss: [[0.2, 'rustle', 0.35]],
   facepalm: [[0.24, 'slap', 0.45]],
   'high-five': [[0.42, 'clap', 0.8]],
+  snap: [[0.46, 'clap', 0.6]],
   clap: [[0.2, 'clap', 0.6], [0.55, 'clap', 0.6], [0.9, 'clap', 0.6], [1.25, 'clap', 0.6]],
   eat: [[0.55, 'crunch', 0.6]],
   drink: [[0.7, 'sip', 0.5]],

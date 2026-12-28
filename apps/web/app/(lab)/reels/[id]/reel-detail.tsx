@@ -90,6 +90,8 @@ function describeReelEvent(event: ActivityEvent): string {
       return 'Killed';
     case 'redone':
       return `Redone as ${String(d.as)}`;
+    case 'drawn_again':
+      return `Using the script and voices of ${String(d.from)}`;
     case 'ready':
       return 'Put back for review';
     case 'posted':
