@@ -326,6 +326,10 @@ def test_the_cape_on_his_back_is_not_a_second_one_on_the_floor() -> None:
     cape = {"name": "red cape", "looks": "pinned under the hammer"}
     got = to_board(plan({"people": [{"name": "thor"}], "things": [cape]}, {"people": [{"name": "ann"}], "things": [cape]}, cast=cast))  # fmt: skip
     assert ["red-cape" in str(scene) for scene in got["scenes"]] == [False, True]
+    for cape in ({"name": "spare cape", "looks": "red"}, {"name": "red cape", "looks": "red", "on": "table"}):  # fmt: skip
+        things = [{"name": "table", "looks": "wooden"}, cape]
+        got = to_board(plan({"people": [{"name": "thor"}], "things": things}, cast=cast))
+        assert "cape" in str(got["scenes"][0])
 
 
 def test_the_director_hears_everything_that_happens_in_a_scene() -> None:

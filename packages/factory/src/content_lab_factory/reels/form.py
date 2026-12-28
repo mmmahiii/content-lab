@@ -254,6 +254,7 @@ def _limp(sc: dict[str, Any], row: dict[str, Any], before: set[str]) -> set[str]
 _ALREADY = {"standing": {"idle"}, "sitting": {"sit", "idle"}, "lying": {"lie", "flop", "sleep", "idle", "talk", "shout", "whisper"}}  # fmt: skip
 _BEDS = {"bed"}
 _WORN = re.compile(r"\b(?:cape|cloak|scarf|crown|glasses|apron|helmet)\b")
+_OFF = re.compile(r"\b(?:spare|second|another|extra|empty|fallen|dropped|discarded|lying|crumpled|folded)\b")  # fmt: skip
 #: Another name for something the engine draws standing where it belongs: a "hob" lay on the floor.
 _SAME_AS = {"hob": "cooker", "stove": "cooker", "stovetop": "cooker", "cooktop": "cooker", "oven": "cooker", "bathtub": "bath", "bubble-bath": "bath", "tub-of-water": "bath", "couch": "sofa", "mattress": "bed", "bare-bed": "bed"}  # fmt: skip
 #: What `says` already says.
@@ -584,7 +585,9 @@ def to_board(
                 continue
             if _COVERS.search(t["name"].lower()) and any(p["wrapped_in"] for p in people):
                 continue  # it is round somebody
-            if (worn := _WORN.search(t["name"].lower())) and any(
+            put = staging.key(t["on"])  # a helmet on a table is another helmet, or it's been taken off
+            apart = put not in ("", "floor", *crowd) or _OFF.search(f"{t['name']} {t['looks']}".lower())
+            if not apart and (worn := _WORN.search(t["name"].lower())) and any(
                 worn[0] in (known.get(staging.key(p["name"]), {}).get("look") or "").lower()
                 for p in people
             ):
