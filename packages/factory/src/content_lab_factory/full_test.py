@@ -377,23 +377,29 @@ def verdict(f: Factory, state: dict[str, Any], names: dict[str, str]) -> dict[st
             and all(_reading(f, p[d]).get("test_scores") for d in (winners.HIT, winners.ORDINARY))
         ]
         mine, count = 0.0, 0
+        index = {c: n for n, c in enumerate(dict.fromkeys(p["channel"] for p in done))}
+        # Each row is a world: the first is the truth, in the others some channels are swapped.
+        world = np.ones((SWAPS + 1, len(index)), int)
+        world[1:] = dice.choice([-1, 1], (SWAPS, len(index)))
         for half in (0, 1):
             learned = [p for p in done if p["half"] == half]
             unseen = [p for p in done if p["half"] != half]
             own = ideas.get(str(half)) or []
             if not (learned and unseen and own):
                 continue
+            # A world must also learn from its own swapped pairs. The halves may have had the same
+            # idea, and then each one's luck shows up in the other's too.
+            flip = world[:, [index[p["channel"]] for p in learned]]
             seen = np.array([_leads(f, p, own) for p in learned])
-            # It starts by believing its idea a little, then goes by its own half.
-            trust = np.log(((seen > 0).sum(0) + 2) / ((seen < 0).sum(0) + 1))
-            lean = np.array([_leads(f, p, own) for p in unseen]) @ trust
-            index = {c: n for n, c in enumerate(dict.fromkeys(p["channel"] for p in unseen))}
-            owner = np.array([index[p["channel"]] for p in unseen])
-            swapped = lean * dice.choice([-1, 1], (SWAPS, len(index)))[:, owner]
-            mine += float(_picked(lean))
-            luck += _picked(swapped)
+            more = (flip == 1) @ (seen > 0) + (flip == -1) @ (seen < 0)
+            less = (flip == 1) @ (seen < 0) + (flip == -1) @ (seen > 0)
+            trust = np.log((more + 1) / (less + 1))
+            lean = trust @ np.array([_leads(f, p, own) for p in unseen]).T
+            picked = _picked(lean * world[:, [index[p["channel"]] for p in unseen]])
+            mine += float(picked[0])
+            luck += picked[1:]
             count += len(unseen)
-            channels += len(index)
+            channels += len({p["channel"] for p in unseen})
         right, tried = right + mine, tried + count
         by_npc.append({"id": npc_id, "name": names.get(npc_id, ""), "right": mine, "tried": count})
     chance = float((luck >= right - 1e-9).mean()) if tried else 1.0

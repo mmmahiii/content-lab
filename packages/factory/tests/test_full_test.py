@@ -97,18 +97,28 @@ def test_real_differences_pass_and_the_daily_limit_is_untouched(ready):
         full_test.approve(ready)
 
 
-def test_luck_rarely_passes(ready):
+@pytest.mark.parametrize("same_ideas", [False, True])
+def test_luck_rarely_passes(ready, same_ideas):
     start(ready, eyes())
     state = full_test._state(ready)
     passed = 0
     for seed in range(40):
         dice = random.Random(seed)
         for npc_id, pairs in state["pairs"].items():
-            names = [q["id"] for q in full_test._questions(state, npc_id)]
+            halves = [[i["id"] for i in state["ideas"][npc_id][h]] for h in "01"]
             for p in pairs:
                 for did in (winners.HIT, winners.ORDINARY):
+                    scores = [[dice.choice((2, 3, 4)) for _ in half] for half in halves]
+                    if same_ideas:  # both halves came up with the same ones
+                        scores[1] = scores[0]
                     full_test._keep(
-                        ready, p[did], test_scores={n: dice.choice((2, 3, 4)) for n in names}
+                        ready,
+                        p[did],
+                        test_scores={
+                            n: x
+                            for names, half in zip(halves, scores, strict=True)
+                            for n, x in zip(names, half, strict=True)
+                        },
                     )
         passed += full_test.verdict(ready, state, {})["better"]
     assert passed <= 6
