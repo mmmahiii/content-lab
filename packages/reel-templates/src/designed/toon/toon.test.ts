@@ -260,3 +260,35 @@ describe('a thing the story turns on', () => {
     expect(at!.to[1]).toBeGreaterThan(330);
   });
 });
+
+describe('somebody tiny on somebody huge', () => {
+  const pair = (part: 'shoulder' | 'head' | 'hand') =>
+    stageOf([
+      person('scott', 760, [{ at: 0, action: 'sit' }, { at: 2, action: 'wave' }], { h: 215, aboard: { on: 'titan', part } }),
+      person('titan', 400, [{ at: 0, action: 'talk' }, { at: 1, action: 'snap' }, { at: 2.4, action: 'bow' }], { y: 410, h: 1190 }),
+    ], 'somewhere');
+
+  it('goes where they go, all through', () => {
+    for (const part of ['shoulder', 'head', 'hand'] as const) {
+      const stage = pair(part);
+      const [host, rider] = ['titan', 'scott'].map((id) => stage.actors.findIndex((a) => a.id === id)) as [number, number];
+      for (const t of [0.1, 0.9, 1.4, 2.2, 3, 3.9]) {
+        const at = faceOf(stage, rider, t);
+        const his = part === 'hand' ? hand(stage, host, t) : faceOf(stage, host, t);
+        expect(Math.hypot(at[0] - his[0], at[1] - his[1]), `${part} at ${t}`).toBeLessThan(part === 'hand' ? 330 : 420);
+      }
+    }
+  });
+
+  it('is filmed with them, so the size can be seen', () => {
+    const stage = pair('shoulder');
+    for (const t of [0.1, 1.5, 3]) {
+      const cam = cameraAt(stage, t);
+      for (const who of [0, 1]) {
+        const face = faceOf(stage, who, t);
+        const seen = [0, 1].map((i) => (face[i]! - cam.c[i]!) * cam.z + cam.s[i]!) as [number, number];
+        expect(seen[0] > 0 && seen[0] < 1080 && seen[1] > 0 && seen[1] < 1920, `${who} at ${t}: ${seen}`).toBe(true);
+      }
+    }
+  });
+});

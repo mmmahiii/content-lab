@@ -15,7 +15,7 @@ const STRONG = new Set(['shock', 'cry', 'laugh', 'facepalm', 'scream', 'shout', 
 const FELT = new Set(['surprised', 'sad', 'angry', 'scared', 'love', 'excited', 'embarrassed', 'worried', 'tired', 'proud']);
 const TOUCH = new Set(['pick-up', 'take', 'catch', 'peel', 'press', 'open', 'put-down', 'write', 'type', 'stir', 'chop', 'knock', 'read', 'peer', 'scroll', 'drink', 'eat', 'lift']);
 const WHOLE = new Set(['dance', 'jump', 'celebrate', 'cheer', 'trip', 'fall', 'collapse', 'throw', 'push', 'pull', 'give', 'handshake', 'high-five', 'hug', 'bow', 'hide', 'kneel', 'float', 'march', 'sneak', 'stretch']);
-const GESTURE = new Set(['thumbs-up', 'wave', 'shrug', 'clap', 'salute', 'flex', 'point-up', 'raise-hand', 'point-self', 'hands-on-hips', 'crossed-arms', 'check-watch', 'pray', 'scratch-head']);
+const GESTURE = new Set(['thumbs-up', 'wave', 'shrug', 'clap', 'salute', 'flex', 'point-up', 'raise-hand', 'snap', 'point-self', 'hands-on-hips', 'crossed-arms', 'check-watch', 'pray', 'scratch-head']);
 // The same for animals: what is worth a look at the face, and what needs the whole body.
 const BEAST_FACE = new Set(['speak', 'talk', 'howl', 'roar', 'hiss', 'shock', 'stare', 'tilt', 'beg', 'shake-head', 'nod', 'lick', 'sleep', 'sniff', 'look']);
 const BEAST_WHOLE = new Set(['jump', 'pounce', 'hop', 'dance', 'cheer', 'roll', 'stretch', 'shake', 'scratch', 'cower', 'fly', 'swim', 'wag', 'wave']);

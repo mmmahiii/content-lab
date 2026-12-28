@@ -1452,6 +1452,9 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
         for t in things
         if staging.key(t.get("where")).startswith("hand")
     }
+    # Whoever is on somebody's shoulder needs no room of their own.
+    aboard = [p for p in present if (p.get("aboard") or {}).get("on")]
+    present = [p for p in present if p not in aboard]
     spots = _spread(len(present))
     for p in present:
         # On top of something: right above it, unless somebody said where.
@@ -1462,6 +1465,8 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
     _elbow_room(present, xs, acts)
     _make_room(things, [p.get("_spot", x) for p, x in zip(present, xs, strict=True)], present)
     layers += [_thing(t) for t in things]
+    present += aboard
+    xs += [540.0] * len(aboard)
     for n, p in enumerate(present):
         who = staging.key(p["id"])
         look = {k: v for k, v in (cast.get(who) or {}).items() if v is not None}
@@ -1487,7 +1492,7 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
             mine = [{"at": 0, "do": p["pose"], "feeling": p.get("feeling") or (mine[0] if mine else {}).get("feeling")}, *rest]  # fmt: skip
         if p.get("_place") and not look.get("thing"):
             mine = _seated(p["_place"], mine, things)
-        others = [x for m, x in enumerate(xs) if m != n]
+        others = [x for m, x in enumerate(xs[: len(xs) - len(aboard)]) if m != n]
         facing = p.get("facing")
         if facing not in ("left", "right"):
             toward = (sum(others) / len(others)) if others else 540.0
@@ -1498,9 +1503,9 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
             "kind": "character",
             "id": who,
             "x": xs[n] - 210,
-            "y": staging.FEET - 800,
+            "y": staging.FEET - 800 * float(p.get("tall") or 820) / 820,
             "w": 420,
-            "h": 820,
+            "h": float(p.get("tall") or 820),
             "facing": facing,
             "effect": "none",
             "actions": [_act(a) for a in mine]
@@ -1516,7 +1521,7 @@ def _scene(sc: dict[str, Any], index: int, cast: dict[str, dict[str, Any]]) -> d
         if p.get("bathing"):
             # Nobody baths in the jumper they had on in the kitchen.
             layer |= {"outfit": "tank", "top_color": look.get("skin") if look.get("lashes") is False else "#f4f1ea"}  # fmt: skip
-        layer |= {k: p[k] for k in ("sag", "perks", "wrap") if p.get(k) is not None}
+        layer |= {k: p[k] for k in ("sag", "perks", "wrap", "aboard", "glove") if p.get(k) is not None}
         if p.get("_place"):
             layer["place"] = p["_place"]
         elif p.get("pose") == "lie" or (staging.key(p.get("where")) == "floor" and any(staging.action_name(a.get("do")) in ("lie", "sleep") for a in mine)):  # fmt: skip

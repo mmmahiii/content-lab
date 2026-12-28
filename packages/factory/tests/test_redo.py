@@ -151,3 +151,45 @@ def test_a_planned_post_follows_its_redo(factory, status, moves):
     [made] = redo.redo(factory.line, [old], run=False)["made"]
     now = factory.db.one("SELECT reel_id FROM planned_posts")["reel_id"]
     assert now == (made["id"] if moves else old)
+
+
+def _not_understood(factory, reel_id):
+    """Its script and voices are paid for; only its pictures made no sense (REEL_0063)."""
+
+    factory.db.execute(
+        "UPDATE reels SET plan = ? WHERE id = ?", ('{"hook": "he snapped"}', reel_id)
+    )
+    factory.db.log_event(reel_id, "not_understood", {"why": "x"})
+    takes = factory.config.files_dir / "voice-takes" / reel_id
+    takes.mkdir(parents=True)
+    (takes / "a.wav").write_bytes(b"said")
+
+
+def test_a_reel_whose_pictures_failed_keeps_its_script_and_voices_once(factory, client):
+    old = _failed(factory, page=_page(factory), kind="animation", topic="the snap")
+    whole = client.post("/reels/redo/preview", json={"reel_ids": [old]}).json()
+    assert whole["same_script"] == 0
+    _not_understood(factory, old)
+    kept = client.post("/reels/redo/preview", json={"reel_ids": [old]}).json()
+    assert kept["same_script"] == 1
+    assert kept["estimate_gbp"]["typical_gbp"] < whole["estimate_gbp"]["typical_gbp"]
+
+    [made] = client.post("/reels/redo", json={"reel_ids": [old]}).json()["made"]
+    new = made["id"]
+    assert factory.line._script_to_draw_again(new) == {"hook": "he snapped"}
+    takes = factory.config.files_dir / "voice-takes"
+    assert (takes / new / "a.wav").read_bytes() == b"said"
+    assert factory.db.get_setting(f"voices_of:{new}") == old
+
+    # Drawn twice and still not understood: the script is the problem.
+    factory.db.execute("UPDATE reels SET status = 'failed' WHERE id = ?", (new,))
+    factory.db.execute("UPDATE reels SET plan = '{}' WHERE id = ?", (new,))
+    factory.db.log_event(new, "not_understood", {"why": "x"})
+    [third] = client.post("/reels/redo", json={"reel_ids": [new]}).json()["made"]
+    assert factory.line._script_to_draw_again(third["id"]) is None
+
+
+def test_a_reel_that_failed_for_another_reason_gets_a_new_script(factory, client):
+    old = _failed(factory, page=_page(factory), kind="animation", topic="the snap")
+    [made] = client.post("/reels/redo", json={"reel_ids": [old]}).json()["made"]
+    assert factory.line._script_to_draw_again(made["id"]) is None

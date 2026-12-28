@@ -90,6 +90,8 @@ def test_only_a_plain_miss_stops_a_reel():
 
     said = intent.verdict(after(0), "a cracked laptop held together by a peg")
     assert "don't make sense" in said and "a cracked laptop" in said and "unclear" in said
+    assert "draw the same script again" in said
+    assert "try a new idea" in intent.verdict(after(0), "x", again=True)
     assert not intent.verdict(after(1), "x") and not intent.verdict(after(None), "x")
     assert not intent.verdict({}, "x")
 

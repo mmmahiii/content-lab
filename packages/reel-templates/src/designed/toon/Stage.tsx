@@ -20,7 +20,7 @@ import { down, inkOf, Kit, up, sagging } from './kit';
 import { nameOf } from './library';
 import { drawPlace, lightIn, placeFor, type Plane } from './Places';
 import { clamp, DAYLIGHT, lerp, LightContext, mix, shade, type Light } from './rig';
-import { aimOf, bedOf, brokenFor, cameraAt, carrierOf, faceOf, find, heldBy, hostOf, lampsAt, lyingAt, markOf, mirrored, mountOf, petAt, petBounds, petHead, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
+import { aimOf, bedOf, brokenFor, cameraAt, carrierOf, faceOf, find, heldBy, hostOf, bearerOf, lampsAt, lyingAt, markOf, mirrored, mountOf, petAt, petBounds, petHead, planeAt, setStage, tipOf, type Cam, type Stage, type StageObject } from './director';
 import { Fx, fxBeneath } from './Fx';
 import { MOUNTS } from './mounts';
 import { FLAT } from './rehearse';
@@ -291,6 +291,8 @@ export const StageView: React.FC<{
   const zActor = (who: number): number => {
     const a = stage.actors[who]!;
     const y = a.layer.y + (a.layer.h * 800) / 820;
+    const host = bearerOf(stage, who);
+    if (host >= 0) return zActor(host) + 0.45;
     if (a.layer.perch?.under) return y;
     if (!a.shape.being) return Math.max(y, ...[...working(who)].map((o) => (o.layer.y < 0 || Math.abs(o.layer.y - y) > 60 ? y : o.layer.y + 0.5)));
     if ( Math.abs(y - stage.feet) < 30) return y;

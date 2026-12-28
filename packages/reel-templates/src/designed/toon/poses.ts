@@ -223,6 +223,11 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
       return { hRx: 128, hRy: 166, oR: 180, kR: 1, handR: 'point', gy: -0.8, pitch: -0.35, brow: 0.6, hip: -8 };
     case 'raise-hand':
       return { hRx: 92, hRy: 78 + 5 * s(u * 5), eR: 1, handR: 'open', wR: 5 * s(u * 5), shR: 16, gy: -0.25, brow: 0.7, lean: -5, hip: -6 };
+    case 'snap': {
+      // Finger and thumb together, a beat, and off they go.
+      const k = smooth((u - 0.42) / 0.09);
+      return { hRx: 128 + 10 * k, hRy: 262 - 6 * k, eR: 1, handR: k < 0.5 ? 'pinch' : 'fist', wR: -14 + 34 * k, front: true, shR: 12, yaw: 0.35, brow: 0.5, lean: -4, hip: -5 };
+    }
     case 'point-self':
       return { hRx: 14, hRy: 408, handR: 'thumb', wR: -30, front: true, brow: 0.6, tilt: 4 };
     case 'laugh': {
@@ -442,7 +447,7 @@ export function settled(f: Frame, how: Posture, high: number, ride?: { kind: str
 
 export const ACTIONS = [
   'idle', 'talk', 'wave', 'walk', 'walk-sad', 'march', 'sneak', 'run', 'jump', 'nod', 'shake-head', 'shrug', 'point', 'point-up',
-  'raise-hand', 'point-self', 'laugh', 'shock', 'think', 'scratch-head', 'cry', 'dance', 'type', 'write', 'read', 'peer', 'scroll', 'sigh', 'yawn',
+  'raise-hand', 'snap', 'point-self', 'laugh', 'shock', 'think', 'scratch-head', 'cry', 'dance', 'type', 'write', 'read', 'peer', 'scroll', 'sigh', 'yawn',
   'stretch', 'facepalm', 'clap', 'handshake', 'high-five', 'hug', 'kiss', 'cuddle', 'cheer', 'celebrate', 'sleep', 'drink', 'eat', 'crossed-arms',
   'hands-on-hips', 'hold-out', 'give', 'reach', 'pick-up', 'take', 'peel', 'press', 'open', 'put-down', 'drop', 'throw', 'catch',
   'carry', 'lift', 'push', 'pull', 'stir', 'chop', 'shake', 'knock', 'look-around', 'look-up', 'look-down', 'look-back', 'whisper',

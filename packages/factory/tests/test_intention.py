@@ -60,6 +60,12 @@ def test_intention_check_reports_a_miss_with_what_to_show() -> None:
     assert look(SimpleNamespace(enabled=False)) is None
 
 
+def test_a_fan_pages_viewer_knows_its_heroes() -> None:
+    w = Writer(2)
+    intent.check(w, PLAN, PICTURES, [1.0, 4.0], subject="r", seconds=[3, 3], audience="Marvel fans")
+    assert "is for: Marvel fans" in w.calls[0]["prompt"]
+
+
 def test_no_check_is_bought_when_nothing_is_left() -> None:
     w = Writer(2)
     out = intent.check(w, PLAN, PICTURES, [1.0, 4.0], subject="r", seconds=[3, 3], budget=0.0)

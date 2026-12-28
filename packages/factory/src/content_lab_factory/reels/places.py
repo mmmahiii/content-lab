@@ -331,7 +331,7 @@ def made(line: Any) -> dict[str, Any] | None:
         inside = False  # nobody wrote "outdoors", but there is a road through a field
     for part in (p.strip() for p in re.split(r"[,;]", told)):
         low = part.lower()
-        if not low or _MOOD.fullmatch(low):
+        if not low or _MOOD.fullmatch(low) or _HAZE.search(low) or _NONE.match(low):
             continue
         tint = m[0] if (m := re.search(r"#[0-9a-f]{6}\b", low)) else _tint(low)
         if re.fullmatch(r"(?:indoors?|inside|interior)", low):
@@ -398,6 +398,10 @@ def made(line: Any) -> dict[str, Any] | None:
 
 
 #: How a place feels, which is nothing that stands in it.
+#: In the air, not a thing in the room: "dust hanging in the air" was a grey rock up by the ceiling.
+_HAZE = re.compile(r"\b(?:dust|motes|haze|mist|fog|smoke|steam|sunlight|light|embers)\b.*\b(?:air|float\w*|drift\w*|hang\w*|settl\w*|swirl\w*)\b|\b(?:float|drift|hang|settl|swirl)\w* (?:dust|motes|haze|mist|fog|smoke)\b")
+#: "no furniture" was sent to the painter, who drew a piece of empty room.
+_NONE = re.compile(r"(?:no|without|nothing|nobody|not)\b")
 _MOOD = re.compile(
     r"(?:(?:very|a bit|slightly|quite|and|dimly|softly|brightly)\s+)*(?:dark|dim|gloomy|bright|cosy|cozy|warm|cold|chilly|empty|quiet|busy|crowded|messy|"
     r"tidy|clean|dirty|dusty|damp|spooky|creepy|eerie|moody|romantic|festive|modern|old|ancient|tiny|small|huge|big|grand|posh|shabby|rundown|"

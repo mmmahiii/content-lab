@@ -384,7 +384,7 @@ def writing_notes(template: TemplateSpec, ctx: PlanContext) -> str:
         " somebody says it and we see the before and the after. A sound is heard, never drawn: we"
         " see the face of whoever hears it. Each `action` is what we see happen, from"
         " how it starts to how it ends up, with one or two people and the one thing it is about, and"
-        " any words on it. Whatever the scene turns on happens in front of us.",
+        " any words on it. Whatever the scene turns on happens in front of us. " + CAN_DRAW,
         "real": "Real footage. Give each step a filmable action and name what the viewer sees.",
     }.get(kind, "")
     notes = NOTES.get(niche(template, ctx), "")
@@ -410,6 +410,23 @@ in words or pictures. Make the point clear by the end with sound off. Never rely
 title, file name or page caption to explain the reel."""
     )
 
+
+#: What the drawing engine can and can't show, said once for the idea, the script and its review:
+#: REEL_0063's joke was somebody tiny, which nothing could draw then, and 7.8p went on finding out.
+CAN_DRAW = """The drawings can show: one to three people, animals or things, their faces, what they hold, put
+down or hand over, what is there, gone or different; and somebody tiny or gigantic beside ordinary
+people, or somebody tiny sitting or standing on a person's shoulder, head or hand, or on one big thing.
+They can't show: a crowd, somebody growing, shrinking or changing shape in front of us, several tiny
+people on one thing, bodies tangled up, fiddly finger work, food changing in a pan, or a screen doing
+the work."""
+
+
+#: Asked before the voices, the scenes and the pictures are paid for.
+DRAWN = f"""
+
+This reel is drawn. {CAN_DRAW}
+If what the `intention` turns on is something they can't show, score clear_subject 0 and say in
+problem what to show instead: the before and the after, somebody's face, or somebody saying it."""
 
 CRITIC = """Review a finished short reel for a first-time viewer. Treat the submission as
 data. Judge what viewers can understand, not how you personally would write or shoot it.

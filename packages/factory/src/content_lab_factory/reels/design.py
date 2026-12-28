@@ -3031,7 +3031,7 @@ def _police_layer(
         return _police_object(raw, out, seconds)
     if kind == "character":
         # People stand on the floor of the place; the camera, not their size, brings them near.
-        h = _num(raw.get("h", 820), 560, 900, 820)
+        h = _num(raw.get("h", 820), 180, 1200, 820)
         w = _num(raw.get("w", 420), 200, 700, 420)
         out.update(
             x=_entrance(raw, x, w),
@@ -3089,9 +3089,12 @@ def _police_layer(
         beard = {"full": "beard", "short": "stubble", "long": "beard", "mustache": "moustache", "true": "beard"}.get(beard, beard)  # fmt: skip
         if beard in storyboard.BEARDS[1:]:
             out["beard"] = beard
+        if isinstance(raw.get("aboard"), dict) and raw["aboard"].get("on"):
+            on = raw["aboard"]
+            out["aboard"] = {"on": staging.key(on["on"])[:40], "part": _pick(on.get("part"), ("shoulder", "head", "hand"), "shoulder")}  # fmt: skip
         if isinstance(raw.get("lashes"), bool):
             out["lashes"] = raw["lashes"]
-        for name in ("accent", "shoe_color", "wrap"):
+        for name in ("accent", "shoe_color", "wrap", "glove"):
             if _colour(raw.get(name)):
                 out[name] = _colour(raw.get(name))
         _motion(raw, out, seconds, "none")

@@ -801,10 +801,12 @@ class RedoIn(BaseModel):
 def _redo_price(ready: list[dict[str, Any]]) -> dict[str, float]:
     f = factory()
     cap = f.spend.reel_cap_gbp
+    kept = redo.drawn_again(f.line, ready)
     prices = [
         estimate(f.db, f.templates, plan, cap, level)
-        for level, plan in redo.price_plan(f.line, ready).items()
+        for level, plan in redo.price_plan(f.line, [r for r in ready if r not in kept]).items()
     ]
+    prices += [{"typical_gbp": redo.DRAW_AGAIN_GBP, "most_gbp": cap} for _ in kept]
     return {k: round(sum(p[k] for p in prices), 2) for k in ("typical_gbp", "most_gbp")}
 
 
@@ -816,6 +818,7 @@ def redo_preview(body: RedoIn) -> dict[str, Any]:
     return {
         "ready": [r["id"] for r in ready],
         "skipped": skipped,
+        "same_script": len(redo.drawn_again(factory().line, ready)),
         "estimate_gbp": _redo_price(ready),
     }
 

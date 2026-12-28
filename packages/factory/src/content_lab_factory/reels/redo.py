@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from content_lab_factory.db import Database
-from content_lab_factory.reels.line import ReelError, ReelLine
+from content_lab_factory.reels.line import ReelError, ReelLine, only_the_pictures_failed
 from content_lab_factory.studio.formats import template_kind
 
 BUSY = ("queued", "planning", "rendering")
@@ -88,6 +88,21 @@ def price_plan(line: ReelLine, reels: list[dict[str, Any]]) -> dict[str, list[tu
         level = "" if template else str(brief.get("quality") or "")
         plan.setdefault(level, []).append((template, 1))
     return plan
+
+
+#: Planning the scenes, painting what is new and the picture check, with the script and voices paid
+#: for: REEL_0062 was 4.6p with a script review on top.
+DRAW_AGAIN_GBP = 0.045
+
+
+def drawn_again(line: ReelLine, reels: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The ones whose script and voices are kept, because only their pictures failed."""
+
+    return [
+        r for r in reels
+        if (line.db.get_setting(f"reel_brief:{r['id']}") or {}).get("kind") == "animation"
+        and only_the_pictures_failed(line.db, r)
+    ]  # fmt: skip
 
 
 def redo(line: ReelLine, reel_ids: list[str], *, run: bool = True) -> dict[str, Any]:

@@ -192,6 +192,15 @@ class PictureOrder:
     decisions: list[dict[str, Any]] = field(default_factory=list)
 
 
+def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
+    """Stopped because its drawings weren't understood, with a script that has been drawn once."""
+
+    if reel["status"] != "failed" or not reel["plan"]:
+        return False
+    kinds = {e["kind"] for e in db.events_for(reel["id"])}
+    return "not_understood" in kinds and "drawn_again" not in kinds
+
+
 class ReelLine:
     def __init__(
         self,
@@ -434,6 +443,24 @@ class ReelLine:
             at = old
         return None
 
+    def _script_to_draw_again(self, reel_id: str) -> dict[str, Any] | None:
+        """The finished script and voices of the reel this one redoes, when only its pictures failed.
+
+        REEL_0063 had 7p of script and voices that nothing was wrong with. Drawn twice and still not
+        understood, the script is the problem, and the next redo writes a new one."""
+
+        old = self.db.get_setting(f"redo_of:{reel_id}")
+        row = self.get(old) if old else None
+        if row is None or not only_the_pictures_failed(self.db, row):
+            return None
+        takes = self.config.files_dir / "voice-takes"
+        if (takes / row["id"]).is_dir():
+            shutil.copytree(takes / row["id"], takes / reel_id, dirs_exist_ok=True)
+        # Who speaks in which voice is drawn by lot from the reel's number: the same lot again.
+        self.db.set_setting(f"voices_of:{reel_id}", row["id"])
+        self.db.log_event(reel_id, "drawn_again", {"from": row["id"]})
+        return dict(row["plan"])
+
     def make(self, reel_id: str) -> dict[str, Any]:
         timer = StepTimer(self.db, reel_id)
         reel = self.require(reel_id)
@@ -475,9 +502,10 @@ class ReelLine:
             ctx = self._context(template, page, reel_id)
             ctx.learned = [item["guide"] for item in patterns.get_patterns(page, "all", 4)]
             retrying = reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]
-            if retrying:
+            again = self._script_to_draw_again(reel_id) if template.freeform and not retrying else None  # fmt: skip
+            if retrying or again:
                 # A picture retry should not buy a second script.
-                saved = dict(reel["plan"])
+                saved = again or dict(reel["plan"])
                 source = saved.pop("source")
                 plan = ReelPlan.model_validate(saved)
             else:
@@ -505,7 +533,7 @@ class ReelLine:
                 # A still-pictures template: its fixed words stay word for word.
                 plan = builder.keep_fixed(template.cards, plan)
             passed = not any(f.severity == "blocker" for f in findings)
-            if passed and not retrying and source != "built-in":
+            if passed and not retrying and not again and source != "built-in":
                 own = [s.text for s in template.cards.scenes if s.fixed] if template.cards else []
                 plan = timer.run(
                     "Facts", check_facts, plan, canvas_template, ctx,
@@ -1948,7 +1976,7 @@ class ReelLine:
             return silent
         seed = (page or {}).get("id") or reel_id
         narrator = self.db.get_setting(f"narrator_voice:{seed}") or voice_provider.pick_voice(seed)
-        voice_of = talk.cast_voices(plan, narrator, seed=reel_id)
+        voice_of = talk.cast_voices(plan, narrator, seed=self.db.get_setting(f"voices_of:{reel_id}") or reel_id)  # fmt: skip
         sounds = {v.who.strip(): v.sounds for v in plan.voices}
         over = [" ".join(t.text for t in ts if not t.who) for ts in told]
         directions = delivery.direct(plan.voice_style, over, look)
@@ -2787,7 +2815,7 @@ class ReelLine:
                         "Preview", intent.check,
                         self.writer, plan, paths[len(marks) :], [m / fps for m in look_at],
                         subject=reel_id, seconds=[sc["seconds"] for sc in made["design"]["scenes"]],
-                        budget=self.maker.spend.reel_left_gbp(reel_id),
+                        budget=self.maker.spend.reel_left_gbp(reel_id), audience=audience,
                     )
                 return timer.run(
                     "Preview", frame_check.preview,
@@ -2799,6 +2827,10 @@ class ReelLine:
                 return None
 
         page_id = (self.get(reel_id) or {}).get("page_id")
+        # A fan page's viewers know its heroes: a stranger who had never heard of Thanos can't judge.
+        row = self.db.one("SELECT dna FROM pages WHERE id = ?", (page_id,)) if page_id else None
+        dna = (row or {}).get("dna") or {}
+        audience = str(dna.get("audience") or dna.get("niche") or "")
         made: dict[str, Any] = {}
         try:
             made = draft(
@@ -2859,7 +2891,7 @@ class ReelLine:
                         )
                 # Either way the one redesign is spent.
                 made["record"]["preview_redesign"] = {"problems": wrong, "kept": kept}
-            stop = intent.verdict(made["record"], plan.intention)
+            stop = intent.verdict(made["record"], plan.intention, again=any(e["kind"] == "drawn_again" for e in self.db.events_for(reel_id)))  # fmt: skip
             if stop:
                 self._keep_stopped(folder, made, reel_id, stop)
                 raise NotUnderstood(stop)

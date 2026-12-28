@@ -142,6 +142,12 @@ export function momentOf(layer: CharacterLayer, since: number, sceneSeconds: num
     out!.flip = now.flip;
     out!.walking = now.walking;
   }
+  if (layer.carried) {
+    const [x, y] = layer.carried(since + Math.max(0, layer.delay ?? 0));
+    out!.moved = x;
+    out!.up = -y;
+    out!.walking = false;
+  }
   return out!;
 }
 

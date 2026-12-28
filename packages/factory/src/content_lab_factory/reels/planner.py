@@ -1060,7 +1060,7 @@ def _review(
     submission = writing.review_prompt(clean, template, ctx, blind)
     review = writer.structured(
         purpose="review_script",
-        system=writing.CRITIC,
+        system=writing.CRITIC + (writing.DRAWN if ctx.brief.get("kind") == "animation" else ""),
         prompt=submission,
         output=writing.ScriptReview,
         subject=subject,

@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from content_lab_factory.db import dumps
 from content_lab_factory.reels.variety import similar
+from content_lab_factory.reels.writing import CAN_DRAW
 
 POOL = 8
 # The writer asks again with three times the room when a short answer is cut off, which would
@@ -48,6 +49,11 @@ class IdeaPick(BaseModel):
     why: str = Field(
         description="Which idea wins against its closest rival and why, under 30 words"
     )
+    seen: str = Field(
+        default="",
+        description="The one or two pictures that idea stands or falls by, and whether the drawings can"
+        " show each. If they can't, choose another idea. Under 30 words",
+    )
     winner: Idea = Field(description="The winning idea, strengthened")
     plainly: str = Field(
         default="",
@@ -72,7 +78,7 @@ class ChosenIdea(BaseModel):
     passed_over: list[str] = Field(default_factory=list)
 
 
-GOALS = """What makes an idea strong:
+GOALS = f"""What makes an idea strong:
 - The idea alone gets a reaction. Told flat, in one sentence, with no clever wording, it already
   makes someone laugh, wince, argue, want it or say "wait, what?". If it needs good lines to be
   interesting, it is a theme, not an idea.
@@ -87,11 +93,10 @@ GOALS = """What makes an idea strong:
   stands for. A thing that is really a border, a feeling or a business lesson has to be explained,
   and a reel has no time to explain. A thing may talk, scheme and sulk, as long as what it wants
   and what goes wrong are plain. The surprise is in what somebody does, never in decoding it.
-- It can be drawn clearly: one to three people, animals or things at their natural size, each
-  doing something you could act out in front of a friend. Not tiny people living on an object,
-  not a crowd, and nothing that only happens on a screen. Nothing hangs on fiddly work, a tangled
-  pose, food changing in a pan or a sound: what carries it is who is there, what they say, their
-  faces, and one big plain thing that is there, gone, or different.
+- It can be drawn clearly. {CAN_DRAW}
+  Everyone does something you could act out in front of a friend, and nothing hangs on a sound: what
+  carries it is who is there, what they say, their faces, and one big plain thing that is there,
+  gone, or different.
 - What bodies and things do tells it. It still works if nobody can read a word in the picture:
   nothing hangs on a label, a card, a button, a list or an app's features.
 - You can hear it. Somebody in it says something: an excuse, a lie, a promise, a question nobody

@@ -290,6 +290,12 @@ export interface CharacterLayer extends Motion {
   facing?: 'left' | 'right';
   /** Set by code: the height of the seat they sit on (figure units), that they are in bed, flat out on the ground, or what they ride. */
   perch?: { seat?: number; bed?: boolean; ground?: boolean; under?: string; mount?: string; size?: number; side?: number; lead?: CharacterLayer };
+  /** Small enough to be on somebody or something: who or what, and where on it (shoulder, head, hand). */
+  aboard?: { on: string; part?: string };
+  /** The colour of the glove or gauntlet on the hand they do things with. */
+  glove?: string;
+  /** Set by code: how far from their own spot what they are on has them, px, at this second of the scene. */
+  carried?: (t: number) => [number, number];
   /** kid | adult | old */
   age?: string;
   /** none | stubble | beard | moustache | goatee */

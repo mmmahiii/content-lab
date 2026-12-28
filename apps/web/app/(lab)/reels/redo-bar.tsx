@@ -79,7 +79,13 @@ export function RedoBar({
                 ? 'Could not work out the price.'
                 : 'Working out the price…'
               : ready && price
-                ? `Same page, topic, type and quality, with a new script. About ${pence(price.typical_gbp)}, ${pence(price.most_gbp)} at most.`
+                ? `Same page, topic, type and quality, ${
+                    !preview.same_script
+                      ? 'with a new script'
+                      : preview.same_script === ready
+                        ? 'drawn again from the script already paid for'
+                        : `${preview.same_script} from the script already paid for and the rest with a new one`
+                  }. About ${pence(price.typical_gbp)}, ${pence(price.most_gbp)} at most.`
                 : 'None of these can be redone.'}
           </p>
         </div>

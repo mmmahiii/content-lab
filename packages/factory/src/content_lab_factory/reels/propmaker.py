@@ -448,8 +448,34 @@ def trimmed(art: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+#: These are flat all the way to their edges. Everything else has a shape of its own.
+_FLAT = re.compile(r"wall|poster|sign|screen|picture|painting|photo|page|paper|card|board|book|map|flag|"
+                   r"window|door|rug|carpet|curtain|tile|banner|letter|note|ticket|blanket|towel|box|brick")  # fmt: skip
+
+
+def unbacked(art: dict[str, Any], name: str) -> dict[str, Any]:
+    """The thing without the sheet of colour it was painted on: a round tunnel hung on the wall as a
+    grey square with a tunnel in it."""
+
+    svg = str(art.get("svg") or "")
+    box = re.search(rf"viewBox\s*=\s*['\"]\s*({_NUMBER})[\s,]+({_NUMBER})[\s,]+({_NUMBER})[\s,]+({_NUMBER})", svg)  # fmt: skip
+    first = re.search(r"<svg[^>]*>\s*(<rect\b([^>]*?)/>)", svg)
+    if not box or not first or _FLAT.search(name.lower()) or len(re.findall(r"<\s*[a-z]", svg)) < 5:
+        return art
+    at = {k: v for k, _, v in re.findall(r"([\w-]+)\s*=\s*(['\"])(.*?)\2", first[2])}
+    if at.get("stroke", "none") != "none" or at.get("rx"):
+        return art
+    try:
+        x, y, w, h = (float(at.get(k, 0)) for k in ("x", "y", "width", "height"))
+        x0, y0, bw, bh = (float(q) for q in box.groups())
+    except ValueError:
+        return art
+    whole = x <= x0 + 1 and y <= y0 + 1 and x + w >= x0 + bw - 1 and y + h >= y0 + bh - 1
+    return {**art, "svg": svg.replace(first[1], "", 1)} if whole else art
+
+
 def _drawn(art: dict[str, Any], name: str = "") -> dict[str, Any]:
-    art = trimmed(art)
+    art = trimmed(unbacked(art, name or str(art.get("name") or "")))
     size = _life_size(name, float(art["w"]), float(art["h"]), art.get("cm"))
     out = {"markup": art["svg"], "w": size[0], "h": size[1]}
     if len(art.get("words") or []) == 4:

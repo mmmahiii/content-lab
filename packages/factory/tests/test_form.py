@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from content_lab_factory.reels import design, form, intent, storyboard
+from content_lab_factory.reels import design, form, intent, propmaker, storyboard
 
 DIRECTION = {"name": "Night In", "palette": ["#20243a", "#efe6d2", "#141414", "#e0533d", "#3f8f7a", "#f2c14e"]}  # fmt: skip
 
@@ -338,3 +338,63 @@ def test_the_director_hears_everything_that_happens_in_a_scene() -> None:
     told = design._beat_rows([row | {"steps": ["Thor throws the hammer", "Thor soaked"]}], "animation")
     assert "in this order: Thor throws the hammer; Thor soaked" in told
     assert "in this order" not in design._beat_rows([row | {"steps": ["Thor soaked"]}], "animation")
+
+
+# ---- people of another size (REEL_0063) ----
+
+TITAN = [{"name": "titan", "look": "huge purple man"}, {"name": "scott", "look": "tiny man in red"}]
+
+
+def titan(**more: Any) -> dict[str, Any]:
+    return {"name": "titan", "size": "giant"} | more
+
+
+def scott(**more: Any) -> dict[str, Any]:
+    return {"name": "scott", "size": "tiny", "on": "titan's shoulder"} | more
+
+
+def test_somebody_tiny_sits_on_a_shoulder_and_stays_there() -> None:
+    """He was drawn as an ordinary man on a stool beside the titan, and the joke was gone."""
+
+    [first, second] = drawn(plan({"people": [titan(), scott()]}, {"people": [titan(), scott(on="")]}, cast=TITAN))  # fmt: skip
+    for scene in (first, second):
+        assert one(scene, "scott")["aboard"] == {"on": "titan", "part": "shoulder"}
+        assert one(scene, "scott")["h"] < 0.3 * one(scene, "titan")["h"]
+        assert not [la for la in scene["layers"] if la["kind"] == "object"]
+
+
+def test_somebody_of_ordinary_size_does_not_ride_a_shoulder() -> None:
+    [scene] = drawn(plan({"people": [{"name": "him"}, {"name": "her", "on": "his shoulder"}]}))
+    assert "aboard" not in one(scene, "her")
+    [scene] = drawn(plan({"people": [{"name": "him"}, {"name": "her", "on": "him's shoulder"}]}))
+    assert "aboard" not in one(scene, "her")
+    assert not [la for la in scene["layers"] if la["kind"] == "object"]
+
+
+def test_a_gauntlet_is_worn_and_a_label_on_somebody_is_not_left_on_the_floor() -> None:
+    glove = {"name": "gold gauntlet"}
+    tag = {"name": "name tag", "says": "SCOTT", "on": "titan's shoulder"}
+    first, second = drawn(plan(
+        {"people": [titan(holding="gold gauntlet"), scott()], "things": [glove, tag]},
+        {"people": [titan(), scott()]}, cast=TITAN))  # fmt: skip
+    assert one(first, "titan")["glove"] == one(second, "titan")["glove"]
+    assert not one(first, "titan").get("prop")
+    assert not [la for la in first["layers"] if la["kind"] == "object"]
+
+
+def test_dust_is_one_heap_and_a_room_does_not_get_another_wall() -> None:
+    dust = [{"name": "dust cloud", "looks": f"grey dust {how}"} for how in ("rising", "settling")]
+    room = {"place": "stone room: indoors, stone walls, no furniture"}
+    wall = {"name": "stone wall", "looks": "bare grey"}
+    scenes = drawn(plan(*({"people": [titan()], "things": [d, wall]} | room for d in dust), cast=TITAN))  # fmt: skip
+    for scene in scenes:
+        assert [la["thing"] for la in scene["layers"] if la["kind"] == "object"] == ["dust-pile"]
+        assert "furniture" not in str(scene)
+
+
+def test_a_drawing_loses_the_sheet_it_was_painted_on() -> None:
+    sheet = '<rect x="0" y="0" width="600" height="500" fill="#888888"/>'
+    ring = "".join(f'<ellipse cx="300" cy="250" rx="{r}" ry="{r}" fill="#123456" stroke="ink"/>' for r in (200, 150, 90, 40))  # fmt: skip
+    art = {"w": 600, "h": 500, "svg": f"<svg viewBox='0 0 600 500'>{sheet}{ring}</svg>"}
+    assert sheet not in propmaker.unbacked(art, "tunnel")["svg"]
+    assert sheet in propmaker.unbacked(art, "poster")["svg"]
