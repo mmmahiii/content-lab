@@ -1023,6 +1023,8 @@ def _beat_rows(scenes: list[dict[str, Any]], kind: str) -> str:
             row += f" | narrator says: {json.dumps(s['said'], ensure_ascii=False)}"
         if kind == "animation":
             row += f" | what happens (draw it): {s.get('action') or s['picture']}"
+            if len(steps := s.get("steps") or []) > 1:
+                row += f" | in this order: {'; '.join(steps)}"
             row += f" | where: {s.get('setting') or 'your choice'}"
             if s.get("who"):
                 row += f" | who is in it: {', '.join(s['who'])}"
@@ -1204,6 +1206,12 @@ def board_designer(writer: Any, budget: float, prompt: str) -> tuple[str | None,
         if most <= budget - AFTER_DESIGN_GBP:
             return BOARD_DESIGNER, room
     return CHEAP_DESIGNER, CHEAP_BOARD_TOKENS
+
+
+def strong_again(writer: Any, budget: float) -> bool:
+    """Can the strong designer have a second go at a storyboard of the usual length?"""
+
+    return board_designer(writer, budget, " " * 16_000)[0] == BOARD_DESIGNER
 
 
 def design_cost(writer: Any, budget: float) -> tuple[str | None, float]:

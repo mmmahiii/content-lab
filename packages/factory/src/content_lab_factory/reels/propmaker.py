@@ -111,6 +111,20 @@ _NOT_JUST_ANY = re.compile(
 )
 
 
+def changed(what: str) -> bool:
+    """Do these words say that something has happened to it, or only what it is like?"""
+
+    what = re.sub(r"\w+-wrapped\b", "", what)  # a leather-wrapped handle was always like that
+    return bool(_NOT_JUST_ANY.search(what) or _BY_NOW.search(what))
+
+
+_BY_NOW = re.compile(
+    r"\b(?:black|charred|open|closed|shut|wet|soaked|full|bigger|smaller|huge|tiny|now|grown|eaten|"
+    r"bitten|unplugged|off|on fire|smoking|glowing|upside|folded|painted|clean|shiny)\b",
+    re.IGNORECASE,
+)
+
+
 def _ours(name: str, what: str) -> str | None:
     """The library's name for it: a "heel" is one because it is "a red high heel"."""
 

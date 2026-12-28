@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from content_lab_factory.reels import form, intent, storyboard
+from content_lab_factory.reels import design, form, intent, storyboard
 
 DIRECTION = {"name": "Night In", "palette": ["#20243a", "#efe6d2", "#141414", "#e0533d", "#3f8f7a", "#f2c14e"]}  # fmt: skip
 
@@ -289,4 +289,36 @@ def test_the_kind_of_thing_the_script_asks_for_is_the_one_drawn() -> None:
     [scene] = form.to_board(form_, seen=seen)["scenes"]
     assert "round-shield" in str(scene) and "'shield'" not in str(scene)
     assert "round-shield" not in str(form.to_board(form_))
-    assert form._as_the_script_has_it(seen) == {"shield": "round-shield"}
+    in_full = plan({"people": [{"name": "steve", "holding": "round vibranium shield"}]})
+    form_ = form.Form.model_validate(in_full).model_dump()
+    assert "'round-shield'" in str(form.to_board(form_, seen=seen)["scenes"])
+
+
+def test_whoever_lies_there_says_it_lying_down() -> None:
+    thor = {"name": "thor", "pose": "lying"}
+    acts = [{"at": 1, "who": "thor", "does": "shout"}, {"at": 2, "who": "thor", "does": "point-up"}]
+    [scene] = to_board(plan({"people": [thor], "acts": acts}))["scenes"]
+    assert [a["do"] for a in scene["acts"] if a["do"] != "lie"] == ["point-up"]
+
+
+def test_a_thing_described_again_later_is_still_the_same_thing() -> None:
+    held = {"people": [{"name": "steve", "holding": "shield"}]}
+    put_down = {"things": [{"name": "shield", "looks": "blue and silver, resting on the roof"}]}
+    dented = {"things": [{"name": "shield", "looks": "shield with a big dent"}]}
+    got = to_board(plan(held, put_down, dented))
+    assert [line.split(":")[0] for line in got["draw"]] == ["shield-2"] and "dent" in got["draw"][0]
+
+
+def test_the_cape_on_his_back_is_not_a_second_one_on_the_floor() -> None:
+    cast = [{"name": "thor", "look": "big, long blond hair, red cape"}, {"name": "ann"}]
+    cape = {"name": "red cape", "looks": "pinned under the hammer"}
+    got = to_board(plan({"people": [{"name": "thor"}], "things": [cape]}, {"people": [{"name": "ann"}], "things": [cape]}, cast=cast))  # fmt: skip
+    assert ["red-cape" in str(scene) for scene in got["scenes"]] == [False, True]
+
+
+def test_the_director_hears_everything_that_happens_in_a_scene() -> None:
+    """REEL_0062: only "Thor drenched beside a burst tank" was passed on, so nobody saw him throw."""
+    row = {"role": "throw", "seconds": 4.0, "lines": [], "action": "Thor drenched", "picture": ""}
+    told = design._beat_rows([row | {"steps": ["Thor throws the hammer", "Thor soaked"]}], "animation")
+    assert "in this order: Thor throws the hammer; Thor soaked" in told
+    assert "in this order" not in design._beat_rows([row | {"steps": ["Thor soaked"]}], "animation")

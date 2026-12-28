@@ -2631,6 +2631,7 @@ class ReelLine:
                     "has_media": not blank,
                     "picture": f"{medium}: {shot.action} ({shot.setting})"[:240],
                     "action": shot.action[:600],
+                    "steps": [c.focus[:120] for c in planned.cuts if c.focus.strip()],
                     "setting": shot.setting[:200],
                     "who": list(shot.cast_roles),
                 }
@@ -2809,7 +2810,11 @@ class ReelLine:
             first = made.get("watched")
             if first:
                 made["record"]["intention_check"] = first
-            lost = intent.lost(first, cheap=made["record"]["seed"].get("model") == art.CHEAP_DESIGNER)
+            lost = intent.lost(
+                first,
+                cheap=made["record"]["seed"].get("model") == art.CHEAP_DESIGNER
+                or art.strong_again(self.writer, self.maker.spend.reel_left_gbp(reel_id)),
+            )
             if seen is not None and (seen.problems or lost):
                 wrong = [f.as_dict() for f in seen.problems]
                 self.db.log_event(

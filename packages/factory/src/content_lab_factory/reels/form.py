@@ -17,7 +17,7 @@ from typing import Annotated, Any, ClassVar
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
 
-from content_lab_factory.reels import places, staging, styles
+from content_lab_factory.reels import places, propmaker, staging, styles
 
 SPOTS = ["far-left", "left", "centre", "right", "far-right"]
 POSES = ["standing", "sitting", "lying"]
@@ -157,16 +157,19 @@ the camera sees. A drawing engine draws exactly what the form says and nothing e
 leave out is not on screen, and whatever you put in is.
 
 Work through each scene like this:
-1. Read "what happens (draw it)". Picture it as one photo a stranger sees for a second.
-2. PEOPLE: everybody in that photo, and nobody else. Someone who is only talked about, or heard \
+1. Read "what happens (draw it)" and, where it is given, "in this order". That is often only how a scene ends up. Work out what a stranger has to SEE HAPPEN to get it, and the state it starts from.
+2. PEOPLE: everybody in the scene, as it starts, and nobody else. Someone who is only talked about, or heard \
 from another room, is not in it. For each: standing, sitting or lying? On what? Wrapped in \
 something? What is in their hand? Asleep? One person is one entry, never "hands of".
 3. THINGS: only what the line needs, one to four, whatever people sit or lie on included. What \
 somebody holds or is wrapped in goes in their own boxes, not here. If the story turns on how a \
 thing looks (black, cracked, empty, full), say so in `looks`, whole and concrete; when it changes, \
 the later scene gives the new look. If it turns on words, a number or marks, put exactly those in `says`.
-4. ACTS: what moves. One or two a scene, that the script says or that go with the words (a point, a \
-shrug, a shake of the head). `to` is the person or thing it is done to. Being somewhere, sitting, \
+4. ACTS: what moves. One to three a scene, that the script says or that go with the words (a point, a \
+shrug, a shake of the head). What the scene turns on (a throw, a fall, a slap, somebody storming out) \
+happens on screen, before the line that answers it, and then how it ends: thrown, hit, down. The next \
+time it happens, we see it again. For a throw it starts in their hand. What is thrown at somebody \
+comes back off a shield or a pan by itself, and otherwise drops at their feet. `to` is the person or thing it is done to. Being somewhere, sitting, \
 lying, holding or being wrapped is not an act: it is already in the boxes above. No invented business.
 5. SILENCES: where it says "nobody speaks", the script wants that moment watched. Know what it is for (a face taking it in, somebody quietly doing something, the thing itself), start that act or feeling as the silence starts, and have a shot of it begin there and stay. Don't cut inside it.
 6. SHOTS: first one that shows who and what together; then, if the scene is over 2.5 seconds, a close \
@@ -244,8 +247,10 @@ def _limp(sc: dict[str, Any], row: dict[str, Any], before: set[str]) -> set[str]
     return out
 
 
-_ALREADY = {"standing": {"idle"}, "sitting": {"sit", "idle"}, "lying": {"lie", "flop", "sleep", "idle"}}
+#: Whoever lies there says it lying down: their mouth moves by itself, and shouting sat them up.
+_ALREADY = {"standing": {"idle"}, "sitting": {"sit", "idle"}, "lying": {"lie", "flop", "sleep", "idle", "talk", "shout", "whisper"}}  # fmt: skip
 _BEDS = {"bed"}
+_WORN = re.compile(r"\b(?:cape|cloak|scarf|crown|glasses|apron|helmet)\b")
 #: Another name for something the engine draws standing where it belongs: a "hob" lay on the floor.
 _SAME_AS = {"hob": "cooker", "stove": "cooker", "stovetop": "cooker", "cooktop": "cooker", "oven": "cooker", "bathtub": "bath", "bubble-bath": "bath", "tub-of-water": "bath", "couch": "sofa", "mattress": "bed", "bare-bed": "bed"}  # fmt: skip
 #: What `says` already says.
@@ -451,7 +456,7 @@ def _as_the_script_has_it(seen: list[str]) -> dict[str, str]:
     for words in (staging.key(text).split("-") for text in seen):
         for word in set(words[:-1]) - {"empty", "bare", "broken", "open"}:  # not from the start
             if (own := f"{word}-{words[-1]}") in staging.THINGS and words[-1] in staging.THINGS:
-                kinds[words[-1]] = own
+                kinds |= {words[-1]: own, "-".join(words): own}
     return kinds
 
 
@@ -495,6 +500,9 @@ def to_board(
             # Never seen before, it is ordinary: a laptop that cracks later was cracked from the start.
             last = next((v for (b, _), v in reversed(looks.items()) if b == base), "")
             return last or looks.setdefault((base, ""), base)
+        if (base, "") in looks and staging.thing_name(base) and not propmaker.changed(look):
+            # The shield he held all along, put down: described afresh, it came back another colour.
+            return looks[(base, "")]
         if (base, look.lower()) not in looks:
             n = sum(1 for b, _ in looks if b == base)
             looks[(base, look.lower())] = own = base if not n else f"{base}-{n + 1}"
@@ -544,6 +552,11 @@ def to_board(
                 continue
             if _COVERS.search(t["name"].lower()) and any(p["wrapped_in"] for p in people):
                 continue  # it is round somebody
+            if (worn := _WORN.search(t["name"].lower())) and any(
+                worn[0] in (known.get(staging.key(p["name"]), {}).get("look") or "").lower()
+                for p in people
+            ):
+                continue  # it is on their back, not a second one on the floor
             ids[own] = named(t["name"], _word(t["looks"]))
         for p in people:
             if _word(p["holding"]):

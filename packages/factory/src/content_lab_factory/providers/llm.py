@@ -418,6 +418,10 @@ def _tool_answer(response: Any, output: type[T]) -> T | None:
         for b in getattr(response, "content", None) or ()
         if getattr(b, "type", None) == "text"
     )
+    return _from_text(output, text)
+
+
+def _from_text(output: type[T], text: str) -> T | None:
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         return None
@@ -427,7 +431,7 @@ def _tool_answer(response: Any, output: type[T]) -> T | None:
         return None
     if isinstance(data, dict) and isinstance(data.get("input"), dict) and len(data) <= 2:
         data = data["input"]  # {"name": "answer", "input": {...}} written out as text
-    return salvage(output, data) if isinstance(data, dict) else None
+    return salvage(output, _unwrapped(output, data)) if isinstance(data, dict) else None
 
 
 def reread(output: type[T], reply: str) -> T | None:
@@ -438,7 +442,8 @@ def reread(output: type[T], reply: str) -> T | None:
     except ValueError:  # longer than what is kept
         return None
     for data in blocks if isinstance(blocks, list) else ():
-        if isinstance(data, dict) and (answer := salvage(output, _unwrapped(output, data))):
+        text = data if isinstance(data, str) else json.dumps(data)
+        if answer := _from_text(output, text):
             return answer
     return None
 
