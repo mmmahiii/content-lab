@@ -16,6 +16,7 @@ from content_lab_factory.providers.llm import (
     ClaudeWriter,
     WriterUnavailable,
     _tool_answer,
+    reread,
     salvage,
 )
 from content_lab_factory.reels import canvas, facts
@@ -144,6 +145,14 @@ def test_a_redo_uses_the_script_already_paid_for(factory, monkeypatch):
     # A reel that did get a script is redone with a fresh one.
     factory.db.execute("UPDATE reels SET plan = ? WHERE id = ?", (json.dumps({"hook": "x"}), first))
     assert factory.line._paid_script(second) is None
+
+
+def test_a_saved_script_is_read_again_however_it_was_written():
+    data = _plan().model_dump(exclude_none=True)
+    for block in (data, json.dumps(data), "Here it is:\n" + json.dumps(data), {"script": data}):
+        assert reread(ReelPlan, json.dumps([block])).hook == data["hook"]
+    assert reread(ReelPlan, json.dumps([data])[:-9]) is None
+    assert reread(ReelPlan, json.dumps(["sorry, no"])) is None
 
 
 def test_a_paid_script_is_reviewed_but_not_bought_again():
