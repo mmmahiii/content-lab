@@ -733,6 +733,28 @@ function perform(stage: Stage, who: number, a: Act, next: number, after: Act | u
     }
     const at = t + quick(0.44);
     const from = base(stage, has, at);
+    const met = named.who ?? (dest && segAt(dest, at).by);
+    if (met !== undefined && met !== who && stage.actors[met] && !(dest && HOLDERS.has(kindOf(dest.layer))) && (!dest || segAt(dest, at).kind === 'held')) {
+      // It hits them, or what they hold up, and goes on from there: it doesn't hang in the air on their face.
+      const guard = dest ?? held(stage, met, at);
+      const stops = guard && GUARDS.has(kindOf(guard.layer)) ? guard : undefined;
+      const hit = stops ? middle(stage, stops, at) : chestOf(stage, met, at);
+      const lasts = (p: Pt, q: Pt) => clamp(Math.hypot(q[0] - p[0], q[1] - p[1]) / 1500, 0.32, 0.75);
+      const lands = at + lasts(from, hit);
+      has.segs.push({ t: at, kind: 'fly', from, to: hit, dur: lands - at, rot: 0, turnTo: flip * 20 });
+      if (sorted(stage.actors[met]!.layer).some((q) => ['catch', 'take', 'pick-up'].includes(q.action) && q.at + Math.max(0, stage.actors[met]!.layer.delay ?? 0) > t - 0.2)) return;
+      const feet = floorLine(stage) + 10;
+      if (!stops) {
+        has.segs.push({ t: lands, kind: 'fall', from: hit, to: [hit[0] - flip * 70, feet], dur: 1, rot: flip * 20, turnTo: 86 });
+        return;
+      }
+      stops.changes.push({ t: lands, what: 'shake', to: 1, over: 0.3 });
+      const back = chestOf(stage, who, lands);
+      const returns = lands + lasts(hit, back);
+      has.segs.push({ t: lands, kind: 'fly', from: hit, to: back, dur: returns - lands, rot: flip * 20, turnTo: -flip * 340 });
+      has.segs.push({ t: returns, kind: 'fall', from: back, to: [back[0] + flip * 40, feet], dur: 1, rot: -flip * 340, turnTo: -flip * 274 });
+      return;
+    }
     const goal: Pt = dest ? topOf(stage, dest, at) : named.who !== undefined ? chestOf(stage, named.who, at) : [from[0] + flip * 1100, from[1] - 80];
     const gone = dest ? HOLDERS.has(kindOf(dest.layer)) : named.who === undefined;
     has.segs.push({ t: at, kind: 'fly', from, to: goal, dur: clamp(Math.hypot(goal[0] - from[0], goal[1] - from[1]) / 1500, 0.32, 0.75), rot: 0, turnTo: flip * (gone ? 300 : 20), gone });
@@ -803,6 +825,8 @@ function pressPoint(stage: Stage, o: Obj, t: number, from: number): Pt {
   if (o.thing.sits === 'wall' && o.thing.w * m.k > 150) return [m.x + Math.sign(from - m.x) * o.thing.w * m.k * 0.36, m.y - o.thing.h * m.k * 0.16];
   return o.thing.grip ? gripAt(stage, o, t) : middle(stage, o, t);
 }
+/** Held up in front of somebody, these send back what is thrown at them. */
+const GUARDS = new Set(['shield', 'round-shield', 'pan', 'umbrella', 'tray', 'tennis-racket', 'baseball-bat', 'skateboard']);
 function floorDrop(stage: Stage, o: Obj, who: number, t: number): Pt {
   const from = base(stage, o, t);
   return [from[0] + 26 * momentOf(stage.actors[who]!.layer, t, stage.seconds).flip, floorLine(stage) + 10];

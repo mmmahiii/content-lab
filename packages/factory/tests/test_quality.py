@@ -106,9 +106,8 @@ def test_every_level_says_its_price_and_time_before_anything_is_made(factory) ->
     levels = {x["id"]: x for x in history.levels(factory.db)}
     assert list(levels) == list(quality.LEVELS)
     filmed = levels.pop("filmed")
-    # Only the levels that are written by cheaper AI cost less, and none costs more.
-    assert {k for k, x in levels.items() if x["extra_gbp"] < 0} <= set(quality.THRIFT)
-    assert levels[quality.ROUGH]["typical_gbp"] == quality.THRIFTY_GBP[quality.ROUGH]
+    # Drawing is free, so every level but the filmed one costs the same.
+    assert {(x["typical_gbp"], x["extra_gbp"]) for x in levels.values()} == {(levels["standard"]["typical_gbp"], 0.0)}
     assert {x["most_extra_gbp"] for x in levels.values()} == {0.0}
     built = [levels[k]["extra_minutes"] for k in (quality.ROUGH, quality.QUICK, quality.GOOD, quality.MODELLED)]
     assert built == sorted(set(built))
@@ -220,18 +219,3 @@ def test_a_reel_that_cannot_be_modelled_is_still_made(factory, make, monkeypatch
     assert drawn["quality"] == "3d" and "filmed" not in drawn
     lines = {x["label"]: x["value"] for x in history.made_with(factory.db, did["row"])["lines"]}
     assert lines["Drawing quality"] == "3D look, because the real 3D could not be made"
-
-
-def test_only_the_cheap_levels_do_without_the_strong_ai(factory) -> None:
-    def brief(level: str, kind: str = "animation") -> dict:
-        return {"kind": kind, "quality": level}
-
-    assert [quality.thrift(brief(k)) for k in (quality.ROUGH, quality.QUICK, quality.GOOD, "filmed")] == ["all", "some", "", ""]
-    assert quality.thrift(brief(quality.ROUGH, "text")) == ""
-    factory.spend.set_strong_scenes(True)
-    for n, (level, planned) in enumerate([(quality.ROUGH, False), (quality.MODELLED, True)]):
-        factory.db.set_setting(f"reel_brief:REEL_{n:04d}", brief(level))
-        assert bool(factory.spend.scenes_left_gbp(f"REEL_{n:04d}")) is planned
-    usual, cheap = (estimate(factory.db, factory.templates, [(None, 2)], 0.10, k) for k in ("", quality.ROUGH))
-    assert cheap["typical_gbp"] == pytest.approx(2 * quality.THRIFTY_GBP[quality.ROUGH])
-    assert cheap["most_gbp"] == pytest.approx(0.20) and cheap["typical_gbp"] < usual["typical_gbp"]

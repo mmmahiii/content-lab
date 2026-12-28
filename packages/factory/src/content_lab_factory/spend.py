@@ -255,10 +255,7 @@ class SpendGuard:
     def _scenes_on(self, subject: str | None) -> bool:
         if not self.strong_scenes or not self.is_reel(subject):
             return False
-        from content_lab_factory.reels.quality import thrift
-
-        brief = self.db.get_setting(f"reel_brief:{subject}") or {}
-        return brief.get("kind") == "animation" and not thrift(brief)
+        return (self.db.get_setting(f"reel_brief:{subject}") or {}).get("kind") == "animation"
 
     def _scenes_used(self, subject: str) -> float:
         """What the strong model's scene plans for this reel have cost, or are holding."""

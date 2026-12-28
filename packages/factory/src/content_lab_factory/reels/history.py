@@ -118,16 +118,6 @@ def film_extra(db: Database) -> float:
     return round(median(films), 2) if films else quality.FILM_TYPICAL_GBP
 
 
-def level_saving(db: Database, level: str, cost: float | None = None) -> float:
-    """How much less a reel at this level costs than usual (below 0), for one with cheaper writing."""
-
-    if level not in quality.THRIFT:
-        return 0.0
-    made = [row["cost_gbp"] for row in _finished(db, "animation", level)]
-    own = median(made) if made else quality.THRIFTY_GBP[level]
-    return round(min(own - (typical_cost(db, "animation") if cost is None else cost), 0.0), 3)
-
-
 def _span(db: Database, row: dict[str, Any]) -> tuple[datetime, datetime] | None:
     """When work on this reel began and ended."""
 
@@ -178,7 +168,7 @@ def levels(db: Database) -> list[dict[str, Any]]:
         timed = minutes_each(db, "animation", key)
         if timed is None and usual is not None:
             timed = round(usual + level["extra_minutes"], 1)
-        extra = film_extra(db) if key == quality.FILMED else level_saving(db, key, cost)
+        extra = film_extra(db) if key == quality.FILMED else 0.0
         out.append(
             {"id": key, "name": level["name"], "look": level["look"]}
             | {"typical_gbp": round(cost + extra, 3), "extra_gbp": extra}

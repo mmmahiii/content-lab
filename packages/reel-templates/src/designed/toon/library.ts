@@ -433,7 +433,7 @@ export const ALSO: Record<string, string> = {
   'pound-symbol': 'pound-sign', 'currency-sign': 'pound-sign',
   'traffic-jam': 'car', 'racing-car': 'car', 'police-car': 'car', limousine: 'car', suv: 'car', jeep: 'car',
   penknife: 'knife', 'pocket-knife': 'knife', 'kitchen-knife': 'knife',
-  'coat-of-arms': 'shield',
+  'coat-of-arms': 'shield', buckler: 'round-shield', 'viking-shield': 'round-shield', 'circular-shield': 'round-shield',
   'picket-fence': 'fence',
   polaroid: 'photo', selfie: 'photo', 'x-ray': 'photo',
   candles: 'candle', tealight: 'candle', 'tea-light': 'candle',

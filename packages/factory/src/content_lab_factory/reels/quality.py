@@ -2,8 +2,7 @@
 
 The level is picked before a reel is made and used when the finished design is drawn as a movie.
 Whoever writes, judges or designs the reel is never told of it. All but the AI-filmed one are drawn
-by this computer, which is free: what grows is the time it takes. The two cheapest 3D levels also
-have cheaper AI do the writing (THRIFT), so that they cost less money too.
+by this computer, which is free: what grows is the time it takes.
 
 packages/reel-templates/src/designed/light/quality.ts holds what each level looks like.
 """
@@ -57,8 +56,7 @@ ROUGH, QUICK, GOOD, MODELLED = "modelled-rough", "modelled-quick", "modelled-goo
 LEVELS |= {
     ROUGH: {
         "name": "Terrible 3D",
-        "look": "Like a very old handheld game: big pixels, hardly any shapes, and it shakes. The"
-        " cheapest AI writes the story too.",
+        "look": "Like a very old handheld game: big pixels, hardly any shapes, and it shakes.",
         "extra_minutes": 2,
     },
     QUICK: {
@@ -84,21 +82,8 @@ BUILT = {ROUGH, QUICK, GOOD, MODELLED}
 CLIPS = {FILMED} | BUILT
 
 
-# The money goes on the strong AI that picks the idea and writes the script, not on the drawing. The
-# cheap levels do with less of it: "all" has the cheapest AI do everything, "some" keeps the strong
-# one for writing the script once. Voices and checks are the same at every level.
-THRIFT = {ROUGH: "all", QUICK: "some"}
-# What such a reel should cost, until some have been made. Worked out from the size of each request.
-THRIFTY_GBP = {ROUGH: 0.03, QUICK: 0.065}
-
 
 def known(level: object) -> str:
     """The level asked for, or standard when it isn't one."""
 
     return level if isinstance(level, str) and level in LEVELS else STANDARD
-
-
-def thrift(brief: dict[str, Any]) -> str:
-    """How much of the strong model a reel asked for like this does without."""
-
-    return THRIFT.get(known(brief.get("quality")), "") if brief.get("kind") == "animation" else ""

@@ -288,3 +288,17 @@ def test_an_animal_the_script_calls_limp_lies_flat_until_it_gets_up() -> None:
     told = [{"action": a} for a in ("A dog lies on a doormat.", "She strokes the limp dog.", "He stares.", "The dog trots off.")]
     got = to_board(plan(*scenes, cast=[{"name": "dog", "animal": "dog"}]), told)["scenes"]
     assert [[a["do"] for a in sc["acts"]] for sc in got] == [["lie"], ["flop"], ["flop"], []]
+
+
+def test_the_kind_of_thing_the_script_asks_for_is_the_one_drawn() -> None:
+    """REEL_0061: "round vibranium shield" was planned as "shield" and drawn as a knight's."""
+    answer = plan({
+        "people": [{"name": "thor", "holding": "hammer"}, {"name": "steve", "holding": "shield"}],
+        "acts": [{"at": 1, "who": "thor", "does": "throw", "to": "shield"}],
+    })  # fmt: skip
+    form_ = form.Form.model_validate(answer).model_dump()
+    seen = ["round vibranium shield", "Thor's hammer", "broken heart"]
+    [scene] = form.to_board(form_, seen=seen)["scenes"]
+    assert "round-shield" in str(scene) and "'shield'" not in str(scene)
+    assert "round-shield" not in str(form.to_board(form_))
+    assert form._as_the_script_has_it(seen) == {"shield": "round-shield"}

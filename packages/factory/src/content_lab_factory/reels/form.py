@@ -474,10 +474,28 @@ def _still_in_it(scenes: list[dict[str, Any]], script: list[dict[str, Any]]) -> 
                 names.add(who)
 
 
-def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The storyboard (design.Board) a filled-in form describes."""
+def _as_the_script_has_it(seen: list[str]) -> dict[str, str]:
+    """{"shield": "round-shield"} from "round vibranium shield": the kind the script asks for, where
+    the library has one of its own. The plan only says "shield", and got a knight's."""
+
+    kinds = {}
+    for words in (staging.key(text).split("-") for text in seen):
+        for word in set(words[:-1]) - {"empty", "bare", "broken", "open"}:  # not from the start
+            if (own := f"{word}-{words[-1]}") in staging.THINGS and words[-1] in staging.THINGS:
+                kinds[words[-1]] = own
+    return kinds
+
+
+def to_board(
+    form: dict[str, Any],
+    script: list[dict[str, Any]] | None = None,
+    seen: list[str] | None = None,
+) -> dict[str, Any]:
+    """The storyboard (design.Board) a filled-in form describes. `seen` is what the script says
+    a viewer must see to know the subject."""
 
     script = script or []
+    kinds = _as_the_script_has_it(seen or [])
     cast = []
     for m in form.get("cast") or []:
         p = {"id": m["name"]} | {k: m[k] for k in ("look", "skin", "hair", "hair_color", "outfit", "top_color", "thing", "back") if _word(m.get(k) or "")}  # fmt: skip
@@ -515,6 +533,11 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
         return looks[(base, look.lower())]
 
     told = copy.deepcopy(form.get("scenes") or [])
+    for sc in told if kinds else ():
+        for row, at in [(t, k) for t in sc["things"] for k in ("name", "on")] + [
+            (p, "holding") for p in sc["people"]
+        ] + [(a, "to") for a in sc["acts"]]:  # fmt: skip
+            row[at] = kinds.get(staging.key(row[at]), row[at])
     for sc in told:
         # "Lifts a corner of the duvet" he is wrapped in: it is his, not a sheet in her hand.
         if any(_word(p["wrapped_in"]) for p in sc["people"]):

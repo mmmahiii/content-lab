@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from textwrap import shorten
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -24,6 +25,7 @@ from content_lab_factory.sounds import WORDS as _SOUND_WORDS
 from content_lab_factory.spend import SpendBlocked
 
 SOUND_WORDS = list(_SOUND_WORDS)
+INTENTION = 240  # characters
 
 
 def _blanks(data: Any, **blanks: Any) -> Any:
@@ -39,7 +41,8 @@ class PlannedShot(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _notes_left_out(cls, data: Any) -> Any:
-        return _blanks(data, setting_tags=[], cast_roles=[], mood_tags=[])
+        # The police give a scene with no camera move one of its own.
+        return _blanks(data, setting="", setting_tags=[], cast_roles=[], mood_tags=[], camera="")
 
     setting: str = Field(description="The place, concretely (e.g. 'hotel suite, morning light')")
     setting_tags: list[str] = Field(description="2-4 short tags for the place, e.g. 'hotel suite'")
@@ -90,7 +93,7 @@ class PlannedBeat(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _text_left_out(cls, data: Any) -> Any:
-        return _blanks(data, text="")
+        return _blanks(data, role="scene", seconds=4.0, text="")
 
     role: str
     seconds: float
@@ -115,10 +118,28 @@ class ReelPlan(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _notes_left_out(cls, data: Any) -> Any:
-        return _blanks(
+        if not isinstance(data, dict):
+            return data
+        data = _blanks(
             data, hashtags=[], pinned_comment="", alt_text="", cover_text="",
-            music_mood="no music", posting_note="",
+            music_mood="no music", posting_note="", hook="",
         )  # fmt: skip
+
+        def said(*names: str) -> str:
+            return next((v for n in names if isinstance(v := data.get(n), str) and v.strip()), "")
+
+        # REEL_0061 paid for two complete scripts and lost both because `concept` was left out.
+        # The script says these things elsewhere, so only one with no scenes or no subject fails.
+        if len(said("intention")) > INTENTION:
+            data["intention"] = shorten(data["intention"], INTENTION, placeholder="...")
+        for name, spare in (
+            ("concept", said("intention", "story", "hook", "subject")),
+            ("subject_visuals", [said("subject")]),
+            ("captions", [said("hook", "intention", "subject")]),
+        ):
+            if not data.get(name):
+                data[name] = spare
+        return data
 
     subject: str = Field(
         min_length=1, pattern=r"\S", description="Concrete subject in 1-4 plain words, a name not a shot (e.g. 'side-project ideas', 'crispy potatoes')"
@@ -131,7 +152,7 @@ class ReelPlan(BaseModel):
     attention_tools: list[str] = Field(default_factory=list, description="Brief names for whatever holds attention in this idea")
     intention: str = Field(
         default="",
-        max_length=240,
+        max_length=INTENTION,
         description=(
             "Write this before anything else: ONE plain sentence a first-time viewer could say"
             " back after one watch: what they get out of it (a laugh at..., a surprise that...,"
@@ -301,8 +322,6 @@ class PlanContext:
     # A batch brief: {"topic": str, "themes": [str], "kind": "text"|"animation"|"real"}.
     brief: dict[str, Any] = field(default_factory=dict)
     seed: str = ""
-    # How much of the strong model a cheap level does without: "", "some" or "all" (quality.py).
-    thrift: str = ""
     learned: list[str] = field(default_factory=list)
     previous: dict[str, dict] = field(default_factory=dict)
 
@@ -718,13 +737,16 @@ def plan_reel(
     *,
     writer: ClaudeWriter | None,
     subject: str | None = None,
+    draft: ReelPlan | None = None,
 ) -> tuple[ReelPlan, str]:
+    """`draft` is a first draft that is already paid for: it is reviewed instead of a new one."""
+
     if writer is None or not writer.enabled:
-        draft = draft_plan(template, ctx)
-        if draft.review and not draft.review.passed:
+        blank = draft_plan(template, ctx)
+        if blank.review and not blank.review.passed:
             name = "ChatGPT" if getattr(writer, "preferred", None) == "openai" else "Claude"
-            draft.review.problem = f"Missing {name} key. Add it in Settings to write this brief."
-        return draft, "built-in"
+            blank.review.problem = f"Missing {name} key. Add it in Settings to write this brief."
+        return blank, "built-in"
 
     # Keep the selected provider and model stable for this script. Do not change
     # the global writer used for page learning, vision or other queued reels.
@@ -732,15 +754,11 @@ def plan_reel(
     model = writer.model
     script_model = "claude-sonnet-5-5" if model == "claude-haiku-5-5" else model
     editor = "claude-haiku-5-5" if model.startswith("claude-") else model
-    if ctx.thrift == "all":
-        script_model = editor
-    # Picking the idea and polishing a script that passes: worth it, but not what makes it a script.
-    polisher = editor if ctx.thrift else script_model
     brief = plan_prompt(template, ctx)
     # A saved format brings its own idea. A blank canvas needs one worth writing first.
     idea = (
-        _choose_idea(template, ctx, writer, polisher, editor, subject)
-        if template.freeform
+        _choose_idea(template, ctx, writer, script_model, editor, subject)
+        if template.freeform and draft is None
         else None
     )
     if idea:
@@ -767,7 +785,7 @@ def plan_reel(
             # replaced by a Haiku rewrite, so the reel Mahi saw was written by the cheapest
             # model. Only the last-chance edit, or a rewrite the reel's 10p cap can't afford,
             # drops to the cheap editor.
-            rewrite_model = polisher if attempt == 1 else editor
+            rewrite_model = script_model if attempt == 1 else editor
             if attempt == 1 and _short_of_voices(writer, subject):
                 rewrite_model = editor
             tokens_in, tokens_out = _script_tokens(prompt, model, again=attempt > 0)
@@ -783,7 +801,7 @@ def plan_reel(
                 "estimate_input_tokens": tokens_in,
             }
             try:
-                answer = writer.structured(**call)
+                answer = draft if draft and not attempt else writer.structured(**call)
             except SpendBlocked as exc:
                 if not attempt or exc.reason != "reel_cap" or call["model"] == editor:
                     raise
@@ -836,7 +854,7 @@ def plan_reel(
         ):
             return best, "claude"
         if template.freeform and not repaired and plan.review and plan.review.passed:
-            plan = _sharpen(plan, template, ctx, writer, polisher, editor, subject)
+            plan = _sharpen(plan, template, ctx, writer, script_model, editor, subject)
         return plan, "claude"
     except (WriterUnavailable, SpendBlocked) as exc:
         name = "Claude" if model.startswith("claude") else "ChatGPT"
