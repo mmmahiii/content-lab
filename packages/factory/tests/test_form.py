@@ -398,3 +398,14 @@ def test_a_drawing_loses_the_sheet_it_was_painted_on() -> None:
     art = {"w": 600, "h": 500, "svg": f"<svg viewBox='0 0 600 500'>{sheet}{ring}</svg>"}
     assert sheet not in propmaker.unbacked(art, "tunnel")["svg"]
     assert sheet in propmaker.unbacked(art, "poster")["svg"]
+
+
+def test_a_name_that_ends_in_s_keeps_it_and_whoever_gets_off_stays_off() -> None:
+    cast = [{"name": "thanos", "look": "huge"}, {"name": "scott", "look": "tiny"}]
+    big = {"name": "thanos", "size": "giant"}
+    up, down, still = drawn(plan(
+        {"people": [big, scott(on="thanos' shoulder")]},
+        {"people": [big, scott(on="floor")]},
+        {"people": [big, scott(on="")]}, cast=cast))  # fmt: skip
+    assert one(up, "scott")["aboard"]["on"] == "thanos"
+    assert "aboard" not in one(down, "scott") and "aboard" not in one(still, "scott")

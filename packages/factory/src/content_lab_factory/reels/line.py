@@ -1974,9 +1974,10 @@ class ReelLine:
         told = [[talk.Turn("", t)] if t else [] for t in lines] if drafted else [talk.of(plan, i) for i in range(len(plan.beats))]  # fmt: skip
         if not any(lines):
             return silent
-        seed = (page or {}).get("id") or reel_id
+        lot = self.db.get_setting(f"voices_of:{reel_id}") or reel_id
+        seed = (page or {}).get("id") or lot
         narrator = self.db.get_setting(f"narrator_voice:{seed}") or voice_provider.pick_voice(seed)
-        voice_of = talk.cast_voices(plan, narrator, seed=self.db.get_setting(f"voices_of:{reel_id}") or reel_id)  # fmt: skip
+        voice_of = talk.cast_voices(plan, narrator, seed=lot)
         sounds = {v.who.strip(): v.sounds for v in plan.voices}
         over = [" ".join(t.text for t in ts if not t.who) for ts in told]
         directions = delivery.direct(plan.voice_style, over, look)

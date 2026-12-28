@@ -339,7 +339,8 @@ def _somebody_s(text: str, people: list[str]) -> tuple[str, str]:
     said = " ".join(str(text or "").lower().replace("-", " ").split())
     m = _PART.match(said)
     whose = staging.key(m["who"] if m else said)
-    who = next((n for n in people if n and whose in (n, f"the-{n}")), "")
+    # "thanos' shoulder": the s is his own.
+    who = next((n for n in people if n and whose in (n, f"the-{n}", *([n[:-1], f"the-{n[:-1]}"] if m and n.endswith("s") else []))), "")  # fmt: skip
     return (who, _WHERE_ON.get(m["part"].rstrip("s"), "shoulder") if m else "shoulder") if who else ("", "")  # fmt: skip
 
 
@@ -361,6 +362,8 @@ def _who_is_on_whom(
             p["size"] = "tiny"
         p.setdefault("size", "normal")
         host, part = _somebody_s(p["on"], others)
+        if not host and staging.key(p["on"]) not in ("", "none"):
+            before.pop(who, None)  # said to be on the floor, or on something else: they got off
         if not host and p["size"] == "tiny" and not _word(p["on"]) and (last := before.get(who)) and last[0] in others:  # fmt: skip
             host, part = last  # still there: only this scene forgot to say so
         if host:
