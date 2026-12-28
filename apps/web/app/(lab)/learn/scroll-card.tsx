@@ -36,6 +36,8 @@ export interface ScrollingNpc {
   watched: number;
   skipped: number;
   lessons: {
+    /** The part of a video it is about, in the NPC’s own words. */
+    about?: string;
     lesson: string;
     next_reels: string;
     example: string;
@@ -53,6 +55,18 @@ export interface ScrollingNpc {
     guessed: number;
     guesses: number;
   };
+  /** Questions it made up itself, tested on videos it watched afterwards. */
+  own_questions?: {
+    asking: {
+      id: string;
+      about: string;
+      hits: string;
+      hit: number;
+      of: number;
+      held_up: boolean;
+    }[];
+    dropped: string[];
+  };
   recent: {
     id: string;
     link: string | null;
@@ -61,6 +75,7 @@ export interface ScrollingNpc {
     outside: boolean;
     first_frame: string | null;
     lesson: string | null;
+    notices?: { about: string; what: string; effect: string }[];
   }[];
 }
 
@@ -291,7 +306,10 @@ function NpcScroll({
           <ul className="space-y-3 text-sm">
             {npc.lessons.map((l) => (
               <li key={l.lesson}>
-                <p>{l.lesson}</p>
+                <p>
+                  {l.about ? <b>About {l.about}: </b> : null}
+                  {l.lesson}
+                </p>
                 {l.next_reels ? (
                   <p className="mt-0.5 flex gap-1.5 text-fg-muted">
                     <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 text-accent" />
@@ -322,6 +340,7 @@ function NpcScroll({
       </div>
 
       {comparing ? <Compared npc={npc} heading={heading} /> : null}
+      {comparing ? <OwnQuestions npc={npc} heading={heading} /> : null}
 
       {npc.recent.length ? (
         <details className="mt-4 text-sm">
@@ -343,6 +362,11 @@ function NpcScroll({
                 </span>
                 <p className="text-fg-muted">Opens on: {r.first_frame}</p>
                 <p className="text-fg-muted">Idea to borrow: {r.lesson}</p>
+                {r.notices?.map((x) => (
+                  <p key={x.about + x.what} className="text-fg-muted">
+                    Noticed about {x.about}: {x.what} ({x.effect})
+                  </p>
+                ))}
               </li>
             ))}
           </ul>
@@ -391,6 +415,36 @@ function Compared({ npc, heading }: { npc: ScrollingNpc; heading: string }) {
           ? ` Guessing which one was the hit, it was right ${Math.round((100 * guessed) / guesses)}% of ${guesses} times. Luck alone gives 50%.`
           : ''}
       </p>
+    </div>
+  );
+}
+
+function OwnQuestions({ npc, heading }: { npc: ScrollingNpc; heading: string }) {
+  const { asking = [], dropped = [] } = npc.own_questions ?? {};
+  return (
+    <div className="mt-4">
+      <h3 className={heading}>Ideas {npc.name} came up with and is testing</h3>
+      {asking.length ? (
+        <ul className="space-y-1.5 text-sm">
+          {asking.map((q) => (
+            <li key={q.id}>
+              <b>{q.about}:</b> maybe hits {q.hits}.{' '}
+              <span className="text-xs text-fg-subtle">
+                {q.held_up ? 'Held up so far, used in reels' : 'Still testing, not used yet'}
+                {q.of ? `: true for ${q.hit} of the ${q.of} pairs that differed.` : '.'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-fg-muted">None yet. It writes some after its next scroll.</p>
+      )}
+      {dropped.length ? (
+        <details className="mt-2 text-xs text-fg-subtle">
+          <summary className="cursor-pointer">Dropped because they didn’t hold up</summary>
+          <p className="mt-1">Hits {dropped.join('; hits ')}.</p>
+        </details>
+      ) : null}
     </div>
   );
 }
