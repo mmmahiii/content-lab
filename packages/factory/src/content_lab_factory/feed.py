@@ -24,8 +24,9 @@ import json
 import random
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 from urllib.parse import urlencode
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -100,6 +101,8 @@ TOPICS = tuple(
     """.replace("\n", "").split("|")
 )
 TOPICS = tuple(t.strip() for t in TOPICS)
+
+Seen = TypeVar("Seen", bound=BaseModel)
 
 _BUSY = threading.Lock()
 _NOW: dict[str, Any] = {}  # who is scrolling this minute, for the screen
@@ -629,6 +632,15 @@ class Watcher:
         return self._client
 
     def watch(self, video_id: str, about: str) -> tuple[Watched, dict[str, int]]:
+        return self.ask(video_id, WATCH_PROMPT + about, Watched)
+
+    def ask(
+        self,
+        video_id: str,
+        text: str,
+        output: type[Seen],
+        pool: ThreadPoolExecutor | None = None,
+    ) -> tuple[Seen, dict[str, int]]:
         result = gemini.request(
             lambda: self.client.interactions.create(
                 model=WATCHER_MODEL,
@@ -638,24 +650,41 @@ class Watcher:
                         "uri": f"https://www.youtube.com/watch?v={video_id}",
                         "resolution": "low",
                     },
-                    {"type": "text", "text": WATCH_PROMPT + about},
+                    {"type": "text", "text": text},
                 ],
                 response_format={
                     "type": "text",
                     "mime_type": "application/json",
-                    "schema": Watched.model_json_schema(mode="serialization"),
+                    "schema": _flat(output.model_json_schema(mode="serialization")),
                 },
                 store=False,
                 timeout=110,
             ),
             deadline=120,
+            pool=pool,
         )
         usage = getattr(result, "usage", None)
         tokens = {
             k: int(getattr(usage, f"total_{k}_tokens", 0) or 0)
             for k in ("input", "output", "thought")
         }
-        return Watched.model_validate_json(_text(result)), tokens
+        return output.model_validate_json(_text(result)), tokens
+
+
+def _flat(schema: dict[str, Any]) -> dict[str, Any]:
+    """The same schema without references, which not every Gemini model follows."""
+
+    parts = schema.pop("$defs", {})
+
+    def fill(x: Any) -> Any:
+        if isinstance(x, list):
+            return [fill(i) for i in x]
+        if not isinstance(x, dict):
+            return x
+        rest = {k: fill(v) for k, v in x.items() if k != "$ref"}
+        return {**fill(parts[x["$ref"].rsplit("/", 1)[-1]]), **rest} if "$ref" in x else rest
+
+    return dict(fill(schema))
 
 
 def _text(result: Any) -> str:
@@ -683,7 +712,7 @@ def _cost_usd(tokens: dict[str, int]) -> float:
 
 
 def _subject(npc: dict[str, Any], what: str) -> str:
-    """Who a cost belongs to. Only the catch-up run (catch_up.py) uses another purse."""
+    """Who a cost belongs to. Only one-off runs (catch_up.py, full_test.py) use another purse."""
 
     return f"{npc.get('purse', 'FEED')}_{npc['id']}_{what}"
 
@@ -691,8 +720,9 @@ def _subject(npc: dict[str, Any], what: str) -> str:
 def _left(f: Factory, npc: dict[str, Any]) -> float:
     """What this NPC may still spend today: an equal share, so nobody scrolls the rest dry."""
 
-    if f.spend.is_catch_up(_subject(npc, "")):
-        return f.spend.catch_up_left()
+    own_money = f.spend.purse_left(_subject(npc, ""))
+    if own_money is not None:
+        return own_money
     share = f.spend.LEARNING_DAILY_GBP / max(1, len(scrollers.npcs(f.db)))
     return min(f.spend.learning_left(), share - f.spend.learning_today(npc["id"]))
 

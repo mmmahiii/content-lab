@@ -235,3 +235,40 @@ it('shows ideas it made up, which held up, and what it noticed', async () => {
   expect(screen.getByText(/Hits use more red/)).toBeTruthy();
   expect(screen.getByText(/Noticed about a silence: nobody speaks/)).toBeTruthy();
 });
+
+const fullTest = {
+  pairs: 123,
+  started: false,
+  finished: false,
+  step: 0,
+  error: null,
+  spent_gbp: 0,
+  limit_gbp: 0.85,
+  result: null,
+};
+
+it('starts the full test only from a button that shows its price limit', async () => {
+  const fetch = serve({ ...view, comparing: true, full_test: fullTest });
+  render(<ScrollCard />);
+  fireEvent.click(await screen.findByRole('button', { name: /Start the full test, up to 85/ }));
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/feed/full-test'))).toBe(true),
+  );
+});
+
+it('shows how far the full test is, then one plain answer', async () => {
+  const going = { ...fullTest, started: true, step: 3 };
+  const scrolling = { npc_id: '', done: 40, total: 246 };
+  serve({ ...view, comparing: true, scrolling, full_test: going });
+  const { unmount } = render(<ScrollCard />);
+  expect(await screen.findByText(/Step 3 of 3.*40 of 246/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /full test/ })).toBeNull();
+  unmount();
+  const npcs = [{ id: 'NPC_001', name: 'Basil', right: 25, tried: 42 }];
+  const result = { right: 80, tried: 123, channels: 72, luck: 0.002, better: true, npcs };
+  serve({ ...view, comparing: true, full_test: { ...going, finished: true, result } });
+  render(<ScrollCard />);
+  expect(await screen.findByText(/Passed: its own ideas pick hits better than luck/)).toBeTruthy();
+  expect(screen.getByText(/80 of 123 times \(65%\).*less than 1 time in 100/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /full test/ })).toBeNull();
+});

@@ -353,22 +353,46 @@ class SpendGuard:
     def is_catch_up(subject: str | None) -> bool:
         return str(subject or "").startswith("CATCHUP")
 
-    def catch_up_spent(self) -> float:
+    # The one-off test of the NPCs' own ideas (full_test.py), approved by its button. Never renewed.
+    FULL_TEST_GBP = 0.85
+
+    def purse_spent(self, purse: str) -> float:
         return float(
             self.db.scalar(
                 "SELECT COALESCE(SUM(cost_gbp), 0) FROM spend"
-                " WHERE status != 'blocked' AND subject LIKE 'CATCHUP%'"
+                " WHERE status != 'blocked' AND subject LIKE ? || '%'",
+                (purse,),
             )
         )
 
+    def _purse_held(self, purse: str) -> float:
+        return float(
+            self.db.scalar(
+                "SELECT COALESCE(SUM(gbp), 0) FROM spend_holds"
+                " WHERE expires >= ? AND subject LIKE ? || '%'",
+                (time.time(), purse),
+            )
+        )
+
+    def purse_left(self, subject: str | None) -> float | None:
+        """What a one-off run may still spend. None for everything else."""
+
+        if self.is_catch_up(subject):
+            return self.catch_up_left()
+        if str(subject or "").startswith("FULLTEST"):
+            approved = (self.db.get_setting("full_test") or {}).get("approved")
+            limit = self.FULL_TEST_GBP if approved else 0.0
+            return limit - self.purse_spent("FULLTEST") - self._purse_held("FULLTEST")
+        return None
+
+    def catch_up_spent(self) -> float:
+        return self.purse_spent("CATCHUP")
+
     def catch_up_left(self) -> float:
         stage = str(self.db.get_setting("catch_up_approved") or "")
-        held = self.db.scalar(
-            "SELECT COALESCE(SUM(gbp), 0) FROM spend_holds"
-            " WHERE expires >= ? AND subject LIKE 'CATCHUP%'",
-            (time.time(),),
+        return (
+            self.CATCH_UP_GBP.get(stage, 0.0) - self.catch_up_spent() - self._purse_held("CATCHUP")
         )
-        return self.CATCH_UP_GBP.get(stage, 0.0) - self.catch_up_spent() - float(held)
 
     def to_gbp(self, usd: float) -> float:
         return usd * self.usd_to_gbp
@@ -484,9 +508,9 @@ class SpendGuard:
             ):
                 reason = "learning"
                 message = f"Today's {_pence(self.LEARNING_DAILY_GBP)} for learning is used up."
-            elif self.is_catch_up(subject) and self.catch_up_left() < estimate_gbp:
+            elif (own_money := self.purse_left(subject)) is not None and own_money < estimate_gbp:
                 reason = "learning"
-                message = "The catch-up run has reached the price limit you approved."
+                message = "This run has reached the price limit you approved."
             if reason is None:
                 token = uuid.uuid4().hex
                 conn.execute(

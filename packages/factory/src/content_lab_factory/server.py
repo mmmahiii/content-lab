@@ -27,7 +27,15 @@ from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from content_lab_factory import catch_up, feed, instagram, own_results, scrollers, winners
+from content_lab_factory import (
+    catch_up,
+    feed,
+    full_test,
+    instagram,
+    own_results,
+    scrollers,
+    winners,
+)
 from content_lab_factory.assets.bank import AssetError
 from content_lab_factory.assets.kinds import KINDS, TAG_GROUPS
 from content_lab_factory.assets.maker import MAKEABLE
@@ -71,6 +79,11 @@ async def _daily_checks() -> None:
                 await run_in_threadpool(_catch_up)
         except Exception:  # noqa: BLE001 - keep polling after a failed background check
             logging.getLogger(__name__).warning("Catch-up run interrupted")
+        try:
+            if full_test.due(factory()):
+                await run_in_threadpool(_full_test)
+        except Exception:  # noqa: BLE001 - keep polling after a failed background check
+            logging.getLogger(__name__).warning("Full test interrupted")
         await asyncio.sleep(900)
 
 
@@ -1527,7 +1540,11 @@ class FeedSwitch(BaseModel):
 
 @app.get("/feed")
 def feed_overview() -> dict[str, Any]:
-    return {**feed.overview(factory()), "catch_up": catch_up.overview(factory())}
+    return {
+        **feed.overview(factory()),
+        "catch_up": catch_up.overview(factory()),
+        "full_test": full_test.overview(factory()),
+    }
 
 
 @app.put("/feed")
@@ -1576,6 +1593,28 @@ def start_catch_up(body: CatchUp, tasks: BackgroundTasks) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     feed.expect(factory(), None)
     tasks.add_task(_catch_up)
+    return feed_overview()
+
+
+def _full_test() -> None:
+    from content_lab_factory.studio.routes import learn_quietly
+
+    learn_quietly(full_test.run(factory()))
+
+
+@app.post("/feed/full-test")
+def start_full_test(tasks: BackgroundTasks) -> dict[str, Any]:
+    """Pressing the button approves its price limit, which is written on it."""
+
+    from content_lab_factory.studio.routes import studio
+
+    studio()
+    try:
+        full_test.approve(factory())
+    except full_test.NotNow as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    feed.expect(factory(), None)
+    tasks.add_task(_full_test)
     return feed_overview()
 
 

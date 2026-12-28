@@ -48,10 +48,14 @@ class SlotsBusy(RuntimeError):
 
 
 def request(
-    call: Callable[[], T], *, waits: tuple[int, ...] = BUSY_WAITS_S, deadline: float | None = None
+    call: Callable[[], T],
+    *,
+    waits: tuple[int, ...] = BUSY_WAITS_S,
+    deadline: float | None = None,
+    pool: ThreadPoolExecutor | None = None,
 ) -> T:
     for wait in (*waits, None):
-        future = _pool.submit(call)
+        future = (pool or _pool).submit(call)
         try:
             return future.result(timeout=deadline)
         except FutureTimeout:
