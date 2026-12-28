@@ -20,7 +20,7 @@ from content_lab_factory.providers.llm import (
 )
 from content_lab_factory.reels import canvas, facts
 from content_lab_factory.reels.facts import Claim, Claims, Rewrites, Verdict, Verdicts
-from content_lab_factory.reels.planner import PlanContext, ReelPlan, Repair, police
+from content_lab_factory.reels.planner import PlanContext, ReelPlan, Repair, plan_reel, police
 from content_lab_factory.spend import SpendBlocked
 
 # ---- REEL_0047: an opening line spread over two cuts was glued into one that was too long
@@ -85,6 +85,74 @@ def test_a_script_without_its_side_notes_is_still_a_script():
     assert set(NOTES) <= set(ReelPlan.model_json_schema()["required"])
 
 
+# ---- REEL_0061: two complete scripts were paid for and lost over a note nobody sees
+
+
+def test_a_complete_script_is_kept_whatever_note_is_missing(factory):
+    whole = _plan().model_dump(exclude_none=True)
+    whole["intention"] = "a laugh at the one who keeps losing " * 9
+    for name in ("concept", "hook", "captions", "subject_visuals"):
+        data = {k: v for k, v in whole.items() if k != name} | {"logic": ""}
+        create, go = ask(factory, reply(data))
+        plan = go()
+        assert create.call_count == 1 and len(plan.beats) == len(whole["beats"])
+        assert plan.concept and plan.captions[0] and plan.subject and plan.subject_visuals[0]
+        assert 0 < len(plan.intention) <= 240 and plan.logic == []
+    assert not factory.db.events_for("REEL_0001")
+    # They're still asked for: only leaving one out is forgiven.
+    assert {"concept", "hook", "captions"} <= set(ReelPlan.model_json_schema()["required"])
+
+
+def test_a_scene_is_not_dropped_for_a_missing_camera_role_or_length(factory):
+    data = _plan().model_dump(exclude_none=True)
+    del data["beats"][0]["shot"]["camera"], data["beats"][0]["role"], data["beats"][-1]["seconds"]
+    _, go = ask(factory, reply(data))
+    plan = go()
+    assert len(plan.beats) == len(data["beats"])
+    plan, _ = police(plan, canvas.fit(BLANK, plan), PlanContext())
+    assert all(b.shot.camera and b.seconds > 0 for b in plan.beats)
+
+
+def test_a_redo_uses_the_script_already_paid_for(factory, monkeypatch):
+    from content_lab_factory.reels import line, redo
+
+    def lost(reel_id, **change):
+        data = _plan().model_dump(exclude_none=True) | change
+        detail = {"purpose": "plan_reel", "reply": json.dumps([data])}
+        factory.db.log_event(reel_id, "unreadable_answer", detail)
+        factory.db.execute("UPDATE reels SET status = 'failed' WHERE id = ?", (reel_id,))
+
+    def again(reel_id):
+        return redo.redo(factory.line, [reel_id], run=False)["made"][0]["id"]
+
+    brief = {"kind": "animation", "topic": "t"}
+    [first] = factory.line.queue(template_id=None, brief=brief, run=False)
+    lost(first, hook="the older one")
+    lost(first, hook="the newer one")
+    second = again(first)
+    given = []
+
+    def stop(*_, draft=None, **__):
+        given.append(draft)
+        raise line.WriterUnavailable("no credit")
+
+    monkeypatch.setattr(line, "plan_reel", stop)
+    factory.line.make(second)
+    assert given[-1].hook == "the newer one"
+    factory.line.make(again(second))  # still waiting when that redo stopped before using it
+    assert given[-1].hook == "the newer one"
+    # A reel that did get a script is redone with a fresh one.
+    factory.db.execute("UPDATE reels SET plan = ? WHERE id = ?", (json.dumps({"hook": "x"}), first))
+    assert factory.line._paid_script(second) is None
+
+
+def test_a_paid_script_is_reviewed_but_not_bought_again():
+    writer = Writer([], GOOD)
+    plan, source = plan_reel(BLANK, PlanContext(), writer=writer, draft=_plan())
+    assert source == "claude" and plan.review.passed and writer.purposes()
+    assert not {"plan_reel", "reel_ideas", "pick_idea"} & set(writer.purposes())
+
+
 def reply(data):
     return SimpleNamespace(
         content=[SimpleNamespace(type="tool_use", name=ANSWER_TOOL, input=data)],
@@ -106,7 +174,7 @@ def ask(factory, *replies, purpose="plan_reel"):
 
 def unreadable():
     data = _plan().model_dump(exclude_none=True)
-    del data["concept"]
+    del data["beats"]
     return reply(data)
 
 
@@ -115,7 +183,7 @@ def test_an_unreadable_script_is_saved_and_asked_for_once_more(factory):
     assert go().hook == _plan().hook and create.call_count == 2
     [event] = factory.db.events_for("REEL_0001")
     assert event["kind"] == "unreadable_answer"
-    assert "concept: Field required" in event["detail"]["problems"]
+    assert "beats: Field required" in event["detail"]["problems"]
     assert _plan().hook in event["detail"]["reply"]
     # Both answers were paid for, and both count against the reel.
     rows = factory.db.all("SELECT cost_gbp FROM spend WHERE subject = 'REEL_0001'")
