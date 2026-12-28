@@ -175,6 +175,7 @@ def page_facts(store: NpcStore, eyes: Any, page: dict[str, Any]) -> tuple[dict[s
         "results_so_far": result_ideas(store.db, page_id),
         "hooks_working_on_other_pages": openings,
         "optional_ideas_from_videos_that_spread": scrollers.advice(store.db, page_id)[:10],
+        "tested_rules_for_topics_and_titles_that_spread": scrollers.title_rules(store.db, page_id),
         "recent_reels": _recent(store, page_id),
     }, never
 

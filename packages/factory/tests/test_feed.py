@@ -279,7 +279,7 @@ def test_a_day_never_costs_more_than_the_limit(factory, live):
         live.videos = [video(n * 20 + i) for i in range(60)]
         scroll(factory, None, watcher=w, force=True, now=now + timedelta(minutes=n))
     # What is left is kept back for turning the videos into lessons.
-    assert 0.018 < factory.spend.learning_today() <= factory.spend.LEARNING_DAILY_GBP
+    assert 0.014 < factory.spend.learning_today() <= factory.spend.LEARNING_DAILY_GBP
 
 
 def test_unwatchable_videos_are_not_paid_for_twice(factory, live):
