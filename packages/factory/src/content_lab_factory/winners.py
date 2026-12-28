@@ -145,10 +145,14 @@ def _marks(reading: dict[str, Any]) -> dict[str, int]:
     """Yes counts as 1 and no as 0. Only ever compared within a pair, whose two videos were
     noted the same way, so pairs from before there were scores still count."""
 
-    return {**dict.fromkeys(reading.get("does") or [], 1), **(reading.get("scores") or {})}
+    return {
+        **dict.fromkeys(reading.get("does") or [], 1),
+        **(reading.get("scores") or {}),
+        **(reading.get("own") or {}),  # the NPC's own questions (hunches.py)
+    }
 
 
-def _ahead(pair: Pair, key: str) -> int:
+def lead(pair: Pair, key: str) -> int:
     """1 if the hit did this more than its twin, -1 if less, 0 if there was no difference."""
 
     hit, plain = (_marks(v).get(key, 0) for v in pair)
@@ -177,11 +181,11 @@ def pairs(db: Database, npc_id: str, now: datetime | None = None) -> list[Pair]:
 def _tally(seen: list[Pair]) -> dict[str, tuple[int, int]]:
     """For each habit: pairs where the hit did it more, and where the ordinary one did."""
 
-    ahead = {k: [_ahead(p, k) for p in seen] for k in SAID}
+    ahead = {k: [lead(p, k) for p in seen] for k in SAID}
     return {k: (v.count(1), v.count(-1)) for k, v in ahead.items()}
 
 
-def _sureness(hit_only: int, plain_only: int) -> float:
+def sureness(hit_only: int, plain_only: int) -> float:
     """The chance that this habit really goes with hits, starting from "no idea" and counting
     only the pairs that differ (a Beta(1, 1) belief, above one half)."""
 
@@ -196,12 +200,12 @@ def _channels(seen: list[Pair]) -> list[str]:
     return [str(hit.get("page_handle") or f"pair {n}") for n, (hit, _) in enumerate(seen)]
 
 
-def _votes(seen: list[Pair], key: str) -> tuple[int, int]:
+def channel_votes(seen: list[Pair], key: str) -> tuple[int, int]:
     """One vote a channel: did its hits do this more than its ordinary ones, or less?"""
 
     leans: dict[str, int] = {}
     for channel, pair in zip(_channels(seen), seen, strict=True):
-        leans[channel] = leans.get(channel, 0) + _ahead(pair, key)
+        leans[channel] = leans.get(channel, 0) + lead(pair, key)
     return sum(v > 0 for v in leans.values()), sum(v < 0 for v in leans.values())
 
 
@@ -214,7 +218,7 @@ def _guesses(seen: list[Pair]) -> tuple[float, int]:
     for n in range(WARM_UP, len(seen)):
         earlier = [p for p, c in zip(seen[:n], channels, strict=False) if c != channels[n]]
         pull = {k: math.log((a + 1) / (b + 1)) for k, (a, b) in _tally(earlier).items()}
-        lean = sum(weight * _ahead(seen[n], k) for k, weight in pull.items())
+        lean = sum(weight * lead(seen[n], k) for k, weight in pull.items())
         right += 0.5 if math.isclose(lean, 0, abs_tol=1e-9) else float(lean > 0)
     return right, max(0, len(seen) - WARM_UP)
 
@@ -223,8 +227,8 @@ def report(db: Database, npc_id: str) -> dict[str, Any]:
     seen = pairs(db, npc_id)
     sure, hints = [], []
     for key, (a, b) in _tally(seen).items():
-        votes = _votes(seen, key)
-        chance, differ = _sureness(*votes), sum(votes)
+        votes = channel_votes(seen, key)
+        chance, differ = sureness(*votes), sum(votes)
         item = {"id": key, "text": SAID[key], "hit": a, "of": a + b, "sure": round(chance, 3)}
         if chance >= SURE and differ >= SURE_PAIRS:
             sure.append(item)
@@ -261,7 +265,7 @@ def _hits_picked(seen: list[Pair], dice: np.random.Generator) -> np.ndarray:
     names = _channels(seen)
     index = {c: n for n, c in enumerate(dict.fromkeys(names))}
     owner = np.array([index[c] for c in names])
-    ahead = np.array([[_ahead(p, k) for k in SAID] for p in seen])
+    ahead = np.array([[lead(p, k) for k in SAID] for p in seen])
     picked = np.zeros(SWAPS + 1)
     for world in range(SWAPS + 1):
         swap = dice.choice([-1, 1], len(index)) if world else np.ones(len(index), int)
@@ -285,7 +289,7 @@ def verdict(db: Database, npc_ids: list[str]) -> dict[str, Any]:
     tried = sum(map(len, seen))
     luck = float((picked >= picked[0] - 1e-9).mean())  # how often luck does at least this well
     scored = [p for some in seen for p in some if all(v.get("scores") for v in p)]
-    apart = [_ahead(p, k) != 0 for p in scored for k in p[0]["scores"]]
+    apart = [lead(p, k) != 0 for p in scored for k in p[0]["scores"]]
     return {
         "pairs": tried,
         "channels": sum(len(set(_channels(p))) for p in seen),

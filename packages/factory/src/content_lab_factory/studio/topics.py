@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from content_lab_factory import scrollers
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels.outcomes import ideas as result_ideas
@@ -173,6 +174,7 @@ def page_facts(store: NpcStore, eyes: Any, page: dict[str, Any]) -> tuple[dict[s
         "lessons_learned": [x["text"] for x in (brain.get("lessons") or [])[-8:]],
         "results_so_far": result_ideas(store.db, page_id),
         "hooks_working_on_other_pages": openings,
+        "optional_ideas_from_videos_that_spread": scrollers.advice(store.db, page_id)[:10],
         "recent_reels": _recent(store, page_id),
     }, never
 

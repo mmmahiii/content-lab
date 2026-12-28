@@ -1,3 +1,4 @@
+import json
 import random
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -6,7 +7,8 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from content_lab_factory import feed, scrollers, server, winners
+from content_lab_factory import feed, hunches, scrollers, server, winners
+from content_lab_factory.db import dumps
 from content_lab_factory.eyes import weight
 from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels.planner import PlanContext
@@ -177,8 +179,10 @@ def test_other_languages_and_outside_only_patterns_teach_nothing(factory, live, 
     assert {r["reading"]["skipped"] for r in factory.eyes.list()} == {"not in English"}
     scroll(factory, "Nova", watcher=watcher(seen(related=False)))
     monkeypatch.setattr(type(factory.writer), "enabled", property(lambda self: True))
-    item = {"lesson": "x", "next_reels": "", "example": "", "seen_in": [1, 2, 3]}
-    monkeypatch.setattr(factory.writer, "structured", lambda **_: feed.Lessons(lessons=[item]))
+    item = {"about": "", "lesson": "x", "next_reels": "", "example": "", "seen_in": [1, 2, 3]}
+    monkeypatch.setattr(
+        factory.writer, "structured", lambda **_: feed.Lessons(lessons=[item], questions=[])
+    )
     nova = next(n for n in scrollers.npcs(factory.db) if n["name"] == "Nova")
     assert feed.refresh_lessons(factory, nova) == []
 
@@ -274,7 +278,8 @@ def test_a_day_never_costs_more_than_the_limit(factory, live):
     for n in range(20, 40):
         live.videos = [video(n * 20 + i) for i in range(60)]
         scroll(factory, None, watcher=w, force=True, now=now + timedelta(minutes=n))
-    assert 0.02 < factory.spend.learning_today() <= factory.spend.LEARNING_DAILY_GBP
+    # What is left is kept back for turning the videos into lessons.
+    assert 0.018 < factory.spend.learning_today() <= factory.spend.LEARNING_DAILY_GBP
 
 
 def test_unwatchable_videos_are_not_paid_for_twice(factory, live):
@@ -302,13 +307,21 @@ def test_lessons_need_several_videos_and_reach_only_their_npcs_scripts(factory, 
     lessons = feed.Lessons(
         lessons=[
             {
+                "about": "Openings",
                 "lesson": "start mid-trouble",
                 "next_reels": "open on the burnt pan",
                 "example": "smoke first",
                 "seen_in": [1, 2, 3, 99],
             },
-            {"lesson": "say hello", "next_reels": "", "example": "one did", "seen_in": [1, 1, 1]},
-        ]
+            {
+                "about": "",
+                "lesson": "say hello",
+                "next_reels": "",
+                "example": "one did",
+                "seen_in": [1, 1, 1],
+            },
+        ],
+        questions=[],
     )
     answers = {
         feed.Lessons: lessons,
@@ -331,7 +344,7 @@ def test_lessons_need_several_videos_and_reach_only_their_npcs_scripts(factory, 
     assert fixed["lesson"] and fixed["npc"] and fixed["platform"] == "youtube"
     kitchen, founders = (scrollers.npcs(factory.db)[n]["pages"][0]["id"] for n in (0, 1))
     advice = scrollers.advice(factory.db, kitchen)
-    assert advice == ["start mid-trouble (seen on: youtube)"]
+    assert advice == ["openings: start mid-trouble (seen on: youtube)"]
     assert not scrollers.advice(factory.db, founders) and not scrollers.advice(factory.db, None)
     assert "start mid-trouble" in PlanContext(feed_lessons=advice).ideas()
 
@@ -359,6 +372,66 @@ def test_the_request_gemini_gets(monkeypatch):
 
     assert VideoContent.model_validate(sent["input"][0]).resolution == "low"
     assert TextResponseFormat.model_validate(sent["response_format"]).schema_
+    assert {"notices", "own"} <= set(sent["response_format"]["schema"]["required"])
+
+
+def test_its_own_questions_are_scored_blind_and_anything_noticed_is_kept(
+    factory, live, monkeypatch
+):
+    factory.db.set_setting(winners.SWITCH, True)
+    basil = ids(factory)["Basil"]
+    ask = {"about": "pauses", "question": "How long is the pause?", "hits": "pause longer"}
+    hunches.update(factory.db, basil, [hunches.Hunch(**ask)])
+    notice = {"about": "a silence", "what": "nobody speaks", "effect": "you lean in"}
+    watch = watcher(
+        seen(notices=[notice], own=[{"question": 1, "score": 9}, {"question": 7, "score": 2}])
+    )
+    scroll(factory, watcher=watch)
+    told = [c.args[1] for c in watch.watch.call_args_list]
+    assert told and all(t.endswith("1. How long is the pause?") for t in told)
+    assert not any(w in t for t in told for w in ("hit", "ordinary", "pause longer"))
+    kept = factory.db.all("SELECT reading FROM sightings")
+    assert all(r["reading"]["own"] == {"own1": 5} for r in kept)
+    assert card(factory)["recent"][0]["notices"] == [notice]
+
+
+def test_it_writes_new_questions_only_while_comparing(factory, live, monkeypatch):
+    monkeypatch.setattr(type(factory.writer), "enabled", property(lambda self: True))
+    ask = {"about": "sound", "question": "How often does the sound stop?", "hits": "go quiet more"}
+    asked, shown = [], []
+
+    def answer(**kw):
+        if kw["output"] is feed.Lessons:
+            asked.append(kw["system"])
+            shown.append(json.loads(kw["prompt"])["videos"])
+            return feed.Lessons(lessons=[], questions=[ask])
+        if kw["output"] is feed.Interests:
+            return feed.Interests(searches=["crispy", "pasta", "leftovers"])
+        if kw["output"] is feed.Matches:
+            return feed.Matches(matches=[feed.Match(hit=1, like_it=2)])
+        return feed.Picks(numbers=list(range(1, 60)))
+
+    monkeypatch.setattr(factory.writer, "structured", answer)
+    scroll(factory)
+    assert "new questions" not in asked[-1] and not card(factory)["own_questions"]["asking"]
+    factory.db.set_setting(winners.SWITCH, True)
+    live.videos = [video(n) for n in range(50, 90)]
+    scroll(factory, force=True)
+    assert "new questions" in asked[-1]
+    assert [q["about"] for q in card(factory)["own_questions"]["asking"]] == ["sound"]
+    # Videos without a twin are never shown as if they were a pair.
+    assert not any("pair" in v for v in shown[-1])
+    basil = next(n for n in scrollers.npcs(factory.db) if n["name"] == "Basil")
+    hit = factory.db.one("SELECT id, reading FROM sightings WHERE status='read'")
+    reading = {**hit["reading"], "pair": "P", "did": winners.HIT}
+    factory.db.execute("UPDATE sightings SET reading=? WHERE id=?", (dumps(reading), hit["id"]))
+    factory.db.execute(
+        "INSERT INTO sightings(id, source, status, reading, created_at, updated_at)"
+        " SELECT 'twin', source, 'not_a_reel', ?, created_at, updated_at FROM sightings WHERE id=?",
+        (dumps({**reading, "did": winners.ORDINARY}), hit["id"]),
+    )
+    feed.refresh_lessons(factory, basil)
+    assert sorted(v["ordinary"] for v in shown[-1] if "pair" in v) == [False, True]
 
 
 def test_youtube_errors_are_plain_and_safe(monkeypatch):
