@@ -1,0 +1,29 @@
+[tool.poetry]
+name = "content-lab-three-d"
+version = "0.1.0"
+description = "Modelled 3D scenes for animation reels. Runs inside Blender, which brings bpy, mathutils and numpy"
+authors = ["Content Lab"]
+packages = [{ include = "content_lab_three_d", from = "src" }]
+
+[tool.poetry.dependencies]
+python = "^3.11"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.2.0"
+ruff = ">=0.4.10"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src"]
+
+[tool.ruff.lint]
+extend-select = ["I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

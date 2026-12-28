@@ -106,7 +106,11 @@ def test_every_level_says_its_price_and_time_before_anything_is_made(factory) ->
     levels = {x["id"]: x for x in history.levels(factory.db)}
     assert list(levels) == list(quality.LEVELS)
     filmed = levels.pop("filmed")
-    assert {x["extra_gbp"] for x in levels.values()} == {0.0}
+    # Drawing is free, so every level but the filmed one costs the same.
+    assert {(x["typical_gbp"], x["extra_gbp"]) for x in levels.values()} == {(levels["standard"]["typical_gbp"], 0.0)}
+    assert {x["most_extra_gbp"] for x in levels.values()} == {0.0}
+    built = [levels[k]["extra_minutes"] for k in (quality.ROUGH, quality.QUICK, quality.GOOD, quality.MODELLED)]
+    assert built == sorted(set(built))
     assert filmed["typical_gbp"] > 10 * levels["standard"]["typical_gbp"]
     assert filmed["most_extra_gbp"] == FILM_CAP_GBP > filmed["extra_gbp"]
 
@@ -118,7 +122,7 @@ def test_an_unknown_level_is_the_standard_one() -> None:
 
 def test_the_drawing_side_knows_every_level() -> None:
     text = LIGHT.read_text(encoding="utf-8")
-    for level in quality.LEVELS.keys() - {quality.STANDARD, quality.FILMED}:
+    for level in quality.LEVELS.keys() - {quality.STANDARD, *quality.CLIPS}:
         assert f"  {level}: {{" in text or f"  '{level}': {{" in text
 
 
@@ -189,3 +193,29 @@ def test_a_film_does_not_change_what_a_drawn_reel_is_said_to_cost(factory, monke
     monkeypatch.setattr(history, "_kind", lambda design: "animation")
     assert history.typical_cost(factory.db, "animation") == 0.06
     assert history.film_extra(factory.db) == 0.95
+
+
+def test_a_modelled_reel_shows_the_clips_and_costs_nothing_more(factory, make, monkeypatch) -> None:
+    made = {"filmed": ["modelled-0.mp4"], "record": {"scenes": 1, "pictures": 60}}
+    monkeypatch.setattr(line.modelled, "build", lambda *a, **kw: made)
+    did = make("modelled")
+    [drawn] = did["drawn"]
+    [checked] = did["previewed"]
+    assert drawn == checked | {"quality": "3d", "filmed": ["modelled-0.mp4"]}
+    assert "modelled" not in str(did["asked"])
+    # It is a new picture, so it is looked at again.
+    assert did["checked"] == [False]
+    lines = {x["label"]: x["value"] for x in history.made_with(factory.db, did["row"])["lines"]}
+    assert lines["Drawing quality"] == "Best 3D"
+
+
+def test_a_reel_that_cannot_be_modelled_is_still_made(factory, make, monkeypatch) -> None:
+    def build(*a, **kw):
+        raise line.modelled.ModelledError("no Blender here")
+
+    monkeypatch.setattr(line.modelled, "build", build)
+    did = make("modelled")
+    [drawn] = did["drawn"]
+    assert drawn["quality"] == "3d" and "filmed" not in drawn
+    lines = {x["label"]: x["value"] for x in history.made_with(factory.db, did["row"])["lines"]}
+    assert lines["Drawing quality"] == "3D look, because the real 3D could not be made"

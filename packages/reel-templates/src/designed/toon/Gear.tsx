@@ -5,7 +5,7 @@ import { down, oval, rr, up, type Kit, type Thing } from './kit';
 type D = (k: Kit) => React.ReactNode;
 const T = (w: number, h: number, draw: D, more: Partial<Thing> = {}): Thing => ({ w, h, draw, ...more });
 const each = <V,>(list: V[], draw: (v: V, i: number) => React.ReactNode) => <>{list.map((v, i) => <React.Fragment key={i}>{draw(v, i)}</React.Fragment>)}</>;
-const wheel = (k: Kit, x: number, r: number, c = '#33313c') => <>{k.e(x, -r, r, r, c)}{k.e(x, -r, r * 0.45, r * 0.45, '#c9cbd6', 0.5)}</>;
+const wheel = (k: Kit, x: number, r: number, c = '#33313c') => <g data-wheel={`${x} ${-r} ${r} #c9cbd6`}>{k.e(x, -r, r, r, c)}{k.e(x, -r, r * 0.45, r * 0.45, '#c9cbd6', 0.5)}</g>;
 
 export const GEAR: Record<string, Thing> = {
   // ---- toys and games ----

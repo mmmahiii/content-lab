@@ -417,6 +417,9 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
 export const FALLS = new Set(['trip', 'faint', 'slip', 'collapse', 'fall']);
 /** Moves nobody makes sitting down. */
 export const ON_FEET = new Set(['walk', 'walk-sad', 'march', 'sneak', 'run', 'jump', 'dance', 'cheer', 'celebrate', 'push', 'pull', 'lift', 'kneel', 'float', 'fall', 'trip', 'collapse', 'bow', 'hide', 'handshake', 'high-five', 'hug', ...Object.keys(SKILLS).filter((k) => SKILLS[k]!.up)]);
+/** Of those, what nobody gets off a bike or out of a car for: they cheer at the wheel. */
+const ABOARD = new Set(['cheer', 'celebrate', 'dance', 'push', 'pull', 'lift', 'high-five']);
+export const getsOff = (action: string): boolean => ON_FEET.has(action) && !ABOARD.has(action);
 export type Posture = 'stand' | 'sit' | 'bed' | 'lie' | 'ride';
 
 /** How far the body drops as it goes over backwards: onto the ground, or onto a mattress. */

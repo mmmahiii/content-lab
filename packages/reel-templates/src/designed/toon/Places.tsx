@@ -22,6 +22,8 @@ export interface Plane {
   /** Only looked past from a distance, in the left (-1) or right (1) corner of the frame: gone
    *  once the camera has moved in on somebody. */
   corner?: -1 | 1;
+  /** It goes by on its own, `by` pixels a second to the left, and starts over after `round`. */
+  drift?: { by: number; round: number };
 }
 export interface DrawnPlace {
   planes: Plane[];
@@ -363,11 +365,14 @@ function closeBy(all: Close[] | undefined, s: Shell): Plane[] {
 // dashboard in front. Whoever stands is outside, at the window: the doors are in front of them.
 const car = (now: 'parked' | 'driving' | 'open') => (s: Shell): { planes: Plane[]; near: Plane[] } => {
   const open = now === 'open';
-  const go = now === 'driving' ? (s.t * 260 * s.speed) % 1880 : 0;
+  const go = now === 'driving' ? (s.t * 260 * s.speed) % 1410 : 0;
   const body = s.col(0, '#c9503f');
   const seat = s.calm(2, '#6b5a4e', 0.3);
   return { planes: [
-    plane(0.4, s.openSky('#a9dcff', 1100), s.hills(1020, 200, '#8fb89a', 5), <g key="g" transform={`translate(${-go} 0)`}>{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <React.Fragment key={i}>{s.put(i % 3 ? 'tree' : 'pine', -300 + i * 470, 1130, 0.5, { shadow: false })}</React.Fragment>)}</g>, open ? s.k.box(-500, 1140, 2100, 900, 0, '#8d929c') : null),
+    plane(0.4, s.openSky('#a9dcff', 1100), s.hills(1020, 200, '#8fb89a', 5)),
+    // The trees go by on a plane of their own: the 3D is given the place once, and moves it itself.
+    { ...plane(0.42, <g key="g" transform={`translate(${-go} 0)`}>{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <React.Fragment key={i}>{s.put(i % 3 ? 'tree' : 'pine', -300 + i * 470, 1130, 0.5, { shadow: false })}</React.Fragment>)}</g>), ...(now === 'driving' ? { drift: { by: 260 * s.speed, round: 1410 } } : {}) },
+    plane(0.44, open ? s.k.box(-500, 1140, 2100, 900, 0, '#8d929c') : null),
     plane(0.95,
         <path key="c" d={`M-500 -300H1580V2200H-500ZM290 640Q296 600 336 600H670Q710 600 716 640L742 860Q744 892 712 892H284Q252 892 254 860ZM210 560L140 1090H-420V560ZM830 560L870 1090${open ? 'V1660' : ''}H1500V560Z`} fillRule="evenodd" fill={s.k.lit('#d9d2c4')} />,
         // The door swung wide: the road outside it, and the door itself beyond the opening.

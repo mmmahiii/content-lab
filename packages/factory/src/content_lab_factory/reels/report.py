@@ -33,6 +33,7 @@ STAGES = {
     "Design": ("design_reel", "draw_props"),
     "Preview": ("watch_reel", "intention_check"),
     "Filming": ("film_reel",),
+    "Drawing in 3D": (),
     "Rendering": (),
     "Video checks": ("check_frames",),
     "Packaging": (),

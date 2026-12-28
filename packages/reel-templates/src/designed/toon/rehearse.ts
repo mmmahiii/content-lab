@@ -70,7 +70,7 @@ const SCREENS = new Set(['laptop', 'monitor', 'tv', 'computer', 'whiteboard', 'b
 export const staysPut = (p: { layer: ObjectLayer; thing: Thing }): boolean => p.thing.sits === 'wall' || SCREENS.has(nameOf(p.layer.thing) ?? '') || p.thing.h > 330 || p.thing.w > 340;
 
 /** Things made for sitting on. */
-export const SEATS = new Set(['sofa', 'armchair', 'chair', 'office-chair', 'stool', 'bench', 'bare-bed']);
+export const SEATS = new Set(['sofa', 'armchair', 'car-seat', 'chair', 'office-chair', 'stool', 'bench', 'bare-bed']);
 
 /** What people stand and work at. */
 const WORKTOPS = new Set(['table', 'round-table', 'desk', 'counter', 'cooker', 'nightstand', 'drawers', 'washing-machine', 'market-stall', 'flower-stall']);

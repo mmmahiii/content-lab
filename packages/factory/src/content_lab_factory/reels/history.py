@@ -93,7 +93,7 @@ def _finished(db: Database, kind: str, level: str | None = None) -> list[dict[st
             continue
         # A film costs ten times a drawing, so neither may stand for the other. One that
         # couldn't be filmed is typical of nothing.
-        if at == quality.FILMED and (level != at or design.get("quality_failed")):
+        if at in quality.CLIPS and (level != at or design.get("quality_failed")):
             continue
         if _current(recipe) and _kind(design) == kind:
             found.append(row)
@@ -172,7 +172,7 @@ def levels(db: Database) -> list[dict[str, Any]]:
         out.append(
             {"id": key, "name": level["name"], "look": level["look"]}
             | {"typical_gbp": round(cost + extra, 3), "extra_gbp": extra}
-            | {"most_extra_gbp": FILM_CAP_GBP if extra else 0.0}
+            | {"most_extra_gbp": FILM_CAP_GBP if key == quality.FILMED else 0.0}
             | {"minutes_each": timed, "extra_minutes": level["extra_minutes"], "status": "built"}
         )
     return out
@@ -252,11 +252,15 @@ def made_with(db: Database, row: dict[str, Any]) -> dict[str, Any] | None:
     if animation and design.get("quality"):
         name = quality.LEVELS[quality.known(design["quality"])]["name"]
         failed = design.get("quality_failed")
-        if failed and design["quality"] == quality.FILMED:
+        if failed and design["quality"] in quality.CLIPS:
             got = quality.LEVELS[quality.known(design.get("drawn_at"))]["name"]
-            add("Drawing quality", f"{got}, because the AI film could not be made")
+            what = "AI film" if design["quality"] == quality.FILMED else "real 3D"
+            add("Drawing quality", f"{got}, because the {what} could not be made")
         else:
-            add("Drawing quality", f"Standard, because {name} could not be drawn" if failed else name)
+            add(
+                "Drawing quality",
+                f"Standard, because {name} could not be drawn" if failed else name,
+            )
         if film := design.get("film"):
             stand_in = " (a free stand-in, not a real film)" if film.get("stand_in") else ""
             add("Filmed by AI", f"{film['scenes']} scenes, {film['seconds']} seconds{stand_in}")

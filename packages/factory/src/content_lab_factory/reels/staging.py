@@ -100,6 +100,8 @@ def thing_name(name: Any) -> str | None:
     """The library's name for a thing, whatever it was called ("yellow sticky notes")."""
 
     k = re.sub(r"['’]", "", key(name))
+    if _CAR_PART.search(k):
+        return None  # a car's door is not a front door
     whole = k
     while k:
         if k != whole or k not in THINGS and k not in _ALSO:
@@ -120,6 +122,7 @@ def thing_name(name: Any) -> str | None:
     return None
 
 
+_CAR_PART = re.compile(r"(?:^|-)(?:car|van|bus|lorry|truck|taxi)-(?:door|window|roof|boot|light|lights|horn|mirror)$")
 _A_SHEET = re.compile(
     r"^(?:.+-)?(?:black|white|grey|gray|brown|red|orange|yellow|green|blue|purple|pink|stiff|thick|cut|strips?-of|pieces?-of|sheets?-of)-card$"
 )

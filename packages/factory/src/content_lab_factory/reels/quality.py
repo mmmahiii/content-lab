@@ -1,9 +1,8 @@
 """How finely an animation reel is drawn.
 
-The level is picked before a reel is made and only used once, when the finished design is drawn
-as a movie. The idea, script, scenes, movement, voice, words, sounds and timing are settled
-before that and never hear about it. All but the last are drawn by this computer from the same
-design, so none of those costs more than another: what grows is the time drawing takes.
+The level is picked before a reel is made and used when the finished design is drawn as a movie.
+Whoever writes, judges or designs the reel is never told of it. All but the AI-filmed one are drawn
+by this computer, which is free: what grows is the time it takes.
 
 packages/reel-templates/src/designed/light/quality.ts holds what each level looks like.
 """
@@ -48,6 +47,40 @@ LEVELS[FILMED] = {
     " props can differ a little from the drawing.",
     "extra_minutes": 5,  # not timed yet: a few minutes of filming, three scenes at a time
 }
+
+# Built and drawn in Blender by this computer (reels/modelled.py). Blender is free; the first reel
+# also fetches it. Each step up changes what is seen: more shape, then a sharper and smoother
+# picture, then real light. The minutes are for 30 s of reel, from a 13 s one timed at every level on
+# the laptop, 2026-12-28 (0.7, 1.1, 4.7 and 23 minutes).
+ROUGH, QUICK, GOOD, MODELLED = "modelled-rough", "modelled-quick", "modelled-good", "modelled"
+LEVELS |= {
+    ROUGH: {
+        "name": "Terrible 3D",
+        "look": "Like a very old handheld game: big pixels, hardly any shapes, and it shakes.",
+        "extra_minutes": 2,
+    },
+    QUICK: {
+        "name": "Blocky 3D",
+        "look": "Like somebody's first try in Blender: everything is cut from flat, hard-edged"
+        " pieces and moves in jerks.",
+        "extra_minutes": 3,
+    },
+    GOOD: {
+        "name": "Plastic 3D",
+        "look": "Round, shiny plastic toys with hard shadows, like an early computer cartoon.",
+        "extra_minutes": 11,
+    },
+    MODELLED: {
+        "name": "Best 3D",
+        "look": "Real light, soft shadows and smooth movement, like a toy cartoon film.",
+        "extra_minutes": 52,
+    },
+}
+BUILT = {ROUGH, QUICK, GOOD, MODELLED}
+
+# Levels whose scenes arrive as finished clips, with the 3D look as the way back when they can't.
+CLIPS = {FILMED} | BUILT
+
 
 
 def known(level: object) -> str:

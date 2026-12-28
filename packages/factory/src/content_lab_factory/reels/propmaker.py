@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import scriptwise, staging
+from content_lab_factory.reels import journeys, scriptwise, staging
 from content_lab_factory.spend import SpendBlocked
 
 _KEY = "drawn_prop:"
@@ -106,7 +106,7 @@ _NOT_JUST_ANY = re.compile(
     r"crack|broke|shatter|smash|torn|ripp|stitch|sewn|patch|tape|bent|burn|melt|dent|clip|pinned|stuck|heap|pile|"
     r"spill|sogg|flopp|limp|froz|shaped|snap|hal[fv]|missing|cover|full of|empty|dripping|giant|made of|lots|stack|"
     r"tower|wrapp|bandag|repair|glued|two|three|several|hole|button|layer|single|"
-    r"written|says|letter|word|number|label|logo|picture|showing|face|eyes|rott|mould|old|dirty|stain|wilt|dead|dying",
+    r"lying|written|says|letter|word|number|label|logo|picture|showing|face|eyes|rott|mould|old|dirty|stain|wilt|dead|dying",
     re.IGNORECASE,
 )
 
@@ -128,7 +128,7 @@ _BY_NOW = re.compile(
 def _ours(name: str, what: str) -> str | None:
     """The library's name for it: a "heel" is one because it is "a red high heel"."""
 
-    return staging.thing_name(name) or staging.thing_name(re.split(r",|\s(?:with|on|in)\s", what)[0])
+    return staging.thing_name(name) or staging.thing_name(re.split(r",|\s(?:with|on|in|off|from|of the|lying|sitting|tilting|hanging|falling|across|beside|behind)\s", what)[0])
 
 
 def _is_ours(name: str, what: str) -> bool:
@@ -210,6 +210,8 @@ def furnish(
             # "button: a brown button with two holes" is that one, not the library's red buzzer.
             called = staging.key(la.get("id"))[:40]
             for field in ("thing", "being"):
+                if la.get(field) in journeys.OPEN_TOP:
+                    continue  # somebody sits in it, which nobody can in a drawing of its own
                 if (
                     la.get(field)
                     and called in special

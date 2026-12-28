@@ -182,6 +182,9 @@ place written the same way, same names, everybody and everything that is still t
 whole place. A thing they use is between them or beside its user.
 - Mouths move by themselves on each one's own lines. Whoever listens reacts with their face.
 - The thing the joke or the point depends on must be seen in the scene where it matters.
+- Going somewhere: whoever drives or rides is in `people`, sitting `on` the car, bike or boat; that is \
+in `things`; and the act is the driver's: `drive`. The place is the road or the water they are on, and it \
+goes past them by itself. What they carry along is in `things`, `on` the car. Parked, or stuck: no `drive`.
 - `now` is only for what we see coming off a thing at that moment: burning means flames, burnt food at most smokes.
 - `title` says what the reel is about, as somebody would search for it. It never gives away the turn or the ending.
 - We must tell at a glance who is who: people look like the voice they have (woman or man, age), with \
@@ -419,6 +422,34 @@ def _in_the_car(sc: dict[str, Any], row: dict[str, Any]) -> None:
     sc["things"] = [t for t in loose if any(staging.key(p["holding"]) == staging.key(t["name"]) for p in sc["people"])]  # fmt: skip
 
 
+_FOR_ONE = {"chair", "office-chair", "armchair", "stool", "car-seat"}
+
+
+def _a_chair_each(sc: dict[str, Any]) -> None:
+    """Two people across a table are both "on: chair". One chair was put there for the two of them,
+    and they stood inside each other."""
+
+    taken: dict[str, str] = {}
+    for p in sc["people"]:
+        seat = staging.key(p["on"])
+        if staging.thing_name(seat) not in _FOR_ONE:
+            continue
+        if seat not in taken:
+            taken[seat] = p["name"]
+            continue
+        first = next((t for t in sc["things"] if staging.key(t["name"]) == seat), None)
+        n = sum(k.endswith(f"-{seat}") for k in taken)
+        p["on"] = f"{('second', 'third', 'fourth')[min(n, 2)]}-{seat}"
+        taken[p["on"]] = p["name"]
+        listed = {staging.key(t["name"]) for t in sc["things"]}
+        blank = {"name": "", "spot": "", "on": "floor", "says": "", "looks": "", "now": ""}
+        if first is None:
+            owner = next(q for q in sc["people"] if q["name"] == taken[seat])
+            sc["things"].append(blank | {"name": seat, "spot": owner["spot"]})
+        if p["on"] not in listed:
+            sc["things"].append((first or blank) | {"name": p["on"], "spot": p["spot"]})
+
+
 def _still_in_it(scenes: list[dict[str, Any]], script: list[dict[str, Any]]) -> None:
     """Whoever sits in a bath is in it for as long as we are in that room. Left out of the one
     scene that looks at somebody else, he was gone from it, and back in the next."""
@@ -536,6 +567,7 @@ def to_board(
         _whoever_talks(sc, row)
         _in_the_car(sc, row)
         _say_what_is_in_it(sc)
+        _a_chair_each(sc)
     _still_in_it(told, script)
     limp: set[str] = set()
     for i, sc in enumerate(told):
@@ -585,7 +617,7 @@ def to_board(
             who = staging.key(p["name"])
             it = {"id": p["name"], "name": p["name"], "at": p["spot"], "feeling": "asleep" if p["asleep"] else p["feeling"]}  # fmt: skip
             on = staging.key(_word(p["on"]))
-            seat = next((ids[n] for n in ids if on and (n == on or on.endswith(f"-{n}") or n.endswith(f"-{on}"))), on)  # fmt: skip
+            seat = ids.get(on) or next((ids[n] for n in ids if on and (n == on or on.endswith(f"-{n}") or n.endswith(f"-{on}"))), on)  # fmt: skip
             if on and seat == on and on not in ids and on not in ("stairs", "wall"):
                 # Sat on something nobody listed.
                 ids[on] = on
