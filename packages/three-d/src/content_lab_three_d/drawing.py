@@ -670,6 +670,11 @@ def slab_of(rings: list[np.ndarray], front: float, back: float, round_: float) -
     return join(*made) if made else None
 
 
+# Set for a film whose shapes are about to lose most of their corners (stage.py): no use bending
+# colour round an edge that will not be there.
+crude = False
+
+
 def _draped(pieces: list[np.ndarray], body: list[np.ndarray], front: float, round_: float) -> Shape | None:
     """Thin colour lying on a rounded block: cut small, and bent down where the block's edge is."""
     found = []
@@ -679,7 +684,7 @@ def _draped(pieces: list[np.ndarray], body: list[np.ndarray], front: float, roun
     if not found:
         return None
     tri = np.array(found)
-    for _ in range(12):
+    for _ in range(0 if crude else 12):
         edges = np.linalg.norm(np.roll(tri, -1, axis=1) - tri, axis=2)
         long = edges.argmax(axis=1)
         cut = edges.max(axis=1) > max(5.0, round_ * 0.4)

@@ -81,3 +81,17 @@ def test_a_scene_nobody_modelled_is_drawn(tmp_path, monkeypatch, capsys) -> None
     dots = [picture.pixels[i : i + 3] for i in range(0, len(picture.pixels), 4)]
     assert sum(r > 0.4 and r > 2 * g and r > 2 * b for r, g, b in dots) > 60  # the crate
     assert sum(b > 0.4 and b > 1.6 * r for r, g, b in dots) > 60  # her top
+
+
+def test_a_crude_shape_keeps_its_size_and_loses_its_corners() -> None:
+    from content_lab_three_d.shapes import ball
+    from content_lab_three_d.stage import Crude
+
+    whole = ball(0.5)
+    few = Crude(whole, 3)
+    v = few.corners(whole[0])
+    assert 6 < len(v) < 30 < len(whole[0])
+    assert max(max(f) for f in few.faces) < len(v) and all(len(set(f)) == len(f) > 2 for f in few.faces)
+    # Moved on by a later picture, the same corners stay together.
+    assert abs(few.corners(whole[0] + 1.0) - v - 1.0).max() < 1e-9
+    assert 0.7 < v[:, 2].max() - v[:, 2].min() <= 1.0

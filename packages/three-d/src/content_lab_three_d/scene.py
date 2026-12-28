@@ -167,6 +167,7 @@ class Planned:
             for n in [*self.ridden, *self.driven]
         )
         self.drifts: dict[str, tuple[float, float]] = {}  # what goes by on its own (px a second, and round)
+        drawing.crude = bool(stage.boxes)
         self._build_place()
         self.people = [self._cast(i, p) for i, p in enumerate(plan["people"])]
         self.turns = [self._turns(p) for p in plan["people"]]
