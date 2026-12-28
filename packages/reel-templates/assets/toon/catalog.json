@@ -847,6 +847,11 @@
    "h": 110,
    "sits": "stand"
   },
+  "round-shield": {
+   "w": 230,
+   "h": 230,
+   "sits": "stand"
+  },
   "shield": {
    "w": 180,
    "h": 220,
@@ -5147,6 +5152,9 @@
   "pocket-knife": "knife",
   "kitchen-knife": "knife",
   "coat-of-arms": "shield",
+  "buckler": "round-shield",
+  "viking-shield": "round-shield",
+  "circular-shield": "round-shield",
   "picket-fence": "fence",
   "polaroid": "photo",
   "selfie": "photo",
