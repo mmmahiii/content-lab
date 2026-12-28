@@ -55,6 +55,10 @@ describe('how a style uses colour', () => {
     }
   });
 
+  it('leaves a grey stone wall grey', () => {
+    const [, a, b] = lab(of('limited', PRINT)('#8d8f94', 'fill', 'place'));
+    expect(Math.hypot(a, b)).toBeLessThan(0.05);
+  });
   it('treats a mark once, and again only when the drawing gives it a new colour', () => {
     const marks: Record<string, string> = { fill: '#e23b2e' };
     const el = { tagName: 'path', getAttribute: (k: string) => marks[k] ?? null, setAttribute: (k: string, v: string) => void (marks[k] = v), hasAttribute: () => false };

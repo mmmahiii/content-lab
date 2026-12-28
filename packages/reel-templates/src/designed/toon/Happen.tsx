@@ -8,7 +8,7 @@ import { clamp, lerp, smooth, type Pt } from './rig';
 
 /** How long each goes on by itself, seconds; what isn't here goes on until the scene ends. */
 const LASTS: Record<string, number> = { spark: 1.1, explode: 1.3, ring: 1.6, confetti: 2.2, hearts: 2.4, question: 1.7, exclaim: 1.3, idea: 1.8, dizzy: 2.4, splash: 0.8 };
-export const HAPPENS = ['spark', 'smoke', 'steam', 'burn', 'leak', 'ring', 'sparkle', 'explode', 'stink', 'music', 'hearts', 'confetti', 'splash', 'question', 'exclaim', 'idea', 'dizzy'];
+export const HAPPENS = ['spark', 'smoke', 'steam', 'burn', 'leak', 'ring', 'sparkle', 'explode', 'stink', 'music', 'hearts', 'confetti', 'splash', 'question', 'exclaim', 'idea', 'dizzy', 'crumble'];
 const KNOWN = new Set(HAPPENS);
 export const happens = (what: string): boolean => KNOWN.has(what);
 /** Over somebody's head, not all round them. */
@@ -157,6 +157,21 @@ function draw(d: Happening): React.ReactNode {
         <rect x={-18} y={-14} width={36} height={22} rx={7} fill="#b9bdc9" {...(lw > 0 ? { stroke: ink, strokeWidth: 5 * lw } : {})} />
       </g>;
     }
+    case 'crumble': {
+      // Blown away from the top down, and a low heap of it stays where it stood.
+      const heap = smooth((u - 0.25) / 1);
+      const wide = clamp(w * 0.62, 90 * k, 330 * k);
+      return <g>
+        <path transform={`translate(${x} ${Math.min(floor, y + 8 * k)}) scale(1 ${heap.toFixed(3)})`} d={`M${-wide} 0Q${-wide * 0.62} ${-26 * k} ${-wide * 0.3} ${-44 * k}Q${wide * 0.05} ${-84 * k} ${wide * 0.38} ${-40 * k}Q${wide * 0.7} ${-24 * k} ${wide} 0Z`} fill="#a39c96" {...pen(0.8)} />
+        {u < 2.4 ? Array.from({ length: 46 }, (_, i) => {
+          const down = rnd(i * 3 + seed);
+          const q = clamp((u - down * 0.55) / 1.5, 0, 1);
+          if (q <= 0 || q >= 1) return null;
+          const r = (7 + 17 * rnd(i * 7 + seed)) * k * (1 - 0.7 * q);
+          return <circle key={i} cx={x + (rnd(i + seed) - 0.5) * w + 330 * k * q * q + 24 * k * s(q * 7 + i)} cy={top + down * h - 150 * k * q * rnd(i * 5 + 1)} r={r} fill={i % 3 ? '#a39c96' : '#756e6b'} opacity={1 - q * 0.7} />;
+        }) : null}
+      </g>;
+    }
     case 'dizzy':
       return <g opacity={a}>{Array.from({ length: 5 }, (_, i) => { const ang = u * 4.4 + (i / 5) * TAU; const back = s(ang) < 0; return <path key={i} transform={`translate(${x + c(ang) * (w * 0.62)} ${top - 4 * k + s(ang) * 26 * k}) scale(${(back ? 0.72 : 1).toFixed(2)}) rotate(${(ang * 40).toFixed(0)})`} d={star(34 * k)} fill="#ffd83b" {...pen(0.6)} opacity={back ? 0.7 : 1} />; })}</g>;
     default: return null;
@@ -171,7 +186,7 @@ type Told = ReadonlyArray<{ at: number; do: string; seconds?: number }> | undefi
 
 /** Everything that happens, of the moves told, and when: each until it runs out or something puts it out. */
 export const spansOf = (told: Told): Array<{ what: string; from: number; until: number }> => (told ?? []).filter((m) => KNOWN.has(m.do)).map((m) => ({
-  what: m.do, from: m.at, until: Math.min(...(told ?? []).filter((q) => q.at > m.at && (q.do === 'off' || (q.do === 'vanish' && m.do !== 'explode'))).map((q) => q.at), m.at + (m.seconds ?? LASTS[m.do] ?? 99)),
+  what: m.do, from: m.at, until: Math.min(...(told ?? []).filter((q) => q.at > m.at && (q.do === 'off' || (q.do === 'vanish' && m.do !== 'explode' && m.do !== 'crumble'))).map((q) => q.at), m.at + (m.seconds ?? LASTS[m.do] ?? 99)),
 }));
 
 /** What is going on at `t`. */

@@ -409,3 +409,65 @@ def test_a_name_that_ends_in_s_keeps_it_and_whoever_gets_off_stays_off() -> None
         {"people": [big, scott(on="")]}, cast=cast))  # fmt: skip
     assert one(up, "scott")["aboard"]["on"] == "thanos"
     assert "aboard" not in one(down, "scott") and "aboard" not in one(still, "scott")
+
+
+# ---- the moment a scene turns on (REEL_0064) ----
+
+
+def test_what_turns_to_dust_is_seen_whole_first_and_the_camera_stays_on_it() -> None:
+    """ "The room turns to dust" was Thanos in front of a wall for four seconds."""
+
+    scene = {
+        "people": [titan()], "things": [{"name": "statue", "spot": "right"}],
+        "acts": [{"at": 0, "who": "titan", "does": "snap"}, {"at": 0.5, "who": "statue", "does": "turns to dust"}],
+        "shots": [{"at": 0, "size": "full", "on": "all"}, {"at": 1.4, "size": "close", "on": "titan"}],
+    }  # fmt: skip
+    script = [{"seconds": 4.0, "lines": [], "who": ["titan"]}]
+    board = to_board(plan(scene, cast=TITAN), script)["scenes"][0]
+    assert [(a["do"], a["at"]) for a in board["acts"]] == [("snap", 0.7), ("crumble", 1.2)]
+    assert [s["at"] for s in board["shots"]] == [0, 2.1]
+    # Too short to wait: as it was told.
+    script[0]["seconds"] = 1.5
+    board = to_board(plan(scene, cast=TITAN), script)["scenes"][0]
+    assert board["acts"][1]["at"] == 0.5
+
+
+def test_a_viewer_is_shown_what_was_there_and_that_it_went() -> None:
+    gone = {"kind": "object", "moves": [{"at": 1.2, "do": "crumble"}, {"at": 1.32, "do": "vanish"}]}
+    assert intent.marks({"scenes": [{"seconds": 4, "layers": [gone]}]}, 10, 40) == [10, 17, 28]
+
+
+def test_a_gauntlet_is_the_colour_said_of_it_not_of_the_skin() -> None:
+    gold = form.casting.COLOURS["gold"]
+    look = "huge man, purple skin, golden gauntlet, teal armour"
+    assert form._glove_colour("gauntlet", look) == gold
+    assert form._glove_colour("gold gauntlet", "purple") == gold
+
+
+def test_a_sign_on_a_wall_has_no_post_and_does_not_hang_behind_the_title() -> None:
+    sign = {"name": "name sign", "says": "SCOTT", "on": "wall"}
+    scenes = drawn(plan(*[{"people": [titan()], "things": [sign]}] * 2, cast=TITAN, title="the snap"))  # fmt: skip
+    kinds = [[la["thing"] for la in s["layers"] if la["kind"] == "object"] for s in scenes]
+    assert kinds == [[], ["poster"]]
+
+
+def test_what_a_tiny_person_holds_does_not_hide_the_giant() -> None:
+    scott = {"name": "scott", "size": "tiny", "on": "titan's shoulder", "holding": "tiny sign reading SCOTT"}
+    cast = [*TITAN, {"name": "scott"}] if not any(c["name"] == "scott" for c in TITAN) else TITAN
+    scene = drawn(plan({"people": [titan(), scott]}, cast=cast))[0]
+    assert [la["thing"] for la in scene["layers"] if la["kind"] == "object"] == []
+
+
+def test_the_opening_waits_for_what_turns_to_dust() -> None:
+    """The camera was on the titan's face while two guards went."""
+
+    def man(who: str, **more: Any) -> dict[str, Any]:
+        return {"kind": "character", "id": who, "actions": [{"at": 0, "action": "snap"}], **more}
+
+    def cut(**more: Any) -> float:
+        shots = [{"at": 0, "size": "full", "on": "all"}, {"at": 3.0, "size": "medium", "on": "titan"}]
+        scene = {"seconds": 4.5, "layers": [man("titan"), man("guard", **more)], "shots": shots}
+        design._open_strong([scene])
+        return scene["shots"][1]["at"]
+
+    assert cut(fx=[{"at": 1.2, "do": "crumble"}]) >= 2.1 > cut()

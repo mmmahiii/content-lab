@@ -91,8 +91,8 @@ def price_plan(line: ReelLine, reels: list[dict[str, Any]]) -> dict[str, list[tu
 
 
 #: Planning the scenes, painting what is new and the picture check, with the script and voices paid
-#: for: REEL_0062 was 4.6p with a script review on top.
-DRAW_AGAIN_GBP = 0.045
+#: for. REEL_0064 was 7.1p: two rounds of scenes at 3.4p each, and the second is usual.
+DRAW_AGAIN_GBP = 0.07
 
 
 def drawn_again(line: ReelLine, reels: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -23,6 +23,12 @@ describe('a laptop drawn for one reel', () => {
 });
 
 describe('labels', () => {
+  it('are written on a drawing whose artist left no room for them', () => {
+    const at = labelRoom([100, 85, 0, 0], [0, 0, 200, 170]);
+    expect(at).toMatchObject({ w: 120, plate: true });
+    expect(at.x + at.w / 2).toBeCloseTo(100);
+  });
+
   it('get room to be read when the artist left a sliver', () => {
     const at = labelRoom([75, 70, 50, 18], [0, 0, 200, 170]);
     expect(at.plate).toBe(true);

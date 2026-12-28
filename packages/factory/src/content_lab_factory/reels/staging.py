@@ -443,6 +443,7 @@ _HAPPENS = {
     "exclaim": "exclamation exclamation-mark",
     "idea": "have-idea have-an-idea get-idea get-an-idea lightbulb light-bulb eureka",
     "dizzy": "see-stars get-dizzy",
+    "crumble": "disintegrate turn-to-dust turn-to-ash turn-into-dust crumble-to-dust dissolve-into-dust fade-to-dust",
 }
 HAPPENS = list(_HAPPENS)
 _ALSO_HAPPENS = {w: h for h, words in _HAPPENS.items() for w in words.split()} | {h: h for h in HAPPENS}  # fmt: skip

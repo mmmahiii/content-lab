@@ -45,7 +45,11 @@ def marks(design: dict[str, Any], fps: float, count: int) -> list[int]:
         # Somebody who walks out of the picture is seen going, not just gone.
         goes = [start + float(a["at"]) + 0.5 for la in scene.get("layers") or [] if la.get("kind") == "character"
                 for a in la.get("actions") or [] if a.get("to") is not None and not 0 < float(a["to"]) < 1080 and float(a["at"]) + 0.6 < seconds]  # fmt: skip
-        for g in goes[:1]:
+        # What is about to go, while it is still there: afterwards it can't be told that it was.
+        lost = [start + float(m["at"]) + d for d in (-0.15, 0.5) for la in scene.get("layers") or [] for m in [*(la.get("moves") or []), *(la.get("fx") or [])]
+                if m.get("do") in ("crumble", "explode") and 0.3 < float(m["at"]) < seconds]  # fmt: skip
+        goes = [*goes[:1], *lost[:1], *lost[-1:]]
+        for g in goes:
             times = sorted([*(t for t in times if abs(t - g) > 0.3), g])
         found += times
         whose += [-1 - n if t in goes else n for t in times]

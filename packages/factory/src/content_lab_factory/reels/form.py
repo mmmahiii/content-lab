@@ -24,7 +24,7 @@ POSES = ["standing", "sitting", "lying"]
 STATES = ["", "smoking", "burning", "steaming", "leaking", "ringing", "sparkling"]
 _STATE = {"smoking": "smoke", "burning": "burn", "steaming": "steam", "leaking": "leak", "ringing": "ring", "sparkling": "sparkle"}  # fmt: skip
 #: What a thing does by itself while we watch.
-THING_DOES = ["appear", "vanish", "fall", "slide", "roll", "open", "close", "on", "off", "smoke", "burn", "steam", "leak", "ring", "sparkle", "explode", "shake", "bounce", "spin", "drive", "fly"]  # fmt: skip
+THING_DOES = ["appear", "vanish", "fall", "slide", "roll", "open", "close", "on", "off", "smoke", "burn", "steam", "leak", "ring", "sparkle", "explode", "crumble", "shake", "bounce", "spin", "drive", "fly"]  # fmt: skip
 DOES = [*staging.ACTIONS, "arrive", "leave", *[d for d in THING_DOES if d not in staging.ACTIONS]]
 SIZES = ["full", "medium", "close"]
 #: How big somebody is drawn, feet to hair. An ordinary grown-up is 820.
@@ -55,6 +55,8 @@ def _pose(value: Any) -> str:
 
 
 def _does(value: Any) -> str | None:
+    if re.search(r"\b(?:to|into)-(?:dust|ash|ashes)$", staging.key(value)):
+        return "crumble"  # "turns to dust" was a look over the shoulder
     return staging.action_name(value) or staging.happening(value, thing=True) or None
 
 
@@ -85,7 +87,7 @@ def _build(value: Any) -> str | None:
 
 
 _ROOM = re.compile(r"(?:(?:bare|plain|grey|gray|white|stone|brick|concrete|back|empty|wooden)\s+)*(?:walls?|floor|ceiling)")
-_DUST = re.compile(r"\b(?:dust|ash|ashes)-(?:cloud|clouds|pile|heap|swirl|puff|mound)s?$|^(?:cloud|pile|heap)-of-(?:dust|ash|ashes)$")
+_DUST = re.compile(r"\b(?:dust|ash|ashes)-(?:cloud|clouds|pile|heap|swirl|puff|mound)s?$|-dust$|^(?:cloud|pile|heap)-of-(?:dust|ash|ashes)$")
 _TINY = re.compile(r"\b(?:tiny|miniature|minuscule|shrunk(?:en)?|(?:ant|thumb|bug|insect|doll|mouse|toy|pocket|finger)[ -]?sized?|size of an? (?:ant|thumb|bug|coin|mouse|toy|doll|finger))\b", re.IGNORECASE)  # fmt: skip
 Build = _one_of(list(BUILDS), "normal", _build)
 
@@ -131,6 +133,7 @@ class FormScene(_Box):
     place: Text = ""
     time: Time = "day"  # type: ignore[valid-type]
     recording: Yes = Field(default=False, description="true: we are watching what a camera or phone recorded")  # fmt: skip
+    turn: Text = Field(default="", description="what we SEE change in this scene, start to end: 'the chairs are there, then heaps of dust'. Then show it with `things` as they are at the start and the act that changes them. '' only if nothing does")  # fmt: skip
     people: list[Somebody] = Field(default_factory=list)
     things: list[Something] = Field(default_factory=list)
     acts: list[Deed] = Field(default_factory=list)
@@ -185,7 +188,10 @@ the later scene gives the new look. If it turns on words, a number or marks, put
 shrug, a shake of the head). What the scene turns on (a throw, a fall, a slap, somebody storming out) \
 happens on screen, before the line that answers it, and then how it ends: thrown, hit, down. The next \
 time it happens, we see it again. For a throw it starts in their hand. What is thrown at somebody \
-comes back off a shield or a pan by itself, and otherwise drops at their feet. `to` is the person or thing it is done to. Being somewhere, sitting, \
+comes back off a shield or a pan by itself, and otherwise drops at their feet. What the script says is \
+destroyed, wiped out or gone must stand there whole first, one to three things or people in plain sight, \
+and then have an act of their own: `who` is that thing or person, `does` is crumble (to dust), explode, \
+fall or vanish. A room that empties needs something in it to lose. `to` is the person or thing it is done to. Being somewhere, sitting, \
 lying, holding or being wrapped is not an act: it is already in the boxes above. No invented business.
 5. SILENCES: where it says "nobody speaks", the script wants that moment watched. Know what it is for (a face taking it in, somebody quietly doing something, the thing itself), start that act or feeling as the silence starts, and have a shot of it begin there and stay. Don't cut inside it.
 6. SHOTS: first one that shows who and what together; then, if the scene is over 2.5 seconds, a close \
@@ -217,6 +223,7 @@ hand, a table. They stay there until the script moves them. Never list a shoulde
 EXAMPLE = """One scene filled in (from another reel; never copy it). Script: "Nan sits on the stairs with a \
 towel round her, holding a soggy letter, while Joe stares at the hole in the ceiling."
 {"beat": 2, "place": "hallway", "time": "day", "recording": false,
+ "turn": "water drips from the hole into Nan's lap",
  "people": [{"name": "nan", "spot": "left", "pose": "sitting", "on": "stairs", "wrapped_in": "towel", "holding": "letter", "wearing": "", "feeling": "tired", "asleep": false},
             {"name": "joe", "spot": "right", "pose": "standing", "on": "", "wrapped_in": "", "holding": "", "wearing": "", "feeling": "surprised", "asleep": false}],
  "things": [{"name": "stairs", "spot": "left", "on": "floor", "says": "", "looks": "", "now": ""},
@@ -325,11 +332,12 @@ def _glove_colour(*said: str) -> str:
     with fingers that he held by the stem."""
 
     for text in said:
-        low = text.lower()
-        if m := _GLOVE.search(low):
-            words = re.findall(r"[a-z]+", low[max(0, m.start() - 30) : m.end() + 30] if len(low) > 60 else low)  # fmt: skip
-            if hue := next((casting.COLOURS[w] for w in ("gold", "golden", *words) if w in words and w in casting.COLOURS), None):  # fmt: skip
-                return hue
+        # Only what is said of the glove itself: "purple skin, golden gauntlet" had a purple one.
+        for bit in re.split(r"[,;.]| and | with ", text.lower()):
+            if m := _GLOVE.search(bit):
+                words = ["gold" if w == "golden" else w for w in re.findall(r"[a-z]+", bit[: m.start()])]  # fmt: skip
+                if hue := next((casting.COLOURS[w] for w in reversed(words) if w in casting.COLOURS), None):  # fmt: skip
+                    return hue
     return "#e0a83a" if any("gauntlet" in t.lower() for t in said) else "#f4f1ea"
 
 
@@ -342,6 +350,21 @@ def _somebody_s(text: str, people: list[str]) -> tuple[str, str]:
     # "thanos' shoulder": the s is his own.
     who = next((n for n in people if n and whose in (n, f"the-{n}", *([n[:-1], f"the-{n[:-1]}"] if m and n.endswith("s") else []))), "")  # fmt: skip
     return (who, _WHERE_ON.get(m["part"].rstrip("s"), "shoulder") if m else "shoulder") if who else ("", "")  # fmt: skip
+
+
+_LABEL = re.compile(r"\b(?:sign|label|tag|caption|name ?plate)\b")
+#: Long enough to have seen what is about to go.
+_WHOLE = 1.2
+
+
+def _seen_whole_first(acts: list[dict[str, Any]], seconds: float) -> None:
+    """What turns to dust in the first moment was never there, as far as a viewer can tell."""
+
+    first = min((a["at"] for a in acts if a["does"] in ("crumble", "explode", "vanish")), default=_WHOLE)  # fmt: skip
+    late = _WHOLE - first
+    if late > 0 and max(a["at"] for a in acts) + late < seconds - 0.6:
+        for a in acts:
+            a["at"] = round(a["at"] + late, 2)
 
 
 def _who_is_on_whom(
@@ -370,6 +393,8 @@ def _who_is_on_whom(
             p["on"] = ""
             if p["size"] == "tiny":
                 aboard[who] = (host, part)
+                # Things come in one size: the sign in a tiny hand hid the giant and him.
+                p["holding"] = ""
     for t in list(sc["things"]):
         if _PART.match(t["name"].lower().replace("-", " ")) and _somebody_s(t["name"], names)[0]:
             sc["things"].remove(t)  # a shoulder is part of somebody
@@ -714,6 +739,7 @@ def to_board(
         limp = _limp(sc, row, limp)
         people = [p for p in sc["people"] if staging.key(p["name"]) and (p.get("stays") or _belongs(staging.key(p["name"]), sc, row))]  # fmt: skip
         aboard = _who_is_on_whom(sc | {"people": people}, known, carried, gloves)
+        _seen_whole_first(sc["acts"], float(row.get("seconds") or 0))
         carried |= aboard
         crowd = {staging.key(p["name"]) for p in people}
         ids: dict[str, str] = {}
@@ -741,11 +767,15 @@ def to_board(
             if own not in ids or any(staging.key(p["holding"]) == own for p in people):
                 continue
             on = staging.key(t["on"])
+            if not scenes and on == "wall" and t["says"] and _word(form.get("title") or "") and _LABEL.search(t["name"].lower()):  # fmt: skip
+                continue  # it hung half behind the title
             if on in crowd or on in ("", "wall") and _STANDS.search(t["name"].lower()):
                 on = "floor"
             it: dict[str, Any] = {"id": ids[own], "name": ids[own], "at": t["spot"], "where": ids.get(on, on) or "floor"}  # fmt: skip
             if t["says"]:
                 it["says"] = t["says"]
+            if on == "wall" and staging.thing_name(own) == "sign":
+                it["thing"] = "poster"  # the other one stands on a post, which hung in mid-air
             if own in _BEDS or staging.thing_name(own) in _BEDS:
                 covered = [p for p in people if staging.key(p["on"]) == own and p["wrapped_in"]]
                 it |= (
@@ -834,6 +864,11 @@ def to_board(
                 for q in shots:
                     if a["at"] - 0.3 < q["at"] < a["at"] + 2.2 and q["on"] not in ("all", staging.key(a["who"])):  # fmt: skip
                         q["at"] = round(a["at"] + 2.2, 2)
+            if a["do"] in ("crumble", "explode"):
+                # Nor cuts to a face while the room turns to dust.
+                for q in shots:
+                    if a["at"] - 0.3 < q["at"] < a["at"] + 0.9 and q["size"] != "full":  # fmt: skip
+                        q["at"] = round(a["at"] + 0.9, 2)
         place, _, _made = sc["place"].partition(":")
         board: dict[str, Any] = {"beat": sc["beat"], "place": sc["place"], "time": sc["time"], "footage": sc["recording"], "here": here, "acts": acts, "shots": shots}  # fmt: skip
         if (

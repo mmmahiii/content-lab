@@ -1529,12 +1529,19 @@ function objBox(stage: Stage, o: Obj, t: number): Box {
 }
 const beastBox = (stage: Stage, i: number, t: number): Box => beastBounds(stage.animals[i]!, Math.max(t, (stage.animals[i]!.layer.comes ?? -9) + 1.3), stage.seconds, armsOf(stage));
 
-/** Past the edge of the place: not here yet, or gone. Out in the open nobody runs out of place. */
+/** How far somebody has turned to dust, 0..1. */
+export const dustAt = (layer: CharacterLayer, t: number): number => {
+  const from = layer.fx?.find((q) => q.do === 'crumble')?.at;
+  return from === undefined ? 0 : clamp((t - from) / 0.8, 0, 1);
+};
+
+/** Turned to dust, or past the edge of the place: not here yet, or gone. Out in the open nobody runs out of place. */
 export function awayAt(stage: Stage, id: string, t: number): boolean {
-  if (stage.roams) return false;
   const who = stage.actors.findIndex((a) => a.id === id);
   const beast = stage.animals.findIndex((a) => a.id === id);
   if (who < 0 && beast < 0) return false;
+  if (who >= 0 && dustAt(stage.actors[who]!.layer, t) >= 1) return true;
+  if (stage.roams) return false;
   const x = who >= 0 ? faceOf(stage, who, t)[0] : petAt(stage, beast, t).x;
   return x < -360 || x > 1440;
 }

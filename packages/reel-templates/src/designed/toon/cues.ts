@@ -94,6 +94,7 @@ function happenings(stage: Stage, out: Cue[]): void {
       else if (what === 'leak') every(1.1, 'drip', 0.5);
       else if (what === 'ring') every(1.9, kind.includes('phone') ? 'phone ring' : kind.includes('alarm') || kind.includes('clock') ? 'alarm' : kind.includes('doorbell') ? 'doorbell' : 'ding', 0.6);
       else if (fresh && what === 'explode') out.push({ at: from, what: 'boom', loud: 1 });
+      else if (fresh && what === 'crumble') out.push({ at: from, what: 'poof', loud: 0.6 });
       else if (fresh && what === 'splash') out.push({ at: from, what: 'splash', loud: 0.7 });
       else if (fresh && what === 'confetti') out.push({ at: from, what: 'party popper', loud: 0.7 });
       else if (fresh && what === 'sparkle') out.push({ at: from, what: 'twinkle', loud: 0.5 });
