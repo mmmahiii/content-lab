@@ -47,7 +47,7 @@ def marks(design: dict[str, Any], fps: float, count: int) -> list[int]:
                 for a in la.get("actions") or [] if a.get("to") is not None and not 0 < float(a["to"]) < 1080 and float(a["at"]) + 0.6 < seconds]  # fmt: skip
         # What is about to go, while it is still there: afterwards it can't be told that it was.
         lost = [start + float(m["at"]) + d for d in (-0.15, 0.5) for la in scene.get("layers") or [] for m in [*(la.get("moves") or []), *(la.get("fx") or [])]
-                if m.get("do") in ("crumble", "explode") and 0.3 < float(m["at"]) < seconds]  # fmt: skip
+                if m.get("do") in ("crumble", "explode") and float(m["at"]) > 0.3 and float(m["at"]) + d < seconds]  # fmt: skip
         goes = [*goes[:1], *lost[:1], *lost[-1:]]
         for g in goes:
             times = sorted([*(t for t in times if abs(t - g) > 0.3), g])
