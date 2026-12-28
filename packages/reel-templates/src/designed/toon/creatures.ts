@@ -292,6 +292,8 @@ export function beastAct(action: string, u: number, dur: number): Partial<BeastP
     case 'sit': return { sit: smooth(u / 0.35), tailW: 12 };
     case 'beg': return { sit: smooth(u / 0.3), rear: 0.72 * smooth(u / 0.4), knit: 0.6, brow: 0.5, wide: 0.3, ears: 0.2, tailW: 20, tailHz: 2, pk: 1, px: 0.62 + 0.03 * sin(u * 12), py: 0.55 + 0.04 * sin(u * 12) };
     case 'lie': return { lie: smooth(u / 0.4), tailW: 10 };
+    // Flat out: worn out, or making a great show of it.
+    case 'flop': return { lie: smooth(u / 0.3), curl: 0.78 * smooth(u / 0.4), lid: 1, hy: 0, pitch: 12, smile: -0.5, knit: 0.5, open: 0.14, tongue: 1, ears: 0.9, tailA: -30, tailW: 0, squash: 0.02 * sin(u * 1.6) };
     case 'sleep': return { lie: smooth(u / 0.45), curl: smooth(u / 0.6), lid: smooth(u / 0.35), hy: 0, tailW: 2, tailHz: 0.2, squash: 0.016 * sin(u * 2.1), smile: 0.4, open: 0.04 + 0.04 * sin(u * 2.1), ears: 0.35 };
     case 'wag': return { tailA: 30, tailW: 46, tailHz: 4.4, smile: 1, open: 0.28, tongue: 1, hy: 3 * sin(u * 14), ears: 0.15, brow: 0.4, flap: 0.12, flapHz: 6 };
     case 'speak': case 'talk': { const k = pulse(u, 1.5); return { open: 0.15 + 0.75 * k, pitch: -13 * k, ears: -0.3, tailA: 14, hy: -5 * k, smile: 0.2 }; }
@@ -324,7 +326,7 @@ export function beastAct(action: string, u: number, dur: number): Partial<BeastP
 }
 
 export const BEAST_ACTIONS = [
-  'idle', 'walk', 'run', 'sneak', 'chase', 'hop', 'jump', 'pounce', 'sit', 'lie', 'sleep', 'beg', 'wag', 'speak', 'talk', 'howl', 'roar', 'hiss', 'look', 'stare', 'nod', 'shake-head', 'tilt',
+  'idle', 'walk', 'run', 'sneak', 'chase', 'hop', 'jump', 'pounce', 'sit', 'lie', 'flop', 'sleep', 'beg', 'wag', 'speak', 'talk', 'howl', 'roar', 'hiss', 'look', 'stare', 'nod', 'shake-head', 'tilt',
   'eat', 'drink', 'sniff', 'paw', 'push', 'wave', 'lick', 'scratch', 'stretch', 'shake', 'roll', 'dance', 'cheer', 'shock', 'cower', 'fly', 'swim', 'peck', 'fetch', 'take', 'carry', 'drop',
 ];
 /** Doing these it stays the way it was sitting or lying. */
@@ -348,7 +350,7 @@ export function restOf(c: Creature, acts: BeastAct[], i: number): 'sit' | 'lie' 
   for (let n = i; n >= 0; n--) {
     const a = acts[n]!.action;
     if (['sit', 'beg', 'lick', 'groom', 'scratch', 'wave'].includes(a)) return 'sit';
-    if (['lie', 'sleep', 'roll'].includes(a)) return 'lie';
+    if (['lie', 'flop', 'sleep', 'roll'].includes(a)) return 'lie';
     if (!SEATED.has(a)) return 'stand';
   }
   return c.family === 'four' && c.rest === 'sit' ? 'sit' : 'stand';

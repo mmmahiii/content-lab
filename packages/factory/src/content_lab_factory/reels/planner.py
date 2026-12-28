@@ -99,7 +99,8 @@ class PlannedBeat(BaseModel):
         default="",
         description="What is HEARD in this beat, one line for each turn: 'him: two minutes.' or"
         " 'him (from the shower): two minutes.'. A line with no name is a voice over the picture."
-        " '' for a beat that plays without words",
+        " [1.4s] anywhere in it is that long with nobody speaking, [cut in] at the start of a turn"
+        " talks over the last one. '' for a beat that plays without words",
     )
     shot: PlannedShot
     cuts: list[PlannedCut] = Field(
@@ -856,7 +857,7 @@ def fact_lines(plan: ReelPlan) -> list[facts.Line]:
             out += [facts.Line("screen", cut.kicker), facts.Line("screen", cut.text)]
         if not any(cut.text for cut in beat.cuts):
             out.append(facts.Line("screen", beat.text))
-        out.append(facts.Line("said", beat.say))
+        out.append(facts.Line("said", talk.REST.sub("", beat.say)))
     out.append(facts.Line("screen", plan.cover_text))
     out += [facts.Line("post", text) for text in (*plan.captions, plan.pinned_comment)]
     notes = [plan.concept, plan.story, plan.intention, plan.payoff, plan.first_frame, plan.alt_text]
@@ -1370,7 +1371,12 @@ def _spoken(text: str) -> str:
     """A narration line as the voice should read it: no emoji, hashtags or stage directions,
     and never a monologue (at most 40 words)."""
 
-    text = re.sub(r"\[[^\]]*\]|\*[^*\n]*\*", " ", _EMOJI.sub("", text).replace("#", ""))
+    # A pause is written "[1.4s]" and stays (talk.py); any other bracket is a stage direction.
+    text = re.sub(
+        r"\[[^\]]*\]|\*[^*\n]*\*",
+        lambda m: m[0] if talk.REST.fullmatch(m[0]) else " ",
+        _EMOJI.sub("", text).replace("#", ""),
+    )
     out, room = [], 40
     for line in text.splitlines():  # one for each turn (talk.py)
         words = line.split()[:room]

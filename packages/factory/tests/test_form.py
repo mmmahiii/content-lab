@@ -268,3 +268,11 @@ def test_a_car_door_that_opens_is_drawn_open_and_a_car_only_moves_when_driven() 
     assert place(action="She sits with the back door open.") == "car-open-door"
     assert place(setting="parked car, front door open behind") == "car"
     assert place(action="She is driving down a motorway.") == "moving-car"
+
+
+def test_an_animal_the_script_calls_limp_lies_flat_until_it_gets_up() -> None:
+    dog = {"name": "dog", "pose": "lying", "feeling": "smug"}
+    scenes = [{"beat": n, "people": [dog]} for n in range(3)] + [{"beat": 3, "people": [dog | {"pose": "standing"}]}]
+    told = [{"action": a} for a in ("A dog lies on a doormat.", "She strokes the limp dog.", "He stares.", "The dog trots off.")]
+    got = to_board(plan(*scenes, cast=[{"name": "dog", "animal": "dog"}]), told)["scenes"]
+    assert [[a["do"] for a in sc["acts"]] for sc in got] == [["lie"], ["flop"], ["flop"], []]

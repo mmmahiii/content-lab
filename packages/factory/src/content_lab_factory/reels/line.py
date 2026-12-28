@@ -514,8 +514,10 @@ class ReelLine:
         from content_lab_factory.studio.formats import template_kind
 
         music_style = director.choose_style(template, plan.music_mood, reel_id)
-        beat = beat_seconds(music_style)
         kind = ctx.brief.get("kind") or template_kind(self.db, template_row)
+        # Cuts fall on the music's beat. A drawn reel has no music, and rounding its scenes up to
+        # one left up to 0.7 s of nothing after a line, more or less by luck.
+        beat = 0.1 if kind == "animation" else beat_seconds(music_style)
         stock = kind == "real" and bool(self._clips().stock_sources())
         _, beat_counts = self._timing(plan, template, beat)
         # The narrator records while the pictures are made.
@@ -535,7 +537,7 @@ class ReelLine:
         if any(spoken):
             # A narrated reel runs as long as its narration needs (the template's longest
             # length is for silent reading). QA then checks the length the edit really has.
-            _, per = self._timing(plan, template, beat, spoken)
+            _, per = self._timing(plan, template, beat, spoken, talk.rests(plan))
             need = math.ceil(sum(per) * beat) + 1
             if not template.freeform and need > template.max_seconds:
                 template = template.model_copy(update={"max_seconds": float(need)})
@@ -1969,7 +1971,8 @@ class ReelLine:
                 reservation=token,
             )
             # Dead air trimmed and a slow read brought up to a brisk pace (pitch kept).
-            hurry = not turn.who or len(text.split()) > 4
+            # Somebody told how to say it ("slowly, not believing it") takes the time that takes.
+            hurry = not turn.who or (len(text.split()) > 4 and not turn.how)
             wav = voice_provider.tighten(said.wav, text, ffmpeg=self.config.ffmpeg_bin, hurry=hurry)
             seconds = voice_provider.wav_seconds(wav)
             path.write_bytes(wav)
@@ -1992,11 +1995,11 @@ class ReelLine:
                 voices.append(None)
                 continue
             path = folder / f"voice-{i}.wav"
-            if len(got) == 1:
+            if len(got) == 1 and not ts[0].rest:
                 shutil.copyfile(got[0]["path"], path)
                 spans = [(0.0, got[0]["seconds"])]
             else:
-                wav, spans = talk.join([Path(g["path"]).read_bytes() for g in got], [t.who for t in ts])
+                wav, spans = talk.join([Path(g["path"]).read_bytes() for g in got], [t.who for t in ts], [t.rest for t in ts])
                 path.write_bytes(wav)
             voices.append(
                 {
@@ -2257,7 +2260,11 @@ class ReelLine:
     # ---- the edit ------------------------------------------------------------------------
     @staticmethod
     def _timing(
-        plan: ReelPlan, template: TemplateSpec, beat: float, voice: list[float] | None = None
+        plan: ReelPlan,
+        template: TemplateSpec,
+        beat: float,
+        voice: list[float] | None = None,
+        holds: list[float | None] | None = None,
     ) -> tuple[list[int], list[int]]:
         """Use the same reading time and cut boundaries for stock selection and playback."""
         # 1. Durations: every cut is a whole number of beats, at least one.
@@ -2285,10 +2292,22 @@ class ReelLine:
             # A narrated beat lasts as long as its line takes to say, plus a short breath
             # (long gaps between lines made the narration feel slow and read-aloud). The
             # last line holds a moment longer so the point lands before the loop.
-            floors = [
-                max(f, math.ceil((v + (0.15 if i < last else 0.6)) / beat)) if v else f
-                for i, (f, v) in enumerate(zip(floors, voice, strict=True))
-            ]
+            if holds is None:
+                floors = [
+                    max(f, math.ceil((v + (0.15 if i < last else 0.6)) / beat)) if v else f
+                    for i, (f, v) in enumerate(zip(floors, voice, strict=True))
+                ]
+            else:
+                # People talking: the words on screen keep time with the voice, so only the voice
+                # and the silence the script asks for count. (0.15 s before the first word.)
+                floors = [
+                    max(f if p.text.strip() else n, math.ceil((0.15 + v + (h if h is not None else 0.2 if i < last else 0.7)) / beat - 0.01))
+                    if v
+                    else max(f, round((h or 0) / beat))
+                    for i, (p, n, f, v, h) in enumerate(
+                        zip(plan.beats, counts, floors, voice, holds, strict=True)
+                    )
+                ]  # fmt: skip
         lo, hi = template.min_seconds / beat, template.max_seconds / beat
         if template.freeform and sum(floors) > hi:
             raise ReelError("The words or cuts need more than 90 seconds. Shorten the script.")
@@ -2328,7 +2347,9 @@ class ReelLine:
     ) -> tuple[list[Cut], list[Caption], list[list[dict[str, Any]]]]:
         """Beats -> cuts on the music's beat grid, each framed and moved; text -> captions."""
 
-        counts, beats_per = self._timing(plan, template, beat, self._spoken(reel_id))
+        counts, beats_per = self._timing(
+            plan, template, beat, self._spoken(reel_id), talk.rests(plan)
+        )
         # 2. Framings: one look per picture for all its cuts (remembered on the asset).
         wanted: dict[int, list[tuple[str, str]]] = {}
         for planned, visual in zip(plan.beats, visuals, strict=True):
@@ -2583,6 +2604,7 @@ class ReelLine:
                     "lines": lines,
                     "said": talk.heard(plan, i),
                     "talk": talk.script_of(plan, i, takes[i] if i < len(takes) else None),
+                    "quiet": talk.quiet(plan, i, takes[i] if i < len(takes) else None),
                     "media": i,
                     "has_media": not blank,
                     "picture": f"{medium}: {shot.action} ({shot.setting})"[:240],
