@@ -22,8 +22,8 @@ from typing import Any
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.pilot.pages import KITCHEN_DNA, MIX, PageError, PageStore
 from content_lab_factory.reels import looks
-from content_lab_factory.reels.history import film_extra, typical_cost
-from content_lab_factory.reels.quality import FILMED
+from content_lab_factory.reels.history import film_extra, level_saving, typical_cost
+from content_lab_factory.reels.quality import FILMED, THRIFT
 from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.spend import FILM_CAP_GBP, SCENES_CAP_GBP
 from content_lab_factory.studio.formats import KINDS, template_kind
@@ -965,7 +965,10 @@ def estimate(
         drawn += n if kind == "animation" else 0
     count = sum(n for _, n in plan)
     films = sum(n for template_id, n in plan if not template_id) if quality == FILMED else 0
-    planned = drawn if db.get_setting("strong_scenes", False) else 0
+    # A cheap level never uses the strong scene planner, and its writing costs less.
+    cheap = quality in THRIFT
+    planned = drawn if db.get_setting("strong_scenes", False) and not cheap else 0
+    typical += drawn * level_saving(db, quality) if cheap else 0
     return {
         "typical_gbp": round(
             min(typical, count * cap_gbp)

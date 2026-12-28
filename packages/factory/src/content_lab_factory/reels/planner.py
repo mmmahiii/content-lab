@@ -300,6 +300,8 @@ class PlanContext:
     # A batch brief: {"topic": str, "themes": [str], "kind": "text"|"animation"|"real"}.
     brief: dict[str, Any] = field(default_factory=dict)
     seed: str = ""
+    # How much of the strong model a cheap level does without: "", "some" or "all" (quality.py).
+    thrift: str = ""
     learned: list[str] = field(default_factory=list)
     previous: dict[str, dict] = field(default_factory=dict)
 
@@ -729,10 +731,14 @@ def plan_reel(
     model = writer.model
     script_model = "claude-sonnet-5-5" if model == "claude-haiku-5-5" else model
     editor = "claude-haiku-5-5" if model.startswith("claude-") else model
+    if ctx.thrift == "all":
+        script_model = editor
+    # Picking the idea and polishing a script that passes: worth it, but not what makes it a script.
+    polisher = editor if ctx.thrift else script_model
     brief = plan_prompt(template, ctx)
     # A saved format brings its own idea. A blank canvas needs one worth writing first.
     idea = (
-        _choose_idea(template, ctx, writer, script_model, editor, subject)
+        _choose_idea(template, ctx, writer, polisher, editor, subject)
         if template.freeform
         else None
     )
@@ -760,7 +766,7 @@ def plan_reel(
             # replaced by a Haiku rewrite, so the reel Mahi saw was written by the cheapest
             # model. Only the last-chance edit, or a rewrite the reel's 10p cap can't afford,
             # drops to the cheap editor.
-            rewrite_model = script_model if attempt == 1 else editor
+            rewrite_model = polisher if attempt == 1 else editor
             if attempt == 1 and _short_of_voices(writer, subject):
                 rewrite_model = editor
             tokens_in, tokens_out = _script_tokens(prompt, model, again=attempt > 0)
@@ -829,7 +835,7 @@ def plan_reel(
         ):
             return best, "claude"
         if template.freeform and not repaired and plan.review and plan.review.passed:
-            plan = _sharpen(plan, template, ctx, writer, script_model, editor, subject)
+            plan = _sharpen(plan, template, ctx, writer, polisher, editor, subject)
         return plan, "claude"
     except (WriterUnavailable, SpendBlocked) as exc:
         name = "Claude" if model.startswith("claude") else "ChatGPT"

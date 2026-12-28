@@ -14,7 +14,13 @@ LIFT = 1.2
 
 
 def new_film(
-    *, width: int = 1080, height: int = 1920, scale: float = 0.667, samples: int = 16, engine: str = "cycles"
+    *,
+    width: int = 1080,
+    height: int = 1920,
+    scale: float = 0.667,
+    samples: int = 16,
+    engine: str = "cycles",
+    shadows: bool = True,
 ) -> None:
     """An empty scene with the camera, colour and quality settings every reel uses."""
     from . import paint, places
@@ -32,7 +38,7 @@ def new_film(
     scene.view_settings.look = "AgX - Punchy"
     scene.view_settings.exposure = 0.85
     if engine == "workbench":
-        _rough(scene)
+        _rough(scene, shadows)
         return
     if engine == "eevee":
         r.engine = "BLENDER_EEVEE"
@@ -57,22 +63,22 @@ def new_film(
     c.use_light_tree = True
 
 
-def _rough(scene: bpy.types.Scene) -> None:
+def _rough(scene: bpy.types.Scene, shadows: bool) -> None:
     """The way Blender shows a model while somebody works on it: flat paint and one hard shadow."""
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.look = "None"
     scene.view_settings.exposure = LIFT
     scene.view_settings.gamma = 1.25
-    scene.display.render_aa = "8"
+    scene.display.render_aa = "8" if shadows else "OFF"  # the jagged edges are the look
     scene.display.light_direction = (0.45, 0.5, 0.74)
     scene.display.shadow_focus = 0.2
     look = scene.display.shading
     look.light = "STUDIO"
     look.color_type = "TEXTURE"
-    look.show_shadows = True
+    look.show_shadows = shadows
     look.shadow_intensity = 0.3
-    look.show_specular_highlight = True
+    look.show_specular_highlight = shadows
 
 
 def shoot(

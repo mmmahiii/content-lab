@@ -201,3 +201,14 @@ def test_a_strong_rewrite_leaves_enough_to_record_the_voices() -> None:
     assert planner._short_of_voices(writer(0.03), "REEL_0001")
     assert not planner._short_of_voices(writer(0.06), "REEL_0001")
     assert not planner._short_of_voices(writer(0.03), None)
+
+
+@pytest.mark.parametrize(("thrift", "script", "polish"), [("", "sonnet", "sonnet"), ("some", "sonnet", "haiku"), ("all", "haiku", "haiku")])
+def test_a_cheap_level_is_written_by_cheaper_ai(thrift, script, polish) -> None:
+    writer = Writer([BELIEF], GOOD, GOOD)
+    plan_reel(BLANK, PlanContext(brief={"kind": "animation"}, thrift=thrift), writer=writer, subject="REEL_0001")
+    used = {c["purpose"]: c["model"] for c in writer.calls}
+    assert script in used["plan_reel"]
+    for step in ("pick_idea", "sharpen_script"):
+        assert step not in used or polish in used[step]
+    assert "sharpen_script" in used

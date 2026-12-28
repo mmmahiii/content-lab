@@ -5,7 +5,8 @@
 or `python reel.py job.json` where `bpy` is installed. The job:
 
     {"blocking": path of what render/blocking.mjs wrote, "out": folder, "scenes": [0, 2] or null for
-     all, "engine": "eevee" or "cycles", "samples": 16, "scale": 0.667}
+     all, "engine": "eevee" or "cycles", "samples": 16, "scale": 0.667,
+     "shadows": true, "boxes": 0, "shake": 0.0}
 
 Pictures already there are kept, so a stopped reel carries on where it was.
 """
@@ -35,9 +36,18 @@ def draw_reel(job: dict) -> None:
         if plan is None or (wanted is not None and n not in wanted):
             continue
         film.new_film(
-            scale=job.get("scale", 0.667), samples=job.get("samples", 16), engine=job.get("engine", "eevee")
+            scale=job.get("scale", 0.667),
+            samples=job.get("samples", 16),
+            engine=job.get("engine", "eevee"),
+            shadows=job.get("shadows", True),
         )
-        scene = Planned(plan, Stage(), Lights(), Camera(), f"scene {n}")
+        scene = Planned(
+            plan,
+            Stage(boxes=job.get("boxes", 0), shake=job.get("shake", 0.0)),
+            Lights(),
+            Camera(),
+            f"scene {n}",
+        )
         frames = range(max(1, math.ceil(plan["seconds"] * plan["fps"])))
         film.shoot(
             scene.draw,

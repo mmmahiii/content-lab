@@ -22,8 +22,35 @@ def _woven(verts: np.ndarray, around: int) -> np.ndarray:
     return np.stack([np.tile(round_it, len(rings)), np.repeat(along, around)], axis=-1)
 
 
+class Crude:
+    """A shape with most of its corners thrown away: every corner in the same box becomes one."""
+
+    def __init__(self, shape: Shape, boxes: int) -> None:
+        verts = np.asarray(shape[0], float).reshape(-1, 3)
+        low, size = verts.min(axis=0), np.maximum(np.ptp(verts, axis=0), 1e-6)
+        box = np.minimum((verts - low) / size * boxes, boxes - 1e-6).astype(int)
+        _, self.into = np.unique(box @ (1, boxes, boxes * boxes), return_inverse=True)
+        self.count = np.bincount(self.into)
+        faces = []
+        for face in shape[1]:
+            kept = [int(self.into[i]) for i in face]
+            kept = [c for n, c in enumerate(kept) if c != kept[n - 1]]
+            if len(set(kept)) > 2 and len(set(kept)) == len(kept):
+                faces.append(kept)
+        self.faces = faces
+
+    def corners(self, verts: np.ndarray) -> np.ndarray:
+        v = np.asarray(verts, float).reshape(-1, 3)
+        return np.stack([np.bincount(self.into, v[:, i]) / self.count for i in range(3)], axis=-1)
+
+
 class Stage:
-    def __init__(self) -> None:
+    def __init__(self, *, boxes: int = 0, shake: float = 0.0) -> None:
+        # `boxes`: how many each shape is cut into along each side, 0 for as it was made.
+        # `shake`: how far each piece is off its place, in metres, somewhere else on every picture.
+        self.boxes, self.shake = boxes, shake
+        self.crude: dict[str, Crude] = {}
+        self.chance = np.random.default_rng(1)
         self.things: dict[str, Any] = {}
         self.seen: set[str] = set()
 
@@ -63,6 +90,13 @@ class Stage:
             if shape is None:
                 raise KeyError(key)
             mesh = bpy.data.meshes.new(key)
+            if self.boxes and len(shape[0]) > 8:
+                small = Crude(shape, self.boxes)
+                if len(small.faces) > 1:
+                    self.crude[key] = small
+                    shape = (small.corners(shape[0]), small.faces)
+                    flat, weave, crisp = None, 0, False
+            smooth = smooth and not self.boxes
             mesh.from_pydata(shape[0].tolist(), [], shape[1])
             if smooth:
                 mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
@@ -81,9 +115,13 @@ class Stage:
             bpy.context.scene.collection.objects.link(thing)
             self.things[key] = thing
         elif shape is not None:
-            thing.data.vertices.foreach_set("co", np.asarray(shape[0], np.float32).ravel())
+            small = self.crude.get(key)
+            verts = small.corners(shape[0]) if small else shape[0]
+            thing.data.vertices.foreach_set("co", np.asarray(verts, np.float32).ravel())
             thing.data.update()
         if material is not None and thing.data.materials[0] is not material:
             thing.data.materials[0] = material
+        if self.shake and (len(thing.data.vertices) > 8 or shape is not None):
+            at = Matrix.Translation(self.chance.normal(0, self.shake, 3)) @ at
         thing.matrix_world = at
         return thing

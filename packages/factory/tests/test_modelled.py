@@ -124,3 +124,33 @@ def test_nothing_is_fetched_without_room(tmp_path, website, none_installed, monk
     monkeypatch.setattr(blender, "ROOM_NEEDED", 10**18)
     with pytest.raises(blender.BlenderError, match="disk space"):
         blender.ready(tmp_path / "tools", site=website(), platform="win32")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_the_lowest_level_has_big_square_pixels_and_few_colours(tmp_path) -> None:
+    import subprocess
+
+    from PIL import Image
+
+    sky = Image.linear_gradient("L").resize((162, 288))
+    Image.merge("RGB", (sky, sky.rotate(180), sky)).save(tmp_path / "00000.png")
+    for level in (modelled.quality.ROUGH, modelled.quality.GOOD):
+        out = tmp_path / f"{level}.png"
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", "1", "-i", str(tmp_path / "00000.png"),
+             "-vf", modelled._finish(modelled.LOOKS[level]), "-frames:v", "1", str(out)],
+            check=True,
+        )  # fmt: skip
+    rough = Image.open(tmp_path / f"{modelled.quality.ROUGH}.png").convert("RGB")
+    fine = Image.open(tmp_path / f"{modelled.quality.GOOD}.png").convert("RGB")
+    assert rough.size == fine.size == (1080, 1920)
+    assert len(rough.getcolors(1 << 21)) <= 24 < len(fine.getcolors(1 << 21))
+
+
+def test_each_level_shows_more_than_the_one_below() -> None:
+    looks = [
+        modelled.LOOKS[k] for k in ("modelled-rough", "modelled-quick", "modelled-good", "modelled")
+    ]
+    assert [x.fps for x in looks] == sorted({x.fps for x in looks})
+    assert all(30 % x.fps == 0 for x in looks)
+    assert looks[0].boxes < looks[1].boxes and not looks[2].boxes and not looks[3].boxes

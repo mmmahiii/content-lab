@@ -1,9 +1,9 @@
 """How finely an animation reel is drawn.
 
-The level is picked before a reel is made and only used once, when the finished design is drawn
-as a movie. The idea, script, scenes, movement, voice, words, sounds and timing are settled
-before that and never hear about it. All but the AI-filmed one are drawn by this computer from
-the same design, so none of those costs more than another: what grows is the time it takes.
+The level is picked before a reel is made and used when the finished design is drawn as a movie.
+Whoever writes, judges or designs the reel is never told of it. All but the AI-filmed one are drawn
+by this computer, which is free: what grows is the time it takes. The two cheapest 3D levels also
+have cheaper AI do the writing (THRIFT), so that they cost less money too.
 
 packages/reel-templates/src/designed/light/quality.ts holds what each level looks like.
 """
@@ -49,31 +49,32 @@ LEVELS[FILMED] = {
     "extra_minutes": 5,  # not timed yet: a few minutes of filming, three scenes at a time
 }
 
-# Built and drawn in Blender by this computer (reels/modelled.py). All free: they differ in how long
-# each picture is worked on. The first one also fetches Blender, which is free too. The minutes are
-# for 30 s, from a whole 13 s test reel at each level on the laptop, 2026-12-27.
+# Built and drawn in Blender by this computer (reels/modelled.py). Blender is free; the first reel
+# also fetches it. Each step up changes what is seen: more shape, then a sharper and smoother
+# picture, then real light. The minutes are for 30 s of reel on the laptop.
 ROUGH, QUICK, GOOD, MODELLED = "modelled-rough", "modelled-quick", "modelled-good", "modelled"
 LEVELS |= {
     ROUGH: {
-        "name": "Rough 3D",
-        "look": "Like somebody's first try in Blender: plain plastic colours and hard shadows.",
-        "extra_minutes": 4,
+        "name": "Terrible 3D",
+        "look": "Like a very old handheld game: big pixels, hardly any shapes, and it shakes. The"
+        " cheapest AI writes the story too.",
+        "extra_minutes": 1,
     },
     QUICK: {
-        "name": "Simple 3D",
-        "look": "Modelled people and places with real light, a little soft and choppy.",
-        "extra_minutes": 7,
+        "name": "Blocky 3D",
+        "look": "Like somebody's first try in Blender: everything is cut from flat, hard-edged"
+        " pieces and moves in jerks.",
+        "extra_minutes": 2,
     },
     GOOD: {
-        "name": "Good 3D",
-        "look": "The same with smoother movement and a sharper picture.",
-        "extra_minutes": 21,
+        "name": "Plastic 3D",
+        "look": "Round, shiny plastic toys with hard shadows, like an early computer cartoon.",
+        "extra_minutes": 7,
     },
     MODELLED: {
         "name": "Best 3D",
-        "look": "The finest detail, like a toy cartoon film. By far the slowest: best left to run"
-        " overnight.",
-        "extra_minutes": 100,
+        "look": "Real light, soft shadows and smooth movement, like a toy cartoon film.",
+        "extra_minutes": 45,
     },
 }
 BUILT = {ROUGH, QUICK, GOOD, MODELLED}
@@ -82,7 +83,21 @@ BUILT = {ROUGH, QUICK, GOOD, MODELLED}
 CLIPS = {FILMED} | BUILT
 
 
+# The money goes on the strong AI that picks the idea and writes the script, not on the drawing. The
+# cheap levels do with less of it: "all" has the cheapest AI do everything, "some" keeps the strong
+# one for writing the script once. Voices and checks are the same at every level.
+THRIFT = {ROUGH: "all", QUICK: "some"}
+# What such a reel should cost, until some have been made. Worked out from the size of each request.
+THRIFTY_GBP = {ROUGH: 0.02, QUICK: 0.065}
+
+
 def known(level: object) -> str:
     """The level asked for, or standard when it isn't one."""
 
     return level if isinstance(level, str) and level in LEVELS else STANDARD
+
+
+def thrift(brief: dict[str, Any]) -> str:
+    """How much of the strong model a reel asked for like this does without."""
+
+    return THRIFT.get(known(brief.get("quality")), "") if brief.get("kind") == "animation" else ""

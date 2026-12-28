@@ -1054,12 +1054,10 @@ class ReelLine:
         from .outcomes import ideas
         from .variety import history
 
-        # Whoever writes, judges or designs the reel never hears how finely it will be drawn.
-        brief = {
-            k: v
-            for k, v in (self.db.get_setting(f"reel_brief:{reel_id}") or {}).items()
-            if k != "quality"
-        }
+        # Whoever writes, judges or designs the reel never hears how finely it will be drawn. A
+        # cheap level only decides which models they are.
+        asked = self.db.get_setting(f"reel_brief:{reel_id}") or {}
+        brief = {k: v for k, v in asked.items() if k != "quality"}
         return PlanContext(
             result_ideas=ideas(self.db, page["id"]) if page else [],
             page=page,
@@ -1075,6 +1073,7 @@ class ReelLine:
             feed_lessons=scrollers.advice(self.db, own),
             brief=storyline.with_history(self.db, brief, reel_id),
             seed=reel_id,
+            thrift=quality.thrift(asked),
             previous=history(self.db, own, reel_id),
         )
 
@@ -2655,6 +2654,7 @@ class ReelLine:
                 page=page,
                 budget=self.maker.spend.reel_left_gbp(reel_id),
                 scenes_budget=self.maker.spend.scenes_left_gbp(reel_id),
+                thrift=bool(quality.THRIFT.get(level)),
                 looks=looks,
                 props=propmaker.Shelf(self.db),
             )

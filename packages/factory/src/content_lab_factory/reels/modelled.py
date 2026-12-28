@@ -13,7 +13,6 @@ import json
 import math
 import shutil
 import subprocess
-import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -28,8 +27,6 @@ ROOT = Path(__file__).resolve().parents[5]
 BLOCKING = ROOT / "packages/reel-templates/render/blocking.mjs"
 DRAWER = ROOT / "packages/three-d/src/content_lab_three_d/reel.py"
 
-LINUX = sys.platform.startswith("linux")
-
 
 @dataclass(frozen=True)
 class Look:
@@ -42,15 +39,24 @@ class Look:
     samples: int
     # Sharpness against the 1080 x 1920 movie.
     scale: float
-    # Pictures a second. The movie has 30, so each is shown two or three times, as in stop motion.
+    # Pictures a second. The movie has 30, so at 10 each is shown three times, as in stop motion.
     fps: int
+    shadows: bool = True
+    # How many boxes every shape is cut into along each side; its corners in one box become one.
+    # 0 leaves it as it was made.
+    boxes: int = 0
+    # How far each piece is off its place, in metres, somewhere else on every picture.
+    shake: float = 0.0
+    # How many colours there are, for the look of an old screen. 0 for all of them.
+    colours: int = 0
 
 
 LOOKS = {
-    quality.ROUGH: Look("workbench", 1, 0.5, 10),
-    quality.QUICK: Look("cycles", 1, 0.4, 10),
-    quality.GOOD: Look("cycles", 2, 0.5, 15),
-    quality.MODELLED: Look("cycles" if LINUX else "eevee", 16, 0.667, 15),
+    quality.ROUGH: Look("workbench", 1, 0.15, 5, shadows=False, boxes=3, shake=0.012, colours=24),
+    quality.QUICK: Look("workbench", 1, 0.4, 10, shadows=False, boxes=5),
+    quality.GOOD: Look("workbench", 1, 0.667, 15),
+    # Two goes over and a clean-up can't be told from the sixteen it had, which took five times as long.
+    quality.MODELLED: Look("cycles", 2, 0.5, 30),
 }
 # The first picture takes about a minute on the laptop and the rest seconds, so this long with
 # nothing new means that it is stuck.
@@ -146,6 +152,18 @@ def _draw(program: str, job: Path, say: Callable[[int], None]) -> None:
         raise ModelledError("Blender stopped: " + "".join(log)[-500:])
 
 
+def _finish(look: Look) -> str:
+    """From the drawn pictures to the movie's size and speed. An old screen has few colours, mixed
+    from dots, and its pixels stay square when they are blown up."""
+
+    sharpen = "scale=1080:1920:flags=lanczos"
+    if look.colours:
+        few = f"palettegen=max_colors={look.colours}"
+        dots = "paletteuse=dither=bayer:bayer_scale=2,format=rgb24"
+        sharpen = f"split[a][b];[a]{few}[p];[b][p]{dots},scale=1080:1920:flags=neighbor"
+    return f"{sharpen},fps=30,tpad=stop_mode=clone:stop_duration=0.5"
+
+
 def build(
     props: dict[str, Any],
     folder: Path,
@@ -177,6 +195,7 @@ def build(
         json.dumps(
             {"blocking": str(blocking), "out": str(pictures), "scenes": None}
             | {"engine": look.engine, "samples": look.samples, "scale": look.scale}
+            | {"shadows": look.shadows, "boxes": look.boxes, "shake": look.shake}
         ),
         encoding="utf-8",
     )
@@ -192,7 +211,7 @@ def build(
         _run(
             [ffmpeg, "-y", "-v", "error", "-framerate", str(look.fps),
              "-i", str(pictures / f"scene-{n}" / "%05d.jpg"),
-             "-vf", "scale=1080:1920:flags=lanczos,fps=30,tpad=stop_mode=clone:stop_duration=0.5",
+             "-vf", _finish(look),
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p",
              str(folder / name)],
             timeout=600,

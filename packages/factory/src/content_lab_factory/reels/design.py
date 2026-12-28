@@ -1230,6 +1230,7 @@ def design_reel(
     page: dict[str, Any] | None,
     budget: float = float("inf"),
     scenes_budget: float = 0.0,
+    thrift: bool = False,
     looks: dict[str, Any] | None = None,
     props: propmaker.Shelf | None = None,
 ) -> tuple[dict[str, Any], str, dict[str, str]]:
@@ -1262,6 +1263,9 @@ def design_reel(
             model, room = board_designer(
                 writer, max(budget, scenes_budget + AFTER_DESIGN_GBP), prompt
             )
+            if thrift and model == BOARD_DESIGNER:
+                # A cheap level leaves money over, which is not there to be spent here.
+                model, room = CHEAP_DESIGNER, CHEAP_BOARD_TOKENS
         # An unusable answer gets one more go before settling for the weaker layout.
         for attempt in range(2):
             if attempt and kind == "animation" and model == BOARD_DESIGNER:

@@ -268,3 +268,15 @@ def test_a_car_door_that_opens_is_drawn_open_and_a_car_only_moves_when_driven() 
     assert place(action="She sits with the back door open.") == "car-open-door"
     assert place(setting="parked car, front door open behind") == "car"
     assert place(action="She is driving down a motorway.") == "moving-car"
+
+
+def test_two_people_on_a_chair_have_a_chair_each() -> None:
+    def at(name: str, spot: str) -> dict[str, Any]:
+        return {"name": name, "pose": "sitting", "on": "chair", "spot": spot}
+
+    for things in ([{"name": "table"}], [{"name": "table"}, {"name": "chair", "spot": "left"}]):
+        [sc] = drawn(plan({"place": "cafe", "people": [at("ada", "left"), at("sam", "right")], "things": things}))
+        chairs = [la for la in sc["layers"] if str(la.get("thing")).endswith("chair")]
+        assert len(chairs) == 2
+        ada, sam = (next(la for la in sc["layers"] if la.get("id") == n) for n in ("ada", "sam"))
+        assert sam["x"] - ada["x"] > 300 and ada["place"] != sam["place"]

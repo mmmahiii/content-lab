@@ -932,7 +932,7 @@ function QualityPicker({
               checked={value === q.id}
               onChange={() => onPick(q.id)}
             />
-            {q.extra_gbp ? (
+            {q.extra_gbp > 0 ? (
               // No picture until a real one has been filmed: a made-up one would promise too much.
               <span className="flex aspect-[4/5] w-full flex-col items-center justify-center gap-1 bg-white/5 text-xs text-fg-subtle">
                 <Clapperboard className="h-5 w-5" />
@@ -952,14 +952,10 @@ function QualityPicker({
               <span
                 className={cn(
                   'mt-auto pt-2 text-xs font-semibold tabular-nums',
-                  q.extra_gbp && 'text-accent',
+                  q.extra_gbp > 0 && 'text-accent',
                 )}
               >
-                {q.id === 'standard'
-                  ? `About ${pence(q.typical_gbp)} a reel`
-                  : q.extra_gbp
-                    ? `About ${gbp(q.typical_gbp)} a reel`
-                    : 'No extra cost'}
+                {`About ${q.extra_gbp > 0 ? gbp(q.typical_gbp) : pence(q.typical_gbp)} a reel`}
               </span>
               <span className="text-[11px] text-fg-subtle">
                 {q.extra_minutes

@@ -275,7 +275,7 @@ class Planned:
                                         {
                                             "sky": things.Part(
                                                 slab((60 + self._long(), 0.1, 34), (0, 0, 9), corner=0.001),
-                                                paint.light(_clear(mark.fill), 0.35 if self.night else 1.9),
+                                                paint.light(_clear(mark.fill), 0.35 if self.night else 1.3),
                                             )
                                         }
                                     ),

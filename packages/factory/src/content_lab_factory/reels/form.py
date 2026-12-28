@@ -397,6 +397,34 @@ def _in_the_car(sc: dict[str, Any], row: dict[str, Any]) -> None:
     sc["things"] = [t for t in loose if any(staging.key(p["holding"]) == staging.key(t["name"]) for p in sc["people"])]  # fmt: skip
 
 
+_FOR_ONE = {"chair", "office-chair", "armchair", "stool", "car-seat"}
+
+
+def _a_chair_each(sc: dict[str, Any]) -> None:
+    """Two people across a table are both "on: chair". One chair was put there for the two of them,
+    and they stood inside each other."""
+
+    taken: dict[str, str] = {}
+    for p in sc["people"]:
+        seat = staging.key(p["on"])
+        if staging.thing_name(seat) not in _FOR_ONE:
+            continue
+        if seat not in taken:
+            taken[seat] = p["name"]
+            continue
+        first = next((t for t in sc["things"] if staging.key(t["name"]) == seat), None)
+        n = sum(k.endswith(f"-{seat}") for k in taken)
+        p["on"] = f"{('second', 'third', 'fourth')[min(n, 2)]}-{seat}"
+        taken[p["on"]] = p["name"]
+        listed = {staging.key(t["name"]) for t in sc["things"]}
+        blank = {"name": "", "spot": "", "on": "floor", "says": "", "looks": "", "now": ""}
+        if first is None:
+            owner = next(q for q in sc["people"] if q["name"] == taken[seat])
+            sc["things"].append(blank | {"name": seat, "spot": owner["spot"]})
+        if p["on"] not in listed:
+            sc["things"].append((first or blank) | {"name": p["on"], "spot": p["spot"]})
+
+
 def _still_in_it(scenes: list[dict[str, Any]], script: list[dict[str, Any]]) -> None:
     """Whoever sits in a bath is in it for as long as we are in that room. Left out of the one
     scene that looks at somebody else, he was gone from it, and back in the next."""
@@ -488,6 +516,7 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
         _whoever_talks(sc, row)
         _in_the_car(sc, row)
         _say_what_is_in_it(sc)
+        _a_chair_each(sc)
     _still_in_it(told, script)
     for i, sc in enumerate(told):
         row = script[sc["beat"]] if 0 <= sc.get("beat", i) < len(script) else {}
@@ -530,7 +559,7 @@ def to_board(form: dict[str, Any], script: list[dict[str, Any]] | None = None) -
             who = staging.key(p["name"])
             it = {"id": p["name"], "name": p["name"], "at": p["spot"], "feeling": "asleep" if p["asleep"] else p["feeling"]}  # fmt: skip
             on = staging.key(_word(p["on"]))
-            seat = next((ids[n] for n in ids if on and (n == on or on.endswith(f"-{n}") or n.endswith(f"-{on}"))), on)  # fmt: skip
+            seat = ids.get(on) or next((ids[n] for n in ids if on and (n == on or on.endswith(f"-{n}") or n.endswith(f"-{on}"))), on)  # fmt: skip
             if on and seat == on and on not in ids and on not in ("stairs", "wall"):
                 # Sat on something nobody listed.
                 ids[on] = on
