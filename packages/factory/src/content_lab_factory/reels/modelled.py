@@ -54,7 +54,7 @@ class Look:
 
 
 LOOKS = {
-    quality.ROUGH: Look("workbench", 1, 0.15, 5, shadows=False, boxes=3, shake=0.012, colours=24),
+    quality.ROUGH: Look("workbench", 1, 0.15, 5, shadows=False, boxes=3, shake=0.012, colours=64),
     quality.QUICK: Look("workbench", 1, 0.4, 10, shadows=False, boxes=5),
     quality.GOOD: Look("workbench", 1, 0.667, 15),
     # Two goes over and a clean-up can't be told from the sixteen it had, which took five times as long.

@@ -70,6 +70,8 @@ class Pose:
     lean: float = 0.0  # degrees forward
     side: float = 0.0  # degrees to the viewer's right
     twist: float = 0.0  # degrees, chest towards the viewer's right
+    # Off their feet, degrees over the way they face, or below 0 on to their back. Set by scene.py.
+    down: float = 0.0
     # Head, degrees
     nod: float = 0.0  # down
     turn: float = 0.0  # towards the viewer's right

@@ -524,7 +524,227 @@ def sleep(t: float, d: float) -> Pose:
     )
 
 
+def shout(t: float, d: float) -> Pose:
+    s = math.exp(-1.2 * t) * abs(wave(t, 0.8))
+    return Pose(
+        lean=13,
+        nod=-6,
+        left=(-0.3, 0.02, 0.6 + 0.05 * s),
+        right=(0.27, 0.24, 0.74 + 0.08 * s),
+        left_grip=0.95,
+        right_grip=0.95,
+        left_foot=(-0.13, -0.07, 0.0),
+        right_foot=(0.12, 0.09, 0.0),
+        open=0.75 + 0.25 * abs(wave(t, 1.4)),
+        wide=0.75,
+        worry=-0.9,
+        brow=-0.3,
+    )
+
+
+def throw(t: float, d: float) -> Pose:
+    """Wound up behind the head, then flung, and the arm stays out after it."""
+    wind, go = smooth(t / 0.3), smooth((t - 0.32) / 0.14)
+    rest = smooth((t - 1.1) / 0.5)
+    swing = go * (1 - 0.6 * rest)
+    return Pose(
+        lean=-12 * wind + 34 * swing,
+        twist=22 * wind - 40 * swing,
+        slide=-0.03 * wind + 0.07 * swing,
+        right=(
+            0.27 + 0.05 * wind - 0.1 * swing,
+            0.06 - 0.12 * wind + 0.44 * swing,
+            0.5 + 0.62 * wind - 0.28 * go - 0.2 * rest,
+        ),
+        right_palm=(0, 1, 0),
+        right_grip=0.9 - 0.8 * go,
+        left=(-0.2, 0.26 * wind - 0.3 * swing, 0.72),
+        left_foot=(-0.1, 0.14 * wind, 0.0),
+        right_foot=(0.1, -0.12 * wind, 0.0),
+        right_toe=30 * swing,
+        worry=-0.7,
+    )
+
+
+def _flail(t: float, k: float) -> Pose:
+    return Pose(
+        left=(-0.34, 0.12, 1.08 + 0.1 * k * wave(t, 2.6)),
+        right=(0.34, 0.12, 1.08 - 0.1 * k * wave(t, 2.4)),
+        left_grip=0.02,
+        right_grip=0.02,
+        left_palm=AWAY,
+        right_palm=AWAY,
+        left_foot=(-0.16, 0.14 * k, 0.12 * k * (1 + wave(t, 2.0))),
+        right_foot=(0.16, 0.22 * k, 0.12 * k * (1 - wave(t, 2.0))),
+        open=0.85,
+        wide=0.4,
+        brow=1.0,
+        lid=0.0,
+    )
+
+
+def fall(t: float, d: float) -> Pose:
+    """Arms and legs everywhere, and then flat on their back."""
+    k = min(max((t - 0.25) / 0.45, 0.0), 1.0) ** 1.6
+    settle = smooth((t - 0.75) / 0.5)
+    bump = math.exp(-7 * (t - 0.7)) * abs(wave(t - 0.7, 2.2)) if t > 0.7 else 0.0
+    return replace(
+        _flail(t, 1 - settle),
+        down=-86 * k + 9 * bump,
+        lean=-8 * (1 - k),
+        open=0.85 - 0.6 * settle,
+        brow=1 - settle,
+    )
+
+
+def trip(t: float, d: float) -> Pose:
+    """A foot catches, the arms go out, flat on their front, and then the head comes up."""
+    k = min(max((t - 0.1) / 0.46, 0.0), 1.0) ** 1.6
+    up = smooth((t - 1.05) / 0.4)
+    bump = math.exp(-8 * (t - 0.56)) * abs(wave(t - 0.56, 2.4)) if t > 0.56 else 0.0
+    return replace(
+        _flail(t, 1 - k),
+        down=14 * smooth(t / 0.16) + 70 * k - 6 * bump,
+        nod=-34 * up,
+        left=(-0.2, 0.26, 1.18),
+        right=(0.2, 0.26, 1.18),
+        open=0.8 - 0.6 * up,
+        brow=1 - 0.7 * up,
+    )
+
+
+def collapse(t: float, d: float) -> Pose:
+    """The knees go first and the rest follows."""
+    k, over = smooth(t / 0.45), smooth((t - 0.35) / 0.55)
+    return Pose(
+        lift=-0.26 * k * (1 - over),
+        lean=16 * k * (1 - over),
+        nod=22 * k,
+        down=84 * over,
+        left=(-0.2, 0.12, 0.55),
+        right=(0.2, 0.12, 0.55),
+        left_foot=(-0.1, -0.2 * k * (1 - over), 0.0),
+        right_foot=(0.1, -0.2 * k * (1 - over), 0.0),
+        left_grip=0.2,
+        right_grip=0.2,
+        lid=0.4 + 0.6 * over,
+        open=0.15,
+    )
+
+
+def push(t: float, d: float) -> Pose:
+    s = 0.01 * wave(t, 1.6)
+    return Pose(
+        lean=26,
+        slide=0.03,
+        left=(-0.14, 0.42 + s, 0.86),
+        right=(0.14, 0.42 + s, 0.86),
+        left_palm=BACK,
+        right_palm=BACK,
+        left_grip=0.02,
+        right_grip=0.02,
+        left_foot=(-0.1, 0.1, 0.0),
+        right_foot=(0.1, -0.26, 0.0),
+        right_toe=30,
+        worry=-0.8,
+    )
+
+
+def pull(t: float, d: float) -> Pose:
+    s = 0.02 * wave(t, 1.2)
+    return Pose(
+        lean=-20,
+        slide=-0.06,
+        left=(-0.08, 0.34 + s, 0.74),
+        right=(0.08, 0.36 + s, 0.74),
+        left_grip=0.95,
+        right_grip=0.95,
+        left_foot=(-0.12, 0.2, 0.0),
+        right_foot=(0.12, -0.02, 0.0),
+        worry=-0.8,
+    )
+
+
+def punch(t: float, d: float) -> Pose:
+    wind, go = smooth(t / 0.22), smooth((t - 0.24) / 0.1) * (1 - smooth((t - 0.6) / 0.35))
+    return Pose(
+        lean=6 + 12 * go,
+        twist=18 * wind - 40 * go,
+        right=(0.2 - 0.08 * go, 0.1 + 0.36 * go, 0.86),
+        left=(-0.14, 0.22, 0.86),
+        left_grip=1.0,
+        right_grip=1.0,
+        left_foot=(-0.11, 0.12, 0.0),
+        right_foot=(0.11, -0.12, 0.0),
+        worry=-0.9,
+    )
+
+
+def kick(t: float, d: float) -> Pose:
+    wind, go = smooth(t / 0.25), smooth((t - 0.27) / 0.14) * (1 - smooth((t - 0.75) / 0.35))
+    back = wind * (1 - smooth((t - 0.27) / 0.1))
+    return Pose(
+        lean=6 * back - 14 * go,
+        left=(-0.33, 0.14 * go, 0.72),
+        right=(0.33, -0.14 * go, 0.72),
+        right_foot=(0.1, -0.22 * back + 0.42 * go, 0.12 * back + 0.3 * go),
+        right_toe=40 * back - 20 * go,
+        worry=-0.6,
+    )
+
+
+def crawl(t: float, d: float) -> Pose:
+    a = wave(t, 0.9)
+    return Pose(
+        lift=-0.3,
+        lean=62,
+        nod=-42,
+        left=(-0.17, 0.42 + 0.08 * a, 0.06),
+        right=(0.17, 0.42 - 0.08 * a, 0.06),
+        left_palm=DOWN,
+        right_palm=DOWN,
+        left_grip=0.05,
+        right_grip=0.05,
+        left_foot=(-0.12, -0.3 - 0.05 * a, 0.02),
+        right_foot=(0.12, -0.3 + 0.05 * a, 0.02),
+        left_toe=62,
+        right_toe=62,
+    )
+
+
+def pray(t: float, d: float) -> Pose:
+    return Pose(
+        nod=12,
+        left=(-0.025, 0.27, 0.84),
+        right=(0.025, 0.27, 0.84),
+        left_palm=(1, 0, 0),
+        right_palm=(-1, 0, 0),
+        left_grip=0.02,
+        right_grip=0.02,
+        lid=1.0,
+    )
+
+
+def swim(t: float, d: float) -> Pose:
+    """Flat out, in water or in the air."""
+    a, k = wave(t, 0.8), wave(t, 1.9)
+    return Pose(
+        down=72,
+        nod=-38,
+        left=(-0.22, 0.2 * a, 0.98 + 0.26 * abs(a)),
+        right=(0.22, -0.2 * a, 0.98 + 0.26 * abs(a)),
+        left_grip=0.05,
+        right_grip=0.05,
+        left_foot=(-0.09, 0.1 * k, 0.02),
+        right_foot=(0.09, -0.1 * k, 0.02),
+        left_toe=50,
+        right_toe=50,
+    )
+
+
 ACTS: dict[str, Act] = {
+    "shout": shout, "throw": throw, "fall": fall, "trip": trip, "collapse": collapse, "push": push, "pull": pull, "punch": punch, "kick": kick,
+    "crawl": crawl, "pray": pray, "swim": swim,
     "idle": idle, "talk": talk, "wave": wave_hand, "walk": walk, "run": run, "cheer": cheer, "shock": shock, "think": think,
     "hands-on-hips": on_hips, "crossed-arms": crossed, "shrug": shrug, "nod": nod, "shake-head": shake_head, "point": point,
     "point-up": lambda t, d: point(t, d, up=1.2), "hold-out": hold_out, "hold": hold_one, "scroll": scroll, "type": type_, "work": work, "hammer": hammer,
@@ -539,29 +759,40 @@ ACTS: dict[str, Act] = {
 # The plan's other words, shown as the nearest thing a person here can do.
 ALSO: dict[str, str] = {
     **dict.fromkeys(("celebrate", "clap", "flex", "star-jump", "backflip", "high-five", "thumbs-up"), "cheer"),
-    **dict.fromkeys(("whisper", "shout", "count", "air-quotes", "chef-kiss", "phone-call", "listen", "beckon", "stop", "peace"), "talk"),
+    **dict.fromkeys(("whisper", "count", "air-quotes", "chef-kiss", "phone-call", "listen", "beckon", "stop", "peace", "sing", "toast", "blow-kiss", "conduct", "roll-eyes", "wink"), "talk"),
     **dict.fromkeys(("read", "selfie", "photograph", "film", "check-watch", "peer", "look-down"), "hold"),
-    **dict.fromkeys(("write", "stir", "chop", "sew", "knit", "paint", "wipe", "peel", "iron", "cut", "fix", "drill", "saw", "play", "pour", "press", "open", "knock", "tap", "spray", "sweep", "vacuum", "wash", "cook", "build", "unscrew", "put-down", "pet"), "work"),
-    **dict.fromkeys(("scratch-head", "point-self", "rub-hands", "bite-nails", "shush"), "think"),
-    **dict.fromkeys(("give", "handshake", "carry", "lift", "catch", "push"), "hold-out"),
-    **dict.fromkeys(("take", "throw", "pull", "drop"), "reach"),
-    **dict.fromkeys(("collapse", "faint", "trip", "sit", "bow", "look-sad"), "sigh"),
-    **dict.fromkeys(("shiver", "cover-eyes", "cover-ears", "cover-mouth", "hands-on-head", "pull-hair", "bang-head"), "hide"),
+    **dict.fromkeys(("write", "stir", "chop", "sew", "knit", "paint", "wipe", "peel", "iron", "cut", "fix", "drill", "saw", "play", "pour", "press", "open", "knock", "tap", "spray", "sweep", "vacuum", "wash", "cook", "build", "unscrew", "put-down", "pet", "stroke", "decorate", "knead", "light", "roll-out", "spread", "sprinkle", "water", "whisk", "flip", "shake", "juggle"), "work"),
+    **dict.fromkeys(("scratch-head", "point-self", "rub-hands", "bite-nails", "shush", "tap-foot", "rub-belly"), "think"),
+    **dict.fromkeys(("give", "handshake", "carry", "lift", "catch"), "hold-out"),
+    **dict.fromkeys(("take", "drop", "swing"), "reach"),
+    **dict.fromkeys(("sit", "bow", "look-sad"), "sigh"),
+    "faint": "collapse", "slip": "fall", "raise-hand": "wave", "salute": "wave", "meditate": "pray", "squat": "kneel", "push-up": "crawl", "work-out": "jump",
+    **dict.fromkeys(("shiver", "cover-eyes", "cover-ears", "cover-mouth", "hands-on-head", "pull-hair", "bang-head", "sneeze", "cough", "hold-nose"), "hide"),
     **dict.fromkeys(("kiss", "cuddle"), "hug"),
     **dict.fromkeys(("yawn",), "stretch"),
     **dict.fromkeys(("twirl", "dab", "floss", "hula"), "dance"),
     **dict.fromkeys(("dig",), "hammer"),
+    **dict.fromkeys(("brush-teeth", "shave", "make-up", "comb-hair", "dry-hair", "taste", "blow", "wipe-sweat"), "eat"),
+    **dict.fromkeys(("row", "fish", "cast"), "pull"),
+    **dict.fromkeys(("fly", "float"), "swim"),
     **dict.fromkeys(("look-up", "look-back"), "look-around"),
     **dict.fromkeys(("back-away", "climb", "stomp", "skip-rope"), "march"),
 }  # fmt: skip
 
 MOVING = {"walk", "run", "walk-sad", "march", "sneak"}
+# Done along the way they face, so they are seen from the side.
+SIDEWAYS = {"shout", "throw", "push", "pull", "punch", "kick", "crawl", "swim"}
+# On the go like this, they don't get up to walk.
+LOW = {"crawl", "swim"}
+
+
+def called(name: str) -> str:
+    """The act of these that a word of the plan's stands for."""
+    return name if name in ACTS else ALSO.get(name, "idle")
 
 
 def act_named(name: str) -> Act:
-    if name in ACTS:
-        return ACTS[name]
-    return ACTS[ALSO.get(name, "idle")]
+    return ACTS[called(name)]
 
 
 @dataclass(frozen=True)

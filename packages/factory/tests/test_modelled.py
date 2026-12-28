@@ -144,7 +144,7 @@ def test_the_lowest_level_has_big_square_pixels_and_few_colours(tmp_path) -> Non
     rough = Image.open(tmp_path / f"{modelled.quality.ROUGH}.png").convert("RGB")
     fine = Image.open(tmp_path / f"{modelled.quality.GOOD}.png").convert("RGB")
     assert rough.size == fine.size == (1080, 1920)
-    assert len(rough.getcolors(1 << 21)) <= 24 < len(fine.getcolors(1 << 21))
+    assert len(rough.getcolors(1 << 21)) <= 64 < len(fine.getcolors(1 << 21))
 
 
 def test_each_level_shows_more_than_the_one_below() -> None:

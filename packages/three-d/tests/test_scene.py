@@ -2,6 +2,7 @@
 
 import json
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -95,3 +96,24 @@ def test_a_crude_shape_keeps_its_size_and_loses_its_corners() -> None:
     # Moved on by a later picture, the same corners stay together.
     assert abs(few.corners(whole[0] + 1.0) - v - 1.0).max() < 1e-9
     assert 0.7 < v[:, 2].max() - v[:, 2].min() <= 1.0
+
+
+def test_every_action_the_app_can_plan_moves_somebody() -> None:
+    from content_lab_three_d import acting
+
+    catalog = Path(__file__).parents[2] / "reel-templates/assets/toon/catalog.json"
+    words = json.loads(catalog.read_text(encoding="utf-8"))["actions"]
+    # Lying and riding are where somebody is (scene.py puts them there), not a movement.
+    still = {w for w in words if acting.called(w) == "idle"} - {"idle", "lie", "ride"}
+    assert not still
+    for word in words:
+        for t in (0.0, 0.3, 0.6, 2.0):
+            acting.act_named(word)(t, 3.0)
+
+
+def test_whoever_falls_ends_up_on_the_floor() -> None:
+    from content_lab_three_d import acting
+
+    ends = {w: acting.act_named(w)(2.0, 3.0).down for w in ("fall", "slip", "trip", "collapse", "faint")}
+    assert all(abs(d) > 75 for d in ends.values())
+    assert ends["fall"] < 0 < ends["trip"]  # on their back, and on their front

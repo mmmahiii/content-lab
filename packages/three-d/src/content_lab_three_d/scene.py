@@ -17,7 +17,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 from . import acting, drawing, paint, places, things, weather
-from .acting import ALSO, MOVING, Key, perform, smooth
+from .acting import ALSO, LOW, MOVING, SIDEWAYS, Key, perform, smooth
 from .drawing import Laid, Mark, Solid
 from .paint import mix
 from .people import Look, Person, Pin, grab
@@ -585,6 +585,12 @@ class Planned:
         act = [a for a in p["acts"] if a["at"] + p["delay"] <= i / self.fps + 1e-6]
         if going:
             return 64.0 * way
+        does = acting.called(act[-1]["action"]) if act else "idle"
+        if does in SIDEWAYS:
+            spot = p["hands"][i] or p["eyes"][i]
+            if act[-1].get("camera") or (spot and act[-1].get("target") and abs(spot[0] - x) < 40):
+                return 0.0
+            return (38.0 if does == "shout" else 58.0) * way  # a shouting mouth is seen
         if act and act[-1].get("camera"):
             return 0.0
         spot = p["hands"][i] or p["eyes"][i]
@@ -629,7 +635,8 @@ class Planned:
             seat=max(0.2, p["seat"] * self.m / size) if sits else None,
             end=self.plan["seconds"],
         )
-        if a[3]:
+        now = [acting.called(q["action"]) for q in p["acts"] if q["at"] + p["delay"] <= t + 1e-6][-1:]
+        if a[3] and not (now and now[0] in LOW):
             named = [
                 q["action"] for q in p["acts"] if q["at"] + p["delay"] <= t + 1e-6 and q["action"] in MOVING
             ]
@@ -656,6 +663,18 @@ class Planned:
                 @ Matrix.Translation((0, 0, -0.8 * size))
             )
             pose = replace(pose, left_foot=(-0.1, 0, 0), right_foot=(0.1, 0, 0))
+        elif pose.down and (up < 0.25 * size or now == ["swim"]):
+            over = math.radians(pose.down)
+            # Their feet go from under them, so they lie where they stood and stay in shot.
+            back = 0.0
+            if now != ["swim"]:
+                into = self._into_shot(i, x, 0.85 * size) - x
+                back = 0.7 * size * math.sin(over) * a[2] - into * abs(math.sin(over))
+            spot = (
+                Matrix.Translation((x - back, 0.0, max(0.0, up) + 0.17 * size * abs(math.sin(over))))
+                @ Matrix.Rotation(over * a[2], 4, "Y")
+                @ put(0.0, 0.0, 0.0, yaw)
+            )
         head = 1.2 * size
         eyes = p["eyes"][i]
         if eyes:
@@ -996,6 +1015,16 @@ class Planned:
             (a[2] * here, here, here, 1)
         )
         made.draw(self.stage, f"{self.name} {key}", where)
+
+    def _into_shot(self, i: int, x: float, half: float) -> float:
+        """Where the middle of something lying down goes for all of it to be in the picture."""
+        c = self.plan["camera"][i]
+        zoom = float(np.clip(c[4], 0.7, 2.9))
+        mid, seen = self.x(c[0] + (540 - c[2]) / zoom), 540 * self.m / zoom
+        if abs(x - mid) > seen:
+            return x  # out of the picture on purpose
+        room = max(seen - half, 0.0)
+        return float(np.clip(x, mid - room, mid + room))
 
     # -- a frame -----------------------------------------------------------------------
 
