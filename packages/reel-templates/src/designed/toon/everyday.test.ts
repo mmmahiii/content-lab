@@ -182,3 +182,30 @@ describe('people beside animals and in cars', () => {
     expect(stage.actors[1]!.layer.x + stage.actors[1]!.layer.w / 2).toBeCloseTo(1010, 0);
   });
 });
+
+describe('a thing thrown at somebody', () => {
+  const thrownAt = (holds?: string, after: CharacterLayer['actions'] = []) => {
+    const layers: Layer[] = [person('thor', 300, [{ at: 0.2, action: 'throw', target: 'steve' }]), person('steve', 820, [{ at: 0, action: 'idle' }, ...after], { facing: 'left' }), thing('hammer', 0, 'hand of thor')];
+    if (holds) layers.push(thing(holds, 0, 'hand of steve'));
+    const stage = stageOf(layers, 'rooftop', 6);
+    film(stage);
+    return { stage, at: (t: number) => markOf(stage, it_(stage, 'hammer'), t) };
+  };
+  it('lands on the floor by whoever it hit, not in the air on their face', () => {
+    const { stage, at } = thrownAt();
+    expect(at(5).x).toBeGreaterThan(640);
+    expect(at(5).y).toBeGreaterThan(stage.feet - 60);
+  });
+  it.each(['shield', 'round-shield'])('comes back off a %s to whoever threw it', (holds) => {
+    const { stage, at } = thrownAt(holds);
+    const path = Array.from({ length: 60 }, (_, i) => at(i * 0.1).x);
+    expect(Math.max(...path)).toBeGreaterThan(620);
+    expect(at(5).x).toBeLessThan(480);
+    expect(at(5).y).toBeGreaterThan(stage.feet - 60);
+    expect(heldBy(stage, 1, 5)?.id).toBe(holds);
+  });
+  it('stays with whoever catches it', () => {
+    const { stage } = thrownAt(undefined, [{ at: 0.7, action: 'catch', target: 'hammer' }]);
+    expect(heldBy(stage, 1, 5)?.id).toBe('hammer');
+  });
+});

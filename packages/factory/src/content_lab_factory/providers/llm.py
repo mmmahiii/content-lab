@@ -430,6 +430,19 @@ def _tool_answer(response: Any, output: type[T]) -> T | None:
     return salvage(output, data) if isinstance(data, dict) else None
 
 
+def reread(output: type[T], reply: str) -> T | None:
+    """A reply saved by _keep_unreadable, read again: what the app accepts may have grown since."""
+
+    try:
+        blocks = json.loads(reply)
+    except ValueError:  # longer than what is kept
+        return None
+    for data in blocks if isinstance(blocks, list) else ():
+        if isinstance(data, dict) and (answer := salvage(output, _unwrapped(output, data))):
+            return answer
+    return None
+
+
 def _unwrapped(output: type[BaseModel], data: dict[str, Any]) -> dict[str, Any]:
     """The answer itself when it came inside one extra layer, e.g. {"repair": {...}} (REEL_0057)."""
 

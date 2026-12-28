@@ -41,7 +41,7 @@ from content_lab_factory.providers import gemini
 from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.film import Filmer, build_filmer
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
-from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
+from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable, reread
 from content_lab_factory.reels import (
     builder,
     canvas,
@@ -411,6 +411,27 @@ class ReelLine:
                 job.result()
 
     # ---- one reel ------------------------------------------------------------------------
+    def _paid_script(self, reel_id: str) -> ReelPlan | None:
+        """The script a reel this one redoes had paid for and the app couldn't read, if it can now.
+
+        REEL_0061 stopped with two good scripts saved: redoing it shouldn't buy a third."""
+
+        seen, at = {reel_id}, reel_id
+        while (old := self.db.get_setting(f"redo_of:{at}")) and old not in seen:
+            seen.add(old)
+            row = self.get(old)
+            if row is None or row["status"] != "failed" or row["plan"]:
+                return None  # it had a script, and a redo of that is a fresh one
+            for event in self.db.events_for(old):
+                detail = event["detail"] or {}
+                if event["kind"] != "unreadable_answer" or detail.get("purpose") != "plan_reel":
+                    continue
+                if plan := reread(ReelPlan, str(detail.get("reply") or "")):
+                    self.db.log_event(reel_id, "script_reused", {"from": old})
+                    return plan
+            at = old
+        return None
+
     def make(self, reel_id: str) -> dict[str, Any]:
         timer = StepTimer(self.db, reel_id)
         reel = self.require(reel_id)
@@ -459,9 +480,10 @@ class ReelLine:
                 plan = ReelPlan.model_validate(saved)
             else:
                 try:
+                    draft = self._paid_script(reel_id) if template.freeform else None
                     plan, source = timer.run(
                         "Script and review", plan_reel, template, ctx,
-                        writer=self.writer, subject=reel_id,
+                        writer=self.writer, subject=reel_id, draft=draft,
                     )
                 except (WriterUnavailable, SpendBlocked) as exc:
                     reason = str(exc)

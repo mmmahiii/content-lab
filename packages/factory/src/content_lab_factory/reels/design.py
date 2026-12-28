@@ -1285,7 +1285,9 @@ def design_reel(
                     raise WriterUnavailable("no usable scenes")
                 document = design.model_dump(by_alias=True, exclude_none=True)
                 if kind == "animation":
-                    board = Board.model_validate(form.to_board(document, scenes))
+                    board = Board.model_validate(
+                        form.to_board(document, scenes, script.get("subject_visuals"))
+                    )
                     document = board.model_dump(by_alias=True, exclude_none=True)
                     special = propmaker.described(document.get("draw") or [])
                     look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
