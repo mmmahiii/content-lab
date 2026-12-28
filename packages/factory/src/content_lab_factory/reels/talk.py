@@ -319,9 +319,10 @@ def script_of(plan: Any, index: int, take: dict[str, Any] | None) -> list[dict[s
 
 def rests(plan: Any) -> list[float | None] | None:
     """How long each scene stays after its last word (None: as long as usual). None for a reel in
-    which nobody talks: that one keeps the narrator's timing."""
+    which nobody talks and no silence is written: that one keeps the narrator's timing."""
 
-    return [hold(plan, i) for i in range(len(plan.beats))] if talks(plan) else None
+    after = [hold(plan, i) for i in range(len(plan.beats))]
+    return after if talks(plan) or any(h is not None for h in after) else None
 
 
 def quiet(plan: Any, index: int, take: dict[str, Any] | None) -> list[tuple[float, float]]:

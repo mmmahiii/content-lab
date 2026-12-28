@@ -2301,8 +2301,8 @@ class ReelLine:
                 # People talking: the words on screen keep time with the voice, so only the voice
                 # and the silence the script asks for count. (0.15 s before the first word.)
                 floors = [
-                    max(n, math.ceil((0.15 + v + (h if h is not None else 0.2 if i < last else 0.7)) / beat - 0.01))
-                    if v and not p.text.strip()
+                    max(f if p.text.strip() else n, math.ceil((0.15 + v + (h if h is not None else 0.2 if i < last else 0.7)) / beat - 0.01))
+                    if v
                     else max(f, round((h or 0) / beat))
                     for i, (p, n, f, v, h) in enumerate(
                         zip(plan.beats, counts, floors, voice, holds, strict=True)

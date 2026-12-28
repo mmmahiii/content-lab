@@ -63,6 +63,13 @@ def test_a_scene_lasts_as_long_as_its_words_and_the_silence_after_them() -> None
     spec = SimpleNamespace(min_seconds=1, max_seconds=90, freeform=True)
     _, per = ReelLine._timing(plan, spec, 0.1, [1.5, 0.4, 0.4], talk.rests(plan))  # type: ignore[arg-type]
     assert per == [19, 24, 13]
+    # Words on the screen as well never cut the voice off.
+    sale = script("her: a very long line.", "him: no.")
+    sale.beats[0].text = "SALE"
+    assert ReelLine._timing(sale, spec, 0.1, [5.0, 0.4], talk.rests(sale))[1][0] >= 52  # type: ignore[arg-type]
+    # A voice over waits where it is told to, and is timed as ever where it isn't.
+    assert talk.rests(script("well? [3s]", "no.")) == [3.0, None]
+    assert talk.rests(script("well?", "no.")) is None
     silent = script("her: oh.", "[2.6s]")
     assert ReelLine._timing(silent, spec, 0.1, [0.4, 0.0], talk.rests(silent))[1][1] == 26  # type: ignore[arg-type]
 
