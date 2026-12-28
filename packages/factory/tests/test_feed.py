@@ -372,6 +372,7 @@ def test_the_request_gemini_gets(monkeypatch):
 
     assert VideoContent.model_validate(sent["input"][0]).resolution == "low"
     assert TextResponseFormat.model_validate(sent["response_format"]).schema_
+    assert "$ref" not in json.dumps(sent["response_format"]["schema"])
     assert {"notices", "own"} <= set(sent["response_format"]["schema"]["required"])
 
 

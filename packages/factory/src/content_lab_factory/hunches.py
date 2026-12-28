@@ -130,6 +130,53 @@ def advice(db: Database, npc_id: str) -> list[str]:
     ]
 
 
+def new_ones(db: Database, npc_id: str, ideas: list[Hunch], most: int) -> list[dict[str, Any]]:
+    """Tidied ideas with ids of their own, not asked yet (see full_test.py)."""
+
+    saved, out = _saved(db, npc_id), []
+    for idea in ideas:
+        if len(out) >= most:
+            break
+        if hunch := _tidy(idea, f"own{saved['next']}", datetime.now(UTC)):
+            out.append(hunch)
+            saved["next"] += 1
+    db.set_setting(f"feed_hunches:{npc_id}", saved)
+    return out
+
+
+def adopt(db: Database, npc_id: str, ideas: list[dict[str, Any]]) -> None:
+    """Go on testing ideas that already have some evidence, the best ones only."""
+
+    saved = _saved(db, npc_id)
+    known = {h["id"] for h in saved["asking"]}
+    saved["asking"] += [h for h in ideas if h["id"] not in known]
+    db.set_setting(f"feed_hunches:{npc_id}", saved)
+    update(db, npc_id, [])
+    best = _tested(db, npc_id)  # those that held up come first
+    held = sum(h["held_up"] for h in best)
+    keep = {h["id"] for h in best[: min(MOST, held + TESTING)]}
+    saved = _saved(db, npc_id)
+    saved["asking"] = [h for h in saved["asking"] if h["id"] in keep]
+    db.set_setting(f"feed_hunches:{npc_id}", saved)
+
+
+def _tidy(idea: Hunch, name: str, now: datetime) -> dict[str, Any] | None:
+    about, question, hits = (
+        " ".join(x.split())[:most]
+        for x, most in ((idea.about, 40), (idea.question, 400), (idea.hits, 160))
+    )
+    hits = hits.rstrip(".")
+    if not (about and question and hits):
+        return None
+    return {
+        "id": name,
+        "about": about,
+        "question": question,
+        "hits": hits[5:] if hits.lower().startswith("hits ") else hits,
+        "at": now.isoformat(timespec="seconds"),
+    }
+
+
 def update(
     db: Database, npc_id: str, new: list[Hunch], now: datetime | None = None
 ) -> list[dict[str, Any]]:
@@ -151,26 +198,14 @@ def update(
     now_asking = [h for h in saved["asking"] if h["id"] in keep]
     known = {q.lower() for q in asked(db, npc_id)}
     for idea in new:
-        about, question, hits = (
-            " ".join(x.split())[:most]
-            for x, most in ((idea.about, 40), (idea.question, 400), (idea.hits, 160))
-        )
         testing = sum(h["id"] not in held for h in now_asking)
         if testing >= TESTING or len(now_asking) >= MOST:
             break
-        if not (about and question and hits) or question.lower() in known:
+        hunch = _tidy(idea, f"own{saved['next']}", now)
+        if hunch is None or hunch["question"].lower() in known:
             continue
-        known.add(question.lower())
-        hits = hits.rstrip(".")
-        now_asking.append(
-            {
-                "id": f"own{saved['next']}",
-                "about": about,
-                "question": question,
-                "hits": hits[5:] if hits.lower().startswith("hits ") else hits,
-                "at": now.isoformat(timespec="seconds"),
-            }
-        )
+        known.add(hunch["question"].lower())
+        now_asking.append(hunch)
         saved["next"] += 1
     db.set_setting(
         f"feed_hunches:{npc_id}",
