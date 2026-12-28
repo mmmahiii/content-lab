@@ -364,7 +364,8 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
     case 'whisper':
       return { hRx: 106, hRy: 258, handR: 'flat', oR: 172, kR: 1, lean: 26 * k, tilt: 8, gx: 0.9, lid: 0.25, open: 0.14 + 0.1 * Math.abs(s(u * 11)), round: 0.6, yaw: 0.7 };
     case 'shout':
-      return { hLx: -78, hLy: 262, hRx: 104, hRy: 262, handL: 'flat', handR: 'flat', front: true, oL: 190, oR: 170, kL: 1, kR: 1, open: 0.75 + 0.25 * Math.abs(s(u * 9)), round: 0.35, teeth: 1, lid: 0.35, knit: -0.5, lean: 26, pitch: -0.25 };
+      // At somebody, not across a valley: hands cupped round the mouth looked like covered ears.
+      return { hLx: -118, hLy: 452 - 14 * Math.abs(s(u * 5)) * Math.exp(-u), hRx: 132 - 14 * k, hRy: 404 + 26 * Math.abs(s(u * 5)) * Math.exp(-u), handL: 'fist', handR: 'fist', open: 0.75 + 0.25 * Math.abs(s(u * 9)), round: 0.35, teeth: 1, lid: 0.35, knit: -0.5, lean: 26, pitch: -0.25 };
     case 'hide':
       return { drop: 60 * k, curl: 40, pitch: 0.5, hLx: -30, hLy: 214, hRx: 44, hRy: 214, handL: 'flat', handR: 'flat', front: true, shL: 20, shR: 20, lid: 1, knit: 1, hip: 2 * s(u * 30) };
     case 'shiver':

@@ -382,8 +382,9 @@ def writing_notes(template: TemplateSpec, ctx: PlanContext) -> str:
         " fiddly work: nothing that turns on fingers, on food changing in a pan, on two bodies"
         " tangled up, on what one foot is doing, or on a screen changing. If the idea needs that,"
         " somebody says it and we see the before and the after. A sound is heard, never drawn: we"
-        " see the face of whoever hears it. Each `action` is one picture of one or two people and"
-        " the one thing it is about, with any words on it.",
+        " see the face of whoever hears it. Each `action` is what we see happen, from"
+        " how it starts to how it ends up, with one or two people and the one thing it is about, and"
+        " any words on it. Whatever the scene turns on happens in front of us.",
         "real": "Real footage. Give each step a filmable action and name what the viewer sees.",
     }.get(kind, "")
     notes = NOTES.get(niche(template, ctx), "")

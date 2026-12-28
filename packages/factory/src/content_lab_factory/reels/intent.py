@@ -180,7 +180,8 @@ def check(
 
 def lost(result: dict[str, Any] | None, *, cheap: bool) -> bool:
     """Is another go worth it? A near miss from the cheap designer is too: it costs a third of a
-    penny. The strong one's near miss is not swapped for the cheap one's second try."""
+    penny. The strong one's near miss is not swapped for the cheap one's second try, so `cheap`
+    also means that the strong one can have a second go within what the reel has left."""
 
     lands = (result or {}).get("lands")
     return lands is not None and lands <= (1 if cheap else 0)
