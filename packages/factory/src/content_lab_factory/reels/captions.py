@@ -27,6 +27,8 @@ SPOTS = (1220, 1000, 1440, 780)
 # A scene that is staged and filmed (toon/director.ts): the camera keeps faces, hands and
 # things above this line, so the captions never move and never cover anybody.
 STAGED_Y = 1252
+# Pictures for a narrator (Explain.tsx roomFor) fill the frame down to here.
+EXPLAINED_Y = 1370
 # Layers that carry words or blocks a caption must not land on.
 _WORDY = {"text", "wordwall", "chat", "note", "list", "card", "chart", "counter"}
 
@@ -160,6 +162,26 @@ def chunks(
     return out
 
 
+def spoken_words(
+    text: str,
+    seconds: float,
+    pauses: Sequence[tuple[float, float]] = (),
+    turns: Sequence[dict[str, Any]] = (),
+) -> list[tuple[str, float]]:
+    """Every word of a scene's take and when it is said, counted from the start of the scene."""
+
+    out: list[tuple[str, float]] = []
+    for turn in turns or [{"text": text, "start": 0.0, "seconds": seconds}]:
+        start, length = float(turn["start"]), float(turn["seconds"])
+        own = [
+            (max(a, start) - start, min(b, start + length) - start)
+            for a, b in pauses
+            if a < start + length and b > start
+        ]
+        out += word_times(turn["text"], VOICE_START + start, length, own)
+    return out
+
+
 def _clean(word: str) -> str:
     # Captions keep apostrophes, numbers and ?/! but drop trailing commas and full stops.
     return re.sub(r"[.,;:]+$", "", word)
@@ -273,12 +295,15 @@ def layer_for(
         return None
     # Two rows of big type, or one row of smaller type where only that misses the cast.
     size = 100 if staged else 108
-    y, covers = (STAGED_Y, 0.0) if staged else spot(layers, camera=camera, near=near)
+    low = EXPLAINED_Y if any(la.get("kind") == "explain" for la in layers) else STAGED_Y
+    y, covers = (low, 0.0) if staged else spot(layers, camera=camera, near=near)
     if covers > 0.5:
         small_y, small = spot(layers, camera=camera, near=near, band=ONE_ROW_H)
         if small < covers:
             size, y = 84, small_y
     accent = next((c for c in palette[3:] + palette[1:3] if _bright(c)), "#ffd84a")
+    if low == EXPLAINED_Y:
+        accent = "#ffd84a"  # the background changes with every picture, this stands out on all of them
     return {
         "kind": "captions",
         "x": 60,

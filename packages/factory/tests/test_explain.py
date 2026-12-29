@@ -1,0 +1,218 @@
+"""Pictures for a narrator (reels/explain.py): what we see is up when it is said."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from content_lab_factory.reels import captions, design, explain, frame_check, propmaker
+
+PALETTE = ["#fff3cf", "#ffffff", "#101010", "#d8262c", "#1f5fbf", "#f2c230"]
+
+
+def item(kind: str, name: str, **more: Any) -> dict[str, Any]:
+    return {"kind": kind, "name": name, **more}
+
+
+def picture(how: str, *items: dict[str, Any], words: str = "") -> dict[str, Any]:
+    return {"from_words": words, "how": how, "items": list(items)}
+
+
+def filled(*scenes: list[dict[str, Any]], **more: Any) -> dict[str, Any]:
+    answer = {
+        "direction": {"name": "Bold", "palette": PALETTE},
+        "cast": more.pop("cast", []),
+        "title": more.pop("title", "Why?"),
+        "scenes": [
+            {"beat": i, "place": "", "time": "day", "pictures": p} | more
+            for i, p in enumerate(scenes)
+        ],
+    }
+    return explain.Explained.model_validate(answer).model_dump()
+
+
+def specs(*said: str, seconds: float = 6.0) -> list[dict[str, Any]]:
+    return [
+        {"seconds": seconds, "said": s, "timed": captions.spoken_words(s, seconds - 0.5)}
+        for s in said
+    ]
+
+
+def pictures(doc: dict[str, Any], scene: int = 0) -> list[dict[str, Any]]:
+    return doc["scenes"][scene]["layers"][0]["pictures"]
+
+
+def test_a_picture_comes_in_on_its_words() -> None:
+    script = specs("the water boils away and then the rice dries onto the metal")
+    form = filled(
+        [
+            picture("one", item("thing", "kettle")),
+            picture("one", item("thing", "mug"), words="and then the rice"),
+        ]
+    )
+    first, second = pictures(explain.to_document(form, script))
+    said = dict(reversed(script[0]["timed"]))["and"]
+    assert first["at"] == 0 and abs(second["at"] - said) < 0.2
+
+
+def test_the_same_thing_in_another_state_is_another_drawing() -> None:
+    form = filled(
+        [
+            picture("one", item("thing", "pan", looks="cut open, water bubbling inside")),
+            picture(
+                "one",
+                item("thing", "pan", looks="cut open, empty, the base glowing red"),
+                words="is gone",
+            ),
+            picture(
+                "one",
+                item("thing", "pan", looks="cut open, with water bubbling inside"),
+                words="comes back",
+            ),
+        ]
+    )
+    made = explain.settle_looks(form)
+    assert list(explain.special(made)) == ["pan", "pan-2"]
+    now = pictures(
+        explain.to_document(
+            made, specs("the water in here is gone and later on it all comes back again")
+        )
+    )
+    assert [p["items"][0]["thing"] for p in now] == ["pan", "pan-2", "pan"]
+    assert now[1]["same"] and now[1]["tone"] == now[0]["tone"]  # it changes on the spot
+
+
+class _Painter:
+    model = "claude-sonnet-5-5"
+
+    def __init__(self, *fails: str) -> None:
+        self.fails, self.asked = fails, []
+
+    def structured(self, *, prompt: str, output: type, **_: Any) -> Any:
+        names = [ln[2:].split(":")[0] for ln in prompt.splitlines() if ln.startswith("- ")]
+        self.asked.append(names)
+        svg = (
+            "<svg viewBox='0 0 400 300'>"
+            + "".join(
+                f'<rect x="{i}" y="0" width="300" height="300" fill="#aa3311"/>' for i in range(6)
+            )
+            + "</svg>"
+        )
+        return output(
+            drawings=[
+                {"name": n, "w": 400, "h": 300, "svg": svg} for n in names if n not in self.fails
+            ]
+        )
+
+
+def test_what_is_never_drawn_is_left_out_rather_than_spelled_out(factory: Any) -> None:
+    form = filled(
+        [
+            picture("one", item("thing", "pan", looks="full of rice")),
+            picture(
+                "one", item("thing", "starch goo", looks="sticky and pale"), words="and then goo"
+            ),
+        ]
+    )
+    made = explain.settle_looks(form)
+    doc = explain.to_document(
+        made, specs("rice goes in the pan first and then goo sticks to everything")
+    )
+    writer = _Painter("starch-goo")
+    explain.furnish(
+        doc,
+        looks=explain.special(made),
+        shelf=propmaker.Shelf(factory.db),
+        writer=writer,
+        reel_id="r",
+        look="",
+    )
+    assert len(writer.asked) == 2 and writer.asked[1] == ["starch-goo"]  # asked once more, alone
+    assert [p["items"][0]["name"] for p in pictures(doc)] == ["pan"]
+
+
+def test_a_known_face_is_an_actor_and_work_is_painted() -> None:
+    cast = [{"name": "Ana", "look": "short black hair, yellow coat"}]
+    form = filled(
+        [
+            picture("one", item("person", "Ana", looks="black hair and a yellow coat")),
+            picture(
+                "one",
+                item("person", "Ana", looks="lowering a glass lid onto a pan"),
+                words="puts the lid",
+            ),
+        ],
+        cast=cast,
+    )
+    a, b = pictures(
+        explain.to_document(form, specs("Ana waits for a bit and then puts the lid on"))
+    )
+    assert a["items"][0]["is"] == "person" and b["items"][0]["is"] == "thing"
+
+
+def test_every_scene_has_something_to_look_at_and_captions_have_their_band() -> None:
+    script = specs("nothing was planned for this one", "only one number here")
+    form = filled([], [picture("bars", item("thing", "coffee", amount=80))])
+    doc = explain.to_document(form, script)
+    assert pictures(doc)[0]["items"] and pictures(doc, 1)[0]["how"] == "one"
+    done, _ = design.police_design(doc, script, media_count=0, kind="animation", looks={})
+    layers = done["scenes"][0]["layers"]
+    assert design.staged(done["scenes"][0]) and not design.still_scenes(done)
+    line = captions.layer_for(script[0]["said"], 5.0, layers, PALETTE, staged=True)
+    assert line and line["y"] == captions.EXPLAINED_Y
+    assert done["direction"]["style"]["colours"] == "natural"
+
+
+def test_nothing_unsafe_is_drawn() -> None:
+    script = specs("look at this")
+    doc = explain.to_document(filled([picture("one", item("thing", "jar"))]), script)
+    pictures(doc)[0]["items"][0]["markup"] = (
+        "<svg viewBox='0 0 9 9'><script>alert(1)</script></svg>"
+    )
+    done, _ = design.police_design(doc, script, media_count=0, kind="animation", looks={})
+    assert "script" not in str(done["scenes"][0]["layers"])
+
+
+def test_every_state_of_a_thing_is_drawn_by_the_same_hand(factory: Any) -> None:
+    names = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+    others = [
+        picture("one", item("thing", f"gadget {w}", looks=f"a {w} gadget"), words=w) for w in names
+    ]
+    before = picture("one", item("thing", "pan", looks="cut open, water bubbling inside"))
+    after = picture("one", item("thing", "pan", looks="empty, the base glowing red"), words="ten")
+    made = explain.settle_looks(filled([before, *others[:5]], [*others[5:], after]))
+    doc = explain.to_document(
+        made, specs("the one two three four five", "six seven eight nine ten", seconds=30)
+    )
+    writer = _Painter()
+    explain.furnish(
+        doc,
+        looks=explain.special(made),
+        shelf=propmaker.Shelf(factory.db),
+        writer=writer,
+        reel_id="r",
+        look="",
+    )
+    assert any({"pan", "pan-2"} <= set(names) for names in writer.asked)
+
+
+def test_the_titles_and_labels_are_not_taken_for_mistakes() -> None:
+    form = filled([picture("one", item("thing", "jar", label="honey"))], title="Does it go off?")
+    doc = explain.to_document(form, specs("honey keeps for years"))
+    assert frame_check.drawn_words(doc) == ["DOES IT GO OFF?", "honey"]
+
+
+def test_a_hero_wears_their_own_costume_not_the_wardrobes() -> None:
+    cast = [
+        {
+            "name": "Wolverine",
+            "look": "black hair in two points, yellow suit",
+            "outfit": "superhero",
+        }
+    ]
+    form = filled(
+        [picture("one", item("person", "Wolverine", act="idle", holding="three claws"))], cast=cast
+    )
+    [hero] = pictures(explain.to_document(form, specs("wolverine has claws")))[0]["items"]
+    assert hero["is"] == "thing"
+    [painted] = explain.special(form).values()
+    assert "two points" in painted and "three claws" in painted

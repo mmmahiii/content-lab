@@ -19,6 +19,7 @@ from content_lab_factory.reels.ideas import Idea, IdeaPick, IdeaPool
 from content_lab_factory.reels.planner import PlanContext, draft_plan
 from content_lab_factory.reels.sound import Heard, PictureSounds
 from content_lab_factory.reels.spec import TemplateSpec
+from content_lab_factory.reels.telling import Finding, FindingPick, FindingPool
 from content_lab_factory.reels.writing import BlindRead, LineEdits, ScriptReview
 
 
@@ -73,6 +74,7 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     plan.beats[0].shot.camera = "invalid"
     plan.beats[0].cuts[0].framing = "detail"
     idea = Idea(idea="a potato armours up", first_picture="a potato", reaction="friends laugh")
+    found = Finding(**idea.model_dump())  # a new animation reel has something to find out
     outputs = {
         Inspection: Inspection(subject_shown=True, defects=[]),
         ScriptReview: ScriptReview(
@@ -92,6 +94,8 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
         LineEdits: LineEdits(edits=[]),
         IdeaPool: IdeaPool(ideas=[idea]),
         IdeaPick: IdeaPick(yours=[], why="", winner=idea, keeps_going=""),
+        FindingPool: FindingPool(ideas=[found]),
+        FindingPick: FindingPick(yours=[], why="", winner=found, keeps_going=""),
         Framings: Framings(boxes=[Box(x0=0.2, y0=0.3, x1=0.8, y1=0.9)]),
     }
 

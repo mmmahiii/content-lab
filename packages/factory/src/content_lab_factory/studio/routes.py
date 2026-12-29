@@ -238,6 +238,7 @@ class MakeIn(BaseModel):
     angles: list[str] = Field(default_factory=list, max_length=60)
     style: str = Field(default="", max_length=60)  # a saved visual style; empty = automatic
     quality: str = Field(default="", max_length=20)  # how finely animation is drawn
+    telling: str = Field(default="", max_length=20)  # informative (the default) | acted
     message_id: int | None = None
 
 
@@ -254,6 +255,7 @@ def _make(body: MakeIn, npc_id: str | None) -> dict[str, Any]:
             angles=body.angles or None,
             style=body.style,
             quality=body.quality if body.quality in quality.LEVELS else "",
+            telling=body.telling,
             npc_id=npc_id,
         )
     except KeyError as exc:

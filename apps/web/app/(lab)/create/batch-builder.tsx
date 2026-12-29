@@ -96,6 +96,7 @@ export function BatchBuilder() {
   const [lookId, setLookId] = useState('');
   const look = looks.data?.styles.find((s) => s.id === lookId);
   const [qualityId, setQualityId] = useState('standard');
+  const [telling, setTelling] = useState<Telling>('informative');
   const quality = kindsData.data?.qualities?.find((q) => q.id === qualityId);
   const [angles, setAngles] = useState<string[]>([]);
   // Suggestions only. A video gets an angle when the user picks one; otherwise the writer
@@ -255,10 +256,11 @@ export function BatchBuilder() {
       kinds: Array.from(kinds),
       ...(chosen ? { template_ids: [chosen.id] } : {}),
       ...(textOnly && angles.length ? { angles } : {}),
+      ...(!textOnly && telling !== 'informative' ? { telling } : {}),
       ...(!textOnly && look ? { style: look.id } : {}),
       ...(!textOnly && qualityId !== 'standard' ? { quality: qualityId } : {}),
     }),
-    [pageId, count, topic, themes, kinds, chosen, textOnly, angles, look, qualityId],
+    [pageId, count, topic, themes, kinds, chosen, textOnly, angles, telling, look, qualityId],
   );
 
   useEffect(() => {
@@ -450,6 +452,7 @@ export function BatchBuilder() {
                   </select>
                 </label>
               )}
+              {!textOnly && <TellingPicker value={telling} onPick={setTelling} />}
               {!textOnly && (
                 <label className="mt-4 block text-sm font-medium">
                   Animation style
@@ -891,6 +894,55 @@ function Chip({
     >
       {children}
     </button>
+  );
+}
+
+type Telling = 'informative' | 'acted';
+const TELLINGS: { id: Telling; name: string; what: string }[] = [
+  {
+    id: 'informative',
+    name: 'Informative',
+    what: 'A narrator tells you something worth knowing while the screen shows it.',
+  },
+  {
+    id: 'acted',
+    name: 'Characters talking',
+    what: 'A little story, with characters who act it out and talk to each other.',
+  },
+];
+
+/** How an animation reel tells its topic. */
+function TellingPicker({ value, onPick }: { value: Telling; onPick: (id: Telling) => void }) {
+  return (
+    <fieldset className="mt-4">
+      <legend className="mb-2 text-sm font-medium">How the animation tells it</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {TELLINGS.map((t) => (
+          <label
+            key={t.id}
+            className={cn(
+              'cursor-pointer rounded-xl border p-3 text-left',
+              'focus-within:ring-2 focus-within:ring-white/60',
+              value === t.id
+                ? 'border-fg bg-white/8 ring-2 ring-white/30'
+                : 'border-line hover:border-line-strong',
+            )}
+          >
+            <input
+              type="radio"
+              name="animation-telling"
+              className="sr-only"
+              value={t.id}
+              aria-label={t.name}
+              checked={value === t.id}
+              onChange={() => onPick(t.id)}
+            />
+            <span className="block text-sm font-semibold">{t.name}</span>
+            <span className="mt-0.5 block text-xs text-fg-muted">{t.what}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 

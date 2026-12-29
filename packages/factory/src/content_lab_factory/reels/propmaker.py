@@ -151,15 +151,19 @@ def unknown(name: Any, special: dict[str, str]) -> bool:
     return (k in special and not _is_ours(k, special[k])) or (known is None and staging.creature_name(k) is None)
 
 
-def _wanted(scenes: list[dict[str, Any]], special: dict[str, str]) -> list[str]:
+def _wanted(
+    scenes: list[dict[str, Any]], special: dict[str, str], as_described: bool = False
+) -> list[str]:
     """Names in the scenes that nobody has drawn, most used first."""
 
     count: dict[str, int] = {}
     for sc in scenes:
         for la in sc.get("layers") or []:
             for field in ("thing", "being", "prop"):
-                if la.get(field) and not la.get("markup") and unknown(la[field], special):
-                    k = staging.key(la[field])[:40]
+                k = staging.key(la.get(field))[:40]
+                if not k or la.get("markup"):
+                    continue
+                if unknown(k, special) or (as_described and k in special):
                     count[k] = count.get(k, 0) + 1
     return sorted(count, key=lambda k: -count[k])
 
@@ -193,15 +197,20 @@ def furnish(
     writer: Any = None,
     reel_id: str | None = None,
     look: str = "",
+    system: str = SYSTEM,
+    most: int = MOST,
+    as_described: bool = False,
 ) -> list[str]:
     """Give every undrawn thing in the storyboard a drawing. Returns what was newly drawn.
+
+    ``as_described``: whatever is described is drawn for this reel, even if the library has one.
 
     Never fails a reel: a thing that could not be drawn stays as it was."""
 
     scenes = document.get("scenes") or []
     kinds = {staging.thing_name(n): n for n in special if staging.thing_name(n) == n and not _is_ours(n, special[n])}  # fmt: skip
     was: list[tuple[dict[str, Any], str, Any]] = []
-    for sc in scenes:
+    for sc in scenes if not as_described else []:
         for la in sc.get("layers") or []:
             for field in ("thing", "being", "prop"):
                 k = staging.key(la.get(field))[:40]
@@ -224,19 +233,19 @@ def furnish(
                     # "golden fries" on the tray are the fries that were described.
                     was.append((la, field, la[field]))
                     la[field] = same
-    names = _wanted(scenes, special)
+    names = _wanted(scenes, special, as_described)
     if not names:
         return []
     # "The trophy" of one reel is not the trophy of another when the director described it.
     kept = {n: _shelf_name(n, special) for n in names}
-    missing = [n for n in names if shelf.get(kept[n]) is None][:MOST]
+    missing = [n for n in names if shelf.get(kept[n]) is None][:most]
     drawn: list[str] = []
     if missing and writer is not None:
         orders = "\n".join(f"- {n}" + (f": {special[n]}" if n in special else "") for n in missing)
         try:
             got = writer.structured(
                 purpose="draw_props",
-                system=SYSTEM,
+                system=system,
                 prompt=f"Draw these, using each name exactly as written:\n{orders}\n\n"
                 + (f"The cartoon they are for looks like this: {look}" if look else ""),
                 output=Drawings,

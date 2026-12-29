@@ -38,6 +38,7 @@ from content_lab_factory.providers.llm import WriterUnavailable, input_allowance
 from content_lab_factory.reels import (
     colour,
     ensemble,
+    explain,
     form,
     places,
     propmaker,
@@ -1044,6 +1045,12 @@ def _point(script: dict[str, Any]) -> str:
     )
 
 
+def _explains(script: dict[str, Any]) -> bool:
+    """Drawn as pictures for a narrator (explain.py) instead of scenes people act in (form.py)."""
+
+    return bool(script.get("explains"))
+
+
 def _who_talks(script: dict[str, Any], scenes: list[dict[str, Any]]) -> str:
     names = list(dict.fromkeys(t["who"] for s in scenes for t in s.get("talk") or [] if t["who"]))
     if not names:
@@ -1068,13 +1075,14 @@ def board_prompt(
 ) -> str:
     """What the director of an animation reel is given: the script, and what can be drawn."""
 
+    explains = _explains(script)
     dna = (page or {}).get("dna") or {}
     about = {k: dna.get(k) for k in ("niche", "tone", "audience") if dna.get(k)}
     parts = [
         form.catalogue(hair=CHAR_HAIR, outfits=CHAR_OUTFITS),
-        form.EXAMPLE,
+        explain.EXAMPLE if explains else form.EXAMPLE,
         script.get("ideas", ""),
-        KIND_GUIDE["animation"],
+        explain.GUIDE if explains else KIND_GUIDE["animation"],
         f"Story and action to show: {script.get('story', '')}",
         _point(script),
         str(script.get("drawing_feedback") or ""),
@@ -1106,7 +1114,10 @@ def board_prompt(
         _who_talks(script, scenes),
         "Scenes to stage (one per beat, same order):\n" + _beat_rows(scenes, "animation"),
         (
-            "Fill in the form: direction, cast, title and one scene per beat. Time the acts and shots"
+            "Fill in the form: direction, cast, title and one scene per beat, its pictures in the order"
+            " of the words."
+            if explains
+            else "Fill in the form: direction, cast, title and one scene per beat. Time the acts and shots"
             " to the words: we look at whoever is speaking or at whoever it lands on."
         ),
     ]
@@ -1266,6 +1277,7 @@ def design_reel(
             page=page,
             looks=looks,
         )
+        plan, answer = (explain, explain.Explained) if _explains(script) else (form, form.Form)
         room = DESIGN_OUTPUT_TOKENS
         if kind == "animation":
             # An allowance of its own needn't leave anything over for props and checks.
@@ -1280,9 +1292,9 @@ def design_reel(
             try:
                 design = writer.structured(
                     purpose="design_reel",
-                    system=form.SYSTEM if kind == "animation" else SYSTEM,
+                    system=plan.SYSTEM if kind == "animation" else SYSTEM,
                     prompt=prompt,
-                    output=form.Form if kind == "animation" else ReelDesign,
+                    output=answer if kind == "animation" else ReelDesign,
                     subject=reel_id,
                     max_tokens=room,
                     effort="low",
@@ -1292,6 +1304,14 @@ def design_reel(
                 if not any(0 <= scene.beat < len(scenes) for scene in design.scenes):
                     raise WriterUnavailable("no usable scenes")
                 document = design.model_dump(by_alias=True, exclude_none=True)
+                if kind == "animation" and _explains(script):
+                    filled = copy.deepcopy(document)
+                    look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
+                    settled = explain.settle_looks(document)
+                    document = explain.to_document(settled, scenes, reel_id=reel_id)
+                    explain.furnish(document, looks=explain.special(settled), shelf=props or propmaker.Shelf(), writer=writer, reel_id=reel_id, look=look)  # fmt: skip
+                    seed["model"] = model or str(getattr(writer, "model", ""))
+                    return _themed(document, seed) | {"board": filled}, provider, seed
                 if kind == "animation":
                     board = Board.model_validate(
                         form.to_board(document, scenes, script.get("subject_visuals"))
@@ -1836,7 +1856,8 @@ def police_design(
     """Repair a design so it always renders and always shows the script. Returns notes."""
 
     notes: list[str] = []
-    if kind == "animation":
+    explained = kind == "animation" and bool(design.get("explain"))
+    if kind == "animation" and not explained:
         design = draw_the_stills(design, scenes, notes, subject=subject)
         colours = [c for c in (design.get("direction") or {}).get("palette") or [] if _colour(c)]
         # A plan filled in box by box (form.py) says everything itself. Adding what single words of
@@ -1865,6 +1886,9 @@ def police_design(
             key=str(direction.get("name") or ""),
             recent=looks.get("recent"),
         )
+        if design.get("explain") and not looks.get("chosen"):
+            # A picture that explains something is known by its colours: leaves green, embers red.
+            style["colours"] = "natural"
         style["palette"] = list(palette)
     direction = {
         "subject_path": direction.get("subject_path"),
@@ -1874,6 +1898,11 @@ def police_design(
         "texture": _pick(direction.get("texture"), TEXTURES, "none"),
         "furniture": _pick(direction.get("furniture"), FURNITURE, "none"),
     }
+    if explained:
+        if style:
+            direction["style"] = style
+        direction.pop("subject_path", None)
+        return explain.police(design, scenes, direction), notes
     by_beat: dict[int, dict[str, Any]] = {}
     for sc in design.get("scenes") or []:
         try:
@@ -2109,7 +2138,7 @@ def draw_the_stills(
 
 
 def _acts(layer: dict[str, Any]) -> bool:
-    return layer.get("kind") in ("character", "animal", "svg", "object")
+    return layer.get("kind") in ("character", "animal", "svg", "object", "explain")
 
 
 def still_scenes(design: dict[str, Any]) -> list[int]:
@@ -2129,7 +2158,7 @@ def staged(scene: dict[str, Any]) -> bool:
 
     bg = scene.get("background") or {}
     return (bg.get("kind") == "world" and bg.get("world") in PLACES) or any(
-        la.get("kind") in ("character", "object", "animal") for la in scene.get("layers") or []
+        la.get("kind") in ("character", "object", "animal", "explain") for la in scene.get("layers") or []
     )
 
 

@@ -1,0 +1,472 @@
+/**
+ * What a narrator is talking about, shown as they say it (reels/explain.py).
+ *
+ * The planner only says which things a phrase needs and how they belong together: side by side, one
+ * leading to the next, one inside the other, an amount. Where everything goes is worked out here, so
+ * nothing overlaps, nothing is cut off and the band for the spoken words stays free.
+ */
+import React, { useMemo } from 'react';
+import { AbsoluteFill } from 'remotion';
+import { backOut, clamp01, easeInOut, easeOut } from './motion';
+import type { AnimalLayer, CharacterLayer, ExplainItem, ExplainLayer, ExplainPicture } from './schema';
+import { Drawn, lineWeight, useVisualStyle } from './Style';
+import { ActorView, shapeOf } from './toon/Actor';
+import { momentOf } from './toon/acting';
+import { Beast } from './toon/Beast';
+import { creatureFor, extentOf } from './toon/creatures';
+import { goingOn, Happen } from './toon/Happen';
+import { homemade } from './toon/Homemade';
+import { fitWords, inkOf, Kit, type Thing } from './toon/kit';
+import { nameOf, thingFor } from './toon/library';
+import { clamp, DAYLIGHT, lerp, lum, mix } from './toon/rig';
+import { beastAt, enrol } from './toon/zoo';
+
+export interface Box { x: number; y: number; w: number; h: number }
+const FONT = '"cl-archivo-black", "cl-inter", sans-serif';
+const SWAP = 0.3;
+const LABEL = 104;
+const LIBRARY_HOWS = new Set(['one', 'side-by-side', 'leads-to', 'inside', 'parts', 'steps', 'bars', 'many']);
+
+/** Everything but the words being said, which have the band from 1370 down (captions.py EXPLAINED_Y). */
+export const roomFor = (titled: boolean): Box => ({ x: 70, y: titled ? 400 : 230, w: 940, h: titled ? 925 : 1095 });
+
+/** Where each item of a picture goes. */
+export function layout(how: string, n: number, r: Box, shapes: number[] = []): Box[] {
+  const cols = (count: number, gap = 36): Box[] => {
+    const w = (r.w - gap * (count - 1)) / count;
+    return Array.from({ length: count }, (_, i) => ({ x: r.x + i * (w + gap), y: r.y, w, h: r.h }));
+  };
+  if (n <= 0) return [];
+  if (how === 'leads-to' && n > 1) {
+    // Down the tall frame, each a step to the side so the arrow between them has room.
+    const h = r.h / n;
+    const w = Math.min(r.w * 0.66, 620);
+    return Array.from({ length: n }, (_, i) => ({ x: i % 2 ? r.x + r.w - w : r.x, y: r.y + i * h, w, h: h - 14 }));
+  }
+  if (how === 'steps' && n > 1) {
+    const h = Math.min(320, r.h / n);
+    const top = r.y + (r.h - h * n) / 2;
+    return Array.from({ length: n }, (_, i) => ({ x: r.x, y: top + i * h, w: r.w, h: h - 24 }));
+  }
+  if (how === 'inside' && n > 1) {
+    const lens = Math.min(r.w * 0.6, r.h * 0.6);
+    const inner = lens * 0.7;
+    const at = { x: r.x + r.w - lens, y: r.y + r.h - lens };
+    const each = inner / (n - 1);
+    return [
+      { x: r.x, y: r.y, w: r.w * 0.8, h: r.h * 0.74 },
+      ...Array.from({ length: n - 1 }, (_, i) => ({ x: at.x + (lens - inner) / 2 + i * each, y: at.y + (lens - inner) / 2, w: each, h: inner })),
+    ];
+  }
+  if (how === 'parts' && n > 1) {
+    const chip = { w: 400, h: 150 };
+    const spots: Array<[number, number]> = [[0, 0], [1, 1], [1, 0], [0, 1]];
+    return [
+      { x: r.x + 150, y: r.y + chip.h + 20, w: r.w - 300, h: r.h - 2 * chip.h - 40 },
+      ...Array.from({ length: n - 1 }, (_, i) => {
+        const [sx, sy] = spots[i % 4]!;
+        return { x: sx ? r.x + r.w - chip.w : r.x, y: sy ? r.y + r.h - chip.h : r.y, ...chip };
+      }),
+    ];
+  }
+  if (n === 1) return [{ ...r }];
+  // Four side by side are slivers: two rows of two.
+  if (n === 4 && how !== 'bars') {
+    const h = r.h / 2;
+    return cols(2).flatMap((c) => [{ ...c, h: h - 16 }, { ...c, y: r.y + h, h: h - 16 }]).sort((a, b) => a.y - b.y || a.x - b.x);
+  }
+  if (how !== 'bars' && stacks(n, r, shapes)) {
+    const h = r.h / n;
+    return Array.from({ length: n }, (_, i) => ({ x: r.x, y: r.y + i * h, w: r.w, h: h - 24 }));
+  }
+  return cols(n);
+}
+
+/** Wide things go one above the other, tall ones next to each other: whichever shows them bigger. */
+export function stacks(n: number, r: Box, shapes: number[]): boolean {
+  if (n < 2 || n > 3 || shapes.length !== n) return false;
+  const size = (w: number, h: number) => Math.min(...shapes.map((a) => Math.min(w * w / a, h * h * a)));
+  return size(r.w, r.h / n - LABEL) > size(r.w / n - 36, r.h - LABEL);
+}
+
+/** What it does by itself, as a shift of the whole drawing. */
+export function moved(does: ExplainItem['does'], t: number, seed: number): { s: number; r: number; x: number; y: number; a: number; on?: number } {
+  const out: { s: number; r: number; x: number; y: number; a: number; on?: number } = { s: 1, r: 0, x: 0, y: 0, a: 1 };
+  for (const m of does ?? []) {
+    const u = t - m.at;
+    if (u < 0) {
+      if (m.do === 'grow') out.s *= 0.5;
+      if (m.do === 'appear') out.a = 0;
+      continue;
+    }
+    const k = easeInOut(clamp01(u / 1.1));
+    if (m.do === 'grow') out.s *= lerp(0.5, 1, k);
+    if (m.do === 'shrink') out.s *= lerp(1, 0.42, k);
+    if (m.do === 'shake') { out.x += 9 * Math.sin(u * 46); out.r += 1.6 * Math.sin(u * 39 + 1); }
+    if (m.do === 'spin' || m.do === 'roll') out.r += 150 * u;
+    if (m.do === 'bounce') out.y -= 46 * Math.abs(Math.sin(u * 5.2));
+    if (m.do === 'fall') { out.r += 82 * easeOut(clamp01(u / 0.5)); }
+    if (m.do === 'fly') { out.y -= 1300 * clamp01(u / 1.1) ** 2; out.x += 160 * clamp01(u / 1.1); }
+    if (m.do === 'drive' || m.do === 'slide') out.x += 1200 * clamp01(u / 1.4) ** 2;
+    if (m.do === 'vanish') { out.s *= lerp(1, 0.3, clamp01(u / 0.3)); out.a *= 1 - clamp01(u / 0.3); }
+    if (m.do === 'crumble') out.a *= 1 - clamp01((u - 0.1) / 0.7);
+    if (m.do === 'explode') out.a *= u > 0.12 ? 0 : 1;
+    if (m.do === 'appear') { out.a = clamp01(u / 0.12); out.s *= lerp(0.5, 1, backOut(clamp01(u / 0.3))); }
+    if (m.do === 'on' || m.do === 'open') out.on = clamp01(u / 0.15);
+    if (m.do === 'off' || m.do === 'close') out.on = 1 - clamp01(u / 0.15);
+  }
+  // Nothing on a phone screen is ever quite still.
+  out.y += 5 * Math.sin(t * 1.7 + seed * 2.1);
+  out.r += 0.9 * Math.sin(t * 1.2 + seed);
+  return out;
+}
+
+const drawingOf = (item: ExplainItem): Thing | undefined => (item.markup ? homemade({ markup: item.markup, w: item.w, h: item.h, words_at: item.words_at, sits: item.sits }, nameOf(item.thing)) : thingFor(item.thing));
+
+/** "£2.92" counts up to itself; a year or a word is just there. */
+export function counting(text: string, k: number): string {
+  const m = /^([^\d]*)(\d[\d,]*)(\.\d+)?(.*)$/.exec(text);
+  if (!m || k >= 1) return text;
+  const whole = Number(m[2]!.replace(/,/g, ''));
+  const places = (m[3] ?? '.').length - 1;
+  if (!m[1]!.trim() && !m[3] && !m[2]!.includes(',') && whole >= 1000 && whole <= 2100) return text;
+  if (/\d/.test(m[4]!)) return text; // "3 out of 10", "1:30"
+  const now = ((whole + Number(m[3] ?? 0)) * k).toFixed(places);
+  const [a, b] = now.split('.');
+  return `${m[1]}${m[2]!.includes(',') ? Number(a).toLocaleString('en-GB') : a}${b ? `.${b}` : ''}${m[4]}`;
+}
+
+/** Width over height of what an item draws. */
+function shapeOfItem(item: ExplainItem): number {
+  if (item.is === 'number' || item.is === 'words') return 2.2;
+  if (item.is === 'person') return 0.5;
+  if (item.is === 'animal') { const e = extentOf(creatureFor(item.species)); return e.w / e.h; }
+  const d = drawingOf(item);
+  return d ? d.w / d.h : 1;
+}
+
+const inkOn = (tone: string | undefined) => (tone && lum(tone) > 0.42 ? '#17141f' : '#ffffff');
+
+const Words: React.FC<{ text: string; box: Box; fill: string; edge?: string; max?: number; align?: 'start' | 'middle'; lines?: number }> = ({ text, box, fill, edge, max = 260, align = 'middle', lines = 3 }) => {
+  const { size, lines: rows } = fitWords(text, box.w, box.h, 'archivo-black', max, lines);
+  const step = size * 1.06;
+  const top = box.y + (box.h - rows.length * step) / 2 + size * 0.86;
+  return (
+    <text data-plain="" textAnchor={align} fontFamily={FONT} fontWeight={900} fontSize={size} fill={fill} stroke={edge} strokeWidth={edge ? size * 0.13 : undefined} strokeLinejoin="round" paintOrder="stroke">
+      {rows.map((l, i) => <tspan key={i} x={align === 'start' ? box.x : box.x + box.w / 2} y={top + i * step}>{l}</tspan>)}
+    </text>
+  );
+};
+
+/** What it is called: a chip that always reads, whatever is behind it. */
+const Label: React.FC<{ text: string; cx: number; y: number; w: number; k: number }> = ({ text, cx, y, w, k }) => {
+  const { size, lines } = fitWords(text, w - 48, LABEL - 26, 'archivo-black', 56, 2);
+  const wide = Math.min(w, Math.max(...lines.map((l) => [...l].reduce((q, c) => q + (/[MWmw]/.test(c) ? 1 : /[A-Z]/.test(c) ? 0.8 : /[ il.,']/.test(c) ? 0.36 : 0.66), 0))) * size + 48);
+  const h = lines.length * size * 1.08 + 26;
+  const x = clamp(cx, 30 + wide / 2, 1050 - wide / 2);
+  return (
+    <g data-plain="" transform={`translate(${x} ${y + LABEL / 2}) scale(${k})`} opacity={clamp01(k * 3)}>
+      <rect x={-wide / 2} y={-h / 2} width={wide} height={h} rx={20} fill="#fffdf6" stroke="#17141f" strokeWidth={5} />
+      <text textAnchor="middle" fontFamily={FONT} fontWeight={900} fontSize={size} fill="#17141f">
+        {lines.map((l, i) => <tspan key={i} x={0} y={-h / 2 + 13 + size * 0.88 + i * size * 1.08}>{l}</tspan>)}
+      </text>
+    </g>
+  );
+};
+
+interface Shown { item: ExplainItem; box: Box; t: number; seconds: number; index: number; tone?: string; /** 0..1: how far it has come in. */ inK: number }
+
+/** One item, drawn as big as its box allows, standing on the bottom of it. */
+const Item: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK }) => {
+  const style = useVisualStyle();
+  const ink = inkOf(style);
+  const m = moved(item.does, t, index);
+  const cx = box.x + box.w / 2;
+  const base = box.y + box.h;
+  const mid = box.y + box.h / 2;
+  const s = m.s * inK;
+  const around = `translate(${(cx + m.x).toFixed(1)} ${(mid + m.y).toFixed(1)}) rotate(${m.r.toFixed(2)}) scale(${s.toFixed(4)}) translate(${-cx} ${-mid})`;
+  if (item.is === 'number' || item.is === 'words') {
+    const text = item.is === 'number' ? counting(item.text ?? '', easeOut(clamp01((t - item.at) / 0.8))) : item.text ?? '';
+    const fill = inkOn(tone);
+    return <g transform={around} opacity={m.a}><Words text={text} box={box} fill={item.is === 'number' ? '#ffd84a' : fill} edge={item.is === 'number' ? '#17141f' : tone ? undefined : '#17141f'} max={item.is === 'number' ? 330 : 210} lines={item.is === 'number' ? 2 : 4} /></g>;
+  }
+  if (item.is === 'person' && item.who) {
+    const shape = shapeOf(item.who as CharacterLayer, style.body);
+    const tall = 820 * Math.max(0.8, shape.tall);
+    const k = Math.min(box.h / (tall * 1.03), box.w / 470);
+    const h = 820 * k;
+    const w = 420 * k;
+    const layer = { ...item.who, kind: 'character', x: cx - w / 2, y: base - h * (800 / 820), w, h, effect: 'none', delay: 0, exit: undefined } as CharacterLayer;
+    const flip = momentOf(layer, Math.max(0, t), seconds).flip;
+    const thing = item.holds ? drawingOf(item.holds) : undefined;
+    const held = thing && item.holds ? () => {
+      const grip = thing.grip ?? [0, -Math.min(thing.h * 0.45, 90)];
+      const kit = new Kit({ t, light: { ...DAYLIGHT, from: (DAYLIGHT.from * flip) as -1 | 1 }, ink, colors: item.holds!.colors, says: item.holds!.says, on: thing.lit ? 1 : 0, id: `eh${index}`, mirrored: flip < 0 });
+      // Nothing in a hand is bigger than whoever holds it can carry.
+      const fits = Math.min(1, 340 / Math.max(thing.w, thing.h));
+      return <g transform={`scale(${fits}) translate(${-grip[0]!} ${-grip[1]!})`}>{thing.draw(kit)}</g>;
+    } : undefined;
+    return (
+      <foreignObject x={0} y={0} width={1080} height={1920} style={{ overflow: 'visible' }}>
+        <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, transformOrigin: `${cx}px ${base}px`, transform: `translate(${m.x}px, 0px) scale(${s})`, opacity: m.a }}>
+          <ActorView layer={layer} t={t} sceneSeconds={seconds} index={index} held={held} />
+        </div>
+      </foreignObject>
+    );
+  }
+  if (item.is === 'animal') {
+    const c = creatureFor(item.species);
+    const e = extentOf(c);
+    const k = Math.min(box.w / (e.w * 1.12), box.h / (e.h * 1.12));
+    const acts = item.acts?.length ? item.acts : [{ at: 0, action: 'idle' }];
+    const layer = { kind: 'animal', species: item.species, x: 0, y: 0, w: 380, actions: acts, color: item.colors?.[0] } as AnimalLayer;
+    const a = enrol(layer, index, 1, 0);
+    const f = beastAt(a, t, seconds).f;
+    const kit = new Kit({ t, light: DAYLIGHT, ink: { ...ink, w: (ink.w * 1.5) / Math.max(1, k) }, seed: index, id: `eb${index}` });
+    return <g transform={around} opacity={m.a}><g transform={`translate(${cx} ${mid + (e.h * k) / 2}) scale(${k})`}><Beast c={c} k={kit} f={f} coat={item.colors?.[0]} since={t} gone={0} seed={index} /></g></g>;
+  }
+  const thing = drawingOf(item);
+  if (!thing) return <g transform={around}><Words text={item.thing ?? ''} box={box} fill={inkOn(tone)} /></g>;
+  const k = Math.min(box.w / thing.w, box.h / thing.h) * 0.94;
+  const foot = mid + (thing.h * k) / 2;
+  const kit = new Kit({ t, light: DAYLIGHT, ink: { ...ink, w: (ink.w * 1.9) / Math.max(1, k) }, colors: item.colors, on: m.on ?? (thing.lit ? 1 : 0), says: item.says, seed: index, id: `et${index}` });
+  return (
+    <g>
+      <g transform={around} opacity={m.a}><g transform={`translate(${cx} ${foot}) scale(${k})`}>{thing.draw(kit)}</g></g>
+      {goingOn(item.does, t, seconds).map((q) => (
+        <foreignObject key={q.what} x={0} y={0} width={1080} height={1920} style={{ overflow: 'visible' }}>
+          <Happen it={{ ...q, x: cx, y: foot, w: thing.w * k, h: thing.h * k, floor: foot, k: clamp((thing.w * k) / 260, 0.8, 2.2), ink: style.ink ?? '#1b1b1b', lw: lineWeight(style), seed: index }} />
+        </foreignObject>
+      ))}
+    </g>
+  );
+};
+
+/** How far in it is: a quick pop, or already there in the reel's first frame. */
+const cameIn = (at: number, t: number, still: number) => (at <= still ? 1 : t < at ? 0 : 0.6 + 0.4 * backOut(clamp01((t - at) / 0.26)));
+
+const Arrow: React.FC<{ from: [number, number]; to: [number, number]; k: number; color: string; edge: string }> = ({ from: [x0, y0], to: [x1, y1], k, color, edge }) => {
+  if (k <= 0) return null;
+  const mx = (x0 + x1) / 2 + (y1 - y0) * 0.22;
+  const my = (y0 + y1) / 2 - (x1 - x0) * 0.22;
+  const at = (q: number): [number, number] => [(1 - q) ** 2 * x0 + 2 * q * (1 - q) * mx + q * q * x1, (1 - q) ** 2 * y0 + 2 * q * (1 - q) * my + q * q * y1];
+  const pts = Array.from({ length: 21 }, (_, i) => at((i / 20) * k));
+  const [hx, hy] = pts[20]!;
+  const [bx, by] = at(Math.max(0, k - 0.12));
+  const a = (Math.atan2(hy - by, hx - bx) * 180) / Math.PI;
+  const d = `M${pts.map((p) => p.map((v) => v.toFixed(1)).join(' ')).join('L')}`;
+  const head = 'M26 0L-34 -40L-20 0L-34 40Z';
+  return (
+    <g strokeLinecap="round" strokeLinejoin="round" fill="none">
+      <path d={d} stroke={edge} strokeWidth={34} />
+      <path d={head} transform={`translate(${hx} ${hy}) rotate(${a})`} fill={edge} stroke={edge} strokeWidth={18} />
+      <path d={d} stroke={color} strokeWidth={18} />
+      <path d={head} transform={`translate(${hx} ${hy}) rotate(${a})`} fill={color} />
+    </g>
+  );
+};
+
+const trim = (b: Box, label: boolean): Box => (label ? { ...b, h: b.h - LABEL - 8 } : b);
+
+/** One picture: its items where they belong, with what joins them. */
+const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; accent: string; /** Whatever comes in by then was already there. */ still: number; seed: number }> = ({ p, t, until, r, accent, still, seed }) => {
+  const how = LIBRARY_HOWS.has(p.how) ? p.how : 'one';
+  const { items } = p;
+  const n = items.length;
+  const boxes = useMemo(() => layout(how, n, r, items.map(shapeOfItem)), [how, n, r, items]);
+  const k = (i: number) => cameIn(items[i]!.at, t, still);
+  const shown = (i: number) => k(i) > 0;
+  const disc = p.tone ? mix(p.tone, '#ffffff', lum(p.tone) > 0.6 ? 0.5 : 0.2) : '#fffaf0';
+  const draw = (i: number, box: Box) => (shown(i) ? <Item key={`i${i}`} item={items[i]!} box={box} t={t} seconds={until} index={seed * 7 + i} tone={p.tone} inK={k(i)} /> : null);
+  const label = (i: number, box: Box) => (shown(i) && items[i]!.label ? <Label key={`l${i}`} text={items[i]!.label!} cx={box.x + box.w / 2} y={box.y + box.h - LABEL} w={Math.max(box.w, 330)} k={items[i]!.at <= still ? 1 : backOut(clamp01((t - items[i]!.at - 0.12) / 0.24))} /> : null);
+  const halo = (box: Box, i: number) => {
+    const it = items[i]!;
+    if (!shown(i) || it.is === 'number' || it.is === 'words') return null;
+    const b = trim(box, !!it.label);
+    return <ellipse key={`h${i}`} cx={b.x + b.w / 2} cy={b.y + b.h / 2} rx={(b.w / 2) * 1.02 * k(i)} ry={Math.min(b.h / 2, b.w / 2) * 1.02 * k(i)} fill={disc} opacity={p.tone ? 1 : 0.93} />;
+  };
+
+  if (how === 'steps' && n > 1) {
+    return <>{items.map((it, i) => {
+      if (!shown(i)) return null;
+      const b = boxes[i]!;
+      const x = (1 - easeOut(clamp01((t - it.at) / 0.28))) * (it.at <= still ? 0 : 900);
+      const pic = { x: b.x + 118, y: b.y + 16, w: Math.min(250, b.h + 20), h: b.h - 32 };
+      const words = it.is === 'words' || it.is === 'number';
+      return (
+        <g key={i} transform={`translate(${x} 0)`}>
+          <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={36} fill="#fffdf6" stroke="#17141f" strokeWidth={6} />
+          <circle cx={b.x + 62} cy={b.y + b.h / 2} r={42} fill={accent} stroke="#17141f" strokeWidth={5} />
+          <Words text={String(i + 1)} box={{ x: b.x + 26, y: b.y + b.h / 2 - 36, w: 72, h: 72 }} fill={inkOn(accent)} max={58} />
+          {words ? null : <Item item={it} box={pic} t={t} seconds={until} index={seed * 7 + i} tone="#fffdf6" inK={1} />}
+          <Words text={it.label || it.text || ''} box={{ x: words ? b.x + 130 : pic.x + pic.w + 26, y: b.y + 14, w: b.x + b.w - (words ? b.x + 130 : pic.x + pic.w + 26) - 26, h: b.h - 28 }} fill="#17141f" max={76} align="start" />
+        </g>
+      );
+    })}</>;
+  }
+  if (how === 'bars' && n > 1) {
+    const most = Math.max(...items.map((it) => Math.max(0, it.amount ?? 0)), 1e-6);
+    const foot = r.y + r.h - LABEL - 10;
+    const head = 250;
+    return <>{items.map((it, i) => {
+      if (!shown(i)) return null;
+      const b = boxes[i]!;
+      const w = Math.min(b.w * 0.8, 260);
+      const grown = easeInOut(clamp01((t - it.at) / 0.7)) || (it.at <= still ? 1 : 0);
+      const h = Math.max(16, (foot - r.y - head - 90) * (Math.max(0, it.amount ?? 0) / most)) * grown;
+      const cx = b.x + b.w / 2;
+      return (
+        <g key={i}>
+          <rect x={cx - w / 2} y={foot - h} width={w} height={h} rx={16} fill={i === items.findIndex((q) => q.amount === most) ? accent : mix(accent, '#ffffff', 0.55)} stroke="#17141f" strokeWidth={6} />
+          {it.text ? <Words text={counting(it.text, grown)} box={{ x: b.x, y: foot - h - 92, w: b.w, h: 86 }} fill="#ffffff" edge="#17141f" max={84} lines={1} /> : null}
+          <Item item={it} box={{ x: cx - 115, y: foot - h - 92 - head + 10, w: 230, h: head - 20 }} t={t} seconds={until} index={seed * 7 + i} tone={p.tone} inK={k(i)} />
+          {it.label ? <Label text={it.label} cx={cx} y={foot + 8} w={b.w} k={1} /> : null}
+        </g>
+      );
+    })}</>;
+  }
+  if (how === 'many') {
+    const total = clamp(Math.round(items[0]!.amount ?? 10), 2, 40);
+    const few = items[1];
+    const lit = few ? clamp(Math.round(few.amount ?? 1), 0, total) : 0;
+    const hot = few ? clamp01((t - few.at) / 0.3) : 0;
+    const said = hot > 0 && few?.label ? few.label : items[0]!.label;
+    const area = trim(r, !!said);
+    const cols = Math.max(1, Math.ceil(Math.sqrt((total * area.w) / area.h)));
+    const rows = Math.ceil(total / cols);
+    const [w, h] = [area.w / cols, area.h / rows];
+    return (
+      <>
+        {Array.from({ length: total }, (_, i) => {
+          const at = items[0]!.at + (still >= 0 ? 0 : i * Math.min(0.03, 0.7 / total));
+          const inK = cameIn(at, t, still);
+          if (!inK) return null;
+          const last = Math.floor(i / cols) === rows - 1 ? (cols * rows - total) / 2 : 0;
+          const box = { x: area.x + ((i % cols) + last) * w + 6, y: area.y + Math.floor(i / cols) * h + 6, w: w - 12, h: h - 12 };
+          const one = i < lit;
+          return (
+            <g key={i} opacity={one ? 1 : 1 - 0.72 * hot}>
+              {one && hot ? <ellipse cx={box.x + box.w / 2} cy={box.y + box.h / 2} rx={(box.w / 2) * hot} ry={(Math.min(box.w, box.h) / 2) * hot} fill={accent} /> : null}
+              <Item item={items[0]!} box={box} t={t} seconds={until} index={i} tone={p.tone} inK={inK} />
+            </g>
+          );
+        })}
+        {said ? <Label text={said} cx={540} y={r.y + r.h - LABEL} w={r.w} k={1} /> : null}
+      </>
+    );
+  }
+  if (how === 'inside' && n > 1) {
+    const lens = Math.min(r.w * 0.6, r.h * 0.6);
+    const c: [number, number] = [r.x + r.w - lens / 2, r.y + r.h - lens / 2];
+    const open = Math.min(1.04, cameIn(Math.min(...items.slice(1).map((q) => q.at)), t, still));
+    const from: [number, number] = [boxes[0]!.x + boxes[0]!.w / 2, boxes[0]!.y + trim(boxes[0]!, !!items[0]!.label).h / 2];
+    const lab = items.slice(1).find((q, i) => q.label && shown(i + 1));
+    return (
+      <>
+        {halo(boxes[0]!, 0)}
+        {draw(0, trim(boxes[0]!, false))}
+        {open ? (
+          <g>
+            <path d={`M${from[0]} ${from[1]}L${c[0] - (lens / 2) * 0.72} ${c[1] - (lens / 2) * 0.68}M${from[0]} ${from[1]}L${c[0] + (lens / 2) * 0.62} ${c[1] - (lens / 2) * 0.77}`} stroke="#17141f" strokeWidth={8} strokeLinecap="round" />
+            <circle cx={from[0]} cy={from[1]} r={17} fill={accent} stroke="#17141f" strokeWidth={7} />
+            <circle cx={c[0]} cy={c[1]} r={(lens / 2 - 8) * open} fill="#fffdf6" stroke="#17141f" strokeWidth={16} />
+            {items.slice(1).map((_, i) => draw(i + 1, boxes[i + 1]!))}
+            {lab ? <Label text={lab.label!} cx={c[0]} y={r.y + r.h - LABEL + 10} w={lens} k={1} /> : null}
+          </g>
+        ) : null}
+        {items[0]!.label ? <Label text={items[0]!.label} cx={r.x + 180} y={r.y - 30} w={360} k={1} /> : null}
+      </>
+    );
+  }
+  if (how === 'parts' && n > 1) {
+    const c = boxes[0]!;
+    const mid: [number, number] = [c.x + c.w / 2, c.y + c.h / 2];
+    return (
+      <>
+        {halo(c, 0)}
+        {draw(0, c)}
+        {items.slice(1).map((it, i) => {
+          if (!shown(i + 1)) return null;
+          const b = boxes[i + 1]!;
+          const q: [number, number] = [b.x + b.w / 2, b.y + (b.y < mid[1] ? b.h : 0)];
+          const to: [number, number] = [lerp(mid[0], q[0], 0.5), lerp(mid[1], q[1], 0.5)];
+          const g = easeOut(clamp01((t - it.at) / 0.3));
+          const pic = it.is === 'thing' || it.is === 'animal';
+          return (
+            <g key={i}>
+              <path d={`M${q[0]} ${q[1]}L${lerp(q[0], to[0], g)} ${lerp(q[1], to[1], g)}`} stroke="#17141f" strokeWidth={8} strokeLinecap="round" />
+              <circle cx={lerp(q[0], to[0], g)} cy={lerp(q[1], to[1], g)} r={15} fill={accent} stroke="#17141f" strokeWidth={6} />
+              <g transform={`translate(${q[0]} ${b.y + b.h / 2}) scale(${k(i + 1)}) translate(${-q[0]} ${-(b.y + b.h / 2)})`}>
+                <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={28} fill="#fffdf6" stroke="#17141f" strokeWidth={6} />
+                {pic ? <Item item={it} box={{ x: b.x + 14, y: b.y + 12, w: 130, h: b.h - 24 }} t={t} seconds={until} index={seed * 7 + i + 1} tone="#fffdf6" inK={1} /> : null}
+                <Words text={it.label || it.text || ''} box={{ x: b.x + (pic ? 156 : 18), y: b.y + 10, w: b.w - (pic ? 174 : 36), h: b.h - 20 }} fill="#17141f" max={52} />
+              </g>
+            </g>
+          );
+        })}
+        {items[0]!.label ? <Label text={items[0]!.label} cx={mid[0]} y={c.y + c.h - LABEL} w={c.w - 200} k={1} /> : null}
+      </>
+    );
+  }
+  return (
+    <>
+      {boxes.map((b, i) => halo(b, i))}
+      {how === 'leads-to' ? items.slice(1).map((it, i) => {
+        const [a, b] = [trim(boxes[i]!, !!items[i]!.label), trim(boxes[i + 1]!, !!it.label)];
+        const right = b.x > a.x;
+        return <Arrow key={`a${i}`} k={it.at <= still ? 1 : easeOut(clamp01((t - it.at + 0.15) / 0.35))} color={accent} edge="#17141f"
+          from={right ? [a.x + a.w + 10, a.y + a.h * 0.55] : [a.x - 10, a.y + a.h * 0.55]} to={right ? [b.x + b.w * 0.72, b.y - 4] : [b.x + b.w * 0.28, b.y - 4]} />;
+      }) : null}
+      {boxes.map((b, i) => draw(i, trim(b, !!items[i]!.label)))}
+      {boxes.map((b, i) => label(i, b))}
+    </>
+  );
+};
+
+/** The reel's loud colour, or the one of its colours that stands out most where that one would vanish. */
+export function accentOn(tone: string | undefined, asked: string | undefined, palette: string[]): string {
+  const far = (c: string) => (tone ? Math.hypot(...[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) - parseInt(tone.slice(i, i + 2), 16))) : 999);
+  const own = [asked, ...palette, '#ffb02e'].filter((c): c is string => /^#[0-9a-f]{6}$/i.test(c ?? '') && lum(c!) > 0.12);
+  return own.find((c, i) => i === 0 && far(c) > 130) ?? own.slice().sort((a, b) => far(b) - far(a))[0]!;
+}
+
+export const ExplainView: React.FC<{ layer: ExplainLayer; t: number; drawnAt: number; seconds: number; palette: string[]; index: number }> = ({ layer, t, drawnAt, seconds, palette, index }) => {
+  const style = useVisualStyle();
+  const pics = layer.pictures;
+  const opening = !!layer.opening;
+  return (
+    <AbsoluteFill>
+      {pics.map((p, i) => {
+          const until = pics[i + 1]?.at ?? seconds;
+          const over = i + 1 < pics.length ? SWAP : 0;
+          if (t < p.at && !(i === 0) || t >= until + (p.tone ? over : 0)) return null;
+          const still = opening && i === 0 ? 0.1 : p.same ? p.at + 0.05 : -1;
+          const u = clamp01((t - p.at) / SWAP);
+          const come = i === 0 || p.same ? 1 : easeOut(u);
+          const titled = opening && i === 0 && !!layer.title;
+          const r = roomFor(titled);
+          // Always moving in a little, so a picture that stays never stands still.
+          const z = 1 + 0.05 * clamp01((t - p.at) / Math.max(1.5, until - p.at));
+          const [dx, dy] = !p.tone ? [0, 0] : (index + i) % 2 ? [1080 * (1 - come), 0] : [0, 1920 * (1 - come)];
+          return (
+            <div key={i} style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: p.tone, opacity: p.same ? u : 1, transform: dx || dy ? `translate(${dx}px, ${dy}px)` : undefined }}>
+              {p.how === 'side-by-side' && p.items.length === 2 && p.tone ? <div style={{ position: 'absolute', ...(stacks(2, r, p.items.map(shapeOfItem)) ? { left: 0, top: r.y + r.h / 2 - 12, width: 1080, height: 1920 } : { left: 540, top: 0, width: 540, height: 1920 }), background: mix(p.tone, lum(p.tone) > 0.5 ? '#17141f' : '#ffffff', 0.16) }} /> : null}
+              <Drawn style={style} t={t} part="piece">
+              <svg width={1080} height={1920} viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
+                <g transform={`translate(540 ${r.y + r.h / 2}) scale(${z.toFixed(4)}) translate(-540 ${-(r.y + r.h / 2)})`}>
+                  <Picture p={p} t={drawnAt} until={until} r={r} accent={accentOn(p.tone, layer.accent ?? palette[3], palette)} still={still} seed={index * 5 + i} />
+                </g>
+              </svg>
+              </Drawn>
+            </div>
+          );
+      })}
+      {opening && layer.title && t < (pics[1]?.at ?? seconds) ? (
+        <svg width={1080} height={1920} viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0 }}>
+          <Words text={layer.title} box={{ x: 70, y: 150, w: 940, h: 230 }} fill={pics[0]?.tone ? inkOn(pics[0].tone) : '#ffffff'} edge={pics[0]?.tone ? undefined : '#17141f'} max={124} lines={2} />
+        </svg>
+      ) : null}
+    </AbsoluteFill>
+  );
+};

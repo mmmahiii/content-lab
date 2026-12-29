@@ -269,6 +269,30 @@ def preview_marks(props: dict[str, Any], track: CaptionTrack) -> list[int]:
     return _sample_marks(count, count / props["fps"], track)
 
 
+def drawn_words(design: dict[str, Any]) -> list[str]:
+    """The titles and labels that belong to the pictures: on screen on purpose, never in the script."""
+
+    found: list[str] = []
+
+    def walk(o: Any) -> None:
+        if isinstance(o, dict):
+            if o.get("kind") == "captions":
+                return
+            found.extend(
+                o[k]
+                for k in ("title", "label", "text")
+                if isinstance(o.get(k), str) and o[k].strip()
+            )
+            for value in o.values():
+                walk(value)
+        elif isinstance(o, list):
+            for value in o:
+                walk(value)
+
+    walk([scene.get("layers") for scene in design.get("scenes") or []])
+    return list(dict.fromkeys(found))
+
+
 def preview(
     paths: list[Path],
     times: list[float],
@@ -278,13 +302,14 @@ def preview(
     writer: ClaudeWriter,
     subject: str,
     budget: float = PASS_LIMIT,
+    drawn: Sequence[str] = (),
 ) -> Preview:
     """The movie's own checks, on frames drawn ahead of the full render."""
 
     findings, _ = _pictures(paths, recent)
     if findings:
         return Preview(paths, findings)
-    reading, more, _ = _read(paths, times, track, plan, writer, subject, budget)
+    reading, more, _ = _read(paths, times, track, plan, writer, subject, budget, drawn=drawn)
     return Preview(paths, more, reading)
 
 
@@ -329,6 +354,7 @@ def inspect(
     expect_label: bool = False,
     vision_cache: VisionCache | None = None,
     preview: Preview | None = None,
+    drawn: Sequence[str] = (),
 ) -> tuple[list[Finding], dict[str, Any]]:
     findings = _layout(track, plan)
     report: dict[str, Any] = {"vision": False}
@@ -363,7 +389,7 @@ def inspect(
         more, notes = _defects(preview.reading), {"vision_reused": True}
     else:
         reading, more, notes = _read(
-            paths, times, track, plan, writer, subject, budget, vision_cache
+            paths, times, track, plan, writer, subject, budget, vision_cache, drawn
         )
     findings.extend(more)
     report.update(notes)
@@ -393,6 +419,7 @@ def _read(
     subject: str,
     budget: float,
     vision_cache: VisionCache | None = None,
+    drawn: Sequence[str] = (),
 ) -> tuple[Inspection | None, list[Finding], dict[str, Any]]:
     """A vision model reads the six frames: (its reading, findings, notes for the report)."""
 
@@ -427,6 +454,11 @@ expected lines, a file name or page caption."""
     prompt += "Expected lines in order\n" + "\n".join(expected)
     if spoken:
         prompt += f"\nSpoken lines, any few words of which may show on any frame: {spoken[:1500]}"
+    if drawn:
+        prompt += (
+            "\nTitles and labels that belong to the pictures. On any frame they are right, also in"
+            f" place of the expected line: {' | '.join(drawn)[:1500]}"
+        )
     writer = getattr(writer, "active", writer)
     estimate = len(prompt.encode()) + 1500
     # Only the paid reading is reusable. Decode and run local checks (including

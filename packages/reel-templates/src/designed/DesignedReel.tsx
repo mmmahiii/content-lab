@@ -4,6 +4,7 @@ import { AnimalView } from './Animals';
 import { WordWallView } from './WordWall';
 import { CharacterView } from './Character';
 import { CaptionsView } from './Captions';
+import { ExplainView } from './Explain';
 import { DAYLIGHT } from './toon/rig';
 import { inPlace, isStaged, StageView } from './toon/Stage';
 /** The designed reel composition: renders an art director's scene document frame by frame. */
@@ -26,7 +27,7 @@ import {
   SvgView,
   Texture,
 } from './Pieces';
-import type { CaptionsLayer, CharacterLayer, DesignedReelProps, Layer, Scene, Transition } from './schema';
+import type { CaptionsLayer, CharacterLayer, DesignedReelProps, ExplainLayer, Layer, Scene, Transition } from './schema';
 import { drawnStyle } from './colours';
 import { artTime, Drawn, grainOf, Medium, StyleContext, StyleDefs } from './Style';
 import { FinishContext, Lit } from './light/Lit';
@@ -326,6 +327,8 @@ const LayerView: React.FC<{ layer: Layer; t: number; seconds: number; index: num
       return <WordWallView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
     case 'character':
       return <CharacterView layer={layer} t={t} sceneSeconds={seconds} index={index} />;
+    case 'explain':
+      return <ExplainView layer={layer} t={t} drawnAt={artTime(t, props.direction.style ?? PLAIN)} seconds={seconds} palette={props.direction.palette} index={Math.floor(index / 31)} />;
     case 'captions':
       return <CaptionsView layer={layer} t={t} />;
     case 'media':
@@ -415,7 +418,7 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
   const marks = marksAt(style, finish);
   const styleId = `art${index}`;
   const drawnAt = artTime(t, style);
-  const cut = punch(scene, t);
+  const cut = scene.layers.some((l) => l.kind === 'explain') ? null : punch(scene, t);
   const said = scene.layers.map((l, i) => [l, i] as const).filter(([l]) => l.kind === 'captions');
   const ownSheet = finish && !scene.layers.some((l) => 'blend' in l && l.blend);
   const behind = (
@@ -477,7 +480,7 @@ const FlatScene: React.FC<{ scene: Scene; index: number; props: DesignedReelProp
           words
             .filter(([l]) => l.kind === 'text' || l.kind === 'counter' || l.kind === 'wordwall')
             .map(([l, i]) => {
-              const box = l as { x?: number; y?: number; w?: number; max_h?: number; size?: number; color?: string; delay?: number; duration?: number; until?: number; exit?: Exclude<Layer, CaptionsLayer>['exit'] };
+              const box = l as { x?: number; y?: number; w?: number; max_h?: number; size?: number; color?: string; delay?: number; duration?: number; until?: number; exit?: Exclude<Layer, CaptionsLayer | ExplainLayer>['exit'] };
               // The pool comes and goes with its own line, so lines not yet (or no longer)
               // on screen leave the shot clear.
               const life = lifecycle(t, seconds, box as Parameters<typeof lifecycle>[2]);

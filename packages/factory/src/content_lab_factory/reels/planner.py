@@ -18,7 +18,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import AnswerUnreadable, ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import canvas, facts, ideas, storyline, talk, writing
+from content_lab_factory.reels import canvas, facts, ideas, storyline, talk, telling, writing
 from content_lab_factory.reels.facts import FactCheck
 from content_lab_factory.reels.spec import TemplateSpec
 from content_lab_factory.sounds import WORDS as _SOUND_WORDS
@@ -476,11 +476,22 @@ def _choose_idea(
         model=model,
         subject=subject,
         seed=ctx.seed,
+        ways=telling.Ways if telling.informs(ctx.brief) else None,
     )
 
 
 def _off_limits(ctx: PlanContext) -> list[str]:
     return [str(w) for w in ((ctx.page or {}).get("dna") or {}).get("off_limits") or []]
+
+
+def _story(ctx: PlanContext) -> str:
+    return telling.STORY if telling.informs(ctx.brief) else writing.FREE_STORY
+
+
+def _rules(template: TemplateSpec, ctx: PlanContext) -> str:
+    if not template.freeform:
+        return SYSTEM
+    return telling.RULES if telling.informs(ctx.brief) else writing.FREE_RULES
 
 
 def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
@@ -515,7 +526,7 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         format_notes["owner_direction"] = template.summary
     parts = [
         writing.writing_notes(template, ctx),
-        writing.FREE_STORY if template.freeform else writing.STORY,
+        _story(ctx) if template.freeform else writing.STORY,
         *(["Page observations. Consider why viewers responded. Ideas only, never copy a format or structure.", *ctx.result_ideas] if ctx.result_ideas else []),
         f"Template:\n{dumps(format_notes)}",
         f"Page DNA:\n{dumps(_page_dna(template, ctx))}" if ctx.page else "Page: none yet",
@@ -527,7 +538,7 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         ctx.ideas(),
         *(_brief_lines(ctx.brief) if ctx.brief else []),
         *(_places(template, ctx) if template.freeform else []),
-        *([canvas.GUIDE, _free_rules(template)] if template.freeform else []),
+        *([telling.GUIDE if telling.informs(ctx.brief) else canvas.GUIDE, _free_rules(template)] if template.freeform else []),
         *(
             []
             if template.freeform
@@ -551,7 +562,7 @@ def repair_prompt(template: TemplateSpec, ctx: PlanContext, plan: ReelPlan) -> s
     return "\n\n".join(
         [
             writing.writing_notes(template, ctx),
-            writing.FREE_STORY,
+            _story(ctx),
             f"Page DNA:\n{dumps(_page_dna(template, ctx))}" if ctx.page else "Page: none yet",
             *([f"Never use: {dumps(template.avoid)}"] if template.avoid else []),
             *_brief_lines(ctx.brief),
@@ -620,6 +631,18 @@ def _captions_only(plan: ReelPlan) -> ReelPlan:
         for n, beat in enumerate(plan.beats)
     ]
     return plan.model_copy(update={"beats": beats})
+
+
+def _one_narrator(plan: ReelPlan) -> ReelPlan:
+    """Nobody but the narrator is heard: a name in front of a line goes, and the line stays."""
+
+    names = "|".join(re.escape(n) for n in [*sorted(talk.NARRATOR), *talk.speakers(plan)])
+    named = re.compile(rf"^\s*(?:{names})\s*(?:\([^)]*\))?\s*:\s*", re.IGNORECASE)
+    beats = [
+        b.model_copy(update={"say": "\n".join(named.sub("", x) for x in b.say.splitlines())})
+        for b in plan.beats
+    ]
+    return plan.model_copy(update={"beats": beats, "voices": []})
 
 
 def _free_rules(template: TemplateSpec) -> str:
@@ -791,7 +814,7 @@ def plan_reel(
             tokens_in, tokens_out = _script_tokens(prompt, model, again=attempt > 0)
             call = {
                 "purpose": "rewrite_script" if attempt else "plan_reel",
-                "system": writing.FREE_RULES if template.freeform else SYSTEM,
+                "system": _rules(template, ctx),
                 "prompt": prompt,
                 "output": Repair if repair else ReelPlan,
                 "subject": subject,
@@ -818,6 +841,8 @@ def plan_reel(
                 plan = _with_screen_text(plan)
                 if ctx.brief.get("kind") == "animation":
                     plan = _captions_only(plan)
+                if telling.informs(ctx.brief):
+                    plan = _one_narrator(plan)
             plan.review = None
             plan.idea = idea
             plan.sent_back = list(sent_back)
@@ -980,7 +1005,7 @@ def _sharpen(
         prompt = writing.sharpen_prompt(clean, shaped, ctx)
         answer = writer.structured(
             purpose="sharpen_script",
-            system=writing.SHARPEN,
+            system=writing.SHARPEN + (telling.SHARPEN if telling.informs(ctx.brief) else ""),
             prompt=prompt,
             output=writing.LineEdits,
             subject=subject,
@@ -1000,6 +1025,12 @@ def _sharpen(
         return edited if edited.review.passed and not worse else plan
     except Exception:  # noqa: BLE001 - the passed script is good enough to make
         return plan
+
+
+def _critic(ctx: PlanContext) -> str:
+    if telling.informs(ctx.brief):
+        return telling.critic(writing.CRITIC)
+    return writing.CRITIC + (writing.DRAWN if ctx.brief.get("kind") == "animation" else "")
 
 
 def _review(
@@ -1056,11 +1087,11 @@ def _review(
     # A stranger's read first (Mahi 2026-12-23 on reel 41: "I don't understand at all what
     # it's attempting to communicate"). The stranger sees only the finished reel, never the
     # intention or the story notes, so the critic can check the intention actually lands.
-    blind = _blind_read(clean, template, writer, model, subject) if template.freeform else None
+    blind = _blind_read(clean, template, writer, model, subject, ctx) if template.freeform else None
     submission = writing.review_prompt(clean, template, ctx, blind)
     review = writer.structured(
         purpose="review_script",
-        system=writing.CRITIC + (writing.DRAWN if ctx.brief.get("kind") == "animation" else ""),
+        system=_critic(ctx),
         prompt=submission,
         output=writing.ScriptReview,
         subject=subject,
@@ -1079,6 +1110,12 @@ def _review(
             " the spoken lines, in plain whole sentences, who does what and what comes of it, until"
             " they would say that."
         ).strip()
+    if telling.informs(ctx.brief):
+        # The reviewer only has its memory. The facts check that follows looks each claim up,
+        # corrects it and still stops one that could do harm.
+        doubts = [*plan.unsure_facts, *review.unsure_facts]
+        plan.fact_checks = [*plan.fact_checks, *(f"Look up: {d}" for d in doubts)]
+        plan.unsure_facts, review.unsure_facts = [], []
     return review, review.voice == 0
 
 
@@ -1088,12 +1125,17 @@ def _blind_read(
     writer: ClaudeWriter,
     model: str,
     subject: str | None,
+    ctx: PlanContext,
 ) -> writing.BlindRead | None:
     """What a first-time viewer takes from the finished sequence alone. Advisory: any
     failure skips it and the critic judges as before."""
 
     try:
         prompt = writing.blind_prompt(plan, template)
+        # The same viewer as in the picture check: a fan page's followers know who the famous are.
+        dna = (ctx.page or {}).get("dna") or {}
+        if audience := str(dna.get("audience") or "").strip():
+            prompt = f"The page it was on is for: {audience[:200]}\n\n{prompt}"
         read = writer.structured(
             purpose="blind_read",
             system=writing.BLIND,

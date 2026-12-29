@@ -217,6 +217,16 @@ it('says how long real 3D takes and that it costs nothing more', () => {
   expect(screen.getByAltText('The same scene drawn at Best 3D')).toBeTruthy();
 });
 
+it('has a narrator explain it unless you pick characters who act it out', () => {
+  setup();
+  const way = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
+  expect(way('Informative').checked).toBe(true);
+  fireEvent.click(way('Characters talking'));
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  const body = { ...base, kinds: ['text', 'animation'], telling: 'acted' };
+  expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
+});
+
 it('sends no animation quality for text reels', () => {
   setup();
   fireEvent.click(screen.getByRole('radio', { name: '3D look' }));
