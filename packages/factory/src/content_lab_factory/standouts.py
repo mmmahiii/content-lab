@@ -57,7 +57,6 @@ BETTER = 0.05  # luck does this well less often than this. Fixed before the firs
 SWAPS = 10_000
 TRIES = 4
 RENEW = timedelta(days=7)
-RENEW_GBP = 0.006  # the dearest answer for one NPC
 LIMIT = "It reached the price limit you approved, so it used what it had."
 
 
@@ -143,7 +142,7 @@ def due(f: Factory, now: datetime | None = None) -> bool:
         feed.is_on(f)
         and (now or datetime.now(UTC)) - last >= RENEW
         # After the day's scroll there is too little left. It goes first on the next day.
-        and all(feed._left(f, n) >= RENEW_GBP for n in scrollers.npcs(f.db))
+        and f.spend.learning_left() >= f.spend.LEARNING_DAILY_GBP / 2
     )
 
 
@@ -245,16 +244,14 @@ def pick_out(shorts: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]
 
 def _collect(f: Factory, npcs: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     key, now = f.config.env["YOUTUBE_API_KEY"], datetime.now(UTC)
-    todo: list[tuple[str, str, str]] = []
-    for npc in npcs:
-        known = {name for _, name, _ in todo}
-        channels = _channels(f, key, npc["id"])
-        todo += [(npc["id"], k, v["uploads"]) for k, v in channels.items() if k not in known]
+    known = {npc["id"]: _channels(f, key, npc["id"]) for npc in npcs}
+    # Two NPCs may know the same channel. It is read once and teaches both.
+    todo = {name: c["uploads"] for channels in known.values() for name, c in channels.items()}
     feed._NOW.update(npc_id="", done=0, total=len(todo))
 
-    def look(channel: tuple[str, str, str]) -> list[dict[str, Any]]:
+    def look(uploads: str) -> list[dict[str, Any]]:
         try:
-            return pick_out(_shorts(key, channel[2]), now)
+            return pick_out(_shorts(key, uploads), now)
         except feed.FeedError as exc:
             if "searches" in str(exc):  # YouTube's free units are gone, not just this channel
                 raise
@@ -262,11 +259,12 @@ def _collect(f: Factory, npcs: list[dict[str, Any]]) -> dict[str, list[dict[str,
         finally:
             feed._NOW["done"] = feed._NOW.get("done", 0) + 1
 
-    found: dict[str, list[dict[str, Any]]] = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for (npc_id, name, _), videos in zip(todo, pool.map(look, todo), strict=True):
-            if videos:
-                found.setdefault(npc_id, []).append({"channel": name, "videos": videos})
+        videos = dict(zip(todo, pool.map(look, todo.values()), strict=True))
+    found = {
+        npc_id: [{"channel": name, "videos": videos[name]} for name in channels if videos[name]]
+        for npc_id, channels in known.items()
+    }
     for npc_id, channels in found.items():
         random.Random(npc_id).shuffle(channels)
         for n, c in enumerate(channels):
@@ -309,7 +307,12 @@ def _find_ideas(
         "estimate_input_tokens": 800 + 110 * len(videos),
     }
     if renewing:
-        answer = feed._ask(f, npc, subject=feed._subject(npc, "STANDOUTS"), **request)
+        answer = f.writer.structured(  # the daily limit for learning still counts
+            model=feed.READER_MODEL,
+            effort="low",
+            subject=feed._subject(npc, "STANDOUTS"),
+            **request,
+        )
     else:
         answer = f.writer.structured(
             model=SCENES_MODEL, effort="low", subject=f"{PURSE}_{npc['id']}_IDEAS", **request
@@ -533,9 +536,16 @@ def _steps(f: Factory, state: dict[str, Any], npcs: list[dict[str, Any]], watche
 def _renew(f: Factory, state: dict[str, Any], npcs: list[dict[str, Any]], now: datetime) -> None:
     """New standouts appear all the time. Costs well under a penny, from the daily money."""
 
+    def last(npc: dict[str, Any]) -> datetime:
+        at = (f.db.get_setting(f"{scrollers.STANDOUTS}:{npc['id']}") or {}).get("at")
+        return datetime.fromisoformat(at) if at else datetime.min.replace(tzinfo=UTC)
+
     try:
-        for npc_id, channels in _collect(f, npcs).items():
-            npc = next(n for n in npcs if n["id"] == npc_id)
+        found = _collect(f, npcs)
+        # If the day's money runs out, tomorrow goes on with those that had no turn.
+        waiting = [n for n in npcs if n["id"] in found and now - last(n) >= RENEW / 2]
+        for npc in sorted(waiting, key=last):
+            npc_id, channels = npc["id"], found[npc["id"]]
             try:
                 ideas = _find_ideas(f, npc, channels, renewing=True)
             except WriterUnavailable:

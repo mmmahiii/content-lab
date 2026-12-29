@@ -11,6 +11,7 @@ from test_feed import live  # noqa: F401
 from content_lab_factory import feed, scrollers, server, standouts, winners
 from content_lab_factory.db import dumps, now_iso
 from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.spend import SpendBlocked
 
 NOW = datetime.now(UTC)
 CHANNELS = 20
@@ -189,9 +190,9 @@ def test_it_renews_itself_every_week_from_the_daily_money(ready, monkeypatch):
     assert not standouts.due(ready)
     later, asked = NOW + timedelta(days=8), model(ready, monkeypatch)
     assert standouts.due(ready, later)
-    monkeypatch.setattr(feed, "_left", lambda f, npc: 0.001)
+    monkeypatch.setattr(type(ready.spend), "learning_left", lambda self: 0.001)
     assert not standouts.due(ready, later)  # today's money is gone
-    monkeypatch.setattr(feed, "_left", lambda f, npc: 0.01)
+    monkeypatch.setattr(type(ready.spend), "learning_left", lambda self: 0.03)
     standouts.run(ready, now=later)
     assert [a["subject"][:4] for a in asked] == ["FEED"] * 3
     assert all(a["model"] == feed.READER_MODEL for a in asked)
@@ -236,3 +237,35 @@ def test_short_videos_are_read_from_every_page_of_uploads(monkeypatch):
 
     monkeypatch.setattr(feed, "_youtube", youtube)
     assert [v["id"] for v in standouts._shorts("k", "u")] == ["p0", "p2", "p3"]
+
+
+def test_a_channel_two_npcs_know_is_read_once_and_teaches_both(ready, monkeypatch):
+    first, second = [n["id"] for n in scrollers.npcs(ready.db)][:2]
+    same = standouts._channels
+    monkeypatch.setattr(
+        standouts, "_channels", lambda f, key, npc: same(f, key, first if npc == second else npc)
+    )
+    found = standouts._collect(ready, scrollers.npcs(ready.db))
+    assert len(ready.listed) == 2 * CHANNELS and len(found) == 3
+    assert {c["channel"] for c in found[first]} == {c["channel"] for c in found[second]}
+    assert found[first][0] is not found[second][0]
+
+
+def test_a_renewal_cut_short_goes_on_with_the_others(ready, monkeypatch):
+    model(ready, monkeypatch)
+    start(ready)
+    later = NOW + timedelta(days=8)
+    monkeypatch.setattr(standouts, "now_iso", lambda: later.isoformat())
+    asked = model(ready, monkeypatch)
+    answer = ready.writer.structured
+
+    def poor(**kw):
+        if len(asked) >= 2:
+            raise SpendBlocked("no money left today", reason="learning")
+        return answer(**kw)
+
+    monkeypatch.setattr(ready.writer, "structured", poor)
+    standouts.run(ready, now=later)
+    asked = model(ready, monkeypatch)
+    standouts.run(ready, now=later + timedelta(days=1))
+    assert [a["subject"] for a in asked] == [f"FEED_{scrollers.npcs(ready.db)[2]['id']}_STANDOUTS"]
