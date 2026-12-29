@@ -252,3 +252,15 @@ def test_somebody_new_has_their_name_up_once() -> None:
     assert one["items"][0]["label"] == "Magneto" and not two["items"][0].get("label")
     who = one["items"][0]["who"]
     assert who["lashes"] is False and who["top_color"].startswith("#")
+
+
+def test_the_ordinary_thing_is_not_drawn_as_what_becomes_of_it() -> None:
+    burnt = item("thing", "pan", looks="burnt black with smoke")
+    made = explain.settle_looks(
+        filled([picture("one", item("thing", "pan")), picture("one", burnt, words="burns")])
+    )
+    assert list(explain.special(made)) == ["pan-2"]
+    first, second = pictures(
+        explain.to_document(made, specs("a pan is fine and then it burns badly"))
+    )
+    assert (first["items"][0]["thing"], second["items"][0]["thing"]) == ("pan", "pan-2")

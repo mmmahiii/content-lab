@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { accentOn, counting, ExplainView, layout, roomFor, type Box } from './Explain';
+import { accentOn, counting, ExplainView, layout, outOf, roomFor, type Box } from './Explain';
 import type { ExplainLayer } from './schema';
 
 const HOWS = ['one', 'side-by-side', 'leads-to', 'inside', 'parts', 'steps', 'bars', 'many'];
@@ -38,6 +38,16 @@ describe('pictures for a narrator', () => {
     const [, spine, ribs, feet, head] = layout('parts', 5, roomFor(false), [], [undefined, 0.5, 0.28, 0.93, 0.06]);
     expect(Math.max(ribs!.y, head!.y)).toBeLessThan(Math.min(spine!.y, feet!.y));
     expect(ribs!.x).not.toBe(head!.x);
+  });
+
+  it('keeps the true share when there are too many to draw', () => {
+    expect(outOf(10, 3)).toEqual([10, 3]);
+    for (const [all, some] of [[100, 50], [100, 10], [60, 45], [100, 0]] as const) {
+      const [n, k] = outOf(all, some);
+      expect(n).toBeLessThanOrEqual(40);
+      expect(k / n).toBeCloseTo(some / all, 5);
+    }
+    expect(outOf(1000, 1)[1]).toBe(1);
   });
 
   it('counts amounts up and leaves years alone', () => {

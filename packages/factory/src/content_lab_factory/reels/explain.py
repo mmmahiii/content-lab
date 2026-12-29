@@ -280,10 +280,10 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
                     it.update(kind="thing", name=f"{it['name']} at work", looks=looks, does="")
                 base = staging.key(it["name"])[:36].strip("-")
                 it["key"] = base
-                if it["kind"] not in ("thing", "animal") or not looks:
+                if it["kind"] not in ("thing", "animal"):
                     continue
                 known = states.setdefault(base, [])
-                n = next((i for i, k in enumerate(known) if _alike(looks, k, 0.7)), None)
+                n = next((i for i, k in enumerate(known) if looks == k or (looks and k and _alike(looks, k, 0.7))), None)
                 if n is None:
                     known.append(looks)
                     n = len(known) - 1

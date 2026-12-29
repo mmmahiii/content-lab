@@ -152,6 +152,22 @@ function shapeOfItem(item: ExplainItem): number {
   return d ? d.w / d.h : 1;
 }
 
+/** So many out of so many, drawn with at most 40: 50 in 100 is 20 of 40, never all of them. */
+export function outOf(all: number, some: number): [number, number] {
+  const real = Math.max(2, Math.round(all));
+  const part = clamp(Math.round(some), 0, real);
+  if (real <= 40) return [real, part];
+  // Few enough to count, and as near to the true share as can be drawn.
+  let best: [number, number] = [40, 0];
+  let off = Infinity;
+  for (let n = 40; n >= 10; n--) {
+    const k = part ? Math.max(1, Math.round((n * part) / real)) : 0;
+    const miss = Math.abs(k / n - part / real);
+    if (miss < off - 1e-9) { best = [n, k]; off = miss; }
+  }
+  return best;
+}
+
 const inkOn = (tone: string | undefined) => (tone && lum(tone) > 0.42 ? '#17141f' : '#ffffff');
 
 const Words: React.FC<{ text: string; box: Box; fill: string; edge?: string; max?: number; align?: 'start' | 'middle'; lines?: number }> = ({ text, box, fill, edge, max = 260, align = 'middle', lines = 3 }) => {
@@ -334,9 +350,8 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
     })}</>;
   }
   if (how === 'many') {
-    const total = clamp(Math.round(items[0]!.amount ?? 10), 2, 40);
     const few = items[1];
-    const lit = few ? clamp(Math.round(few.amount ?? 1), 0, total) : 0;
+    const [total, lit] = outOf(items[0]!.amount ?? 10, few ? few.amount ?? 1 : 0);
     const hot = few ? clamp01((t - few.at) / 0.3) : 0;
     const said = hot > 0 && few?.label ? few.label : items[0]!.label;
     const area = trim(r, !!said);
