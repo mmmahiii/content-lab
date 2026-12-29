@@ -25,7 +25,7 @@ STAGES = {
         "blind_read",
         "template_copy",
     ),
-    "Facts": ("find_facts", "check_facts", "fix_facts"),
+    "Facts": ("find_facts", "check_facts", "recall_facts", "fix_facts"),
     "Pictures and clips": ("make_asset", "pick_clip", "ai_video"),
     "Narration": ("narration",),
     "Editing": ("frame_shots",),

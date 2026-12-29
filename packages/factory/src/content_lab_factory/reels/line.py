@@ -2843,7 +2843,7 @@ class ReelLine:
                         "Preview", intent.check,
                         self.writer, plan, paths[len(marks) :], [m / fps for m in look_at],
                         subject=reel_id, seconds=[sc["seconds"] for sc in made["design"]["scenes"]],
-                        budget=self.maker.spend.reel_left_gbp(reel_id), audience=audience,
+                        budget=self.maker.spend.reel_left_gbp(reel_id), audience=audience, narrated=explains,
                     )
                 return timer.run(
                     "Preview", frame_check.preview,
@@ -2920,7 +2920,7 @@ class ReelLine:
                         )
                 # Either way the one redesign is spent.
                 made["record"]["preview_redesign"] = {"problems": wrong, "kept": kept}
-            stop = intent.verdict(made["record"], plan.intention, again=any(e["kind"] == "drawn_again" for e in self.db.events_for(reel_id)))  # fmt: skip
+            stop = intent.verdict(made["record"], plan.intention, again=any(e["kind"] == "drawn_again" for e in self.db.events_for(reel_id)), narrated=explains)  # fmt: skip
             if stop:
                 self._keep_stopped(folder, made, reel_id, stop)
                 raise NotUnderstood(stop)

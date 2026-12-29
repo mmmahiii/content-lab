@@ -13,12 +13,12 @@ from concurrent.futures import ThreadPoolExecutor
 from itertools import groupby
 from typing import Any, ClassVar
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from content_lab_factory.reels import casting, colour, form, places, propmaker, staging
 from content_lab_factory.reels.form import Text, _Box, _one_of
 
-HOWS = ["one", "side-by-side", "leads-to", "inside", "parts", "steps", "bars", "many"]
+HOWS = ["one", "together", "side-by-side", "leads-to", "inside", "parts", "steps", "bars", "many"]
 KINDS = ["thing", "animal", "person", "number", "words"]
 #: What a thing can do on its own, by the names Explain.tsx and toon/Happen.tsx know.
 DOES = ["", "grow", "shrink", "shake", "spin", "bounce", "fall", "fly", "drive", "open", "close", "on", "off", "appear", "vanish", "crumble", "explode", "burn", "smoke", "steam", "leak", "ring", "sparkle", "splash"]  # fmt: skip
@@ -34,6 +34,8 @@ EARLY = 0.12
 
 def _how(value: Any) -> str | None:
     k = staging.key(value)
+    if re.search(r"togeth|act|fight|meet|scene", k):
+        return "together"
     if re.search(r"compar|versus|\bvs\b|beside|next", k):
         return "side-by-side"
     if re.search(r"cause|lead|arrow|become|turn|then", k):
@@ -56,14 +58,36 @@ Act = _one_of(["", *staging.ACTIONS], "", staging.action_name)
 WHERE = {"top": 0.06, "upper": 0.28, "middle": 0.5, "lower": 0.7, "bottom": 0.93}
 
 
+#: How big it is beside the others in its picture.
+SIZES = {"tiny": 0.3, "small": 0.65, "normal": 1.0, "big": 1.4, "giant": 1.8}
+_SIZED = [
+    ("tiny", r"\b(?:tiny|miniature|minuscule|microscopic)\b"),
+    ("giant", r"\b(?:giant|gigantic|enormous|colossal|huge|(?:twice|two times|three times|double) (?:as|the))\b"),
+    ("big", r"\b(?:big|bigger|bulkier|taller|larger|massive|hulking)\b"),
+    ("small", r"\b(?:small|smaller|little)\b"),
+]
+
+
+def _size(value: Any) -> str | None:
+    said = str(value).lower()
+    return next((name for name, rx in _SIZED if re.search(rx, said)), None)
+
+
 class Item(_Box):
+    # Only what every item has is asked for: a dozen empty boxes for each were most of the answer, and
+    # its price is what kept the better planner out of the reel.
+    model_config = ConfigDict(
+        extra="ignore", json_schema_extra=lambda s: s.update(required=["kind", "name", "looks", "size"])
+    )
     kind: Kind = "thing"  # type: ignore[valid-type]
     name: Text = Field(description="thing, animal: its plain name, 'clay pot'. person: their name in `cast`. number, words: exactly what to read, '6,000 years'")  # fmt: skip
     looks: Text = Field(default="", description="what a painter must know if it is not an ordinary one: 'cut in half, white pips showing'. '' = ordinary")  # fmt: skip
+    size: _one_of(list(SIZES), "normal", _size) = Field(default="normal", description="how big it really is beside the others in this picture: a grape beside a melon is tiny, a bus beside a man is giant")  # type: ignore[valid-type]  # fmt: skip
     label: Text = Field(default="", description="1-3 words under it, when its name or meaning isn't plain to see. '' = none")  # fmt: skip
     from_words: Text = Field(default="", description="only if it comes in later than its picture: the first 2-4 words of the line said then, copied exactly")  # fmt: skip
     does: ThingDoes = Field(default="", description="what a thing does by itself while we look, '' = nothing")  # type: ignore[valid-type]  # fmt: skip
     act: Act = Field(default="", description="what a person or animal is doing: eat, sleep, point... '' = nothing")  # type: ignore[valid-type]  # fmt: skip
+    close: form.Yes = Field(default=False, description="true: only a person's head and shoulders, filling the picture: for what a face shows, or a helmet or mask")  # type: ignore[valid-type]  # fmt: skip
     holding: Text = Field(default="", description="the one thing in a person's hand, '' = nothing")
     feeling: form.Feeling = "neutral"  # type: ignore[valid-type]
     where: _one_of(["", *WHERE], "") = Field(default="", description="parts only: how far down the first item this part is")  # type: ignore[valid-type]  # fmt: skip
@@ -91,19 +115,24 @@ class Explained(_Box):
     scenes: list[ExplainScene]
 
 
+#: The room a planner is given, most first. Without the empty boxes an answer is 1,500 to 2,500 tokens.
+ROOMS = (4500, 3400, 2800)
+
 SYSTEM = """You choose the pictures for a short vertical video in which a narrator tells us something. You get \
 the finished script (never rewrite it) and fill in a form that says what is on screen at every phrase. A drawing \
 engine draws exactly that, big and centred, and places everything itself.
 
 For each scene:
 1. Read what the narrator says and "what happens (draw it)". Cut the line into phrases. Whenever what is talked \
-about changes, the picture changes: about every one to three seconds, one to four pictures a scene. A line of over \
-4 seconds never has only one.
+about changes, the picture changes: about every one to three seconds, one to four pictures a scene. No picture \
+stays up for more than about 8 spoken words: go closer, show what it did, show who it happened to.
 2. For each picture ask: what would make a stranger understand this phrase with the sound off? Show the thing \
 itself. Not a symbol for it (no light bulbs for ideas, no question marks, no gears), and nothing that isn't being \
 talked about.
 3. Pick how its items belong together:
 - one: a single thing, animal or person, or one big number or a few words. No items at all shows the place.
+- together: two or three people, animals or things in one scene, facing each other, doing something to each other: one \
+does `punch` and the other `fall`; one does `give` and the other `take`; someone `kneel` by a dog.
 - side-by-side: two or three to compare. The difference is plain in how they look, or labelled.
 - leads-to: the first causes or becomes the next, with an arrow. Two or three.
 - inside: the first is the whole, the others are what is in it, seen through a lens.
@@ -115,17 +144,26 @@ runs to each: say `where` on the first item it is.
 4. If things in one picture are named one after another, give each its `from_words`, so it comes in when it is said.
 
 Rules:
+- An item always has kind, name, looks and size. Leave out every other box that has nothing in it.
 - `from_words` is copied from that scene's narration, word for word, in the order they are said.
 - A thing keeps its name and its `looks` all through the reel, unless it changes; then the later one has the new look.
+- People, animals and the everyday objects under READY DRAWN are drawn by hand, move and look best. Everything with \
+`looks` is painted from scratch, plainly, by somebody quick. So first ask who does it, and show them doing it \
+(`act`, `feeling`, `close`); then whether a ready drawn thing says it; and only then paint, one plain thing \
+at a time. In most reels at least two pictures in three have no `looks` at all.
 - `looks` when the point turns on how it looks (burnt, cut open, twice as big, empty): everything there is to \
 see in the picture, whole and concrete, since a painter draws exactly those words. Keep it to one thing in one \
 state. What it does or what is done to it is a state too: 'pan with its lid lifted, steam pouring out'.
-- Things that touch or act on each other are one thing in one drawing ('wooden spoon scraping the crust in a \
-pan'), never two side by side.
-- `person` is somebody standing there, for when it is about a person. Work done to a thing is a thing: show the \
-thing mid-way, with a hand only if it can't be understood without.
+- Somebody acting on somebody is two people `together`, never a painting of a fist or a hand. Only objects that \
+touch ('wooden spoon scraping the crust in a pan') are one painted thing.
+- What happens to a body or a head is shown on the person it happens to: thrown back is `fall`, dazed is `close` with a \
+`feeling`, pain is `hands-on-head`.
 - Who a person is goes in `cast`, once, their `look` starting with man, woman, boy or girl. Their `looks` stays empty; what makes them who they are (a shield, claws, a \
 wand) is what they are `holding`. What is written on it goes in too: 'sign reading 60%'.
+- Somebody in a costume, a suit of armour or a uniform is a `person` whose `look` says it all, also when \
+the script only names the suit: 'man, bulky red and gold armour, closed helmet'. Two suits are two people in `cast`. Only a \
+suit that is broken, open or empty on a stand is a thing.
+- `look` says the build too: skinny, muscled, giant; and 'shirtless' for a bare chest.
 - Several of one thing is `many`, not a `looks`.
 - `place` only if every picture of the scene is there: pictures that go from place to place need none.
 - Labels are rare and short: for what can't be told from the drawing, never a sentence, never what the captions say.
@@ -142,10 +180,10 @@ whatever the script says about a plain figure."""
 EXAMPLE = """One scene filled in (from another reel; never copy it). The narrator says: "The Eiffel Tower was \
 only meant to stay for 20 years. Then somebody stuck a radio aerial on top, and the army wouldn't let it go."
 {"beat": 1, "place": "", "time": "day", "pictures": [
- {"from_words": "", "how": "one", "items": [{"kind": "thing", "name": "eiffel tower", "looks": "", "label": "20 years", "from_words": "", "does": "", "act": "", "holding": "", "feeling": "neutral", "amount": 0}]},
- {"from_words": "Then somebody stuck", "how": "inside", "items": [{"kind": "thing", "name": "eiffel tower", "looks": "", "label": "", "from_words": "", "does": "", "act": "", "holding": "", "feeling": "neutral", "amount": 0},
-  {"kind": "thing", "name": "radio aerial", "looks": "tall thin metal mast with short crossbars, on top of an iron platform", "label": "aerial", "from_words": "", "does": "", "act": "", "holding": "", "feeling": "neutral", "amount": 0}]},
- {"from_words": "and the army", "how": "one", "items": [{"kind": "person", "name": "soldier", "looks": "", "label": "", "from_words": "", "does": "", "act": "arms crossed", "holding": "", "feeling": "angry", "amount": 0}]}]}"""
+ {"from_words": "", "how": "one", "items": [{"kind": "thing", "name": "eiffel tower", "looks": "", "size": "normal", "label": "20 years"}]},
+ {"from_words": "Then somebody stuck", "how": "inside", "items": [{"kind": "thing", "name": "eiffel tower", "looks": "", "size": "normal"},
+  {"kind": "thing", "name": "radio aerial", "looks": "tall thin metal mast with short crossbars, on top of an iron platform", "size": "normal", "label": "aerial"}]},
+ {"from_words": "and the army", "how": "together", "items": [{"kind": "person", "name": "engineer", "looks": "", "size": "normal", "act": "pull", "feeling": "worried"}, {"kind": "person", "name": "soldier", "looks": "", "size": "normal", "act": "crossed-arms", "feeling": "angry"}]}]}"""
 
 GUIDE = """Pictures for a narrator. The viewer hears every word and reads it as captions in the lower \
 third, so the pictures show what words are bad at: what it looks like, how big, what happens, what is inside, \
@@ -207,6 +245,16 @@ No brands, logos or real people."""
 # ---- from the form to scenes -----------------------------------------------------------------------
 
 
+def ready(scenes: list[dict[str, Any]], *also: str) -> str:
+    """The hand-drawn things this script could use, so that they aren't painted again, worse."""
+
+    said = " ".join([*also, *(f"{s.get('said') or ''} {s.get('action') or ''}" for s in scenes)]).lower()
+    words = {w for w in re.findall(r"[a-z]{3,}", said)}
+    words |= {w[:-1] for w in words if w.endswith("s")}
+    fits = [t for t in staging.THINGS if words & {p for p in t.split("-") if len(p) > 2}]
+    return "READY DRAWN and close to this script (leave `looks` empty for them): " + (", ".join(sorted(fits)[:70]) or "none") + f". There are {len(staging.THINGS)} in all, most objects found in a home, a street, an office or a kitchen among them."  # fmt: skip
+
+
 def _colours(looks: str) -> list[str]:
     said = re.findall(r"[a-z]+", looks.lower())
     return [casting.COLOURS[w] for w in said if w in casting.COLOURS][:1]
@@ -241,7 +289,9 @@ def _an_item(
     it: dict[str, Any], at: float, cast: dict[str, dict[str, Any]], reel_id: str
 ) -> dict[str, Any] | None:
     name, kind = it["name"].strip(), it["kind"]
-    out: dict[str, Any] = {"at": round(at, 2)}
+    # A planner writes "twice as wide" in the looks and forgets the box.
+    size = it.get("size") or "normal"
+    out: dict[str, Any] = {"at": round(at, 2), "size": size if size != "normal" else _size(it["looks"]) or "normal"}  # fmt: skip
     if it["label"] and staging.key(it["label"]) not in ("none", "n-a"):
         out["label"] = " ".join(it["label"].split()[:5])
     if it["amount"] and it["amount"] > 0:
@@ -255,10 +305,15 @@ def _an_item(
     if kind in ("number", "words"):
         return {**out, "is": kind, "text": " ".join(name.split()[:9])}
     known = staging.key(name)
-    if kind == "person" or (known in cast and not staging.creature_name(name)):
+    broken = kind == "thing" and _BROKEN.search(it["looks"].lower())  # a wreck, not its owner
+    if kind == "person" or (known in cast and not broken and not staging.creature_name(name)):
         act = it["act"] if it["act"] not in ("", "talk", "shout", "whisper") else "idle"
         acts = [{"at": 0, "action": act, "expression": it["feeling"]}]
+        if out["size"] == "normal":
+            out["size"] = cast.get(known, {}).get("size", "normal")
         out |= {"is": "person", "who": {**_person(name, cast, reel_id), "actions": acts, "facing": "right"}}
+        if it.get("close"):
+            out["close"] = True
         if it["holding"] and staging.key(it["holding"]) not in ("none", "nothing"):
             thing, says = _written(it["holding"])
             out["holds"] = {"is": "thing", "at": 0, "thing": staging.key(thing), "name": staging.key(thing)}  # fmt: skip
@@ -283,11 +338,85 @@ def _alike(a: str, b: str, much: float, *, part: bool = False) -> bool:
     return a == b or bool(x and y) and len(x & y) / len(x if part else x | y) >= much
 
 
+_COLOUR = re.compile(r"\b(?:" + "|".join(casting.COLOURS) + r")\b")
+_WORN = re.compile(r"\b(?:suit|armou?r|costume)$")
+_WRECK = re.compile(r"\b(?:broken?|smash\w*|crush\w*|shatter\w*|split|torn|ripp\w*|wreck\w*|pieces|bits|scraps|half|halves|burn\w*|melt\w*)\b")
+_BROKEN = re.compile(r"\b(?:broken?|breaking|dent\w*|crack\w*|torn|tear\w*|wreck\w*|damaged|smash\w*|crushed|pieces|bits|scraps|missing|open|empty|cut|half|burn\w*|melt\w*|hang\w*|display|frame|layers?|inside|flying|falling|ripp\w*|chunks?|holes?)\b")
+
+
+def _worn(document: dict[str, Any]) -> None:
+    """A suit of armour standing there is drawn as somebody in it, who has a body and can move: painted,
+    REEL_0066's were four boxes and a ball. A broken one is still painted, as that state."""
+
+    cast = document.setdefault("cast", [])
+    masked = [m["name"] for m in cast if re.search(r"helmet|mask", m["look"].lower())]
+    for sc in document.get("scenes") or []:
+        for p in sc.get("pictures") or []:
+            for it in p.get("items") or []:
+                name, looks = it["name"].strip().lower(), it["looks"].lower()
+                if it["kind"] == "thing" and re.search(r"\b(?:helmet|mask|face ?plate|cowl)$", name) and not _WRECK.search(f"{name} {looks}"):  # fmt: skip
+                    # The helmet somebody in this reel wears is theirs, seen close.
+                    whose = [m for m in masked if m.lower() in f"{name} {looks}"] or (masked if len(masked) == 1 else [])  # fmt: skip
+                    if not whose and masked and (two := set(_COLOUR.findall(looks))):
+                        whose = [m["name"] for m in cast if m["name"] in masked and two <= set(_COLOUR.findall(m["look"].lower()))]  # fmt: skip
+                    if whose:
+                        it.update(kind="person", name=whose[0], looks="", close=True)
+                        continue
+                if it["kind"] != "thing" or not _WORN.search(name) or _BROKEN.search(f"{name} {looks}"):
+                    continue
+                if not (re.search(r"armou?r|metal|plates|mech", f"{name} {looks}") and _colours(looks)):
+                    continue  # a dinner suit on a hanger, a wetsuit
+                it["kind"] = "person"
+                known = {staging.key(m["name"]) for m in cast}
+                if staging.key(it["name"]) not in known:
+                    blank = {k: "" for k in form.Member.model_fields}
+                    cast.append({**blank, "name": it["name"], "look": f"man, {it['looks']}, armour, closed helmet"})
+                it["looks"] = ""
+
+
+def _same_things(document: dict[str, Any]) -> None:
+    """ "tin", once the biscuit tin has been described, is that tin: from the library it was tuna."""
+
+    items = [it for sc in document.get("scenes") or [] for p in sc.get("pictures") or [] for it in p.get("items") or []]  # fmt: skip
+    told: dict[str, dict[str, Any]] = {}
+    for it in items:
+        head = re.split(r" (?:with|of|full|on|in|from) ", it["name"].strip().lower())[0].split()
+        if it["kind"] == "thing" and it["looks"].strip() and head and not _WRECK.search(f"{it['name']} {it['looks']}".lower()):  # fmt: skip
+            told.setdefault(head[-1], it)
+    for it in items:
+        same = told.get(it["name"].strip().lower())
+        if it["kind"] == "thing" and not it["looks"].strip() and same:
+            it.update(name=same["name"], looks=same["looks"])
+        if it["kind"] == "person" and (same := told.get(it["holding"].strip().lower())):
+            it["holding"] = same["name"]
+
+
+def _bodies(who: dict[str, Any], look: str) -> None:
+    """What the wardrobe can't tell from a list of clothes: a bare chest, a build, a closed helmet."""
+
+    look = look.lower()
+    legs = re.search(r"(\w+) (?:\w+ )?(?:shorts|trousers|pants|trunks)\b", look)
+    top = re.search(r"\b(?:shirt|t-?shirt|tee|top|vest|jacket|hoodie|jumper|sweater|coat|armou?r|suit)\b", look)
+    if re.search(r"shirtless|bare[- ]chest|topless", look) or (legs and not top and re.search(r"giant|muscl|hulking|monster|ogre", look)):  # fmt: skip
+        told = next((casting.COLOURS[w] for w in reversed(look[: legs.end()].split()) if w in casting.COLOURS), None) if legs else None  # fmt: skip
+        who |= {"outfit": "shorts", "top_color": who["skin"], "bottom_color": told or who.get("bottom_color"), "shoe_color": who["skin"]}
+    # All armour is bulky: only a big suit of it is built like a bull.
+    plated = who.get("outfit") == "armour"
+    if re.search(r"muscl|hulking|beefy|massive", look) or (_size(look) in ("big", "giant") if plated else "bulky" in look):  # fmt: skip
+        who["build"] = "mighty"
+    if who.get("outfit") == "armour" and re.search(r"closed|mask down|face ?plate down|glowing eye|full helmet|visor", look):  # fmt: skip
+        who |= {"accessory": "closed-helmet", "hair": "bald", "beard": None}
+        who["glove"] = who.get("accent") or who["top_color"]
+
+
 def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
     """The same thing in another state is another drawing: the pan full, then dry, then burnt.
 
     Each state gets a name of its own (`key`), so that none is drawn as the one before it."""
 
+    if not all("key" in it for sc in document.get("scenes") or [] for p in sc.get("pictures") or [] for it in p.get("items") or []):  # fmt: skip
+        _same_things(document)
+        _worn(document)
     states: dict[str, list[str]] = {}
     people = {staging.key(m["name"]): str(m.get("look") or "") for m in document.get("cast") or []}
     items = [it for sc in document.get("scenes") or [] for p in sc.get("pictures") or [] for it in p.get("items") or []]  # fmt: skip
@@ -298,6 +427,9 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
             for it in p.get("items") or []:
                 if it["kind"] == "thing" and not it["looks"].strip() and form._BAGS.search(it["name"].lower()):  # fmt: skip
                     it["looks"] = it["name"]  # else a bin bag is a pink shopping bag
+                if it["kind"] == "thing" and it["looks"].strip() and staging.key(it["name"]) in staging.THINGS and not propmaker.changed(it["looks"]):  # fmt: skip
+                    # "stopwatch, round and silver" is the one already drawn by hand.
+                    it["looks"] = ""
                 looks = it["looks"].strip()
                 if it["kind"] == "person" and _alike(looks, people.get(staging.key(it["name"]), ""), 0.4, part=True):  # fmt: skip
                     looks = it["looks"] = ""  # who they are again, which the cast says
@@ -367,9 +499,14 @@ def to_document(
         # The wardrobe's one hero costume put Superman's cape and badge on Wolverine.
         if staging.key(m.get("outfit") or "") == "superhero" and m.get("look") and not re.search(r"\b(cape|cloak)", m["look"].lower()):  # fmt: skip
             cast[staging.key(m["name"])]["cape"] = False
+        _bodies(cast[staging.key(m["name"])], m["look"])
         two = re.search(r"(\w+) and (\w+) (?:suit|costume|outfit|armou?r)", (m.get("look") or "").lower())  # fmt: skip
         if two and two[2] in casting.COLOURS:
             cast[staging.key(m["name"])]["accent"] = casting.COLOURS[two[2]]
+            if not m.get("top_color") and two[1] in casting.COLOURS:
+                cast[staging.key(m["name"])]["top_color"] = casting.COLOURS[two[1]]
+        if size := _size(m["look"]):
+            cast[staging.key(m["name"])]["size"] = size
     palette = list((filled.get("direction") or {}).get("palette") or [])
     tones = _tones(palette)
     by_beat = {}
@@ -415,6 +552,9 @@ def to_document(
                         item.setdefault("label", it["name"])
                 if item:
                     items.append(item)
+            _sizes(items)
+            if p["how"] == "together" and len(items) > 1:
+                _facing(items)
             pictures.append({"at": round(at, 2), "how": p["how"], "items": items})
         pictures = _sound_pictures(pictures, seconds, bool(place), spec)
         for was, p in zip([None, *pictures], pictures, strict=False):
@@ -442,6 +582,33 @@ def to_document(
     return {"direction": dict(filled.get("direction") or {}), "scenes": out, "explain": True}
 
 
+def _facing(items: list[dict[str, Any]]) -> None:
+    """Whoever is in one scene looks at the others."""
+
+    for n, it in enumerate(items):
+        it.pop("close", None)
+        way = "left" if n and n >= len(items) / 2 else "right"
+        if it["is"] == "person":
+            it["who"]["facing"] = way
+
+
+def _sizes(items: list[dict[str, Any]]) -> None:
+    """How big each is beside the biggest, where they differ: the bulky suit was the smaller one."""
+
+    sizes = [SIZES[it.pop("size", "normal")] for it in items]
+    drawn = [it["is"] not in ("number", "words") for it in items]
+    if sum(drawn) < 2 or len({s for s, d in zip(sizes, drawn, strict=True) if d}) < 2:
+        return
+    people = [d and it["is"] == "person" for it, d in zip(items, drawn, strict=True)]
+    if sum(people) > 1 and max(s for s, q in zip(sizes, people, strict=True) if q) > 1:
+        # "Small" beside a giant is an ordinary person, not a doll.
+        sizes = [max(s, 1.0) if q and s != SIZES["tiny"] else s for s, q in zip(sizes, people, strict=True)]  # fmt: skip
+    most = max(s for s, d in zip(sizes, drawn, strict=True) if d)
+    for it, s, d in zip(items, sizes, drawn, strict=True):
+        if d:
+            it["scale"] = round(s / most, 3)
+
+
 def _same_thing(was: dict[str, Any], now: dict[str, Any]) -> bool:
     a, b = (p["items"][0] if p["how"] == "one" and p["items"] else {} for p in (was, now))
     return bool(a.get("name")) and a.get("name") == b.get("name")
@@ -465,14 +632,14 @@ def _sound_pictures(
             for it in p["items"]:
                 if it.get("amount"):
                     it.setdefault("text", _read(it["amount"], str(spec.get("said") or "")))
-        if p["how"] in ("inside", "parts", "steps", "leads-to", "side-by-side") and len(p["items"]) < 2:
+        if p["how"] in ("inside", "parts", "steps", "leads-to", "side-by-side", "together") and len(p["items"]) < 2:
             p["how"] = "one"
         if p["how"] == "one" and len(p["items"]) > 1:
             p["how"] = "side-by-side"
         if p["how"] == "steps":
             for it in p["items"]:
                 it.setdefault("label", it.get("text") or it.get("name", "").replace("-", " "))
-        if p["how"] in ("side-by-side", "leads-to"):
+        if p["how"] in ("side-by-side", "leads-to", "together"):
             p["items"] = p["items"][:4 if p["how"] == "side-by-side" else 3]
         if p["items"] or place:
             out.append(p)

@@ -32,11 +32,12 @@ export function shapeOf(layer: CharacterLayer, body: string | undefined): Shape 
   const b = BODIES[body ?? 'natural'] ?? BODIES.natural!;
   const broad = layer.build === 'broad';
   const slim = layer.build === 'slim';
+  const mighty = layer.build === 'mighty'; // all chest and arms, and a small head on top
   const kid = layer.age === 'kid';
   return {
-    head: b.head * (kid ? 1.22 : 1),
-    girth: (0.3 + 0.7 * b.girth) * (broad ? 1.2 : slim ? 0.84 : 1),
-    shoulder: (0.55 + 0.45 * b.girth) * (broad ? 1.16 : slim ? 0.9 : 1) * (kid ? 0.9 : 1),
+    head: b.head * (kid ? 1.22 : mighty ? 0.8 : 1),
+    girth: (0.3 + 0.7 * b.girth) * (mighty ? 1.55 : broad ? 1.2 : slim ? 0.84 : 1),
+    shoulder: (0.55 + 0.45 * b.girth) * (mighty ? 1.5 : broad ? 1.16 : slim ? 0.9 : 1) * (kid ? 0.9 : 1),
     belly: broad ? 0.5 : 0,
     tall: (kid ? 0.72 : 1) * (b.tall ?? 1),
   };
@@ -416,8 +417,11 @@ const Torso: React.FC<{ /** Sitting in something: nothing below the hips. */ cut
   const w = 0.55 + 0.45 * m.girth;
   const belly = 26 * m.belly + (layer.age === 'old' ? 8 : 0);
   const x = (v: number) => v * w;
-  const waist = x(59) + belly;
-  const hem = x(57) + belly * 0.7;
+  const mighty = layer.build === 'mighty';
+  const bare = !!layer.top_color && layer.top_color === layer.skin;
+  const waist = x(mighty ? 38 : 59) + belly;
+  const hem = x(mighty ? 37 : 57) + belly * 0.7;
+  const hip = x(mighty ? 42 : 56);
   const side = (s: 1 | -1) => (s === 1 ? `C${x(70)} -14 ${x(76)} 10 ${x(74)} 40 C${x(72)} 90 ${waist} 120 ${waist} 158` : '');
   const coat = outfit === 'coat' || outfit === 'lab-coat';
   const bottom = cut ? 218 : coat ? 330 : TO_THE_FLOOR.has(outfit) ? 456 : outfit === 'crop' ? 150 : 218;
@@ -432,7 +436,7 @@ const Torso: React.FC<{ /** Sitting in something: nothing below the hips. */ cut
   const line = inks.edge(fill);
   const thin = Math.max(2.6, inks.w * 0.9);
   const fold = { stroke: dark, strokeWidth: 5, strokeLinecap: 'round' as const, fill: 'none', opacity: 0.9 };
-  const hips = `M${-x(56)} 176 L${x(56)} 176 L${x(58) + belly * 0.4} 226 Q0 252 ${-x(58) - belly * 0.4} 226Z`;
+  const hips = `M${-hip} 176 L${hip} 176 L${hip + x(2) + belly * 0.4} 226 Q0 252 ${-hip - x(2) - belly * 0.4} 226Z`;
   void side;
   return (
     <g transform={fit}>
@@ -458,9 +462,9 @@ const Torso: React.FC<{ /** Sitting in something: nothing below the hips. */ cut
         <path data-shade d={L.from < 0 ? 'M140 -60 L140 500 L6 500 C44 250 50 120 40 -60Z' : 'M-140 -60 L-140 500 L-6 500 C-44 250 -50 120 -40 -60Z'} fill={dark} opacity={0.6} />
         <path d="M-60 -34 Q0 30 60 -34 L60 -60 L-60 -60Z" fill={dark} opacity={0.55} />
         {L.rim ? <path data-shade d={L.from < 0 ? `M-120 -60 L-120 380 L${-waist - 2} 380 C${-waist + 8} 200 ${-x(66)} 90 ${-x(66)} -20Z` : `M120 -60 L120 380 L${waist + 2} 380 C${waist - 8} 200 ${x(66)} 90 ${x(66)} -20Z`} fill={L.rim} opacity={0.7} /> : null}
-        {outfit !== 'dress' && !floor ? <path d={`M${-waist} 196 Q-20 206 -14 188 M${waist} 176 Q24 190 20 170 M${-x(66)} 44 Q-46 60 -40 84`} {...fold} /> : <path d="M-34 150 Q-44 240 -60 340 M4 150 Q4 250 0 350 M36 150 Q48 240 58 340" {...fold} />}
+        {bare ? <path d={`M${-x(50)} 58 Q${-x(26)} 80 -2 60 Q${x(26)} 80 ${x(50)} 58 M0 26 V172 M${-x(20)} 104 H${x(20)} M${-x(19)} 140 H${x(19)}`} {...fold} /> : outfit !== 'dress' && !floor ? <path d={`M${-waist} 196 Q-20 206 -14 188 M${waist} 176 Q24 190 20 170 M${-x(66)} 44 Q-46 60 -40 84`} {...fold} /> : <path d="M-34 150 Q-44 240 -60 340 M4 150 Q4 250 0 350 M36 150 Q48 240 58 340" {...fold} />}
       </g>
-      <Outfit badge={layer.cape !== false} outfit={outfit} c={c} fill={fill} line={line} dark={dark} thin={thin} x={x} inks={inks} waist={waist} hem={hem} bottom={bottom} />
+      {bare ? <path d={`M${-hem} 206 Q0 220 ${hem} 206 V228 Q0 242 ${-hem} 228Z`} fill={c.bottom} stroke={inks.edge(c.bottom)} strokeWidth={inks.w} /> : <Outfit badge={layer.cape !== false} outfit={outfit} c={c} fill={fill} line={line} dark={dark} thin={thin} x={x} inks={inks} waist={waist} hem={hem} bottom={bottom} />}
       {layer.accessory === 'scarf' ? (
         <g fill={c.accent} stroke={inks.edge(c.accent)} strokeWidth={inks.w}>
           <path d="M22 -20 L46 96 L16 104 L2 -10Z" fill={shade(c.accent, 0.12)} />

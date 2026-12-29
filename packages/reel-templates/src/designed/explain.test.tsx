@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { accentOn, counting, ExplainView, layout, outOf, roomFor, type Box } from './Explain';
+import { accentOn, counting, ExplainView, layout, outOf, roomFor, toScale, type Box } from './Explain';
 import type { ExplainLayer } from './schema';
 
 const HOWS = ['one', 'side-by-side', 'leads-to', 'inside', 'parts', 'steps', 'bars', 'many'];
@@ -83,6 +83,18 @@ describe('pictures for a narrator', () => {
     for (const t of [0, 0.5, 1.2, 2.1, 3]) {
       const out = renderToStaticMarkup(<ExplainView layer={layer} t={t} drawnAt={t} seconds={3} palette={['#ffd166', '#ffffff', '#1b1b2b', '#ef476f']} index={0} />);
       expect(out).not.toMatch(/NaN|undefined|Infinity/);
+    }
+  });
+});
+
+describe('sizes', () => {
+  it('draws the small one small and keeps everybody in the room', () => {
+    const r = roomFor(true);
+    const [a, b] = toScale(r, [0.4, 0.6], [0.55, 1], 0);
+    expect(a!.tall).toBeLessThan(b!.tall * 0.7);
+    for (const x of [a!, b!]) {
+      expect(x.x).toBeGreaterThanOrEqual(r.x - 1);
+      expect(x.x + x.w).toBeLessThanOrEqual(r.x + r.w + 1);
     }
   });
 });

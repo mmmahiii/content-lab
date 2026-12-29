@@ -25,7 +25,7 @@ export interface Box { x: number; y: number; w: number; h: number }
 const FONT = '"cl-archivo-black", "cl-inter", sans-serif';
 const SWAP = 0.3;
 const LABEL = 104;
-const LIBRARY_HOWS = new Set(['one', 'side-by-side', 'leads-to', 'inside', 'parts', 'steps', 'bars', 'many']);
+const LIBRARY_HOWS = new Set(['one', 'together', 'side-by-side', 'leads-to', 'inside', 'parts', 'steps', 'bars', 'many']);
 
 /** Everything but the words being said, which have the band from 1370 down (captions.py EXPLAINED_Y). */
 export const roomFor = (titled: boolean): Box => ({ x: 70, y: titled ? 400 : 230, w: 940, h: titled ? 925 : 1095 });
@@ -89,6 +89,27 @@ export function layout(how: string, n: number, r: Box, shapes: number[] = [], do
   return cols(n);
 }
 
+/**
+ * Things of known sizes, standing on one line, each as tall as it is beside the others: the widths
+ * share the room, so that the giant one is never squeezed smaller than the ordinary one.
+ */
+export function toScale(r: Box, shapes: number[], scales: number[], labels: number, gap = 30, /** Everyone in one scene stands close: elbows may overlap. */ near = 1): Array<Box & { tall: number }> {
+  // Its longer side is what is big about it: a car is twice a man's length, not twice his height.
+  const high = shapes.map((a, i) => scales[i]! / Math.max(1, a));
+  const wide = shapes.map((a, i) => a * high[i]! * near);
+  const most = Math.max(...high);
+  const tall = Math.min((r.h - labels) / most, (r.w - gap * (shapes.length - 1)) / wide.reduce((a, b) => a + b, 0));
+  const spare = Math.max(0, r.w - gap * (shapes.length - 1) - wide.reduce((a, b) => a + b, 0) * tall) / shapes.length;
+  const top = r.y + (r.h - labels - tall * most) / 2;
+  let x = r.x;
+  return shapes.map((_, i) => {
+    const w = wide[i]! * tall + spare;
+    const box = { x, y: top, w, h: tall * most + labels, tall: tall * high[i]! };
+    x += w + gap;
+    return box;
+  });
+}
+
 /** Wide things go one above the other, tall ones next to each other: whichever shows them bigger. */
 export function stacks(n: number, r: Box, shapes: number[]): boolean {
   if (n < 2 || n > 3 || shapes.length !== n) return false;
@@ -146,7 +167,8 @@ export function counting(text: string, k: number): string {
 /** Width over height of what an item draws. */
 function shapeOfItem(item: ExplainItem): number {
   if (item.is === 'number' || item.is === 'words') return 2.2;
-  if (item.is === 'person') return 0.5;
+  if (item.is === 'person' && item.close) return 1;
+  if (item.is === 'person') return item.who?.build === 'mighty' ? 0.78 : 0.5;
   if (item.is === 'animal') { const e = extentOf(creatureFor(item.species)); return e.w / e.h; }
   const d = drawingOf(item);
   return d ? d.w / d.h : 1;
@@ -197,10 +219,10 @@ const Label: React.FC<{ text: string; cx: number; y: number; w: number; k: numbe
   );
 };
 
-interface Shown { item: ExplainItem; box: Box; t: number; seconds: number; index: number; tone?: string; /** 0..1: how far it has come in. */ inK: number }
+interface Shown { item: ExplainItem; box: Box; t: number; seconds: number; index: number; tone?: string; /** 0..1: how far it has come in. */ inK: number; /** In one scene with others. */ tight?: boolean }
 
 /** One item, drawn as big as its box allows, standing on the bottom of it. */
-const Item: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK }) => {
+const Item: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK, tight }) => {
   const style = useVisualStyle();
   const ink = inkOf(style);
   const m = moved(item.does, t, index);
@@ -214,10 +236,24 @@ const Item: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK }) => {
     const fill = inkOn(tone);
     return <g transform={around} opacity={m.a}><Words text={text} box={box} fill={item.is === 'number' ? '#ffd84a' : fill} edge={item.is === 'number' ? '#17141f' : tone ? undefined : '#17141f'} max={item.is === 'number' ? 330 : 210} lines={item.is === 'number' ? 2 : 4} /></g>;
   }
+  if (item.is === 'person' && item.who && item.close) {
+    // The head alone, in a round frame of its own.
+    const d = Math.min(box.w, box.h);
+    const small = shapeOf(item.who as CharacterLayer, style.body);
+    const h = (d * 2.05) / Math.max(0.85, small.head);
+    const layer = { ...item.who, kind: 'character', x: d / 2 - (h * 420) / 820 / 2, y: d * 0.4 - h * (0.2 + 0.8 * (1 - small.tall)), w: (h * 420) / 820, h, effect: 'none', delay: 0, exit: undefined, shadow: false } as CharacterLayer;
+    return (
+      <foreignObject x={0} y={0} width={1080} height={1920} style={{ overflow: 'visible' }}>
+        <div style={{ position: 'absolute', left: cx - d / 2, top: mid - d / 2, width: d, height: d, borderRadius: '50%', overflow: 'hidden', boxSizing: 'border-box', border: '10px solid #17141f', background: tone ? mix(tone, '#ffffff', 0.45) : '#fffaf0', transform: `translate(${m.x}px, ${m.y}px) scale(${s})`, opacity: m.a }}>
+          <ActorView layer={layer} t={t} sceneSeconds={seconds} index={index} />
+        </div>
+      </foreignObject>
+    );
+  }
   if (item.is === 'person' && item.who) {
     const shape = shapeOf(item.who as CharacterLayer, style.body);
     const tall = 820 * Math.max(0.8, shape.tall);
-    const k = Math.min(box.h / (tall * 1.03), box.w / 410);
+    const k = Math.min(box.h / (tall * 1.03), box.w / ((item.who.build === 'mighty' ? 640 : 410) * (tight ? 0.76 : 1)));
     const h = 820 * k;
     // Three side by side are small: in the middle of their boxes, as things are, not at the foot.
     const feet = Math.min(base, mid + (tall * k) / 2 + 20);
@@ -301,15 +337,19 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
   const how = LIBRARY_HOWS.has(p.how) ? p.how : 'one';
   const { items } = p;
   const n = items.length;
-  const boxes = useMemo(() => layout(how, n, r, items.map(shapeOfItem), items.map((it) => it.spot)), [how, n, r, items]);
+  // One leading to another of a very different size stands beside it too: down the frame the size is lost.
+  const sized = (how === 'together' && n > 1) || ((how === 'side-by-side' || how === 'leads-to') && n > 1 && n < 4 && items.every((it) => it.scale));
+  const boxes = useMemo((): Array<Box & { tall?: number }> => (sized ? toScale(r, items.map(shapeOfItem), items.map((it) => it.scale ?? 1), items.some((it) => it.label) ? LABEL + 8 : 0, how === 'together' ? 0 : 30, how === 'together' ? 0.78 : 1) : layout(how, n, r, items.map(shapeOfItem), items.map((it) => it.spot))), [sized, how, n, r, items]);
   const k = (i: number) => cameIn(items[i]!.at, t, still);
   const shown = (i: number) => k(i) > 0;
   const disc = p.tone ? mix(p.tone, '#ffffff', lum(p.tone) > 0.6 ? 0.5 : 0.2) : '#fffaf0';
-  const draw = (i: number, box: Box) => (shown(i) ? <Item key={`i${i}`} item={items[i]!} box={box} t={t} seconds={until} index={seed * 7 + i} tone={p.tone} inK={k(i)} /> : null);
+  /** The part of a to-scale box its item fills, feet on the shared line. */
+  const stand = (b: Box & { tall?: number }): Box => ({ x: b.x, w: b.w, y: b.y + b.h - (items.some((it) => it.label) ? LABEL + 8 : 0) - b.tall!, h: b.tall! });
+  const draw = (i: number, box: Box) => (shown(i) ? <Item key={`i${i}`} item={items[i]!} box={box} t={t} seconds={until} index={seed * 7 + i} tone={p.tone} inK={k(i)} tight={how === 'together'} /> : null);
   const label = (i: number, box: Box) => (shown(i) && items[i]!.label ? <Label key={`l${i}`} text={items[i]!.label!} cx={box.x + box.w / 2} y={box.y + box.h - LABEL} w={Math.max(box.w, 330)} k={items[i]!.at <= still ? 1 : backOut(clamp01((t - items[i]!.at - 0.12) / 0.24))} /> : null);
   const halo = (box: Box, i: number) => {
     const it = items[i]!;
-    if (!shown(i) || it.is === 'number' || it.is === 'words') return null;
+    if (!shown(i) || it.is === 'number' || it.is === 'words' || it.close) return null;
     const b = trim(box, !!it.label);
     return <ellipse key={`h${i}`} cx={b.x + b.w / 2} cy={b.y + b.h / 2} rx={(b.w / 2) * 1.02 * k(i)} ry={Math.min(b.h / 2, b.w / 2) * 1.02 * k(i)} fill={disc} opacity={p.tone ? 1 : 0.93} />;
   };
@@ -439,14 +479,18 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
   }
   return (
     <>
-      {boxes.map((b, i) => halo(b, i))}
+      {how === 'together' && shown(0) ? <ellipse cx={540} cy={boxes[0]!.y + boxes[0]!.h / 2} rx={r.w / 2 + 40} ry={boxes[0]!.h / 2 + 60} fill={disc} opacity={p.tone ? 1 : 0} /> : boxes.map((b, i) => halo(b.tall ? { ...stand(b), h: b.tall + (items[i]!.label ? LABEL + 8 : 0) } : b, i))}
       {how === 'leads-to' ? items.slice(1).map((it, i) => {
         const [a, b] = [trim(boxes[i]!, !!items[i]!.label), trim(boxes[i + 1]!, !!it.label)];
         const right = b.x > a.x;
+        if (sized) {
+          const y = stand(boxes[i]!).y + Math.min(boxes[i]!.tall!, boxes[i + 1]!.tall!) * 0.12;
+          return <Arrow key={`a${i}`} k={it.at <= still ? 1 : easeOut(clamp01((t - it.at + 0.15) / 0.35))} color={accent} edge="#17141f" from={[a.x + a.w * 0.72, y]} to={[b.x + b.w * 0.2, y]} />;
+        }
         return <Arrow key={`a${i}`} k={it.at <= still ? 1 : easeOut(clamp01((t - it.at + 0.15) / 0.35))} color={accent} edge="#17141f"
           from={right ? [a.x + a.w + 10, a.y + a.h * 0.55] : [a.x - 10, a.y + a.h * 0.55]} to={right ? [b.x + b.w * 0.72, b.y - 4] : [b.x + b.w * 0.28, b.y - 4]} />;
       }) : null}
-      {boxes.map((b, i) => draw(i, trim(b, !!items[i]!.label)))}
+      {boxes.map((b, i) => draw(i, b.tall ? stand(b) : trim(b, !!items[i]!.label)))}
       {boxes.map((b, i) => label(i, b))}
     </>
   );
@@ -479,7 +523,7 @@ export const ExplainView: React.FC<{ layer: ExplainLayer; t: number; drawnAt: nu
           const [dx, dy] = !p.tone ? [0, 0] : (index + i) % 2 ? [1080 * (1 - come), 0] : [0, 1920 * (1 - come)];
           return (
             <div key={i} style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: p.tone, opacity: p.same ? u : 1, transform: dx || dy ? `translate(${dx}px, ${dy}px)` : undefined }}>
-              {p.how === 'side-by-side' && p.items.length === 2 && p.tone ? <div style={{ position: 'absolute', ...(stacks(2, r, p.items.map(shapeOfItem)) ? { left: 0, top: r.y + r.h / 2 - 12, width: 1080, height: 1920 } : { left: 540, top: 0, width: 540, height: 1920 }), background: mix(p.tone, lum(p.tone) > 0.5 ? '#17141f' : '#ffffff', 0.16) }} /> : null}
+              {p.how === 'side-by-side' && p.items.length === 2 && p.tone && !p.items[0]!.scale ? <div style={{ position: 'absolute', ...(stacks(2, r, p.items.map(shapeOfItem)) ? { left: 0, top: r.y + r.h / 2 - 12, width: 1080, height: 1920 } : { left: 540, top: 0, width: 540, height: 1920 }), background: mix(p.tone, lum(p.tone) > 0.5 ? '#17141f' : '#ffffff', 0.16) }} /> : null}
               <Drawn style={style} t={t} part="piece">
               <svg width={1080} height={1920} viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
                 <g transform={`translate(540 ${r.y + r.h / 2}) scale(${z.toFixed(4)}) translate(-540 ${-(r.y + r.h / 2)})`}>
