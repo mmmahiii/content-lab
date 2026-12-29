@@ -12,7 +12,7 @@ import type { NpcLook } from '@/lib/studio';
 
 import { CatchUp, type CatchUpView } from './catch-up';
 import { FullTest, type FullTestView } from './full-test';
-import { TitleTest, type TitleTestView } from './title-test';
+import { Standouts, type StandoutsView } from './standouts';
 
 interface Habit {
   id: string;
@@ -94,7 +94,7 @@ export interface FeedView {
   npcs: ScrollingNpc[];
   catch_up?: CatchUpView;
   full_test?: FullTestView;
-  title_test?: TitleTestView;
+  standouts?: StandoutsView;
 }
 
 const PLATFORMS: Record<string, string> = {
@@ -205,12 +205,12 @@ export function ScrollCard() {
             YouTube’s rules don’t clearly allow or forbid this. If YouTube objected, it could limit
             or remove your key, or close the Google account behind it.
           </p>
-          {data.comparing && data.title_test ? (
-            <TitleTest
-              view={data.title_test}
+          {data.comparing && data.standouts ? (
+            <Standouts
+              view={data.standouts}
               progress={scrolling}
               blocked={blocked}
-              onStart={() => send('/feed/title-test', 'POST', {})}
+              onStart={() => send('/feed/standouts', 'POST', {})}
             />
           ) : null}
           {data.comparing && data.full_test ? (

@@ -46,14 +46,19 @@ def digest(db: Database, npc_id: str) -> dict[str, Any]:
     return dict(db.get_setting(f"feed_lessons:{npc_id}") or {}) if npc_id else {}
 
 
-TITLE_RULES = "title_rules"  # saved by title_test.py, only when they beat luck
+STANDOUTS = "standout_ideas"  # saved by standouts.py
 
 
-def title_rules(db: Database, page_id: str | None) -> list[str]:
-    """Which topics and titles spread, for whoever chooses what a reel is about."""
+def standouts(db: Database, page_id: str | None) -> list[str]:
+    """Ideas behind videos that did far better than the rest of their page, on several pages."""
 
-    saved = db.get_setting(f"{TITLE_RULES}:{owner(db, page_id)}") if winners.is_on(db) else None
-    return [f"{r['rule']} (seen on: youtube)" for r in (saved or {}).get("rules", [])]
+    saved = db.get_setting(f"{STANDOUTS}:{owner(db, page_id)}") if winners.is_on(db) else None
+    return [
+        f"{i['idea']} Told as: {i['format']}"
+        + (f" Built like this: {i['how']}" if i.get("how") else "")
+        + f" (stood out on {i['pages']} different pages)"
+        for i in (saved or {}).get("ideas", [])
+    ]
 
 
 def advice(db: Database, page_id: str | None) -> list[str]:

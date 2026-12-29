@@ -34,7 +34,7 @@ from content_lab_factory import (
     instagram,
     own_results,
     scrollers,
-    title_test,
+    standouts,
     winners,
 )
 from content_lab_factory.assets.bank import AssetError
@@ -72,6 +72,11 @@ async def _daily_checks() -> None:
         except Exception:  # noqa: BLE001 - keep polling after a failed background check
             logging.getLogger(__name__).warning("Own reel numbers check interrupted")
         try:
+            if standouts.due(factory()):
+                await run_in_threadpool(lambda: standouts.run(factory()))
+        except Exception:  # noqa: BLE001 - keep polling after a failed background check
+            logging.getLogger(__name__).warning("Learning from standouts interrupted")
+        try:
             await run_in_threadpool(_scroll)
         except Exception:  # noqa: BLE001 - keep polling after a failed background check
             logging.getLogger(__name__).warning("Scrolling session interrupted")
@@ -85,11 +90,6 @@ async def _daily_checks() -> None:
                 await run_in_threadpool(_full_test)
         except Exception:  # noqa: BLE001 - keep polling after a failed background check
             logging.getLogger(__name__).warning("Full test interrupted")
-        try:
-            if title_test.due(factory()):
-                await run_in_threadpool(lambda: title_test.run(factory()))
-        except Exception:  # noqa: BLE001 - keep polling after a failed background check
-            logging.getLogger(__name__).warning("Title test interrupted")
         await asyncio.sleep(900)
 
 
@@ -1553,7 +1553,7 @@ def feed_overview() -> dict[str, Any]:
         **feed.overview(factory()),
         "catch_up": catch_up.overview(factory()),
         "full_test": full_test.overview(factory()),
-        "title_test": title_test.overview(factory()),
+        "standouts": standouts.overview(factory()),
     }
 
 
@@ -1628,19 +1628,19 @@ def start_full_test(tasks: BackgroundTasks) -> dict[str, Any]:
     return feed_overview()
 
 
-@app.post("/feed/title-test")
-def start_title_test(tasks: BackgroundTasks) -> dict[str, Any]:
+@app.post("/feed/standouts")
+def start_standouts(tasks: BackgroundTasks) -> dict[str, Any]:
     """Pressing the button approves its price limit, which is written on it."""
 
     from content_lab_factory.studio.routes import studio
 
     studio()
     try:
-        title_test.approve(factory())
-    except title_test.NotNow as exc:
+        standouts.approve(factory())
+    except standouts.NotNow as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     feed.expect(factory(), None)
-    tasks.add_task(lambda: title_test.run(factory()))
+    tasks.add_task(lambda: standouts.run(factory()))
     return feed_overview()
 
 

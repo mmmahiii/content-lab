@@ -355,8 +355,8 @@ class SpendGuard:
 
     # The one-off test of the NPCs' own ideas (full_test.py), approved by its button. Never renewed.
     FULL_TEST_GBP = 0.85
-    # The same for the titles-only test (title_test.py).
-    TITLE_TEST_GBP = 0.20
+    # The same for the first run of standouts.py.
+    STANDOUTS_GBP = 0.40
 
     def purse_spent(self, purse: str) -> float:
         return float(
@@ -385,10 +385,10 @@ class SpendGuard:
             approved = (self.db.get_setting("full_test") or {}).get("approved")
             limit = self.FULL_TEST_GBP if approved else 0.0
             return limit - self.purse_spent("FULLTEST") - self._purse_held("FULLTEST")
-        if str(subject or "").startswith("TITLETEST"):
-            approved = (self.db.get_setting("title_test") or {}).get("approved")
-            limit = self.TITLE_TEST_GBP if approved else 0.0
-            return limit - self.purse_spent("TITLETEST") - self._purse_held("TITLETEST")
+        if str(subject or "").startswith("STANDOUTS"):
+            approved = (self.db.get_setting("standouts") or {}).get("approved")
+            limit = self.STANDOUTS_GBP if approved else 0.0
+            return limit - self.purse_spent("STANDOUTS") - self._purse_held("STANDOUTS")
         return None
 
     def catch_up_spent(self) -> float:
