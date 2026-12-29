@@ -375,7 +375,7 @@ _ALSO_ON = {
     "sweatband": "headband", "mask": "eye-mask", "cloak": "cape", "tiara": "crown", "ribbon": "bow", "hair-bow": "bow", "devil-horns": "horns",
     "shades": "sunglasses", "specs": "glasses", "rucksack": "backpack", "earphones": "headphones", "birthday-hat": "party-hat",
 }  # fmt: skip
-CHAR_BUILDS = ["slim", "regular", "broad"]
+CHAR_BUILDS = ["slim", "regular", "broad", "mighty"]
 CHAR_PROPS = ["none", *staging.THINGS]
 SKIN_TONES = ["#8d5524", "#c68642", "#e0ac69", "#f1c27d", "#ffdbac", "#5c3a21"]
 
@@ -1081,6 +1081,7 @@ def board_prompt(
     parts = [
         form.catalogue(hair=CHAR_HAIR, outfits=CHAR_OUTFITS),
         explain.EXAMPLE if explains else form.EXAMPLE,
+        explain.ready(scenes, script.get("subject", "")) if explains else "",
         script.get("ideas", ""),
         explain.GUIDE if explains else KIND_GUIDE["animation"],
         f"Story and action to show: {script.get('story', '')}",
@@ -1200,7 +1201,9 @@ CHEAP_BOARD_TOKENS = 8000
 AFTER_DESIGN_GBP = 0.005
 
 
-def board_designer(writer: Any, budget: float, prompt: str) -> tuple[str | None, int]:
+def board_designer(
+    writer: Any, budget: float, prompt: str, plan: Any = form, answer: Any = form.Form
+) -> tuple[str | None, int]:
     """Who storyboards an animation reel, and how long the answer may be.
 
     The whole storyboard hangs on this one call, and the cheap model wrote reels where little
@@ -1211,8 +1214,8 @@ def board_designer(writer: Any, budget: float, prompt: str) -> tuple[str | None,
         return None, DESIGN_OUTPUT_TOKENS
     # Lists of names and a schema run at fewer characters a token than prose: 7,000 were
     # expected for REEL_0045 and 10,900 were counted.
-    asked = round(1.5 * input_allowance(DESIGN_INPUT_TOKENS, form.SYSTEM, prompt, form.Form))
-    for room in BOARD_ROOMS:
+    asked = round(1.5 * input_allowance(DESIGN_INPUT_TOKENS, plan.SYSTEM, prompt, answer))
+    for room in getattr(plan, "ROOMS", BOARD_ROOMS):
         most = writer.estimate_gbp(input_tokens=asked, output_tokens=room, model=BOARD_DESIGNER)
         if most <= budget - AFTER_DESIGN_GBP:
             return BOARD_DESIGNER, room
@@ -1282,7 +1285,7 @@ def design_reel(
         if kind == "animation":
             # An allowance of its own needn't leave anything over for props and checks.
             model, room = board_designer(
-                writer, max(budget, scenes_budget + AFTER_DESIGN_GBP), prompt
+                writer, max(budget, scenes_budget + AFTER_DESIGN_GBP), prompt, plan, answer
             )
         # An unusable answer gets one more go before settling for the weaker layout.
         for attempt in range(2):

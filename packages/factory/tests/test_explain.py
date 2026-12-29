@@ -289,3 +289,38 @@ def test_what_is_painted_falling_is_not_tipped_over_as_well() -> None:
     )
     house, mug = pictures(explain.to_document(form, specs("the house goes and then the mug goes")))
     assert "does" not in house["items"][0] and mug["items"][0]["does"]
+
+
+def member(name: str, look: str, **more: Any) -> dict[str, Any]:
+    return {"name": name, "look": look, **more}
+
+
+IRON = member("iron man", "man, red and gold armour, closed helmet, glowing eyes", outfit="armour", top_color="#d8262c")  # fmt: skip
+HULK = member("hulk", "giant, green skin, muscled, torn purple trousers, shirtless", skin="#4caf50")
+
+
+def test_a_giant_is_built_like_one_and_a_small_person_is_not_a_doll() -> None:
+    form = filled([picture("together", item("person", "iron man", size="small"), item("person", "hulk", size="giant"))], cast=[IRON, HULK])  # fmt: skip
+    small, giant = pictures(explain.to_document(form, specs("one hulk punch")))[0]["items"]
+    assert giant["who"]["build"] == "mighty" and giant["who"]["outfit"] == "shorts"
+    assert small["who"].get("build") != "mighty" and small["who"]["accessory"] == "closed-helmet"
+    assert 0.5 <= small["scale"] / giant.get("scale", 1) < 0.7
+
+
+def test_a_helmet_somebody_wears_is_seen_on_them_until_it_is_broken() -> None:
+    red = "red and gold helmet faceplate"
+    form = filled([picture("one", item("thing", "faceplate", looks=red + ", a crack down the middle")),
+                   picture("one", item("thing", "faceplate", looks=red + ", crushed and split in two"), words="one punch")], cast=[IRON])  # fmt: skip
+    worn, wreck = pictures(explain.to_document(form, specs("this faceplate meets one punch and it's scrap")))  # fmt: skip
+    assert worn["items"][0]["is"] == "person" and worn["items"][0]["close"]
+    assert wreck["items"][0]["is"] != "person"
+
+
+def test_the_tin_is_the_one_already_described() -> None:
+    form = filled([picture("one", item("thing", "biscuit tin", looks="round open biscuit tin with one crumb")),
+                   picture("together", item("person", "sam", holding="tin"), item("thing", "tin"), words="it stays")],
+                  cast=[member("sam", "man, red shirt")])  # fmt: skip
+    first, second = pictures(explain.to_document(form, specs("there is a crumb and it stays there")))
+    assert second["items"][1]["thing"] == first["items"][0]["thing"] == "biscuit-tin"
+    assert second["items"][0]["holds"]["thing"] == "biscuit-tin"
+    assert set(explain.special(form)) == {"biscuit-tin"}

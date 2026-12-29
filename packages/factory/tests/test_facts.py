@@ -333,3 +333,18 @@ def test_a_correction_leaves_the_owners_fixed_scenes_word_for_word():
     fixed = check_facts(plan, spec, ctx, writer=writer, fixed=frozenset([own]), fetch=shelf)
     assert fixed.hook == "it was issue 15"
     assert fixed.beats[-1].text == fixed.beats[-1].say == fixed.beats[-1].cuts[0].text == own
+
+
+def test_a_line_no_page_mentions_gets_a_second_opinion_before_it_is_cut():
+    def reply(certain):
+        return Writer(
+            Claims(claims=[spidey()]), Verdicts(verdicts=[verdict("unsure")]),
+            facts.Recalled(certain=certain), Rewrites(correct_after_all=[], rewrites=[]),
+        )  # fmt: skip
+
+    writer = reply([1])
+    after, check = run(writer, ["he tears the arm off"])
+    assert after == ["he tears the arm off"] and check.facts[0].status == "known"
+    assert [c["purpose"] for c in writer.calls][-1] == "recall_facts"
+    writer = reply([])
+    assert run(writer, ["he tears the arm off"])[1].facts[0].status == "unsure"

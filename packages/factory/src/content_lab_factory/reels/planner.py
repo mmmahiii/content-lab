@@ -450,7 +450,9 @@ def _idea_brief(template: TemplateSpec, ctx: PlanContext) -> str:
 def _script_tokens(prompt: str, model: str, *, again: bool = False) -> tuple[int, int]:
     """What to set aside for writing a script: tokens in, tokens out."""
 
-    out = 4000 if model.startswith("claude-opus") and not again else 5600
+    # A repair runs to about 3,000 tokens. Setting aside twice that kept the script model from
+    # rewriting its own script while there was money for it (REEL_0063, REEL_0066).
+    out = 4000 if again else 4000 if model.startswith("claude-opus") else 5600
     return max(8000, len(prompt.encode()) // 3 + 2500), out
 
 
@@ -811,7 +813,9 @@ def plan_reel(
             rewrite_model = script_model if attempt == 1 else editor
             if attempt == 1 and _short_of_voices(writer, subject):
                 rewrite_model = editor
-            tokens_in, tokens_out = _script_tokens(prompt, model, again=attempt > 0)
+            tokens_in, tokens_out = _script_tokens(
+                prompt, model, again=attempt > 0 and rewrite_model != editor
+            )
             call = {
                 "purpose": "rewrite_script" if attempt else "plan_reel",
                 "system": _rules(template, ctx),
@@ -829,6 +833,7 @@ def plan_reel(
                 if not attempt or exc.reason != "reel_cap" or call["model"] == editor:
                     raise
                 call["model"] = editor
+                call["max_tokens"] = _script_tokens(prompt, editor)[1]
                 answer = writer.structured(**call)
             if repair:
                 fixed = apply_repair(plan, answer)
@@ -867,6 +872,10 @@ def plan_reel(
             # One rewrite is enough to act on a suggestion. A weaker script gets the last, cheap
             # one too, and so does a drawn reel that broke a rule twice.
             enough = attempt and best and best.review.strong
+            if not attempt and telling.informs(ctx.brief) and _only_lines(plan):
+                sent_back.append(writing.complaint(plan.review))
+                plan.sent_back = list(sent_back)
+                return _sharpen(plan, template, ctx, writer, script_model, editor, subject), "claude"
             if plan.review.passed or enough or (retried_voice and not template.freeform):
                 break
             retried_voice = voice_failed
@@ -983,6 +992,14 @@ def _short_of_voices(writer: Any, subject: str | None) -> bool:
     return bool(subject and left and left(subject) < FINISHING_GBP + REWRITE_GBP)
 
 
+def _only_lines(plan: ReelPlan | None) -> bool:
+    """A strong script whose reviewer would change a line or two: those lines are edited, by the
+    model that wrote it, instead of the whole thing being written again for seven times the price."""
+
+    review = plan.review if plan else None
+    return bool(review and review.strong and review.lands == 2 and review.problem.strip())
+
+
 def _sharpen(
     plan: ReelPlan,
     template: TemplateSpec,
@@ -1003,6 +1020,9 @@ def _sharpen(
         # and cleaning changes dashes, so edits are made to the same version they quote.
         clean, _ = police(plan, shaped, ctx)
         prompt = writing.sharpen_prompt(clean, shaped, ctx)
+        if plan.review.problem.strip():
+            prompt += "\n\nA reviewer said this. Act on it where they are right, in your own words, and"
+            prompt += f" never by making a line vaguer: {plan.review.problem.strip()[:600]}"
         answer = writer.structured(
             purpose="sharpen_script",
             system=writing.SHARPEN + (telling.SHARPEN if telling.informs(ctx.brief) else ""),
@@ -1022,7 +1042,8 @@ def _sharpen(
         # The critic can't see flat lines, so a better line gains no marks, and one mark less
         # may only be a second read of the same script. More than one means an edit did harm.
         worse = sum(edited.review.scores) < sum(plan.review.scores) - 1
-        return edited if edited.review.passed and not worse else plan
+        sound = edited.review.passed or (_only_lines(plan) and edited.review.strong)
+        return edited if sound and not worse else plan
     except Exception:  # noqa: BLE001 - the passed script is good enough to make
         return plan
 

@@ -198,3 +198,13 @@ def test_the_warning_is_about_the_design_that_shipped() -> None:
     # The redraw fell back, so the first design shipped after all.
     kept = {"intention_check": missed, "intention_redesign": "fell back; kept the first design"}
     assert "Unclear" in intent.warning(kept, "peel it")
+
+
+def test_a_narrated_reel_is_never_thrown_away_for_its_pictures() -> None:
+    missed = {"lands": 0, "stranger": {"point": "unclear"}}
+    record = {"intention_check": missed}
+    assert intent.verdict(record, "x") and not intent.verdict(record, "x", narrated=True)
+    assert intent.warning(record, "x")  # it is still marked for a look
+    w = Writer(1)
+    intent.check(w, PLAN, PICTURES, [1.0, 4.0], subject="r", seconds=[3, 3], narrated=True)
+    assert w.calls[1]["system"] == intent.MATCH + intent.TOLD

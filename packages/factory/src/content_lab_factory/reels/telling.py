@@ -46,7 +46,9 @@ CAN_SHOW = """The pictures can show: any one thing, animal, place, landmark or p
 two things next to each other; one thing leading to another; what is inside something; a thing with
 its parts named; a few steps in order; amounts as bars; one in so many; a number. A person can do
 something simple and show how they feel. They are drawings: no photographs, real people's faces,
-logos, maps with detail, or a crowd acting something out."""
+logos, maps with detail, or a crowd acting something out. What draws best by far is people we can tell apart:
+what they do, what they do to each other, a face up close; and ordinary objects. A cutaway, or a hand or a
+fist by itself, draws poorly: use one where the reel can't be understood without it."""
 
 # ---- the idea ---------------------------------------------------------------------------------
 
@@ -87,6 +89,8 @@ GOALS = f"""What makes an idea strong:
   what it rests on, a thing everybody does, a trick, a number, a reason. "The psychology of X" or
   "things to know about X" is a heading, not an idea.
 - Viewers have a way in: people, places, food, work, money, love, films, games, a thing on their street.
+- Something happens in it, or somebody does something, that can be told and seen. What a thing "suggests" or
+  "says about" somebody is a remark to make on the way, not a whole idea.
 - It holds up. What is told as true is true, and you are sure of it: a smaller claim that is certain beats
   a bigger one that isn't. A take, a joke, a what-if or a story is told as what it is.
 - It keeps giving: each bit makes you want the next.
@@ -222,7 +226,12 @@ SHOWN = f"""
 
 This reel is drawn: a narrator tells it and the pictures show what is said. {CAN_SHOW}
 If what the `intention` turns on can't be shown by any of these, score clear_subject 0 and say in problem
-what to show instead."""
+what to show instead.
+
+An opinion, or what somebody makes of what happened, is said straight out, the way people argue: "tony
+already answered this one: no". It rests on what the reel tells us, so it is not a doubtful claim or
+invented trivia, and it is never a reason to ask for "suggests", "probably" or "arguably". Doubt only
+what is told as having happened."""
 
 _VOICE = """- voice: one narrator tells us something. Would a person who enjoys telling this say it like
   that to a friend? Score 0 for a textbook, a lecture, an advert or literary prose; for a voice over that

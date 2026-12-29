@@ -7,7 +7,7 @@ import React from 'react';
 import { mix, shade, tintUp } from './rig';
 
 export const COSTUMES = ['spacesuit', 'superhero', 'armour', 'robe', 'gown', 'uniform', 'football-kit', 'hi-vis', 'scrubs', 'ninja', 'tuxedo', 'turtleneck', 'vest'];
-export const HEADGEAR = ['helmet', 'hard-hat', 'cowboy-hat', 'wizard-hat', 'witch-hat', 'santa-hat', 'top-hat', 'pirate-hat', 'graduation-cap', 'detective-hat', 'sun-hat', 'headband', 'eye-mask', 'headset', 'flower-crown', 'bow', 'halo', 'horns', 'cat-ears'];
+export const HEADGEAR = ['helmet', 'closed-helmet', 'hard-hat', 'cowboy-hat', 'wizard-hat', 'witch-hat', 'santa-hat', 'top-hat', 'pirate-hat', 'graduation-cap', 'detective-hat', 'sun-hat', 'headband', 'eye-mask', 'headset', 'flower-crown', 'bow', 'halo', 'horns', 'cat-ears'];
 /** One cloth from neck to ankle. */
 /** Steel, unless somebody's armour is known for its colour. */
 const painted = (hex: string): boolean => {
@@ -245,6 +245,16 @@ export function headgear(kind: string | undefined, o: { accent: string; top: str
         <g>
           <path d="M-90 -28 C-92 -104 -46 -126 2 -126 C54 -126 94 -98 92 -28 Q0 -56 -90 -28Z" {...line(o.accent)} />
           <path d="M-46 -106 Q-60 -78 -58 -46 M0 -122 V-52 M46 -106 Q60 -78 58 -46" stroke={shade(o.accent, 0.25)} strokeWidth={10} strokeLinecap="round" fill="none" />
+        </g>
+      );
+    case 'closed-helmet':
+      // The mask down: a face plate with lit eyes over the whole face.
+      return (
+        <g>
+          <path d="M-92 14 C-98 -82 -56 -118 0 -120 C56 -118 98 -82 92 14 C90 66 58 104 0 108 C-58 104 -90 66 -92 14Z" {...line(o.top)} />
+          <path d={`M${o.fx(-62, 5)} -44 L${o.fx(-30, 7)} -66 L${o.fx(0, 8)} -46 L${o.fx(30, 7)} -66 L${o.fx(62, 5)} -44 L${o.fx(60, 5)} 34 L${o.fx(34, 7)} 88 H${o.fx(-34, 7)} L${o.fx(-60, 5)} 34Z`} {...line(o.accent)} />
+          {[-1, 1].map((s) => <path key={s} d={`M${o.fx(s * 50, 6)} ${o.eyeY - 13} L${o.fx(s * 14, 8)} ${o.eyeY - 3} L${o.fx(s * 14, 8)} ${o.eyeY + 9} L${o.fx(s * 48, 6)} ${o.eyeY + 9}Z`} fill="#d9fbff" stroke={o.edge(o.accent)} strokeWidth={Math.max(3, o.w)} strokeLinejoin="round" />)}
+          <path d={`M${o.fx(-22, 8)} 58 H${o.fx(22, 8)}`} stroke={o.edge(o.accent)} strokeWidth={6} strokeLinecap="round" fill="none" />
         </g>
       );
     case 'hard-hat':

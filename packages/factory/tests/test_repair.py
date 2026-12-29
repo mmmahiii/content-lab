@@ -120,3 +120,15 @@ def test_text_reels_are_still_rewritten_whole():
     plan_reel(SPEC, PlanContext(), writer=writer)
     assert writer.structured.call_args_list[2].kwargs["output"] is ReelPlan
     assert _script_tokens("", "claude-sonnet-5-5")[1] == 5600
+
+
+def test_a_strong_script_with_a_suggestion_has_lines_edited_not_a_rewrite():
+
+    from content_lab_factory.reels.planner import _only_lines
+
+    plan = _plan()
+    plan.review = GOOD.model_copy(update={"problem": "say the last line plainer"})
+    assert _only_lines(plan)
+    for review in (GOOD, WEAK, plan.review.model_copy(update={"lands": 1})):
+        plan.review = review
+        assert not _only_lines(plan)

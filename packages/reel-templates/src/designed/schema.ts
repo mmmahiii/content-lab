@@ -321,7 +321,7 @@ export interface CharacterLayer extends Motion {
   prop?: string;
   /** tee | hoodie | dress | suit | apron | jacket | stripes */
   outfit?: string;
-  build?: 'slim' | 'regular' | 'broad';
+  build?: 'slim' | 'regular' | 'broad' | 'mighty';
   /** A thing that is somebody (toon/alive.ts): which drawing is the body, or its own `markup` in an `mw` x `mh` box. */
   being?: string;
   markup?: string;
@@ -531,6 +531,8 @@ export interface ExplainItem {
   says?: string;
   species?: string;
   who?: Partial<CharacterLayer>;
+  /** Only their head and shoulders, big: a face, or a helmet. */
+  close?: boolean;
   holds?: ExplainItem;
   acts?: AnimalLayer['actions'];
   /** The number or words themselves, or the amount as it is read on a bar. */
@@ -538,6 +540,8 @@ export interface ExplainItem {
   label?: string;
   /** bars: how tall. many: how many of them. */
   amount?: number;
+  /** How big it is beside the biggest in its picture, 0 to 1. None: they aren't compared by size. */
+  scale?: number;
   /** parts: how far down the first item it is, 0 to 1. */
   spot?: number;
   does?: Array<{ at: number; do: string; seconds?: number }>;
@@ -545,7 +549,7 @@ export interface ExplainItem {
 
 export interface ExplainPicture {
   at: number;
-  /** one | side-by-side | leads-to | inside | parts | steps | bars | many */
+  /** one | together | side-by-side | leads-to | inside | parts | steps | bars | many */
   how: string;
   /** The thing that was already there, in its next state: it changes on the spot. */
   same?: boolean;

@@ -56,7 +56,7 @@ _ON = {
     "eye-mask": "eye-mask", "sleep-mask": "eye-mask", "sweatband": "headband",
 }  # fmt: skip
 _BEARDS = {"beard": "beard", "bearded": "beard", "stubble": "stubble", "stubbly": "stubble", "moustache": "moustache", "mustache": "moustache", "goatee": "goatee"}  # fmt: skip
-_BUILDS = {"tall": "slim", "lanky": "slim", "thin": "slim", "skinny": "slim", "slim": "slim", "big": "broad", "muscular": "broad", "burly": "broad", "stocky": "broad", "broad": "broad", "plump": "broad", "chubby": "broad", "large": "broad"}  # fmt: skip
+_BUILDS = {"tall": "slim", "lanky": "slim", "thin": "slim", "skinny": "slim", "slim": "slim", "big": "broad", "muscular": "mighty", "muscled": "mighty", "muscly": "mighty", "hulking": "mighty", "beefy": "mighty", "brawny": "mighty", "burly": "broad", "stocky": "broad", "broad": "broad", "plump": "broad", "chubby": "broad", "large": "broad"}  # fmt: skip
 # What a job wears: outfit, then what goes with it.
 _JOBS = {
     "chef": ("chef", "chef-hat"), "cook": ("apron", None), "baker": ("apron", "chef-hat"), "waiter": ("vest", None),
