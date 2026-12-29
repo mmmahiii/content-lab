@@ -201,18 +201,54 @@ def test_the_titles_and_labels_are_not_taken_for_mistakes() -> None:
     assert frame_check.drawn_words(doc) == ["DOES IT GO OFF?", "honey"]
 
 
-def test_a_hero_wears_their_own_costume_not_the_wardrobes() -> None:
+def test_a_hero_only_has_a_cape_if_they_have_one() -> None:
     cast = [
         {
             "name": "Wolverine",
             "look": "black hair in two points, yellow suit",
             "outfit": "superhero",
+        },
+        {"name": "Magneto", "look": "red helmet, long purple cape", "outfit": "superhero"},
+    ]
+    form = filled(
+        [picture("side-by-side", item("person", "Wolverine"), item("person", "Magneto"))], cast=cast
+    )
+    doc = explain.to_document(form, specs("wolverine has claws"))
+    done, _ = design.police_design(
+        doc, specs("wolverine has claws"), media_count=0, kind="animation", looks={}
+    )
+    one, other = pictures(done)[0]["items"]
+    assert one["who"]["cape"] is False and "cape" not in other["who"]
+
+
+def test_a_thing_the_library_has_is_asked_for_by_its_own_name(factory: Any) -> None:
+    held = item("person", "Ana", act="lift", holding="bare bone skeleton with claws")
+    doc = explain.to_document(filled([picture("one", held)]), specs("look at this"))
+    explain.furnish(
+        doc, looks={}, shelf=propmaker.Shelf(factory.db), writer=_Painter(), reel_id="r", look=""
+    )
+    assert pictures(doc)[0]["items"][0]["holds"]["thing"] == "skeleton"
+
+
+def test_somebody_new_has_their_name_up_once() -> None:
+    cast = [
+        {
+            "name": "Magneto",
+            "look": "man, red helmet, cape",
+            "outfit": "superhero",
+            "top_color": "dark red",
         }
     ]
     form = filled(
-        [picture("one", item("person", "Wolverine", act="idle", holding="three claws"))], cast=cast
+        [
+            picture("one", item("person", "Magneto")),
+            picture("one", item("person", "Magneto", act="lift"), words="ripped it"),
+        ],
+        cast=cast,
     )
-    [hero] = pictures(explain.to_document(form, specs("wolverine has claws")))[0]["items"]
-    assert hero["is"] == "thing"
-    [painted] = explain.special(form).values()
-    assert "two points" in painted and "three claws" in painted
+    one, two = pictures(
+        explain.to_document(form, specs("in 1993 the villain magneto ripped it all out"))
+    )
+    assert one["items"][0]["label"] == "Magneto" and not two["items"][0].get("label")
+    who = one["items"][0]["who"]
+    assert who["lashes"] is False and who["top_color"].startswith("#")

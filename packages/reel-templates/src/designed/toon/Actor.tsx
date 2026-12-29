@@ -330,7 +330,7 @@ const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     <g>
       <BackHair layer={layer} b={b} m={m} f={f} color={c.hair} inks={inks} sway={sway} />
       {layer.accessory === 'backpack' ? <Backpack b={b} fill={c.accent} inks={inks} /> : null}
-      {outfit === 'superhero' || layer.accessory === 'cape' ? <Cape l={b.sL} r={b.sR} sway={sway} fill={c.accent} edge={inks.edge(c.accent)} w={inks.w} t={since} /> : null}
+      {(outfit === 'superhero' && layer.cape !== false) || layer.accessory === 'cape' ? <Cape l={b.sL} r={b.sR} sway={sway} fill={c.accent} edge={inks.edge(c.accent)} w={inks.w} t={since} /> : null}
       {f.seat ? <Stool b={b} fill={c.accent} inks={inks} /> : null}
       {f.front ? null : armL}
       {f.tucked ? null : leg(b.hipL, b.kL, b.aL, f.aL, 'll', true)}
@@ -460,7 +460,7 @@ const Torso: React.FC<{ /** Sitting in something: nothing below the hips. */ cut
         {L.rim ? <path data-shade d={L.from < 0 ? `M-120 -60 L-120 380 L${-waist - 2} 380 C${-waist + 8} 200 ${-x(66)} 90 ${-x(66)} -20Z` : `M120 -60 L120 380 L${waist + 2} 380 C${waist - 8} 200 ${x(66)} 90 ${x(66)} -20Z`} fill={L.rim} opacity={0.7} /> : null}
         {outfit !== 'dress' && !floor ? <path d={`M${-waist} 196 Q-20 206 -14 188 M${waist} 176 Q24 190 20 170 M${-x(66)} 44 Q-46 60 -40 84`} {...fold} /> : <path d="M-34 150 Q-44 240 -60 340 M4 150 Q4 250 0 350 M36 150 Q48 240 58 340" {...fold} />}
       </g>
-      <Outfit outfit={outfit} c={c} fill={fill} line={line} dark={dark} thin={thin} x={x} inks={inks} waist={waist} hem={hem} bottom={bottom} />
+      <Outfit badge={layer.cape !== false} outfit={outfit} c={c} fill={fill} line={line} dark={dark} thin={thin} x={x} inks={inks} waist={waist} hem={hem} bottom={bottom} />
       {layer.accessory === 'scarf' ? (
         <g fill={c.accent} stroke={inks.edge(c.accent)} strokeWidth={inks.w}>
           <path d="M22 -20 L46 96 L16 104 L2 -10Z" fill={shade(c.accent, 0.12)} />
@@ -479,7 +479,7 @@ const Torso: React.FC<{ /** Sitting in something: nothing below the hips. */ cut
   );
 };
 
-const Outfit: React.FC<{ outfit: string; c: Colours; fill: string; line: string; dark: string; thin: number; x: (v: number) => number; inks: Inks; waist: number; hem: number; bottom: number }> = ({ outfit, c, fill, line, dark, thin, x, inks, waist, hem, bottom }) => {
+const Outfit: React.FC<{ outfit: string; c: Colours; fill: string; line: string; dark: string; thin: number; x: (v: number) => number; inks: Inks; waist: number; hem: number; bottom: number; badge?: boolean }> = ({ outfit, c, fill, line, dark, thin, x, inks, waist, hem, bottom, badge }) => {
   const seam = { stroke: line, strokeWidth: thin, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
   switch (outfit) {
     case 'hoodie':
@@ -578,7 +578,7 @@ const Outfit: React.FC<{ outfit: string; c: Colours; fill: string; line: string;
     case 'tank':
       return <path d={`M-26 -30 Q0 40 26 -30 Q0 -14 -26 -30Z`} fill={c.skin} />;
     default: {
-      const worn = costume(outfit, { c, fill, line, edge: inks.edge, thin, x, waist, hem, bottom });
+      const worn = costume(outfit, { c, fill, line, edge: inks.edge, thin, x, waist, hem, bottom, badge });
       if (worn) return worn;
       // tee, stripes, shorts, skirt: a collar
       return <path d="M-30 -31 Q0 12 30 -31 Q0 -6 -30 -31Z" fill={dark} />;

@@ -50,6 +50,10 @@ ThingDoes = _one_of(DOES, "", _does)
 Act = _one_of(["", *staging.ACTIONS], "", staging.action_name)
 
 
+#: How far down the main picture a named part is.
+WHERE = {"top": 0.06, "upper": 0.28, "middle": 0.5, "lower": 0.7, "bottom": 0.93}
+
+
 class Item(_Box):
     kind: Kind = "thing"  # type: ignore[valid-type]
     name: Text = Field(description="thing, animal: its plain name, 'clay pot'. person: their name in `cast`. number, words: exactly what to read, '6,000 years'")  # fmt: skip
@@ -60,6 +64,7 @@ class Item(_Box):
     act: Act = Field(default="", description="what a person or animal is doing: eat, sleep, point... '' = nothing")  # type: ignore[valid-type]  # fmt: skip
     holding: Text = Field(default="", description="the one thing in a person's hand, '' = nothing")
     feeling: form.Feeling = "neutral"  # type: ignore[valid-type]
+    where: _one_of(["", *WHERE], "") = Field(default="", description="parts only: how far down the first item this part is")  # type: ignore[valid-type]  # fmt: skip
     amount: float = Field(default=0, description="bars: how much it is. many: how many of them. Else 0")  # fmt: skip
 
 
@@ -100,7 +105,8 @@ talked about.
 - side-by-side: two or three to compare. The difference is plain in how they look, or labelled.
 - leads-to: the first causes or becomes the next, with an arrow. Two or three.
 - inside: the first is the whole, the others are what is in it, seen through a lens.
-- parts: the first in the middle, the others name its parts or what it does, up to four.
+- parts: the first in the middle, the others name its parts or what it does, up to four. A line \
+runs to each: say `where` on the first item it is.
 - steps: two to four in order, each with a label. Each comes in at its own words.
 - bars: two to four amounts. `amount` is the number, `label` says what it is. Only amounts the script gives.
 - many: the first item with `amount` 10 is ten of them; a second with `amount` 3 and a label picks out three.
@@ -116,7 +122,7 @@ state. What it does or what is done to it is a state too: 'pan with its lid lift
 pan'), never two side by side.
 - `person` is somebody standing there, for when it is about a person. Work done to a thing is a thing: show the \
 thing mid-way, with a hand only if it can't be understood without.
-- Who a person is goes in `cast`, once. Their `looks` stays empty; what makes them who they are (a shield, claws, a \
+- Who a person is goes in `cast`, once, their `look` starting with man, woman, boy or girl. Their `looks` stays empty; what makes them who they are (a shield, claws, a \
 wand) is what they are `holding`.
 - Labels are rare and short: for what can't be told from the drawing, never a sentence, never what the captions say.
 - A thing moves (`does`) only when that is what is being said. A person is always doing something plain.
@@ -203,7 +209,7 @@ def _colours(looks: str) -> list[str]:
 
 def _person(name: str, cast: dict[str, dict[str, Any]], reel_id: str) -> dict[str, Any]:
     who = cast.get(staging.key(name)) or casting.dress({"id": staging.key(name)}, name, reel_id=reel_id)
-    keep = ("skin", "hair", "hair_color", "top_color", "bottom_color", "outfit", "accessory", "accent", "beard", "age", "build", "eye_color", "lashes", "shoe_color", "glove")  # fmt: skip
+    keep = ("skin", "hair", "hair_color", "top_color", "bottom_color", "outfit", "accessory", "accent", "beard", "age", "build", "eye_color", "lashes", "shoe_color", "glove", "cape")  # fmt: skip
     return {k: who[k] for k in keep if who.get(k) is not None}
 
 
@@ -216,6 +222,8 @@ def _an_item(
         out["label"] = " ".join(it["label"].split()[:5])
     if it["amount"] and it["amount"] > 0:
         out["amount"] = float(it["amount"])
+    if it.get("where"):
+        out["spot"] = WHERE[it["where"]]
     if not name:
         return None
     if kind == "number" and "label" in out and not out.get("amount") and re.fullmatch(r"[\d.,]+", name):
@@ -223,7 +231,7 @@ def _an_item(
     if kind in ("number", "words"):
         return {**out, "is": kind, "text": " ".join(name.split()[:9])}
     known = staging.key(name)
-    if kind == "person" or (known in cast and not it["looks"].strip() and not staging.creature_name(name)):
+    if kind == "person" or (known in cast and not staging.creature_name(name)):
         act = it["act"] if it["act"] not in ("", "talk", "shout", "whisper") else "idle"
         acts = [{"at": 0, "action": act, "expression": it["feeling"]}]
         out |= {"is": "person", "who": {**_person(name, cast, reel_id), "actions": acts, "facing": "right"}}
@@ -255,8 +263,6 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
 
     states: dict[str, list[str]] = {}
     people = {staging.key(m["name"]): str(m.get("look") or "") for m in document.get("cast") or []}
-    # The wardrobe's one costume put Superman's cape on Wolverine: whoever has their own is painted.
-    costumed = {staging.key(m["name"]) for m in document.get("cast") or [] if staging.key(m.get("outfit") or "") == "superhero" and str(m.get("look") or "").strip()}  # fmt: skip
     items = [it for sc in document.get("scenes") or [] for p in sc.get("pictures") or [] for it in p.get("items") or []]  # fmt: skip
     if all("key" in it for it in items):
         return document
@@ -266,18 +272,12 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
                 looks = it["looks"].strip()
                 if it["kind"] == "person" and _alike(looks, people.get(staging.key(it["name"]), ""), 0.4, part=True):  # fmt: skip
                     looks = it["looks"] = ""  # who they are again, which the cast says
-                hero = it["kind"] == "person" and staging.key(it["name"]) in costumed
-                if hero:
-                    doing = "" if it["act"] in ("", "idle", "talk") else it["act"].replace("-", " ")
-                    it["act"] = ""
-                    looks = ", ".join(q for q in (looks, doing) if q) or "standing, the whole body"
                 if it["kind"] == "person" and looks:
                     # Only the painter can show "a lid being lowered onto the pan".
                     who = people.get(staging.key(it["name"]), "")
                     held = it["holding"] if staging.key(it["holding"]) not in ("", "none", "nothing") else ""  # fmt: skip
                     looks = ", ".join(q for q in (f"a whole cartoon person: {who or it['name']}", looks, held and f"holding {held}") if q)  # fmt: skip
-                    name = it["name"] if hero else f"{it['name']} at work"
-                    it.update(kind="thing", name=name, looks=looks, does="")
+                    it.update(kind="thing", name=f"{it['name']} at work", looks=looks, does="")
                 base = staging.key(it["name"])[:36].strip("-")
                 it["key"] = base
                 if it["kind"] not in ("thing", "animal") or not looks:
@@ -326,12 +326,25 @@ def to_document(
     cast: dict[str, dict[str, Any]] = {}
     for m in filled.get("cast") or []:
         person = {k: v for k, v in m.items() if v and k not in ("name", "back", "animal", "thing")}
+        for field in ("hair_color", "top_color"):  # "dark red" isn't a colour the renderer knows
+            if colour.lum(person.get(field) or "") is None:
+                person[field] = next(iter(_colours(m[field])), "")
+        person = {k: v for k, v in person.items() if v}
         cast[staging.key(m["name"])] = casting.dress({**person, "id": staging.key(m["name"])}, reel_id=reel_id)  # fmt: skip
+        if casting.a_man(m["look"]) or casting.a_woman(m["look"]):
+            cast[staging.key(m["name"])]["lashes"] = casting.a_woman(m["look"])
+        # The wardrobe's one hero costume put Superman's cape and badge on Wolverine.
+        if staging.key(m.get("outfit") or "") == "superhero" and m.get("look") and not re.search(r"\b(cape|cloak)", m["look"].lower()):  # fmt: skip
+            cast[staging.key(m["name"])]["cape"] = False
+            two = re.search(r"(\w+) and (\w+) (?:suit|costume|outfit)", m["look"].lower())
+            if two and two[2] in casting.COLOURS:
+                cast[staging.key(m["name"])]["accent"] = casting.COLOURS[two[2]]
     palette = list((filled.get("direction") or {}).get("palette") or [])
     tones = _tones(palette)
     by_beat = {}
     for sc in filled.get("scenes") or []:
         by_beat.setdefault(int(sc["beat"]), sc)
+    met: set[str] = set()
     out, turn = [], 0
     for i, spec in enumerate(scenes):
         seconds = float(spec["seconds"])
@@ -364,6 +377,11 @@ def to_document(
                     step = own[1]
                 when = max(at, own[0] - EARLY) if own else at
                 item = _an_item(it, when, cast, reel_id)
+                if item and it["kind"] == "person" and it["name"] not in met:
+                    # Somebody the narrator names has their name up the first time we see them.
+                    met.add(it["name"])
+                    if it["name"][:1].isupper() and re.search(rf"\b{re.escape(it['name'])}\b", str(spec.get("said") or ""), re.IGNORECASE):  # fmt: skip
+                        item.setdefault("label", it["name"])
                 if item:
                     items.append(item)
             pictures.append({"at": round(at, 2), "how": p["how"], "items": items})
@@ -500,7 +518,8 @@ def furnish(document: dict[str, Any], *, looks: dict[str, str], shelf: Any, writ
         twin = next((q for q in items if q["name"] == it["name"] and q.get("markup")), None)
         if twin:
             it |= {k: twin[k] for k in ("markup", "w", "h", "words_at", "sits") if k in twin}
-        it["thing"] = it["name"]
+        # By the library's own name: "bare bone skeleton with claws" left Magneto lifting nothing.
+        it["thing"] = it["name"] if it.get("markup") else staging.thing_name(it["name"]) or it["name"]  # fmt: skip
     _without_blanks(document)
     return drawn
 

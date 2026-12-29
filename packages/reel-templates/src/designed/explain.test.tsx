@@ -34,6 +34,12 @@ describe('pictures for a narrator', () => {
     expect(d!.x).toBeGreaterThan(c!.x);
   });
 
+  it('names what is high up above the picture and what is low below it', () => {
+    const [, spine, ribs, feet, head] = layout('parts', 5, roomFor(false), [], [undefined, 0.5, 0.28, 0.93, 0.06]);
+    expect(Math.max(ribs!.y, head!.y)).toBeLessThan(Math.min(spine!.y, feet!.y));
+    expect(ribs!.x).not.toBe(head!.x);
+  });
+
   it('counts amounts up and leaves years alone', () => {
     expect(counting('£2.92', 0.5)).toBe('£1.46');
     expect(counting('6,000 years', 0.5)).toBe('3,000 years');

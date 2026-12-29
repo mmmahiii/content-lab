@@ -315,6 +315,8 @@ export interface CharacterLayer extends Motion {
   accent?: string;
   /** none | glasses | sunglasses | headphones | scarf | earrings | backpack | medal | crown | chef-hat | party-hat */
   accessory?: string;
+  /** false: a hero without a cape and a badge on the chest. */
+  cape?: boolean;
   /** Held in the front hand: any drawn object (toon/Things.tsx). */
   prop?: string;
   /** tee | hoodie | dress | suit | apron | jacket | stripes */
@@ -536,6 +538,8 @@ export interface ExplainItem {
   label?: string;
   /** bars: how tall. many: how many of them. */
   amount?: number;
+  /** parts: how far down the first item it is, 0 to 1. */
+  spot?: number;
   does?: Array<{ at: number; do: string; seconds?: number }>;
 }
 

@@ -31,7 +31,7 @@ const LIBRARY_HOWS = new Set(['one', 'side-by-side', 'leads-to', 'inside', 'part
 export const roomFor = (titled: boolean): Box => ({ x: 70, y: titled ? 400 : 230, w: 940, h: titled ? 925 : 1095 });
 
 /** Where each item of a picture goes. */
-export function layout(how: string, n: number, r: Box, shapes: number[] = []): Box[] {
+export function layout(how: string, n: number, r: Box, shapes: number[] = [], downs: Array<number | undefined> = []): Box[] {
   const cols = (count: number, gap = 36): Box[] => {
     const w = (r.w - gap * (count - 1)) / count;
     return Array.from({ length: count }, (_, i) => ({ x: r.x + i * (w + gap), y: r.y, w, h: r.h }));
@@ -60,7 +60,14 @@ export function layout(how: string, n: number, r: Box, shapes: number[] = []): B
   }
   if (how === 'parts' && n > 1) {
     const chip = { w: 400, h: 150 };
-    const spots: Array<[number, number]> = [[0, 0], [1, 1], [1, 0], [0, 1]];
+    // Names of what is high up go above and the others below, so no line crosses the picture.
+    let spots: Array<[number, number]> = [[0, 0], [1, 1], [1, 0], [0, 1]];
+    if (n > 2 && n < 6 && downs.slice(1, n).every((d) => d !== undefined)) {
+      const order = Array.from({ length: n - 1 }, (_, i) => i).sort((a, b) => downs[a + 1]! - downs[b + 1]! || a - b);
+      const top = Math.ceil((n - 1) / 2);
+      spots = [];
+      order.forEach((i, rank) => { spots[i] = rank < top ? [rank, 0] : [1 - (rank - top), 1]; });
+    } else if (n === 2 && (downs[1] ?? 0) > 0.6) spots = [[0, 1]];
     return [
       { x: r.x + 150, y: r.y + chip.h + 20, w: r.w - 300, h: r.h - 2 * chip.h - 40 },
       ...Array.from({ length: n - 1 }, (_, i) => {
@@ -274,7 +281,7 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
   const how = LIBRARY_HOWS.has(p.how) ? p.how : 'one';
   const { items } = p;
   const n = items.length;
-  const boxes = useMemo(() => layout(how, n, r, items.map(shapeOfItem)), [how, n, r, items]);
+  const boxes = useMemo(() => layout(how, n, r, items.map(shapeOfItem), items.map((it) => it.spot)), [how, n, r, items]);
   const k = (i: number) => cameIn(items[i]!.at, t, still);
   const shown = (i: number) => k(i) > 0;
   const disc = p.tone ? mix(p.tone, '#ffffff', lum(p.tone) > 0.6 ? 0.5 : 0.2) : '#fffaf0';
@@ -390,7 +397,9 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
           if (!shown(i + 1)) return null;
           const b = boxes[i + 1]!;
           const q: [number, number] = [b.x + b.w / 2, b.y + (b.y < mid[1] ? b.h : 0)];
-          const to: [number, number] = [lerp(mid[0], q[0], 0.5), lerp(mid[1], q[1], 0.5)];
+          // To the part itself where the plan says how far down it is, else towards the middle.
+          const tall = Math.min(c.h, c.w / Math.max(0.2, shapeOfItem(items[0]!)));
+          const to: [number, number] = it.spot === undefined ? [lerp(mid[0], q[0], 0.5), lerp(mid[1], q[1], 0.5)] : [mid[0] + Math.sign(q[0] - mid[0]) * 24, mid[1] + (it.spot - 0.5) * tall];
           const g = easeOut(clamp01((t - it.at) / 0.3));
           const pic = it.is === 'thing' || it.is === 'animal';
           return (

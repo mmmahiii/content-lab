@@ -30,9 +30,11 @@ interface Cut {
   waist: number;
   hem: number;
   bottom: number;
+  /** false: nothing on the chest. */
+  badge?: boolean;
 }
 
-export function costume(outfit: string, { c, fill, line, edge, thin, x, waist, hem, bottom }: Cut): React.ReactNode {
+export function costume(outfit: string, { c, fill, line, edge, thin, x, waist, hem, bottom, badge = true }: Cut): React.ReactNode {
   const seam = { stroke: line, strokeWidth: thin, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
   const belt = (col: string, buckle?: string) => (
     <g>
@@ -57,11 +59,15 @@ export function costume(outfit: string, { c, fill, line, edge, thin, x, waist, h
     case 'superhero':
       return (
         <g>
-          <path d="M-32 32 H32 L40 56 L0 108 L-40 56Z" fill={c.accent} stroke={edge(c.accent)} strokeWidth={thin} strokeLinejoin="round" />
-          <path d="M0 40 L7 58 L26 58 L11 69 L16 87 L0 76 L-16 87 L-11 69 L-26 58 L-7 58Z" fill={fill} />
+          {badge ? (
+            <>
+              <path d="M-32 32 H32 L40 56 L0 108 L-40 56Z" fill={c.accent} stroke={edge(c.accent)} strokeWidth={thin} strokeLinejoin="round" />
+              <path d="M0 40 L7 58 L26 58 L11 69 L16 87 L0 76 L-16 87 L-11 69 L-26 58 L-7 58Z" fill={fill} />
+            </>
+          ) : null}
           <path d={`M${-hem} 184 L${-x(20)} 224 L0 238 L${x(20)} 224 L${hem} 184Z`} fill={c.accent} stroke={edge(c.accent)} strokeWidth={thin * 0.8} strokeLinejoin="round" />
           {belt(tintUp(c.accent, 0.35), tintUp(c.accent, 0.7))}
-          <path d="M-44 -38 Q0 -4 44 -38 L52 -18 Q0 22 -52 -18Z" fill={c.accent} stroke={edge(c.accent)} strokeWidth={thin} strokeLinejoin="round" />
+          {badge ? <path d="M-44 -38 Q0 -4 44 -38 L52 -18 Q0 22 -52 -18Z" fill={c.accent} stroke={edge(c.accent)} strokeWidth={thin} strokeLinejoin="round" /> : null}
         </g>
       );
     case 'armour':
