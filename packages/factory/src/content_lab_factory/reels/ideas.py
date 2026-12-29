@@ -200,13 +200,18 @@ def choose(
     subject: str | None,
     script_tokens: tuple[int, int],
     seed: str = "",
+    ways: Any = None,
 ) -> ChosenIdea | None:
     """The idea this reel should be, or None to write from the brief alone.
 
     ``script_tokens`` is what will be set aside for the script itself (tokens in and out). Ideas
     are optional and the script isn't, so no call here starts unless the script stays affordable
-    even if that call costs the most it can.
+    even if that call costs the most it can. ``ways`` is what else to look for than something to
+    act out (telling.Ways).
     """
+
+    think, picking = (ways.think, ways.pick) if ways else (THINK, PICK)
+    pools, picks = (ways.pool, ways.picks) if ways else (IdeaPool, IdeaPick)
 
     def affordable(who: str, tokens_in: int) -> bool:
         if not subject:
@@ -220,7 +225,7 @@ def choose(
         return bool(writer.spend.reel_left_gbp(subject) >= script + most)
 
     try:
-        rough_in = len(THINK + brief) // 3 + 1000
+        rough_in = len(think + brief) // 3 + 1000
         pick_in = rough_in + 2500  # the pool, at its longest likely
         # Don't buy a pool nobody can afford to choose from.
         if not (affordable(cheap, rough_in) and affordable(model, pick_in)):
@@ -228,9 +233,9 @@ def choose(
         common = {"subject": subject, "effort": "low"}
         rough = writer.structured(
             purpose="reel_ideas",
-            system=THINK,
+            system=think,
             prompt=brief,
-            output=IdeaPool,
+            output=pools,
             model=cheap,
             max_tokens=ANSWER_TOKENS,
             estimate_input_tokens=rough_in,
@@ -240,14 +245,14 @@ def choose(
         # The first in a list is favoured, so the order says nothing about the order they came in.
         random.Random(seed).shuffle(pool)
         prompt = f"{brief}\n\nThe pool:\n" + dumps([i.model_dump() for i in pool])
-        pick_in = len(PICK + prompt) // 3 + 1000
+        pick_in = len(picking + prompt) // 3 + 1000
         if not affordable(model, pick_in):
             return None
         pick = writer.structured(
             purpose="pick_idea",
-            system=PICK,
+            system=picking,
             prompt=prompt,
-            output=IdeaPick,
+            output=picks,
             model=model,
             max_tokens=ANSWER_TOKENS,
             estimate_input_tokens=pick_in,

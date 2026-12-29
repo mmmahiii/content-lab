@@ -315,6 +315,8 @@ export interface CharacterLayer extends Motion {
   accent?: string;
   /** none | glasses | sunglasses | headphones | scarf | earrings | backpack | medal | crown | chef-hat | party-hat */
   accessory?: string;
+  /** false: a hero without a cape and a badge on the chest. */
+  cape?: boolean;
   /** Held in the front hand: any drawn object (toon/Things.tsx). */
   prop?: string;
   /** tee | hoodie | dress | suit | apron | jacket | stripes */
@@ -513,7 +515,55 @@ export interface Shot {
   enter?: string;
 }
 
-export type Layer = ObjectLayer | CaptionsLayer | WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
+/** One thing the narrator talks about (reels/explain.py). */
+export interface ExplainItem {
+  is: 'thing' | 'animal' | 'person' | 'number' | 'words';
+  /** When it comes in, seconds into the scene. */
+  at: number;
+  /** Set for a thing: the library's name for it, or its own drawing as on an ObjectLayer. */
+  thing?: string;
+  markup?: string;
+  w?: number;
+  h?: number;
+  words_at?: number[];
+  sits?: 'wall' | 'float';
+  colors?: string[];
+  says?: string;
+  species?: string;
+  who?: Partial<CharacterLayer>;
+  holds?: ExplainItem;
+  acts?: AnimalLayer['actions'];
+  /** The number or words themselves, or the amount as it is read on a bar. */
+  text?: string;
+  label?: string;
+  /** bars: how tall. many: how many of them. */
+  amount?: number;
+  /** parts: how far down the first item it is, 0 to 1. */
+  spot?: number;
+  does?: Array<{ at: number; do: string; seconds?: number }>;
+}
+
+export interface ExplainPicture {
+  at: number;
+  /** one | side-by-side | leads-to | inside | parts | steps | bars | many */
+  how: string;
+  /** The thing that was already there, in its next state: it changes on the spot. */
+  same?: boolean;
+  /** The plain colour behind it. None: the scene's place shows. */
+  tone?: string;
+  items: ExplainItem[];
+}
+
+/** What a narrator explains, picture by picture (Explain.tsx). */
+export interface ExplainLayer {
+  kind: 'explain';
+  title?: string;
+  accent?: string;
+  opening?: boolean;
+  pictures: ExplainPicture[];
+}
+
+export type Layer = ExplainLayer | ObjectLayer | CaptionsLayer | WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
 
 /** A place put together from what the script says it is made of. */
 export interface MadePlace {

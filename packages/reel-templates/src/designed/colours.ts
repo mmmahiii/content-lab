@@ -203,6 +203,8 @@ export function recolour(root: Element, treat: Treatment, part: Part, lined = fa
     return lined && big(el) ? 'solid' : 'fill';
   };
   root.querySelectorAll('svg *').forEach((el) => {
+    // Words that have to read on anything keep the colours they were given.
+    if (el.closest?.('[data-plain]')) return;
     const had = seen.get(el);
     let now = had;
     for (const name of PAINTS) {

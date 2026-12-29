@@ -24,6 +24,7 @@ from content_lab_factory.pilot.pages import KITCHEN_DNA, MIX, PageError, PageSto
 from content_lab_factory.reels import looks
 from content_lab_factory.reels.history import film_extra, typical_cost
 from content_lab_factory.reels.quality import FILMED
+from content_lab_factory.reels.telling import settled
 from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.spend import FILM_CAP_GBP, SCENES_CAP_GBP
 from content_lab_factory.studio.formats import KINDS, template_kind
@@ -567,6 +568,7 @@ class NpcStore:
         angles: list[str] | None = None,
         style: str = "",
         quality: str = "",
+        telling: str = "",
         npc_id: str | None = None,
         dry_run: bool = False,
         planned: dict[str, Any] | None = None,
@@ -678,6 +680,7 @@ class NpcStore:
                     brief["style"] = style
                 if quality and not template_id:
                     brief["quality"] = quality
+                brief = settled(brief, telling)
                 if supports_brief:
                     reel_ids = self.line.queue(template_id=template_id, page_id=page_id, count=chunk, brief=brief)
                 else:

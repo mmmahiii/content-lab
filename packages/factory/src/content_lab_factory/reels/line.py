@@ -60,6 +60,7 @@ from content_lab_factory.reels import (
     storyline,
     styles,
     talk,
+    telling,
 )
 from content_lab_factory.reels import captions as spoken_captions
 from content_lab_factory.reels import design as art
@@ -741,6 +742,7 @@ class ReelLine:
                         expect_label=not design_record.get("rendered"),
                         budget=self.maker.spend.reel_left_gbp(reel_id),
                         preview=previews[0] if previews else None,
+                        drawn=design_record.get("words_drawn") or (),
                     )
                     media_findings.extend(checks)
                     problems = [f for f in media_findings if f.severity == "blocker"]
@@ -2146,6 +2148,23 @@ class ReelLine:
             except (OSError, EOFError, ValueError) as exc:
                 self.db.log_event(reel_id, "lip_sync_failed", {"error": str(exc)[:300]})
 
+    @staticmethod
+    def _word_times(
+        take: dict[str, Any] | None, said: str, seconds: float
+    ) -> list[tuple[str, float]]:
+        """When each word of a scene is heard, for the pictures that come in on them."""
+
+        if take and take.get("text"):
+            try:
+                pauses = voice_provider.pauses(take["path"])
+            except (KeyError, OSError, EOFError, ValueError, wave.Error):
+                pauses = []
+            return spoken_captions.spoken_words(
+                str(take["text"]), float(take.get("seconds") or 0), pauses, take.get("turns") or []
+            )
+        room = max(0.4, seconds - spoken_captions.VOICE_START - 0.3)
+        return spoken_captions.spoken_words(said, room)
+
     def _spoken_captions(self, props: dict[str, Any], reel_id: str, plan: ReelPlan) -> None:
         """Each narrated scene shows its spoken words as they are said (reels are watched
         with the sound off, and a different sentence on screen read like a book). With no
@@ -2668,6 +2687,14 @@ class ReelLine:
                     "who": list(shot.cast_roles),
                 }
             )
+        # The 3D and filmed levels are made of a stage with people and things on it.
+        asked = (self.db.get_setting(f"reel_brief:{reel_id}") or {}).get("quality")
+        explains = telling.informs(ctx.brief) and quality.known(asked) not in quality.CLIPS
+        if explains:
+            for i, scene in enumerate(scenes):
+                scene["timed"] = self._word_times(
+                    takes[i] if i < len(takes) else None, scene["said"], scene["seconds"]
+                )
         try:
             from content_lab_factory.studio.formats import kind_of
 
@@ -2703,7 +2730,6 @@ class ReelLine:
             }
         timer = StepTimer(self.db, reel_id)
         # Only the final drawing hears about this, so the same reel comes out at every level.
-        asked = (self.db.get_setting(f"reel_brief:{reel_id}") or {}).get("quality")
         level = quality.known(asked) if kind == "animation" else quality.STANDARD
         record: dict[str, Any] = {"rendered": False, "kind": kind}
         seconds = [s["seconds"] for s in scenes]
@@ -2719,7 +2745,8 @@ class ReelLine:
                 | {
                     "ideas": ctx.ideas(),
                     "returning": self._returning(ctx, reel_id),
-                    "known_cast": self._known_cast(ctx, page, reel_id, kind),
+                    "known_cast": {} if explains else self._known_cast(ctx, page, reel_id, kind),
+                    "explains": explains,
                 }
                 | ({"drawing_feedback": feedback} if feedback else {}),
                 scenes=scenes,
@@ -2822,6 +2849,7 @@ class ReelLine:
                     "Preview", frame_check.preview,
                     paths[: len(marks)], made["times"], track, plan, self._recent_frames(page_id, reel_id),
                     self.writer, reel_id, budget=self.maker.spend.reel_left_gbp(reel_id),
+                    drawn=frame_check.drawn_words(made["design"]),
                 )
             except (DesignedRenderError, OSError, KeyError, ValueError) as exc:
                 self.db.log_event(reel_id, "preview_failed", {"error": str(exc)[:600]})
@@ -2947,6 +2975,7 @@ class ReelLine:
             self._keep_scored_sound(reel_id, base_sound)
             record.update(
                 rendered=True,
+                words_drawn=frame_check.drawn_words(design),
                 render_ms=timing.get("ms"),
                 drawn_by=timing,
                 render_key=key,
