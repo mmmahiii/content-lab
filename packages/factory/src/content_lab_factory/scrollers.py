@@ -46,14 +46,30 @@ def digest(db: Database, npc_id: str) -> dict[str, Any]:
     return dict(db.get_setting(f"feed_lessons:{npc_id}") or {}) if npc_id else {}
 
 
-TITLE_RULES = "title_rules"  # saved by title_test.py, only when they beat luck
+STANDOUTS = "standout_ideas"  # saved by standouts.py
 
 
-def title_rules(db: Database, page_id: str | None) -> list[str]:
-    """Which topics and titles spread, for whoever chooses what a reel is about."""
+def carries_over(db: Database) -> bool:
+    """True once the standouts' ideas were also found behind standouts of unseen channels."""
 
-    saved = db.get_setting(f"{TITLE_RULES}:{owner(db, page_id)}") if winners.is_on(db) else None
-    return [f"{r['rule']} (seen on: youtube)" for r in (saved or {}).get("rules", [])]
+    return bool(((db.get_setting("standouts") or {}).get("result") or {}).get("better"))
+
+
+def standouts(db: Database, page_id: str | None) -> list[str]:
+    """Ideas behind videos that did far better than the rest of their page, on several pages.
+
+    Two pages sharing an idea can be chance. Unless the check passed, it takes three.
+    """
+
+    fewest = 2 if carries_over(db) else 3
+    saved = db.get_setting(f"{STANDOUTS}:{owner(db, page_id)}") if winners.is_on(db) else None
+    return [
+        f"{i['idea']} Told as: {i['format']}"
+        + (f" Built like this: {i['how']}" if i.get("how") else "")
+        + f" (stood out on {i['pages']} different pages)"
+        for i in (saved or {}).get("ideas", [])
+        if i["pages"] >= fewest
+    ]
 
 
 def advice(db: Database, page_id: str | None) -> list[str]:

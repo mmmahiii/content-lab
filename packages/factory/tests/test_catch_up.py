@@ -85,7 +85,7 @@ def test_a_small_batch_then_the_rest_then_one_answer(ready):
 
 
 def test_it_stops_at_the_approved_price(ready):
-    dear = watcher(seen(), tokens_in=20_000, tokens_out=400)
+    dear = watcher(seen(), tokens_in=12_000, tokens_out=400)  # about the longest there is
     catch_up.approve(ready, "first")
     catch_up.run(ready, watcher=dear)
     view = catch_up.overview(ready)
@@ -158,7 +158,7 @@ def test_out_of_money_still_turns_what_it_saw_into_lessons(ready, monkeypatch):
     monkeypatch.setattr(
         feed, "refresh_lessons", lambda f, npc: left.append(f.spend.catch_up_left())
     )
-    dear = watcher(seen(), tokens_in=20_000, tokens_out=400)
+    dear = watcher(seen(), tokens_in=12_000, tokens_out=400)  # about the longest there is
     for stage in ("first", "rest"):
         catch_up.approve(ready, stage)
         learned = catch_up.run(ready, watcher=dear)

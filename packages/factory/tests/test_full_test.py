@@ -55,9 +55,11 @@ def ready(factory, live, monkeypatch):  # noqa: F811
 def eyes(strength=0.0, seed=1, break_on=lambda name, text: False):
     """A watcher that scores a hit higher that often, when the two differ."""
 
-    dice, asked = random.Random(seed), []
+    asked = []
 
     def ask(name, text, output, pool=None):
+        # Videos are watched in no fixed order: each has its own dice, so a run can be repeated.
+        dice = random.Random(f"{seed} {name}")
         asked.append((name, text))
         if break_on(name, text):
             raise ValueError("can't be watched")

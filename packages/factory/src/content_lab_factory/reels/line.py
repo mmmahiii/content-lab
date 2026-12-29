@@ -1124,7 +1124,7 @@ class ReelLine:
             ],
             feed_hooks=self._feed_hooks(template, reel_id) if template else [],
             feed_openings=self._feed_openings(template, reel_id),
-            feed_lessons=scrollers.advice(self.db, own),
+            feed_lessons=[*scrollers.standouts(self.db, own)[:5], *scrollers.advice(self.db, own)],
             brief=storyline.with_history(self.db, brief, reel_id),
             seed=reel_id,
             previous=history(self.db, own, reel_id),

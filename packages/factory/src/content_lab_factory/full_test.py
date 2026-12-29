@@ -200,6 +200,19 @@ def _watch(
 ) -> Any:
     link = (f.db.one("SELECT link FROM sightings WHERE id=?", (sid,)) or {}).get("link") or ""
     subject = f"{PURSE}_{npc_id}_{sid}"
+    return watch_once(f, watcher, link.rsplit("/", 1)[-1], text, output, subject)
+
+
+def watch_once(
+    f: Factory,
+    watcher: feed.Watcher,
+    video_id: str,
+    text: str,
+    output: type[BaseModel],
+    subject: str,
+) -> Any:
+    """Watch one public video, paid for by the purse that ``subject`` names."""
+
     guess = {
         "input": LONGEST * feed.TOKENS_PER_SECOND + 600 + len(text) // 4,
         "output": 500,
@@ -214,7 +227,7 @@ def _watch(
     )
     status, tokens = "failed", guess
     try:
-        seen, tokens = watcher.ask(link.rsplit("/", 1)[-1], text, output, pool=_WATCHING)
+        seen, tokens = watcher.ask(video_id, text, output, pool=_WATCHING)
         status = "ok"
         return seen
     except Exception as exc:

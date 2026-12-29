@@ -638,3 +638,20 @@ def test_channels_it_watched_before_are_known(factory, live):
     assert len(known) >= 5 and not live.queries
     assert {c["page"] for c in known} == {npc["pages"][0]["id"]}
     assert all(c["uploads"] and c["handle"].startswith("Channel") for c in known)
+
+
+def test_one_long_sentence_does_not_lose_the_whole_answer():
+    long = "w" * 500
+    item = {"about": long, "lesson": long, "next_reels": "", "example": "", "seen_in": [1, 2]}
+    [kept] = feed.Lessons.model_validate({"lessons": [item], "questions": []}).lessons
+    assert len(kept.about) == 40 and len(kept.lesson) == 200
+    assert "maxLength" in str(feed.Lessons.model_json_schema())  # the model still sees the limit
+
+
+def test_a_failed_scroll_still_says_so_after_the_day_is_done(factory, live, monkeypatch):
+    npc = scrollers.npcs(factory.db)[0]
+    monkeypatch.setattr(feed, "_done_today", lambda f, npc: True)
+    for error, left in (("Claude is busy", "Claude is busy"), (feed.BUDGET_USED, None)):
+        factory.db.set_setting(f"feed_state:{npc['id']}", {"error": error})
+        feed.scroll_due(factory, force=True, watcher=object())
+        assert factory.db.get_setting(f"feed_state:{npc['id']}")["error"] == left

@@ -29,7 +29,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, TypeVar
 from urllib.parse import urlencode
 
-from pydantic import BaseModel, ConfigDict, Field
+from annotated_types import MaxLen
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from content_lab_factory import hunches, scrollers, winners
 from content_lab_factory.db import dumps, now_iso
@@ -67,7 +68,7 @@ SECONDS = range(5, 61)
 KEEP_NUMBERS = timedelta(days=30)
 REGIONS = ("GB", "US", "CA", "AU", "IE", "NZ")
 BUDGET_USED = "This NPC has used its share of today's learning budget. It carries on tomorrow."
-LESSONS_RESERVE_GBP = 0.0035  # the dearest lessons at the end of a session still fit
+LESSONS_RESERVE_GBP = 0.0029  # the dearest lessons at the end of a session still fit
 ORDINARY = "ordinary on purpose"  # watched to compare a hit with
 MIN_FOR_LESSONS = 5
 MIN_EVIDENCE = 2
@@ -112,13 +113,34 @@ class FeedError(Exception):
     """Safe, owner-facing messages only: provider errors can contain the key."""
 
 
+class Trimmed(BaseModel):
+    """Cuts a text that runs over its limit. The models see the limit but can go past it, and one
+    long sentence would otherwise throw away the whole answer, which has been paid for."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _trim(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        most = {
+            name: limit.max_length
+            for name, field in cls.model_fields.items()
+            for limit in field.metadata
+            if isinstance(limit, MaxLen)
+        }
+        return {
+            k: v[: most[k]].rstrip() if k in most and isinstance(v, str) else v
+            for k, v in data.items()
+        }
+
+
 class Notice(BaseModel):
     about: str = Field(description="the part of the video it is about, in a word or three")
     what: str = Field(description="exactly what happens and when, in under 25 words")
     effect: str = Field(description="what it does to someone watching, in under 12 words")
 
 
-class Watched(winners.Habits):
+class Watched(Trimmed, winners.Habits):
     """What one short video does, from its first frame to its last."""
 
     # Gemini is asked for every answer, but one it leaves out never wastes a watched video.
@@ -179,7 +201,7 @@ class Watched(winners.Habits):
     )
 
 
-class Lesson(BaseModel):
+class Lesson(Trimmed):
     about: str = Field(
         max_length=40,
         description="the part of a video it is about, in your own words, such as pacing, a joke,"
@@ -1006,7 +1028,7 @@ def refresh_lessons(f: Factory, npc: dict[str, Any]) -> list[dict[str, Any]]:
         ),
         output=Lessons,
         subject=_subject(npc, "LESSONS"),
-        max_tokens=6000,  # 3500 cut the answer off once, and all of it was lost
+        max_tokens=4500,  # the longest so far took 3300
         estimate_input_tokens=1200 + 320 * (len(notes) + len(twins)),
     )
     kept = []
@@ -1137,7 +1159,9 @@ def scroll_due(
             if (npc_id and npc["id"] != npc_id) or not (force or due):
                 continue
             if _done_today(f, npc):
-                f.db.set_setting(f"feed_state:{npc['id']}", {**state, "error": None})
+                # Nothing to do until tomorrow. What went wrong in today's scroll stays on show.
+                if state.get("error") == BUDGET_USED:
+                    f.db.set_setting(f"feed_state:{npc['id']}", {**state, "error": None})
                 continue
             _NOW.update(npc_id=npc["id"], done=0, total=WATCH_PER_SESSION)
             if _session(f, npc, state, now, watcher or watcher_for(f), rng or random.Random()):

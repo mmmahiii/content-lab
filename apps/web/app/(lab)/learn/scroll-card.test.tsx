@@ -273,51 +273,56 @@ it('shows how far the full test is, then one plain answer', async () => {
   expect(screen.queryByRole('button', { name: /full test/ })).toBeNull();
 });
 
-const titleTest = {
+const standouts = {
   started: false,
   finished: false,
   step: 0,
   error: null,
   spent_gbp: 0,
-  limit_gbp: 0.2,
-  rules: {},
+  limit_gbp: 0.4,
   result: null,
+  npcs: [],
 };
 
-it('starts the title test only from a button that shows its price limit', async () => {
-  const fetch = serve({ ...view, comparing: true, title_test: titleTest });
+it('learns from standouts only after a button that shows its price limit', async () => {
+  const fetch = serve({ ...view, comparing: true, standouts });
   render(<ScrollCard />);
-  fireEvent.click(await screen.findByRole('button', { name: /Start the title test, up to 20/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /Start, up to 40/ }));
   await waitFor(() =>
-    expect(fetch.mock.calls.some(([url]) => String(url).includes('/feed/title-test'))).toBe(true),
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/feed/standouts'))).toBe(true),
   );
 });
 
-it('gives one plain answer about titles, and shows rules only when they passed', async () => {
-  const npcs = [{ id: 'NPC_001', name: 'Basil', right: 60, tried: 90 }];
+it('shows whether standout ideas carry over, and what each NPC learned', async () => {
   const result = {
-    right: 60,
-    tried: 90,
-    channels: 20,
+    standouts: 200,
+    ordinary: 600,
+    standouts_using: 0.4,
+    ordinary_using: 0.2,
+    channels: 40,
     luck: 0.02,
     better: true,
-    without: 48,
-    npcs,
   };
-  const done = { ...titleTest, started: true, finished: true, rules: { NPC_001: ['name a dish'] } };
-  serve({ ...view, comparing: true, title_test: { ...done, result } });
+  const idea = {
+    idea: 'Two sides race.',
+    format: 'Split screen.',
+    own_version: 'soup v stew',
+    pages: 4,
+  };
+  const done = {
+    ...standouts,
+    started: true,
+    finished: true,
+    npcs: [{ id: 'NPC_001', name: 'Basil', ideas: [idea] }],
+  };
+  serve({ ...view, comparing: true, standouts: { ...done, result } });
   const { unmount } = render(<ScrollCard />);
-  expect(
-    await screen.findByText(/60 of 90 times \(67%\).*2 times in 100.*it got 53%/),
-  ).toBeTruthy();
-  expect(screen.getByText('name a dish')).toBeTruthy();
+  expect(await screen.findByText(/40% of 200 standouts used one, and 20% of 600/)).toBeTruthy();
+  expect(screen.getByText('Basil learned 1 idea')).toBeTruthy();
+  expect(screen.getByText(/Two sides race/)).toBeTruthy();
   unmount();
-  serve({
-    ...view,
-    comparing: true,
-    title_test: { ...done, result: { ...result, better: false } },
-  });
+  serve({ ...view, comparing: true, standouts: { ...done, result: { ...result, better: false } } });
   render(<ScrollCard />);
-  expect(await screen.findByText(/Not passed: topics and titles/)).toBeTruthy();
-  expect(screen.queryByText('name a dish')).toBeNull();
+  expect(await screen.findByText(/aren’t shown to carry over/)).toBeTruthy();
+  expect(screen.getByText(/only get the ones seen on 3 or more pages/)).toBeTruthy();
 });
