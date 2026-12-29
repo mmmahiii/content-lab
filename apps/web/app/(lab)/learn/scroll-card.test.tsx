@@ -324,4 +324,5 @@ it('shows whether standout ideas carry over, and what each NPC learned', async (
   serve({ ...view, comparing: true, standouts: { ...done, result: { ...result, better: false } } });
   render(<ScrollCard />);
   expect(await screen.findByText(/aren’t shown to carry over/)).toBeTruthy();
+  expect(screen.getByText(/only get the ones seen on 3 or more pages/)).toBeTruthy();
 });

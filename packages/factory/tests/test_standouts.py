@@ -12,6 +12,8 @@ from content_lab_factory import feed, scrollers, server, standouts, winners
 from content_lab_factory.db import dumps, now_iso
 from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.studio.npcs import NpcStore
+from content_lab_factory.studio.topics import page_facts
 
 NOW = datetime.now(UTC)
 CHANNELS = 20
@@ -150,6 +152,7 @@ def test_ideas_that_carry_over_pass_and_reach_the_makers(ready, monkeypatch):
     # Only what several pages share is kept, in our own words, without titles or links.
     [idea] = view["npcs"][0]["ideas"]
     assert idea["pages"] == 3 and len(w.asked) == 3
+    assert scrollers.carries_over(ready.db)
     told = scrollers.standouts(ready.db, page_of(ready))
     how = "Built like this: starts with the finish (stood out on 3 different pages)"
     assert told == [f"two sides, who wins Told as: a race {how}"]
@@ -172,6 +175,18 @@ def test_ideas_that_do_not_carry_over_say_so(ready, monkeypatch):
     model(ready, monkeypatch, seed=2)
     view = start(ready)
     assert view["finished"] and not view["result"]["better"] and view["npcs"]
+    # They stay optional, and an idea only two pages share may be chance.
+    page = page_of(ready)
+    store = NpcStore(
+        db=ready.db, pages=ready.pages, templates=ready.templates, line=None, spend=ready.spend
+    )
+    facts, _ = page_facts(store, None, ready.pages.get(page))
+    assert facts["standout_ideas"] == []
+    assert "two sides, who wins" in facts["optional_ideas_from_videos_that_spread"][0]
+    key = f"{scrollers.STANDOUTS}:{scrollers.owner(ready.db, page)}"
+    saved = ready.db.get_setting(key)
+    ready.db.set_setting(key, {**saved, "ideas": [{**saved["ideas"][0], "pages": 2}]})
+    assert scrollers.standouts(ready.db, page) == []
 
 
 def test_a_stop_carries_on_without_paying_twice(ready, monkeypatch):

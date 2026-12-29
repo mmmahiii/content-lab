@@ -49,15 +49,26 @@ def digest(db: Database, npc_id: str) -> dict[str, Any]:
 STANDOUTS = "standout_ideas"  # saved by standouts.py
 
 
-def standouts(db: Database, page_id: str | None) -> list[str]:
-    """Ideas behind videos that did far better than the rest of their page, on several pages."""
+def carries_over(db: Database) -> bool:
+    """True once the standouts' ideas were also found behind standouts of unseen channels."""
 
+    return bool(((db.get_setting("standouts") or {}).get("result") or {}).get("better"))
+
+
+def standouts(db: Database, page_id: str | None) -> list[str]:
+    """Ideas behind videos that did far better than the rest of their page, on several pages.
+
+    Two pages sharing an idea can be chance. Unless the check passed, it takes three.
+    """
+
+    fewest = 2 if carries_over(db) else 3
     saved = db.get_setting(f"{STANDOUTS}:{owner(db, page_id)}") if winners.is_on(db) else None
     return [
         f"{i['idea']} Told as: {i['format']}"
         + (f" Built like this: {i['how']}" if i.get("how") else "")
         + f" (stood out on {i['pages']} different pages)"
         for i in (saved or {}).get("ideas", [])
+        if i["pages"] >= fewest
     ]
 
 

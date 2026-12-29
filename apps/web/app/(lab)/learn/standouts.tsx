@@ -96,8 +96,11 @@ export function Standouts({
           {result.standouts} standouts used one, and {percent(result.ordinary_using)} of{' '}
           {result.ordinary} ordinary videos did. Luck alone gives a gap like that{' '}
           {result.luck < 0.01 ? 'less than 1' : Math.round(100 * result.luck)} time
-          {Math.round(100 * result.luck) > 1 ? 's' : ''} in 100. This doesn’t show yet that your own
-          reels do better.
+          {Math.round(100 * result.luck) > 1 ? 's' : ''} in 100.{' '}
+          {result.better
+            ? 'At least half of the topics your NPCs suggest are now built on them.'
+            : 'So your NPCs only get the ones seen on 3 or more pages, as optional ideas.'}{' '}
+          This doesn’t show yet that your own reels do better.
         </p>
       ) : null}
       {view.npcs.map((npc) => (
