@@ -116,7 +116,9 @@ class Explained(_Box):
 
 
 #: The room a planner is given, most first. Without the empty boxes an answer is 1,500 to 2,500 tokens.
-ROOMS = (4500, 3400, 2800)
+ROOMS = (4500, 3400, 2800, 2500)
+#: Tokens really counted for each one expected (REEL_0068: 10,974 for 22,000 characters).
+COUNTED = 2.0
 
 SYSTEM = """You choose the pictures for a short vertical video in which a narrator tells us something. You get \
 the finished script (never rewrite it) and fill in a form that says what is on screen at every phrase. A drawing \
@@ -158,13 +160,15 @@ state. What it does or what is done to it is a state too: 'pan with its lid lift
 touch ('wooden spoon scraping the crust in a pan') are one painted thing.
 - What happens to a body or a head is shown on the person it happens to: thrown back is `fall`, dazed is `close` with a \
 `feeling`, pain is `hands-on-head`.
-- Who a person is goes in `cast`, once, their `look` starting with man, woman, boy or girl. Their `looks` stays empty; what makes them who they are (a shield, claws, a \
+- Who a person is goes in `cast`, once, their `look` starting with man, woman, boy or girl: what the script says they are, or for a known \
+character what fans know them as. A mask, cowl or hood they are known for goes in too. Their `looks` stays empty; what makes them who they are (a shield, claws, a \
 wand) is what they are `holding`. What is written on it goes in too: 'sign reading 60%'.
 - Somebody in a costume, a suit of armour or a uniform is a `person` whose `look` says it all, also when \
 the script only names the suit: 'man, bulky red and gold armour, closed helmet'. Two suits are two people in `cast`. Only a \
 suit that is broken, open or empty on a stand is a thing.
 - `look` says the build too: skinny, muscled, giant; and 'shirtless' for a bare chest.
-- Several of one thing is `many`, not a `looks`.
+- Several of one thing is `many`, not a `looks`. A queue, a crowd, customers or an audience are people: `many` of a \
+person or people `together`, never the empty place they would be in.
 - `place` only if every picture of the scene is there: pictures that go from place to place need none.
 - Labels are rare and short: for what can't be told from the drawing, never a sentence, never what the captions say.
 - A thing moves (`does`) only when that is what is being said. A person is always doing something plain.
@@ -324,7 +328,7 @@ def _an_item(
     if species and (kind == "animal" or not staging.thing_name(name)) and not propmaker.changed(it["looks"]):  # fmt: skip
         act = staging.action_name(it["act"], animal=True) if it["act"] else None
         return {**out, "is": "animal", "species": species, "acts": [{"at": 0, "action": act or "idle"}], "colors": _colours(it["looks"])}  # fmt: skip
-    out |= {"is": "thing", "thing": it.get("key") or known, "name": known, "colors": _colours(it["looks"])}
+    out |= {"is": "thing", "thing": it.get("key") or known, "name": known, "colors": it.get("tint") or _colours(it["looks"])}
     # What burns, leaks or steams in a painted picture is painted there already.
     if it["does"] and not (it["looks"].strip() and it["does"] in PAINTED):
         out["does"] = [{"at": round(at + (0.05 if it["does"] == "appear" else 0.55), 2), "do": it["does"]}]  # fmt: skip
@@ -380,15 +384,15 @@ def _same_things(document: dict[str, Any]) -> None:
     items = [it for sc in document.get("scenes") or [] for p in sc.get("pictures") or [] for it in p.get("items") or []]  # fmt: skip
     told: dict[str, dict[str, Any]] = {}
     for it in items:
-        head = re.split(r" (?:with|of|full|on|in|from) ", it["name"].strip().lower())[0].split()
-        if it["kind"] == "thing" and it["looks"].strip() and head and not _WRECK.search(f"{it['name']} {it['looks']}".lower()):  # fmt: skip
-            told.setdefault(head[-1], it)
-    for it in items:
+        # Only what came before: a pan isn't empty until the story empties it.
         same = told.get(it["name"].strip().lower())
         if it["kind"] == "thing" and not it["looks"].strip() and same:
             it.update(name=same["name"], looks=same["looks"])
         if it["kind"] == "person" and (same := told.get(it["holding"].strip().lower())):
             it["holding"] = same["name"]
+        head = re.split(r" (?:with|of|full|on|in|from) ", it["name"].strip().lower())[0].split()
+        if it["kind"] == "thing" and it["looks"].strip() and head and not _WRECK.search(f"{it['name']} {it['looks']}".lower()):  # fmt: skip
+            told.setdefault(head[-1], it)
 
 
 def _bodies(who: dict[str, Any], look: str) -> None:
@@ -404,6 +408,17 @@ def _bodies(who: dict[str, Any], look: str) -> None:
     plated = who.get("outfit") == "armour"
     if re.search(r"muscl|hulking|beefy|massive", look) or (_size(look) in ("big", "giant") if plated else "bulky" in look):  # fmt: skip
         who["build"] = "mighty"
+    # A cape or a cowl over a "grey suit" is a hero's, not an office worker's.
+    if re.search(r"\bcowl\b|\bemblem\b", look) or ("cape" in look and "suit" in look):
+        who["outfit"] = "superhero"
+        who["cape"] = bool(re.search(r"\b(?:cape|cloak)", look))
+        if hero := re.search(r"(\w+) (?:body ?)?suit\b", look):
+            who["top_color"] = casting.COLOURS.get(hero[1]) or who["top_color"]
+        who["bottom_color"] = who["top_color"]
+    if re.search(r"\bcowl\b|mask (?:with|and) pointed ears", look):
+        hood = re.search(r"(\w+) (?:pointed |bat |leather )?(?:cowl|mask)\b", look)
+        who |= {"accessory": "cowl", "accent": casting.COLOURS.get(hood[1] if hood else "") or who.get("accent") or who["top_color"]}
+        who["glove"] = who["accent"]
     if who.get("outfit") == "armour" and re.search(r"closed|mask down|face ?plate down|glowing eye|full helmet|visor", look):  # fmt: skip
         who |= {"accessory": "closed-helmet", "hair": "bald", "beard": None}
         who["glove"] = who.get("accent") or who["top_color"]
@@ -428,7 +443,9 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
                 if it["kind"] == "thing" and not it["looks"].strip() and form._BAGS.search(it["name"].lower()):  # fmt: skip
                     it["looks"] = it["name"]  # else a bin bag is a pink shopping bag
                 if it["kind"] == "thing" and it["looks"].strip() and staging.key(it["name"]) in staging.THINGS and not propmaker.changed(it["looks"]):  # fmt: skip
-                    # "stopwatch, round and silver" is the one already drawn by hand.
+                    # "stopwatch, round and silver" is the one already drawn by hand,
+                    # in the colour asked for: a red apple and a green one are two apples.
+                    it["tint"] = _colours(it["looks"])
                     it["looks"] = ""
                 looks = it["looks"].strip()
                 if it["kind"] == "person" and _alike(looks, people.get(staging.key(it["name"]), ""), 0.4, part=True):  # fmt: skip
@@ -496,6 +513,10 @@ def to_document(
         cast[staging.key(m["name"])] = casting.dress({**person, "id": staging.key(m["name"])}, reel_id=reel_id)  # fmt: skip
         if casting.a_man(m["look"]) or casting.a_woman(m["look"]):
             cast[staging.key(m["name"])]["lashes"] = casting.a_woman(m["look"])
+        hat = cast[staging.key(m["name"])].get("accessory") in ("chef-hat", "sun-hat", "hard-hat")
+        if hat and casting.a_woman(m["look"]) and not re.search(r"\b(?:hat|cap|helmet|toque)\b", m["look"].lower()):  # fmt: skip
+            # The hat of the job hid the hair, and a woman who bakes was taken for a man.
+            cast[staging.key(m["name"])].pop("accessory")
         # The wardrobe's one hero costume put Superman's cape and badge on Wolverine.
         if staging.key(m.get("outfit") or "") == "superhero" and m.get("look") and not re.search(r"\b(cape|cloak)", m["look"].lower()):  # fmt: skip
             cast[staging.key(m["name"])]["cape"] = False

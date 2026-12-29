@@ -210,7 +210,7 @@ def test_mix_is_the_reels_length_and_loudness(factory, tmp_path):
     with wave.open(str(out)) as w:
         assert abs(w.getnframes() / w.getframerate() - 6.0) < 0.05
     words = {u["word"] for u in used}
-    assert {"sizzle", "chop", "clink", "room"} <= words
+    assert {"sizzle", "chop", "clink"} <= words and "room" not in words
     record = director.describe(d, used, ["planned"] * 3)
     assert record["mode"] == "no music: real sounds only" and record["why"]
 
@@ -416,32 +416,28 @@ def test_a_failed_loudness_reading_is_not_believed(tmp_path, monkeypatch):
     assert director._loudness(_narrator(0.5), tmp_path / "x.wav", "ffmpeg") is None
 
 
-def test_a_reel_neither_starts_nor_ends_in_silence(factory, tmp_path):
-    """The room is there on the first and last frame, so the restart isn't heard."""
+def test_no_reel_has_wind_in_the_background(factory, tmp_path):
+    """Room air, places humming away and airy swishes were all heard as wind."""
 
-    import numpy as np
-
-    design = director.Design(mode="asmr", room_db=-6.0)
-    out, _ = director.mix(
-        design,
-        total=4.0,
-        shelf=factory.line.shelf,
-        music=None,
-        out=tmp_path / "s.wav",
-        page_id=None,
-        reel_id="r1",
+    airy = ["room", "wind", "city", "crowd", "birds", "waves", "whoosh-fast-soft", "swish-soft"]
+    design = director.Design(
+        mode="asmr",
+        layers=[director.Layer(w, 0.0, -6.0, end=4.0) for w in airy]
+        + [director.Layer("sizzle", 0.0, -6.0, end=4.0), director.Layer("door", 1.0, -6.0, act=True)],
+        room_db=-6.0,
     )
-    with wave.open(str(out)) as w:
-        rate = w.getframerate()
-        x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2) / 32768
+    left = director.nothing_blowing(design)
+    assert [la.word for la in left.layers] == ["sizzle", "door"] and left.room_db is None
+    # Under a narrator nothing runs on, not even a pan.
+    assert [la.word for la in director.nothing_blowing(design, voiced=True).layers] == ["door"]
+    said = director.describe(design, [], [])
+    assert not any("air" in w for w in said["why"]) and said["layers"] == 2
 
-    def level(part):
-        return 20 * np.log10(np.sqrt((part**2).mean()) + 1e-9)
-
-    middle = level(x[rate : 3 * rate])
-    edge = int(0.15 * rate)
-    assert abs(level(x[:edge]) - middle) < 6
-    assert abs(level(x[-edge:]) - middle) < 6
+    out, used = director.mix(
+        design, total=4.0, shelf=factory.line.shelf, music=None, out=tmp_path / "s.wav",
+        page_id=None, reel_id="r1",
+    )  # fmt: skip
+    assert out and {u["word"] for u in used} == {"sizzle", "door"}
 
 
 def test_a_fire_is_heard_until_it_is_put_out():

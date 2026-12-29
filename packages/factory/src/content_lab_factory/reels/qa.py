@@ -72,7 +72,12 @@ def _black_seconds(path: Path, ffmpeg: str) -> float:
 
 
 def check_media(
-    video: Path, template: TemplateSpec, *, ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe"
+    video: Path,
+    template: TemplateSpec,
+    *,
+    ffmpeg: str = "ffmpeg",
+    ffprobe: str = "ffprobe",
+    quiet_ok: bool = False,
 ) -> tuple[list[Finding], dict[str, Any]]:
     findings: list[Finding] = []
     info = probe_av(video, ffprobe)
@@ -110,7 +115,7 @@ def check_media(
         else:
             mean = _volume_mean_db(video, ffmpeg)
             info["mean_volume_db"] = mean
-            if mean is not None and mean < -45:
+            if mean is not None and mean < -45 and not quiet_ok:
                 findings.append(
                     Finding("sound", "blocker", f"sound is near silent ({mean:.0f} dB)")
                 )

@@ -72,6 +72,7 @@ from content_lab_factory.reels.planner import (
     PlanContext,
     PlannedBeat,
     ReelPlan,
+    ToldPlan,
     check_facts,
     fact_findings,
     plan_reel,
@@ -438,7 +439,9 @@ class ReelLine:
                 detail = event["detail"] or {}
                 if event["kind"] != "unreadable_answer" or detail.get("purpose") != "plan_reel":
                     continue
-                if plan := reread(ReelPlan, str(detail.get("reply") or "")):
+                reply = str(detail.get("reply") or "")
+                told = reread(ToldPlan, reply)
+                if plan := told.whole() if told else reread(ReelPlan, reply):
                     self.db.log_event(reel_id, "script_reused", {"from": old})
                     return plan
             at = old
@@ -719,7 +722,9 @@ class ReelLine:
                             record.pop("clip_start", None)
                 media_findings, media_info = timer.run(
                     "Video checks", qa.check_media,
-                    video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin
+                    video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin,
+                    # Nobody speaks and nothing on screen makes a sound: silence, not a fault.
+                    quiet_ok=not any(self._voices.get(reel_id) or []) and not (music_record or {}).get("sounds"),
                 )
                 # Compare with the latest completed sibling, even when both
                 # workers started before either reel had a frame signature.

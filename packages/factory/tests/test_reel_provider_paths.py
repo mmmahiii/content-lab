@@ -106,9 +106,14 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
             usage=SimpleNamespace(input_tokens=1000, output_tokens=200),
         )
 
+    answer = plan.model_dump()
+    if kind == "animation":  # a narrated reel is asked for without the notes for filmed ones
+        scenes = [{"say": b.say or b.text or "crispy potatoes", "action": b.shot.action} for b in plan.beats]
+        scenes[0]["say"] = plan.hook + " Shake them hard in the pan."
+        answer |= {"scenes": scenes}
     plan_call = factory.writer.claude.client.beta.messages.create
     plan_call.return_value = SimpleNamespace(
-        content=[SimpleNamespace(type="tool_use", name="answer", input=plan.model_dump())],
+        content=[SimpleNamespace(type="tool_use", name="answer", input=answer)],
         usage=SimpleNamespace(input_tokens=1000, output_tokens=200),
         model="claude-sonnet-5-5",
     )

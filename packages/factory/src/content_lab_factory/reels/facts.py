@@ -46,7 +46,8 @@ FINISHING_GBP = 0.05
 FIX_GBP = 0.012
 
 # gov.uk (Food Standards Agency), "Food safety for community cooking and food banks" and "Home
-# food fact checker", its Safer Food Better Business rice sheet, and Royal United Hospitals Bath NHS on dried beans, read 2026-12-24 and 25.
+# food fact checker", its Safer Food Better Business rice sheet, and Royal United Hospitals Bath NHS on dried beans, read 2026-12-24 and 25,
+# and Derbyshire County Council on use-by dates, read 2026-12-29.
 # Wikipedia is thin on this, and it matters most.
 FOOD_SAFETY = """Cook until the middle reaches 70°C for 2 minutes. The same as 60°C for 45 minutes,
 65°C for 10 minutes, 75°C for 30 seconds or 80°C for 6 seconds.
@@ -61,8 +62,10 @@ water at boiling temperature for 10 minutes, then simmer until cooked. Slow cook
 the toxin. Canned beans are safe.
 Raw or lightly cooked eggs are safe for most people if they are British Lion or Laid in Britain
 eggs. The float test shows an egg's age, not whether it is safe.
-Don't use the sniff test on food with a use-by date. Use-by dates are about safety, best before
-dates are about quality.
+Don't use the sniff test on food with a use-by date: you can't smell the bugs that cause food
+poisoning. Use-by dates are about safety: food can be eaten, and most can be frozen, up until its
+use-by date but not after, even if it looks and smells fine. Throw it away. Best before dates are
+about quality: food can be eaten after the date, and looking at it and smelling it helps.
 Cutting off mould doesn't guarantee the toxins are gone. Remove green or sprouted parts of
 potatoes.
 Reheat cooked meat only once, until steaming hot all the way through."""
@@ -248,6 +251,7 @@ what the sources say. Put them right and leave everything else alone.
 - The true version is often the better one. Use what the sources say when it is as interesting.
 - For something no source confirms, say only what is supported, make it plainly an opinion or a
   joke, or swap in another detail from the sources. Never add a fact that isn't in the sources.
+- Something about safety or health that no source confirms is left out, or said the way the sources say it.
 - The lines around a correction have to agree with it, and it never says again what another line already
   says. The new line gives the viewer as much as the old one did: something that happens, a detail, a take.
 - Keep the voice, the spelling (British or American), the rhythm and the energy. Never hedge ("reportedly", "some say"), never explain
@@ -560,7 +564,8 @@ def settle(
     if problems:
         # If this fails part way, the problems found still stand.
         with contextlib.suppress(Exception):
-            if subject and writer.spend.reel_left_gbp(subject) < FINISHING_GBP + FIX_GBP:
+            if subject and writer.spend.reel_left_gbp(subject) < (FIX_GBP if any(p.serious for p in problems) else FINISHING_GBP + FIX_GBP):
+                # A serious problem left in stops the reel, so its fix comes before the drawing.
                 model = cheap
             read = "\n".join(p for parts in sources.values() for p in parts)
             prompt = dumps(

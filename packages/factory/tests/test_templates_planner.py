@@ -123,6 +123,7 @@ def test_similarity():
 
 def test_claude_writer_records_spend(factory, config):
     from content_lab_factory.factory import Factory
+    from content_lab_factory.providers.llm import answer_schema
     from content_lab_factory.reels.spec import TemplateSpec as TS
 
     class FakeMessages:
@@ -130,7 +131,7 @@ def test_claude_writer_records_spend(factory, config):
             # A template is too big for structured outputs: it comes back as a tool call.
             assert "output_format" not in kwargs
             assert kwargs["tool_choice"] == {"type": "auto"}
-            assert kwargs["tools"][0]["input_schema"] == TS.model_json_schema()
+            assert kwargs["tools"][0]["input_schema"] == answer_schema(TS, "x")
             assert kwargs["fallbacks"] == "default"
             return SimpleNamespace(
                 content=[
