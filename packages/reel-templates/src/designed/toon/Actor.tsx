@@ -685,6 +685,7 @@ export const Head: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shap
         <g key={`eye${s}`} data-ink>
           <ellipse cx={x + gx * 0.8} cy={eyeY + gy} rx={8.4 * near} ry={Math.max(2.5, 10.5 * open)} fill={lines} />
           {open > 0.5 ? <circle cx={x + gx * 0.8 + 2.4} cy={eyeY + gy - 4} r={2.7} fill="#fff" /> : null}
+          {lashes && open > 0.3 ? <path d={pathOf('M', x + gx * 0.8 + s * 7, eyeY + gy - 6 * open, 'l', s * 13, -8, 'M', x + gx * 0.8 + s * 3, eyeY + gy - 10 * open, 'l', s * 9, -12)} stroke={lines} strokeWidth={5 * fw} strokeLinecap="round" /> : null}
         </g>
       );
     }

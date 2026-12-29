@@ -7,7 +7,7 @@ import React from 'react';
 import { mix, shade, tintUp } from './rig';
 
 export const COSTUMES = ['spacesuit', 'superhero', 'armour', 'robe', 'gown', 'uniform', 'football-kit', 'hi-vis', 'scrubs', 'ninja', 'tuxedo', 'turtleneck', 'vest'];
-export const HEADGEAR = ['helmet', 'closed-helmet', 'hard-hat', 'cowboy-hat', 'wizard-hat', 'witch-hat', 'santa-hat', 'top-hat', 'pirate-hat', 'graduation-cap', 'detective-hat', 'sun-hat', 'headband', 'eye-mask', 'headset', 'flower-crown', 'bow', 'halo', 'horns', 'cat-ears'];
+export const HEADGEAR = ['helmet', 'closed-helmet', 'hard-hat', 'cowboy-hat', 'wizard-hat', 'witch-hat', 'santa-hat', 'top-hat', 'pirate-hat', 'graduation-cap', 'detective-hat', 'sun-hat', 'headband', 'eye-mask', 'headset', 'flower-crown', 'bow', 'halo', 'horns', 'cat-ears', 'cowl'];
 /** One cloth from neck to ankle. */
 /** Steel, unless somebody's armour is known for its colour. */
 const painted = (hex: string): boolean => {
@@ -366,6 +366,16 @@ export function headgear(kind: string | undefined, o: { accent: string; top: str
       return <g><ellipse cx={0} cy={-140} rx={62} ry={17} fill="none" stroke="#ffe08a" strokeWidth={13} /><ellipse cx={0} cy={-142} rx={62} ry={17} fill="none" stroke="#fff8dc" strokeWidth={4} /></g>;
     case 'horns':
       return <g><path d="M-62 -70 C-92 -96 -92 -130 -74 -148 C-74 -118 -54 -106 -34 -90Z" {...line('#d43c3c')} /><path d="M62 -70 C92 -96 92 -130 74 -148 C74 -118 54 -106 34 -90Z" {...line('#d43c3c')} /></g>;
+    case 'cowl':
+      // A hero's hood: pointed ears, white eyes, and the mouth and chin left free to talk.
+      return (
+        <g>
+          <path d="M-80 -56 L-72 -168 L-26 -104Z" {...line(o.accent)} />
+          <path d="M80 -56 L72 -168 L26 -104Z" {...line(o.accent)} />
+          <path d={`M-90 34 C-104 -76 -58 -116 0 -116 C58 -116 104 -76 90 34 Q84 62 62 70 L${o.fx(54, 6)} 26 Q${o.fx(28, 8)} 14 ${o.fx(0, 10)} 34 Q${o.fx(-28, 8)} 14 ${o.fx(-54, 6)} 26 L-62 70 Q-84 62 -90 34Z`} {...line(o.accent)} />
+          {[-1, 1].map((s) => <path key={s} d={`M${o.fx(s * 52, 6)} ${o.eyeY - 18} L${o.fx(s * 13, 8)} ${o.eyeY - 2} Q${o.fx(s * 28, 7)} ${o.eyeY + 18} ${o.fx(s * 48, 6)} ${o.eyeY + 8}Z`} fill="#ffffff" stroke={o.edge(o.accent)} strokeWidth={4} strokeLinejoin="round" />)}
+        </g>
+      );
     case 'cat-ears':
       return <g><path d="M-78 -52 L-74 -134 L-22 -92Z" {...line(o.accent)} /><path d="M78 -52 L74 -134 L22 -92Z" {...line(o.accent)} /><path d="M-66 -78 L-65 -112 L-42 -92Z M66 -78 L65 -112 L42 -92Z" fill="#ffb3c1" /></g>;
   }

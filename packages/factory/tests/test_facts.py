@@ -348,3 +348,11 @@ def test_a_line_no_page_mentions_gets_a_second_opinion_before_it_is_cut():
     assert [c["purpose"] for c in writer.calls][-1] == "recall_facts"
     writer = reply([])
     assert run(writer, ["he tears the arm off"])[1].facts[0].status == "unsure"
+
+
+def test_a_safety_mistake_is_fixed_by_the_strong_model_even_when_money_is_short():
+    writer = Writer(
+        Claims(claims=[spidey(serious=True)]), Verdicts(verdicts=[verdict("false")]), RuntimeError(), left=0.049
+    )  # fmt: skip
+    run(writer, ["issue 14"])
+    assert writer.calls[-1]["model"] == "claude-sonnet-5-5"

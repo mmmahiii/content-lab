@@ -540,7 +540,7 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
         ctx.ideas(),
         *(_brief_lines(ctx.brief) if ctx.brief else []),
         *(_places(template, ctx) if template.freeform else []),
-        *([telling.GUIDE if telling.informs(ctx.brief) else canvas.GUIDE, _free_rules(template)] if template.freeform else []),
+        *([telling.GUIDE if telling.informs(ctx.brief) else canvas.GUIDE, _free_rules(template, told=telling.informs(ctx.brief))] if template.freeform else []),
         *(
             []
             if template.freeform
@@ -595,6 +595,91 @@ def _draft(plan: ReelPlan) -> dict[str, Any]:
     return data | {"scenes": scenes}
 
 
+class ToldScene(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    say: str = Field(description="What the narrator says in this scene. [0.6s] is a pause that long")
+    action: str = Field(
+        description="What we look at while it is said, in order: who does what, phrase by phrase"
+    )
+    who: list[str] = Field(
+        default_factory=list,
+        description="The people or characters we see, by name, each with man or woman: 'baker (woman)'",
+    )
+    place: str = Field(default="plain", description="Where, only if it matters. Else 'plain'")
+    sounds: list[str] = Field(
+        default_factory=list, description="0-2 things we'd hear there: rain, crowd, sizzle, clock"
+    )
+
+
+class ToldPlan(BaseModel):
+    """A narrated script, asked for without what only filmed and acted reels use (framings, cuts,
+    cameras, moods). Those were half of the answer, and their price is what kept the strong model
+    from planning REEL_0069's pictures."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _notes_left_out(cls, data: Any) -> Any:
+        # No note a viewer never sees is worth losing a paid script for (REEL_0061).
+        return _blanks(data, intention="", story="", first_frame="", subject_visuals=[], captions=[])
+
+    intention: str = Field(
+        description="First: ONE plain sentence a viewer could say back after one watch, under 35"
+        " words: 'it tells you...'"
+    )
+    story: str = Field(description="What this reel is and how it gets there, in 2 plain sentences")
+    reaction: str = Field(default="", description="Who sends it to whom and why, under 15 words")
+    first_frame: str = Field(description="The picture at 0 seconds: the subject itself, big")
+    subject: str = Field(min_length=1, pattern=r"\S", description="1-4 plain words, a name not a shot")
+    subject_visuals: list[str] = Field(description="2-4 things we must see to recognise it")
+    voice_style: str = Field(default="", description="How the narrator sounds, one short line")
+    scenes: list[ToldScene] = Field(min_length=1)
+    fact_checks: list[str] = Field(
+        default_factory=list, description="What backs each factual claim, short. Empty if none"
+    )
+    unsure_facts: list[str] = Field(
+        default_factory=list, description="Exact words from the script you can't be sure of. Usually []"
+    )
+    captions: list[str] = Field(description="Post captions, without hashtags")
+    hashtags: list[str] = Field(default_factory=list)
+    pinned_comment: str = ""
+    alt_text: str = Field(default="", description="What the reel shows, one sentence")
+    cover_text: str = Field(default="", description="At most 8 words, usually the opening line")
+
+    def whole(self) -> ReelPlan:
+        def beat(n: int, s: ToldScene) -> dict[str, Any]:
+            words = len(re.sub(r"\[[^\]]*\]", " ", s.say).split())
+            return {
+                "role": "hook" if not n else f"scene {n + 1}",
+                "seconds": round(max(2.0, words / 2.5), 1),
+                "text": "",
+                "say": s.say,
+                "shot": {
+                    "setting": s.place or "plain",
+                    "setting_tags": [s.place] if s.place and s.place != "plain" else [],
+                    "cast_roles": s.who,
+                    "action": s.action,
+                    "mood_tags": [],
+                    "sounds": s.sounds,
+                    "camera": "static",
+                },
+                "cuts": [{"framing": "medium", "focus": s.action, "text": ""}],
+            }
+
+        own = self.model_dump(exclude={"scenes"})
+        opening = re.split(r"(?<=[.!?])\s", re.sub(r"\[[^\]]*\]\s*", "", self.scenes[0].say).strip())[0]
+        return ReelPlan.model_validate(
+            own
+            | {
+                "subject_visuals": [v for v in self.subject_visuals if v.strip()],
+                "concept": self.intention,
+                "hook": opening,
+                "beats": [beat(n, s) for n, s in enumerate(self.scenes)],
+            }
+        )
+
+
 def _with_screen_text(plan: ReelPlan) -> ReelPlan:
     """A scene's `text` is its cuts' lines joined, so the writer isn't paid to write it twice."""
 
@@ -647,7 +732,15 @@ def _one_narrator(plan: ReelPlan) -> ReelPlan:
     return plan.model_copy(update={"beats": beats, "voices": []})
 
 
-def _free_rules(template: TemplateSpec) -> str:
+def _free_rules(template: TemplateSpec, *, told: bool = False) -> str:
+    if told:
+        return (
+            f"{template.caption.variants} caption variants,"
+            f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
+            " Every scene must serve the intention; a stranger who sees only the finished reel will"
+            " be asked what it was for. Nothing is written on screen but the captions of what is"
+            " said. Keep every note short: the words that count are the ones we hear."
+        )
     return (
         f"{template.caption.variants} caption variants,"
         f" {template.caption.hashtags_min}-{template.caption.hashtags_max} hashtags."
@@ -780,6 +873,7 @@ def plan_reel(
     script_model = "claude-sonnet-5-5" if model == "claude-haiku-5-5" else model
     editor = "claude-haiku-5-5" if model.startswith("claude-") else model
     brief = plan_prompt(template, ctx)
+    told = template.freeform and telling.informs(ctx.brief)
     # A saved format brings its own idea. A blank canvas needs one worth writing first.
     idea = (
         _choose_idea(template, ctx, writer, script_model, editor, subject)
@@ -820,7 +914,7 @@ def plan_reel(
                 "purpose": "rewrite_script" if attempt else "plan_reel",
                 "system": _rules(template, ctx),
                 "prompt": prompt,
-                "output": Repair if repair else ReelPlan,
+                "output": Repair if repair else ToldPlan if told else ReelPlan,
                 "subject": subject,
                 "model": rewrite_model if attempt else script_model,
                 "max_tokens": tokens_out,
@@ -835,6 +929,8 @@ def plan_reel(
                 call["model"] = editor
                 call["max_tokens"] = _script_tokens(prompt, editor)[1]
                 answer = writer.structured(**call)
+            if isinstance(answer, ToldPlan):
+                answer = answer.whole()
             if repair:
                 fixed = apply_repair(plan, answer)
                 if fixed is None:
@@ -980,6 +1076,9 @@ def fact_findings(plan: ReelPlan) -> list[Finding]:
 FINISHING_GBP = 0.025
 
 
+#: The same with the strong model planning a narrated reel's pictures: 1.2p voice, 4p held.
+NARRATED_GBP = 0.053
+
 #: What a strong rewrite usually comes to.
 REWRITE_GBP = 0.015
 
@@ -1013,7 +1112,10 @@ def _sharpen(
     through the same review, and the original is kept if it does worse or anything fails."""
 
     try:
-        if subject and writer.spend.reel_left_gbp(subject) < FINISHING_GBP + 0.01:
+        # A script nobody objects to isn't polished with the money that plans its pictures.
+        spare = telling.informs(ctx.brief) and not plan.review.problem.strip()
+        keep = NARRATED_GBP if spare else FINISHING_GBP
+        if subject and writer.spend.reel_left_gbp(subject) < keep + 0.01:
             return plan
         shaped = canvas.fit(template, plan)
         # The lines a viewer gets: a scene with only `text` has no cuts until it is cleaned,

@@ -296,6 +296,8 @@ def test_script_tool_and_api_failure(factory, kind, purpose):
     import anthropic
     import httpx
 
+    from content_lab_factory.providers.llm import answer_schema
+
     claude = factory.writer.claude
     claude.enabled = True
     claude._client = Mock()
@@ -322,7 +324,7 @@ def test_script_tool_and_api_failure(factory, kind, purpose):
         assert row["error"] == "Claude (HTTP 400) — Schema is too complex."
         assert row["qa"]["findings"][0]["message"] == row["error"]
     call.assert_called_once()
-    assert call.call_args.kwargs["tools"][0]["input_schema"] == ReelPlan.model_json_schema()
+    assert call.call_args.kwargs["tools"][0]["input_schema"] == answer_schema(ReelPlan, purpose)
     # An animation asks for ideas first. Failing there never stops the script being tried.
     assert claude.client.beta.messages.parse.call_count == (kind == "animation")
     assert factory.spend.reserved_gbp() == 0

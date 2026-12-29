@@ -324,3 +324,33 @@ def test_the_tin_is_the_one_already_described() -> None:
     assert second["items"][1]["thing"] == first["items"][0]["thing"] == "biscuit-tin"
     assert second["items"][0]["holds"]["thing"] == "biscuit-tin"
     assert set(explain.special(form)) == {"biscuit-tin"}
+
+
+def test_a_masked_hero_is_not_an_office_worker_in_a_cape() -> None:
+    look = "man, muscled, black cowl with pointed ears, black cape, grey suit, yellow bat emblem"
+    form = filled([picture("one", item("person", "hero"))], cast=[member("hero", look)])
+    who = pictures(explain.to_document(form, specs("he plans")))[0]["items"][0]["who"]
+    assert who["outfit"] == "superhero" and who["accessory"] == "cowl" and who["cape"]
+    assert who["accent"] != who["top_color"]
+    form = filled([picture("one", item("person", "boss"))], cast=[member("boss", "man, grey suit")])
+    who = pictures(explain.to_document(form, specs("he plans")))[0]["items"][0]["who"]
+    assert who["outfit"] == "suit" and who.get("accessory") != "cowl"
+
+
+def test_the_hat_of_a_job_does_not_hide_a_womans_hair() -> None:
+    form = filled([picture("one", item("person", "baker"))], cast=[member("baker", "woman, apron", hair="bun")])  # fmt: skip
+    who = pictures(explain.to_document(form, specs("she bakes")))[0]["items"][0]["who"]
+    assert who.get("accessory") != "chef-hat" and who["hair"] == "bun" and who["lashes"]
+
+
+def test_a_red_apple_and_a_green_one_are_two_colours() -> None:
+    form = filled([picture("side-by-side", item("thing", "apple", looks="red apple"), item("thing", "apple", looks="green apple"))])  # fmt: skip
+    red, green = pictures(explain.to_document(form, specs("one or the other")))[0]["items"]
+    assert red["thing"] == green["thing"] == "apple" and red["colors"] != green["colors"]
+
+
+def test_a_pan_is_not_empty_before_it_has_been_emptied() -> None:
+    form = filled([picture("one", item("thing", "pan")),
+                   picture("one", item("thing", "frying pan", looks="empty frying pan"), words="it has gone")])  # fmt: skip
+    first, _ = pictures(explain.to_document(form, specs("dinner is on and then it has gone")))
+    assert first["items"][0]["thing"] == "pan"

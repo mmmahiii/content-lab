@@ -1214,7 +1214,7 @@ def board_designer(
         return None, DESIGN_OUTPUT_TOKENS
     # Lists of names and a schema run at fewer characters a token than prose: 7,000 were
     # expected for REEL_0045 and 10,900 were counted.
-    asked = round(1.5 * input_allowance(DESIGN_INPUT_TOKENS, plan.SYSTEM, prompt, answer))
+    asked = round(getattr(plan, "COUNTED", 1.5) * input_allowance(DESIGN_INPUT_TOKENS, plan.SYSTEM, prompt, answer))
     for room in getattr(plan, "ROOMS", BOARD_ROOMS):
         most = writer.estimate_gbp(input_tokens=asked, output_tokens=room, model=BOARD_DESIGNER)
         if most <= budget - AFTER_DESIGN_GBP:

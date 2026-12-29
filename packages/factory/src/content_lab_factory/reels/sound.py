@@ -572,6 +572,26 @@ def _db(v: float) -> float:
     return 10 ** (v / 20)
 
 
+# 29 Dec: "every reel has some annoying wind sounds in the background". It was three things,
+# all of them soft noise: room air under every gap, a background for every place (a street, a
+# crowd, a breeze), and the airy swish on each change of picture. None of it is played now.
+BACKGROUND = {"room", "wind", "birds", "night", "waves", "city", "crowd", "rain", "clock"}
+AIRY = ("whoosh", "swish", "shimmer")
+
+
+def nothing_blowing(d: Design, *, voiced: bool = False) -> Design:
+    """The design without anything that is heard as wind. Under a narrator nothing runs on at all:
+    only short sounds of something happening are left."""
+
+    def stays(la: Layer) -> bool:
+        if la.air or la.word in BACKGROUND or la.word.startswith(AIRY):
+            return False
+        lasting = la.word in WORDS and WORDS[la.word].kind == "bed"
+        return la.act or not (voiced and lasting)
+
+    return replace(d, layers=[la for la in d.layers if stays(la)], room_db=None)
+
+
 def mix(
     d: Design,
     *,
@@ -594,6 +614,7 @@ def mix(
         return None, []
     if d.mode == "silent":
         d = replace(d, layers=[], room_db=None, music_db=-80.0)
+    d = nothing_blowing(d, voiced=bool(voice))
     n = int(total * SR)
     buf = np.zeros((n, 2))
     air_buf = np.zeros((n, 2))  # room tone and world beds: heard, but never set the level
@@ -901,13 +922,16 @@ def describe(d: Design, used: list[dict[str, Any]], heard_by: list[str]) -> dict
             "silent": "silent",
         }[d.mode],
         "music_style": d.style or None,
-        "why": d.why,
+        "why": [
+            w for w in d.why
+            if not w.startswith(("Very quiet room air", "A drawn scene with nothing", "Each drawn world"))
+        ] + ["No background noise: only what happens on screen makes a sound."],
         "heard_by": heard_by,
         "sounds": [
             {k: v for k, v in u.items() if k in ("word", "asset_id", "decision", "reason")}
             for u in used
         ],
-        "layers": len(d.layers),
+        "layers": len(nothing_blowing(d).layers),
     }
 
 

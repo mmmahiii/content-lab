@@ -6,6 +6,7 @@ from content_lab_factory.reels import canvas, telling, writing
 from content_lab_factory.reels.planner import (
     PlanContext,
     PlannedVoice,
+    ToldPlan,
     _one_narrator,
     _review,
     draft_plan,
@@ -79,3 +80,27 @@ def test_informative_is_a_narrator_telling_us_anything() -> None:
     for words in (telling.THINK, telling.PICK):
         assert "Anything can be told" in words and "Let the\ntopic decide" in words
     assert telling.SHARPEN.endswith("The last line lands the best part.")
+
+
+def test_a_narrated_script_is_asked_for_without_what_only_filmed_reels_use() -> None:
+    from json import dumps
+
+    from content_lab_factory.providers.llm import answer_schema
+    from content_lab_factory.reels.planner import ReelPlan
+
+    short = len(dumps(answer_schema(ToldPlan, "plan_reel")))
+    assert short < 0.45 * len(dumps(answer_schema(ReelPlan, "plan_reel")))
+    # A note left out costs nothing, and the scenes keep who and what they show.
+    told = ToldPlan.model_validate(
+        {
+            "subject": "milk",
+            "scenes": [
+                {"say": "[0.4s] Milk has two dates. Only one matters.", "action": "a bottle"},
+                {"say": "Ask a baker.", "action": "she sniffs it", "who": ["baker (woman)"]},
+            ],
+        }
+    )
+    plan = told.whole()
+    assert plan.hook == "Milk has two dates." and len(plan.beats) == 2
+    assert plan.beats[1].shot.cast_roles == ["baker (woman)"]
+    assert plan.beats[1].shot.action == "she sniffs it" and plan.beats[0].say.startswith("[0.4s]")

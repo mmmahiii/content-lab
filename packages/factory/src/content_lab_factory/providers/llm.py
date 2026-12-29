@@ -349,9 +349,19 @@ _DESCRIBED = {
 }  # fmt: skip
 
 
+def _untitled(node: Any) -> Any:
+    """Without the "title" pydantic gives every field: its name again, a tenth of a script's schema."""
+
+    if isinstance(node, dict):
+        return {
+            k: _untitled(v) for k, v in node.items() if not (k == "title" and isinstance(v, str))
+        }
+    return [_untitled(v) for v in node] if isinstance(node, list) else node
+
+
 def answer_schema(output: type[BaseModel], purpose: str) -> dict[str, Any]:
     """Keep the scene structure but describe sparse drawing options in plain text."""
-    schema = output.model_json_schema()
+    schema: dict[str, Any] = _untitled(output.model_json_schema())
     if purpose != "design_reel":
         return schema
     definitions = schema["$defs"]
