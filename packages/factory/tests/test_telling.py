@@ -72,3 +72,10 @@ def test_a_doubt_from_memory_is_looked_up_instead_of_stopping_the_reel() -> None
 
 def test_the_reviewer_judges_a_narrator_as_a_narrator() -> None:
     assert telling.critic(writing.CRITIC) != writing.CRITIC
+
+
+def test_informative_is_a_narrator_telling_us_anything() -> None:
+    # Mahi, 29 December: "it just needs to be a narrator telling us stuff", and nothing is ruled out.
+    for words in (telling.THINK, telling.PICK):
+        assert "Anything can be told" in words and "Let the\ntopic decide" in words
+    assert telling.SHARPEN.endswith("The last line lands the best part.")

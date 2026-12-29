@@ -902,7 +902,7 @@ const TELLINGS: { id: Telling; name: string; what: string }[] = [
   {
     id: 'informative',
     name: 'Informative',
-    what: 'A narrator tells you something worth knowing while the screen shows it.',
+    what: 'A narrator tells you something, about anything, while the screen shows it.',
   },
   {
     id: 'acted',

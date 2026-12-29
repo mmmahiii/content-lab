@@ -217,22 +217,26 @@ const Item: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK }) => {
   if (item.is === 'person' && item.who) {
     const shape = shapeOf(item.who as CharacterLayer, style.body);
     const tall = 820 * Math.max(0.8, shape.tall);
-    const k = Math.min(box.h / (tall * 1.03), box.w / 470);
+    const k = Math.min(box.h / (tall * 1.03), box.w / 410);
     const h = 820 * k;
+    // Three side by side are small: in the middle of their boxes, as things are, not at the foot.
+    const feet = Math.min(base, mid + (tall * k) / 2 + 20);
     const w = 420 * k;
-    const layer = { ...item.who, kind: 'character', x: cx - w / 2, y: base - h * (800 / 820), w, h, effect: 'none', delay: 0, exit: undefined } as CharacterLayer;
+    const layer = { ...item.who, kind: 'character', x: cx - w / 2, y: feet - h * (800 / 820), w, h, effect: 'none', delay: 0, exit: undefined } as CharacterLayer;
     const flip = momentOf(layer, Math.max(0, t), seconds).flip;
     const thing = item.holds ? drawingOf(item.holds) : undefined;
     const held = thing && item.holds ? () => {
-      const grip = thing.grip ?? [0, -Math.min(thing.h * 0.45, 90)];
+      // A board, a box or a bag is held near its top, or it hides the face of whoever shows it.
+      const broad = !thing.over && thing.w > thing.h * 0.4 && Math.min(thing.w, thing.h) > 110;
+      const grip = broad ? [0, -thing.h * 0.97] : thing.grip ?? [0, -Math.min(thing.h * 0.45, 90)];
       const kit = new Kit({ t, light: { ...DAYLIGHT, from: (DAYLIGHT.from * flip) as -1 | 1 }, ink, colors: item.holds!.colors, says: item.holds!.says, on: thing.lit ? 1 : 0, id: `eh${index}`, mirrored: flip < 0 });
       // Nothing in a hand is bigger than whoever holds it can carry.
-      const fits = Math.min(1, 340 / Math.max(thing.w, thing.h));
+      const fits = Math.min(1, (broad ? 290 : 340) / Math.max(thing.w, thing.h));
       return <g transform={`scale(${fits}) translate(${-grip[0]!} ${-grip[1]!})`}>{thing.draw(kit)}</g>;
     } : undefined;
     return (
       <foreignObject x={0} y={0} width={1080} height={1920} style={{ overflow: 'visible' }}>
-        <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, transformOrigin: `${cx}px ${base}px`, transform: `translate(${m.x}px, 0px) scale(${s})`, opacity: m.a }}>
+        <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, transformOrigin: `${cx}px ${feet}px`, transform: `translate(${m.x}px, 0px) scale(${s})`, opacity: m.a }}>
           <ActorView layer={layer} t={t} sceneSeconds={seconds} index={index} held={held} />
         </div>
       </foreignObject>

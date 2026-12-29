@@ -23,6 +23,8 @@ KINDS = ["thing", "animal", "person", "number", "words"]
 #: What a thing can do on its own, by the names Explain.tsx and toon/Happen.tsx know.
 DOES = ["", "grow", "shrink", "shake", "spin", "bounce", "fall", "fly", "drive", "open", "close", "on", "off", "appear", "vanish", "crumble", "explode", "burn", "smoke", "steam", "leak", "ring", "sparkle", "splash"]  # fmt: skip
 HAPPENS = {"burn", "smoke", "steam", "leak", "ring", "sparkle", "splash", "explode"}
+#: A house painted sliding into the sea was tipped over as well, and nobody knew what it was.
+PAINTED = HAPPENS | {"fall", "crumble"}
 MOST_ITEMS = 5
 #: A picture up for less than this is a flash, not something seen.
 SHORTEST = 0.7
@@ -89,7 +91,7 @@ class Explained(_Box):
     scenes: list[ExplainScene]
 
 
-SYSTEM = """You choose the pictures for a short vertical video in which a narrator explains something. You get \
+SYSTEM = """You choose the pictures for a short vertical video in which a narrator tells us something. You get \
 the finished script (never rewrite it) and fill in a form that says what is on screen at every phrase. A drawing \
 engine draws exactly that, big and centred, and places everything itself.
 
@@ -123,10 +125,13 @@ pan'), never two side by side.
 - `person` is somebody standing there, for when it is about a person. Work done to a thing is a thing: show the \
 thing mid-way, with a hand only if it can't be understood without.
 - Who a person is goes in `cast`, once, their `look` starting with man, woman, boy or girl. Their `looks` stays empty; what makes them who they are (a shield, claws, a \
-wand) is what they are `holding`.
+wand) is what they are `holding`. What is written on it goes in too: 'sign reading 60%'.
+- Several of one thing is `many`, not a `looks`.
+- `place` only if every picture of the scene is there: pictures that go from place to place need none.
 - Labels are rare and short: for what can't be told from the drawing, never a sentence, never what the captions say.
 - A thing moves (`does`) only when that is what is being said. A person is always doing something plain.
 - Numbers on screen are the ones the narrator says, written as people read them: '£2.92', '3,000 years'.
+- Something that surprises us is not on screen before its words. Two things compared keep their sides and looks.
 - The first picture is the subject itself, recognisable in half a second. The last leads back to it if it can.
 - Variety: don't use the same `how` for three pictures running if another fits as well.
 - `title` is what a viewer would want to know, as somebody would ask it. It never gives the answer away.
@@ -134,17 +139,17 @@ wand) is what they are `holding`.
 one a fan knows at a glance: the hair, the build, the clothes and colours everybody knows, and their thing in hand, \
 whatever the script says about a plain figure."""
 
-EXAMPLE = """One scene filled in (from another reel; never copy it). The narrator says: "Your fridge light isn't \
-on all day. A tiny switch in the frame goes in when the door shuts, and that cuts the power."
+EXAMPLE = """One scene filled in (from another reel; never copy it). The narrator says: "The Eiffel Tower was \
+only meant to stay for 20 years. Then somebody stuck a radio aerial on top, and the army wouldn't let it go."
 {"beat": 1, "place": "", "time": "day", "pictures": [
- {"from_words": "", "how": "one", "items": [{"kind": "thing", "name": "fridge", "looks": "", "label": "", "from_words": "", "does": "", "act": "", "holding": "", "feeling": "neutral", "amount": 0}]},
- {"from_words": "A tiny switch", "how": "inside", "items": [{"kind": "thing", "name": "open fridge", "looks": "door wide open, lit shelves with food", "label": "", "from_words": "", "does": "", "act": "", "holding": "", "feeling": "neutral", "amount": 0},
-  {"kind": "thing", "name": "door switch", "looks": "small white push button in a grey plastic frame", "label": "switch", "from_words": "", "does": "", "act": "", "holding": "", "feeling": "neutral", "amount": 0}]},
- {"from_words": "and that cuts", "how": "one", "items": [{"kind": "thing", "name": "bulb", "looks": "", "label": "", "from_words": "", "does": "off", "act": "", "holding": "", "feeling": "neutral", "amount": 0}]}]}"""
+ {"from_words": "", "how": "one", "items": [{"kind": "thing", "name": "eiffel tower", "looks": "", "label": "20 years", "from_words": "", "does": "", "act": "", "holding": "", "feeling": "neutral", "amount": 0}]},
+ {"from_words": "Then somebody stuck", "how": "inside", "items": [{"kind": "thing", "name": "eiffel tower", "looks": "", "label": "", "from_words": "", "does": "", "act": "", "holding": "", "feeling": "neutral", "amount": 0},
+  {"kind": "thing", "name": "radio aerial", "looks": "tall thin metal mast with short crossbars, on top of an iron platform", "label": "aerial", "from_words": "", "does": "", "act": "", "holding": "", "feeling": "neutral", "amount": 0}]},
+ {"from_words": "and the army", "how": "one", "items": [{"kind": "person", "name": "soldier", "looks": "", "label": "", "from_words": "", "does": "", "act": "arms crossed", "holding": "", "feeling": "angry", "amount": 0}]}]}"""
 
 GUIDE = """Pictures for a narrator. The viewer hears every word and reads it as captions in the lower \
-third, so the pictures show what words are bad at: what it looks like, how big, what is inside, what \
-turns into what."""
+third, so the pictures show what words are bad at: what it looks like, how big, what happens, what is inside, \
+what turns into what."""
 
 
 # ---- when ---------------------------------------------------------------------------------------
@@ -170,7 +175,7 @@ def moment(words: str, timed: list[tuple[str, float]], after: int = 0) -> tuple[
 #: In one reel, and in one answer: a long one gets careless towards the end.
 MOST_DRAWN = 28
 AT_A_TIME = 9
-PAINTER = """You illustrate a short explainer video in a hand-drawn cartoon style. For every name you are given, \
+PAINTER = """You illustrate a short narrated video in a hand-drawn cartoon style. For every name you are given, \
 draw one illustration that fills a phone screen and makes its description plain at a glance, to somebody who can't \
 read the description.
 
@@ -213,6 +218,25 @@ def _person(name: str, cast: dict[str, dict[str, Any]], reel_id: str) -> dict[st
     return {k: who[k] for k in keep if who.get(k) is not None}
 
 
+def _written(thing: str) -> tuple[str, str]:
+    """ "sign reading 60%": the sign, and what is on it."""
+
+    m = re.match(r"(.+?),? (?:reading|saying|that (?:says|reads)|with the words?):? (.+)", thing.strip())
+    if m:
+        return m[1], " ".join(m[2].strip(" \"'“”‘’").split()[:6])
+    # "armour plates flying toward Pepper" were a pepper.
+    return re.split(r" (?:flying|falling|pointing|toward|towards|onto|at) ", thing.strip())[0], ""
+
+
+def _held_looks(thing: str) -> str:
+    """What the library's plain sign or bag can't show: "sign with a house on it", "bin bag"."""
+
+    what, says = _written(thing)
+    if says or not (form._BAGS.search(what.lower()) or re.search(r"\bwith an? |: |, ", what) or len(what.split()) > 3):  # fmt: skip
+        return ""
+    return what
+
+
 def _an_item(
     it: dict[str, Any], at: float, cast: dict[str, dict[str, Any]], reel_id: str
 ) -> dict[str, Any] | None:
@@ -236,7 +260,10 @@ def _an_item(
         acts = [{"at": 0, "action": act, "expression": it["feeling"]}]
         out |= {"is": "person", "who": {**_person(name, cast, reel_id), "actions": acts, "facing": "right"}}
         if it["holding"] and staging.key(it["holding"]) not in ("none", "nothing"):
-            out["holds"] = {"is": "thing", "at": 0, "thing": staging.key(it["holding"]), "name": staging.key(it["holding"])}  # fmt: skip
+            thing, says = _written(it["holding"])
+            out["holds"] = {"is": "thing", "at": 0, "thing": staging.key(thing), "name": staging.key(thing)}  # fmt: skip
+            if says:
+                out["holds"]["says"] = says
         return out
     species = staging.creature_name(name)
     if species and (kind == "animal" or not staging.thing_name(name)) and not propmaker.changed(it["looks"]):  # fmt: skip
@@ -244,7 +271,7 @@ def _an_item(
         return {**out, "is": "animal", "species": species, "acts": [{"at": 0, "action": act or "idle"}], "colors": _colours(it["looks"])}  # fmt: skip
     out |= {"is": "thing", "thing": it.get("key") or known, "name": known, "colors": _colours(it["looks"])}
     # What burns, leaks or steams in a painted picture is painted there already.
-    if it["does"] and not (it["looks"].strip() and it["does"] in HAPPENS):
+    if it["does"] and not (it["looks"].strip() and it["does"] in PAINTED):
         out["does"] = [{"at": round(at + (0.05 if it["does"] == "appear" else 0.55), 2), "do": it["does"]}]  # fmt: skip
     return out
 
@@ -269,6 +296,8 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
     for sc in document.get("scenes") or []:
         for p in sc.get("pictures") or []:
             for it in p.get("items") or []:
+                if it["kind"] == "thing" and not it["looks"].strip() and form._BAGS.search(it["name"].lower()):  # fmt: skip
+                    it["looks"] = it["name"]  # else a bin bag is a pink shopping bag
                 looks = it["looks"].strip()
                 if it["kind"] == "person" and _alike(looks, people.get(staging.key(it["name"]), ""), 0.4, part=True):  # fmt: skip
                     looks = it["looks"] = ""  # who they are again, which the cast says
@@ -296,11 +325,11 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
 def special(document: dict[str, Any]) -> dict[str, str]:
     """What has to be painted for this reel, by name: propmaker.described()."""
 
-    return {
+    items = [it for sc in document.get("scenes") or [] for p in sc.get("pictures") or [] for it in p.get("items") or []]  # fmt: skip
+    held = {staging.key(_written(it["holding"])[0]): _held_looks(it["holding"])[:240] for it in items if it["kind"] == "person" and it["holding"]}  # fmt: skip
+    return {k: v for k, v in held.items() if v} | {
         it["key"]: it["looks"][:240]
-        for sc in document.get("scenes") or []
-        for p in sc.get("pictures") or []
-        for it in p.get("items") or []
+        for it in items
         if it["kind"] in ("thing", "animal") and it["looks"].strip()
     }
 
@@ -330,15 +359,17 @@ def to_document(
             if colour.lum(person.get(field) or "") is None:
                 person[field] = next(iter(_colours(m[field])), "")
         person = {k: v for k, v in person.items() if v}
+        if "hospital gown" in m["look"].lower():
+            person["outfit"] = "pyjamas"  # not a ball gown
         cast[staging.key(m["name"])] = casting.dress({**person, "id": staging.key(m["name"])}, reel_id=reel_id)  # fmt: skip
         if casting.a_man(m["look"]) or casting.a_woman(m["look"]):
             cast[staging.key(m["name"])]["lashes"] = casting.a_woman(m["look"])
         # The wardrobe's one hero costume put Superman's cape and badge on Wolverine.
         if staging.key(m.get("outfit") or "") == "superhero" and m.get("look") and not re.search(r"\b(cape|cloak)", m["look"].lower()):  # fmt: skip
             cast[staging.key(m["name"])]["cape"] = False
-            two = re.search(r"(\w+) and (\w+) (?:suit|costume|outfit)", m["look"].lower())
-            if two and two[2] in casting.COLOURS:
-                cast[staging.key(m["name"])]["accent"] = casting.COLOURS[two[2]]
+        two = re.search(r"(\w+) and (\w+) (?:suit|costume|outfit|armou?r)", (m.get("look") or "").lower())  # fmt: skip
+        if two and two[2] in casting.COLOURS:
+            cast[staging.key(m["name"])]["accent"] = casting.COLOURS[two[2]]
     palette = list((filled.get("direction") or {}).get("palette") or [])
     tones = _tones(palette)
     by_beat = {}

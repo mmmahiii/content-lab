@@ -9,9 +9,16 @@ import { mix, shade, tintUp } from './rig';
 export const COSTUMES = ['spacesuit', 'superhero', 'armour', 'robe', 'gown', 'uniform', 'football-kit', 'hi-vis', 'scrubs', 'ninja', 'tuxedo', 'turtleneck', 'vest'];
 export const HEADGEAR = ['helmet', 'hard-hat', 'cowboy-hat', 'wizard-hat', 'witch-hat', 'santa-hat', 'top-hat', 'pirate-hat', 'graduation-cap', 'detective-hat', 'sun-hat', 'headband', 'eye-mask', 'headset', 'flower-crown', 'bow', 'halo', 'horns', 'cat-ears'];
 /** One cloth from neck to ankle. */
+/** Steel, unless somebody's armour is known for its colour. */
+const painted = (hex: string): boolean => {
+  const n = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!n) return false;
+  const v = [0, 2, 4].map((i) => parseInt(n[1]!.slice(i, i + 2), 16));
+  return Math.max(...v) - Math.min(...v) > 90;
+};
 const WHOLE: Record<string, (top: string) => string> = {
   spacesuit: (t) => mix('#f2f4f9', t, 0.1),
-  armour: (t) => mix('#aeb9c6', t, 0.1),
+  armour: (t) => (painted(t) ? t : mix('#aeb9c6', t, 0.1)),
   superhero: (t) => t,
   ninja: (t) => mix('#23232e', t, 0.22),
   scrubs: (t) => t,
@@ -78,9 +85,9 @@ export function costume(outfit: string, { c, fill, line, edge, thin, x, waist, h
           <path d={`M${-x(44)} 26 Q${-x(50)} 66 ${-x(40)} 100`} stroke="#ffffff" strokeWidth={9} opacity={0.55} fill="none" strokeLinecap="round" />
           {[128, 154, 180].map((y) => <path key={y} d={`M${-waist} ${y} Q0 ${y + 16} ${waist} ${y}`} {...seam} />)}
           <path d={`M${-hem - 6} 196 L${-x(38)} 268 L${-x(6)} 214Z M${hem + 6} 196 L${x(38)} 268 L${x(6)} 214Z`} fill={shade(fill, 0.06)} stroke={line} strokeWidth={thin} strokeLinejoin="round" />
-          {[-1, 1].map((s) => <path key={s} d={`M${s * x(44)} -30 C${s * x(80)} -46 ${s * x(108)} -8 ${s * x(92)} 34 Q${s * x(66)} 16 ${s * x(44)} -30Z`} fill={tintUp(fill, 0.12)} stroke={line} strokeWidth={thin} strokeLinejoin="round" />)}
+          {[-1, 1].map((s) => <path key={s} d={`M${s * x(44)} -30 C${s * x(80)} -46 ${s * x(108)} -8 ${s * x(92)} 34 Q${s * x(66)} 16 ${s * x(44)} -30Z`} fill={painted(fill) ? c.accent : tintUp(fill, 0.12)} stroke={line} strokeWidth={thin} strokeLinejoin="round" />)}
           <path d="M-30 -52 Q0 -34 30 -52 L34 -22 Q0 0 -34 -22Z" fill={shade(fill, 0.1)} stroke={line} strokeWidth={thin} strokeLinejoin="round" />
-          {belt('#7a4b2b', '#ffc93c')}
+          {belt(painted(fill) ? c.accent : '#7a4b2b', '#ffc93c')}
         </g>
       );
     case 'robe':
@@ -207,6 +214,15 @@ export function headgear(kind: string | undefined, o: { accent: string; top: str
             <path d="M-92 -40 Q-74 -98 -22 -112" stroke="#ffffff" strokeWidth={13} strokeLinecap="round" fill="none" opacity={0.75} />
             <path d="M-99 4 Q-101 -8 -98 -18" stroke="#ffffff" strokeWidth={13} strokeLinecap="round" fill="none" opacity={0.75} />
             <path d="M70 104 Q0 128 -70 104 L-64 86 Q0 106 64 86Z" {...line('#d3dbe7')} />
+          </g>
+        );
+      if (o.outfit === 'armour' && painted(o.top))
+        return (
+          // Its owner's own helmet, with the mask pushed up.
+          <g>
+            <path d="M-88 8 C-94 -76 -52 -110 0 -112 C52 -110 94 -76 88 8 L70 24 L60 -26 H-60 L-70 24Z" {...line(o.top)} />
+            <path d="M-58 -34 C-62 -84 -32 -104 0 -105 C32 -104 62 -84 58 -34 L34 -44 H-34Z" {...line(o.accent)} />
+            <path d="M-34 -66 L-10 -60 M34 -66 L10 -60" stroke={o.edge(o.accent)} strokeWidth={8} strokeLinecap="round" fill="none" />
           </g>
         );
       if (o.outfit === 'armour')

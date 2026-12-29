@@ -264,3 +264,28 @@ def test_the_ordinary_thing_is_not_drawn_as_what_becomes_of_it() -> None:
         explain.to_document(made, specs("a pan is fine and then it burns badly"))
     )
     assert (first["items"][0]["thing"], second["items"][0]["thing"]) == ("pan", "pan-2")
+
+
+def test_what_somebody_holds_up_can_be_read_and_is_what_was_said() -> None:
+    def held(holding: str) -> tuple[dict[str, Any], dict[str, str]]:
+        form = filled([picture("one", item("person", "sam", holding=holding))])
+        doc = explain.to_document(form, specs("sam does it"))
+        return pictures(doc)[0]["items"][0]["holds"], explain.special(form)
+
+    sign, painted = held("sign reading 60%")
+    assert (sign["thing"], sign["says"]) == ("sign", "60%") and not painted
+    armour, _ = held("armour plates flying toward Pepper")
+    assert "pepper" not in armour["thing"]
+    assert held("dripping bin bag")[1]  # not a pink shopping bag
+    assert not held("microphone")[1]
+
+
+def test_what_is_painted_falling_is_not_tipped_over_as_well() -> None:
+    form = filled(
+        [
+            picture("one", item("thing", "cliff house", looks="sliding into the sea", does="fall")),
+            picture("one", item("thing", "mug", does="fall"), words="then the mug"),
+        ]
+    )
+    house, mug = pictures(explain.to_document(form, specs("the house goes and then the mug goes")))
+    assert "does" not in house["items"][0] and mug["items"][0]["does"]
