@@ -272,3 +272,52 @@ it('shows how far the full test is, then one plain answer', async () => {
   expect(screen.getByText(/80 of 123 times \(65%\).*less than 1 time in 100/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /full test/ })).toBeNull();
 });
+
+const titleTest = {
+  started: false,
+  finished: false,
+  step: 0,
+  error: null,
+  spent_gbp: 0,
+  limit_gbp: 0.2,
+  rules: {},
+  result: null,
+};
+
+it('starts the title test only from a button that shows its price limit', async () => {
+  const fetch = serve({ ...view, comparing: true, title_test: titleTest });
+  render(<ScrollCard />);
+  fireEvent.click(await screen.findByRole('button', { name: /Start the title test, up to 20/ }));
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/feed/title-test'))).toBe(true),
+  );
+});
+
+it('gives one plain answer about titles, and shows rules only when they passed', async () => {
+  const npcs = [{ id: 'NPC_001', name: 'Basil', right: 60, tried: 90 }];
+  const result = {
+    right: 60,
+    tried: 90,
+    channels: 20,
+    luck: 0.02,
+    better: true,
+    without: 48,
+    npcs,
+  };
+  const done = { ...titleTest, started: true, finished: true, rules: { NPC_001: ['name a dish'] } };
+  serve({ ...view, comparing: true, title_test: { ...done, result } });
+  const { unmount } = render(<ScrollCard />);
+  expect(
+    await screen.findByText(/60 of 90 times \(67%\).*2 times in 100.*it got 53%/),
+  ).toBeTruthy();
+  expect(screen.getByText('name a dish')).toBeTruthy();
+  unmount();
+  serve({
+    ...view,
+    comparing: true,
+    title_test: { ...done, result: { ...result, better: false } },
+  });
+  render(<ScrollCard />);
+  expect(await screen.findByText(/Not passed: topics and titles/)).toBeTruthy();
+  expect(screen.queryByText('name a dish')).toBeNull();
+});

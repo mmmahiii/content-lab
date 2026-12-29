@@ -67,7 +67,7 @@ SECONDS = range(5, 61)
 KEEP_NUMBERS = timedelta(days=30)
 REGIONS = ("GB", "US", "CA", "AU", "IE", "NZ")
 BUDGET_USED = "This NPC has used its share of today's learning budget. It carries on tomorrow."
-LESSONS_RESERVE_GBP = 0.0023  # the dearest lessons at the end of a session still fit
+LESSONS_RESERVE_GBP = 0.0035  # the dearest lessons at the end of a session still fit
 ORDINARY = "ordinary on purpose"  # watched to compare a hit with
 MIN_FOR_LESSONS = 5
 MIN_EVIDENCE = 2
@@ -1006,7 +1006,7 @@ def refresh_lessons(f: Factory, npc: dict[str, Any]) -> list[dict[str, Any]]:
         ),
         output=Lessons,
         subject=_subject(npc, "LESSONS"),
-        max_tokens=3500,
+        max_tokens=6000,  # 3500 cut the answer off once, and all of it was lost
         estimate_input_tokens=1200 + 320 * (len(notes) + len(twins)),
     )
     kept = []
