@@ -624,8 +624,13 @@ class ToldPlan(BaseModel):
         # No note a viewer never sees is worth losing a paid script for (REEL_0061).
         return _blanks(data, intention="", story="", first_frame="", subject_visuals=[], captions=[])
 
+    picked: str = Field(
+        default="",
+        description="Before anything else: the idea you chose, whole, with how it comes out, as you'd tell"
+        " it to a friend. Under 45 words",
+    )
     intention: str = Field(
-        description="First: ONE plain sentence a viewer could say back after one watch, under 35"
+        description="ONE plain sentence a viewer could say back after one watch, under 35"
         " words: 'it tells you...'"
     )
     story: str = Field(description="What this reel is and how it gets there, in 2 plain sentences")
@@ -667,7 +672,7 @@ class ToldPlan(BaseModel):
                 "cuts": [{"framing": "medium", "focus": s.action, "text": ""}],
             }
 
-        own = self.model_dump(exclude={"scenes"})
+        own = self.model_dump(exclude={"scenes", "picked"})
         opening = re.split(r"(?<=[.!?])\s", re.sub(r"\[[^\]]*\]\s*", "", self.scenes[0].say).strip())[0]
         return ReelPlan.model_validate(
             own
@@ -933,6 +938,8 @@ def plan_reel(
                 call["max_tokens"] = _script_tokens(prompt, editor)[1]
                 answer = writer.structured(**call)
             if isinstance(answer, ToldPlan):
+                if idea and idea.pool:
+                    idea = ideas.settled(idea, answer.picked.strip() or answer.intention)
                 answer = answer.whole()
             if repair:
                 fixed = apply_repair(plan, answer)
@@ -1081,8 +1088,9 @@ def fact_findings(plan: ReelPlan) -> list[Finding]:
 FINISHING_GBP = 0.025
 
 
-#: The same with the strong model planning a narrated reel's pictures: 1.2p voice, 4p held.
-NARRATED_GBP = 0.053
+#: The same for a narrated reel: 1.5p voice, 0.5p scenes, 3.3p held for the sheet its objects are drawn
+#: on (sheet.py), 0.4p of checks.
+NARRATED_GBP = 0.057
 
 #: What a strong rewrite usually comes to.
 REWRITE_GBP = 0.015
