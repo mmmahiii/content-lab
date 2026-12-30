@@ -209,3 +209,24 @@ def test_a_thing_with_no_words_asked_for_is_told_to_stay_blank():
     assert "no writing" in sheet._blank("a wall calendar with one day circled")
     assert sheet._blank("small pile of notes with a tag reading £8") == ""
     assert sheet._blank('a door sign, "closed"') == ""
+
+
+def test_small_letters_survive_and_corners_stay_empty():
+    """REEL_0096: a card machine offered "LOCA", receipts said "$18 50" and full cells had black corners."""
+
+    from PIL import ImageFont
+
+    img = Image.new("RGBA", (220, 240), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.polygon([(8, 0), (212, 0), (220, 60), (220, 240), (0, 240), (0, 60)], fill="#8794a0")
+    for i in range(500):  # shading, enough to send it to a coarser pass
+        x, y = 4 + (i * 37) % 208, 100 + (i * 61) % 130
+        d.rectangle((x, y, x + 1 + i % 5, y + 1 + i % 4), fill=(110 + i % 90, 120 + i % 80, 130 + i % 70, 255))
+    d.rectangle((20, 40, 200, 90), fill="#dfe8ee")
+    d.text((30, 52), "L L L", font=ImageFont.load_default(size=16), fill="#101418")
+    svg = sheet.traced(img)
+    assert svg and len(svg) <= sheet._CHARS * 2
+    dark = [p for p, f in re.findall(r"<path d='([^']*)' fill='#(\w{6})'", svg) if max(bytes.fromhex(f)) < 90]
+    assert len(dark) >= 3
+    assert not any(p.startswith("M0,0") for p in dark)
+    assert "never a made-up one" in sheet.PROMPT

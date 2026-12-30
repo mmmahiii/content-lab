@@ -631,7 +631,7 @@ class ReelLine:
         # Glowing words have one look, so the page's own (hushed, say) doesn't slow the voice.
         # A style copied from a reel keeps that reel's pace, and only a fast one hardly pauses.
         own = copied.voice(copied.of_reel(self.db, reel_id))["pace"]
-        quick = kind == "animation" and telling.glows(ctx.brief) and (not own or own >= 3)
+        quick = hardly_pauses(ctx.brief, own)
         if quick:
             self._quick.add(reel_id)
         # The narrator records while the pictures are made.
@@ -3506,6 +3506,15 @@ def _spread(scenes: list[int], count: int) -> set[int]:
     if count >= len(scenes):
         return set(scenes)
     return {scenes[n * len(scenes) // count] for n in range(count)}
+
+
+def hardly_pauses(brief: dict[str, Any], own: float | None) -> bool:
+    """One narrator who goes straight on. ``own``: the words a second of the reel its style came from.
+
+    A cartoon copied from a fast reel is no different from glowing words: REEL_0096 was silent for 11 of
+    its 44 seconds beside an original that never stops, each scene waiting for its words to be read."""
+
+    return own >= 3 and telling.informs(brief) if own else telling.glows(brief)
 
 
 def _still_pictures(template: TemplateSpec) -> bool:

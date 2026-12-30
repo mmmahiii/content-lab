@@ -148,7 +148,7 @@ export function stacks(n: number, r: Box, shapes: number[]): boolean {
 }
 
 /** What it does by itself, as a shift of the whole drawing. */
-export function moved(does: ExplainItem['does'], t: number, seed: number): { s: number; r: number; x: number; y: number; a: number; on?: number } {
+export function moved(does: ExplainItem['does'], t: number, seed: number, round = false): { s: number; r: number; x: number; y: number; a: number; on?: number } {
   const out: { s: number; r: number; x: number; y: number; a: number; on?: number } = { s: 1, r: 0, x: 0, y: 0, a: 1 };
   for (const m of does ?? []) {
     const u = t - m.at;
@@ -163,7 +163,10 @@ export function moved(does: ExplainItem['does'], t: number, seed: number): { s: 
     if (m.do === 'shake') { out.x += 9 * Math.sin(u * 46); out.r += 1.6 * Math.sin(u * 39 + 1); }
     if (m.do === 'spin' || m.do === 'roll') out.r += 150 * u;
     if (m.do === 'bounce') out.y -= 46 * Math.abs(Math.sin(u * 5.2));
-    if (m.do === 'fall') { out.r += 82 * easeOut(clamp01(u / 0.5)); }
+    if (m.do === 'fall') {
+      // A coin that toppled lay with its pound sign on its side (REEL_0096): what is round is tossed, bounces and stays upright.
+      if (round) { out.y -= u < 0.6 ? 220 * Math.sin((Math.PI * u) / 0.6) : 70 * Math.abs(Math.sin((u - 0.6) * 7)) * Math.exp(-3.2 * (u - 0.6)); } else out.r += 82 * easeOut(clamp01(u / 0.5));
+    }
     if (m.do === 'fly') { out.y -= 1300 * clamp01(u / 1.1) ** 2; out.x += 160 * clamp01(u / 1.1); }
     if (m.do === 'drive' || m.do === 'slide') out.x += 1200 * clamp01(u / 1.4) ** 2;
     if (m.do === 'vanish') { out.s *= lerp(1, 0.3, clamp01(u / 0.3)); out.a *= 1 - clamp01(u / 0.3); }
@@ -312,7 +315,7 @@ const Item: React.FC<Shown> = (q) => {
 const One: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK, tight }) => {
   const style = useVisualStyle();
   const ink = inkOf(style);
-  const m = moved(item.does, t, index);
+  const m = moved(item.does, t, index, /coin|penny|ball|wheel|clock|medal|button|badge|plate|token/.test(item.thing ?? ''));
   const cx = box.x + box.w / 2;
   const base = box.y + box.h;
   const mid = box.y + box.h / 2;
