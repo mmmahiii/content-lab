@@ -635,7 +635,7 @@ def _fill(items: list[dict[str, Any]], total: int, cross: int, late: float, unti
 
     most = _HOLDS["card"][1]
     for n in range(min(total, most) - len(items) if total <= most else 0):
-        items.append({"at": round(min(late + 0.1 * (n + 1), until), 2), "blank": True})
+        items.append({"at": round(min(late + 0.1 * (n + 1), until), 2), "name": "", "blank": True})
     gone = [it["crossed"] for it in items if "crossed" in it]
     # One crossed out is one example; two or more are meant to be all of them.
     if len(gone) > 1:
@@ -676,7 +676,7 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
                 continue
             if kind == "chart" and n == 0 and not stays:
                 new.setdefault("amount", 0.0)  # the start of the curve
-            old = next((q for q in items if _same(q, new)), None) if stays else None
+            old = next((q for q in items if not q.get("blank") and _same(q, new)), None) if stays else None
             if old:
                 change = {k: new[k] for k in ("red", "label", "amount") if k in new and new[k] != old.get(k)}
                 if change and when > at + 0.3:
@@ -690,7 +690,11 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
             if it["crossed"]:
                 # Seen first, then crossed out.
                 new["crossed"] = round(min(when + 0.6, seconds - 0.3), 2)
-            items.append(new)
+            unnamed = next((i for i, q in enumerate(items) if q.get("blank") and "crossed" not in q), None)
+            if unnamed is None:
+                items.append(new)
+            else:
+                items[unnamed] = new  # one of the counted lines gets its name
         if kind == "card" and items:
             _fill(items, f.get("total") or 0, f.get("cross") or 0, late, seconds - 0.3)
         few, most = _HOLDS[kind]

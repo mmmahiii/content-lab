@@ -162,3 +162,14 @@ def test_counted_things_are_drawn_that_often() -> None:
     cups, crowd = (layer["figures"][-1]["items"] for layer in _made(filled, said))
     assert len(cups) == 3 and [it.get("label") for it in cups] == ["a day", None, None]
     assert [it["amount"] for it in crowd] == [5, 1]
+
+
+def test_a_counted_line_gets_its_name_later() -> None:
+    said = ["Write eight lines.", "The second line is the one."]
+    filled = [
+        {"beat": 0, "figures": [_card("Draft", "First line")]},
+        {"beat": 1, "figures": [_card("", "Second line", stays=True)]},
+    ]
+    before, after = (layer["figures"][-1]["items"] for layer in _made(filled, said))
+    assert len(before) == len(after) == 8
+    assert [it.get("text") for it in after][:3] == ["First line", "Second line", None]
