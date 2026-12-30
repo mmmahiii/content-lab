@@ -158,6 +158,9 @@ class Ways:
     """What ideas.choose needs to look for something to tell."""
 
     think, pick, pool, picks = THINK, PICK, FindingPool, FindingPick
+    #: The script's writer chooses from the pool. Asking the same model twice cost 1.4p a reel, which is
+    #: half of what drawing REEL_0077's objects would have cost.
+    writer_picks = True
 
 
 # ---- the script -------------------------------------------------------------------------------

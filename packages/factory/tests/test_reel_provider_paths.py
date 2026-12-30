@@ -136,9 +136,9 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     assert [part["type"] for part in create.call_args.kwargs["input"]] == ["text"]
     assert create.call_args.kwargs["response_format"]["type"] == "image"
     plan_call.assert_called_once()
-    # Free-form (animation) scripts start from ideas and a pick, then get a stranger's blind read before the critic, and a
+    # Free-form (animation) scripts start from ideas, then get a stranger's blind read before the critic, and a
     # last look for flat lines after it. The finished words then go to the facts check.
-    assert parse.call_count == 5 + 4 * (kind == "animation")
+    assert parse.call_count == 5 + 3 * (kind == "animation")
     assert reel["qa"]["frames"]["frames"] == 6
     assert reel["qa"]["frames"]["vision"] is True
     for request in parse.call_args_list:
@@ -172,7 +172,7 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
 
     spend = client.get("/spend").json()
     rows = spend["ledger"]
-    assert len(rows) == 6 + 4 * (kind == "animation") and all(row["subject"] == rid for row in rows)
+    assert len(rows) == 6 + 3 * (kind == "animation") and all(row["subject"] == rid for row in rows)
     units = {row["purpose"]: row["units"] for row in rows}
     assert units["make_asset"]["images"] == 1
     for purpose in ("plan_reel", "review_script", "check_frames", "hear_scenes", "frame_shots"):
@@ -180,7 +180,7 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     image_usd = 0.0336 + (240 * 0.25 + 60 * 1.50) / 1e6
     expected = (
         image_usd
-        + (1 + 2 * (kind == "animation")) * (1000 * 2 + 200 * 10) / 1e6
+        + (1 + (kind == "animation")) * (1000 * 2 + 200 * 10) / 1e6
         + (4 + 2 * (kind == "animation")) * (1000 * 0.10 + 200 * 0.50) / 1e6
     ) * 0.79
     assert sum(row["cost_gbp"] for row in rows) == pytest.approx(expected, abs=2e-6)

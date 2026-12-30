@@ -76,6 +76,8 @@ class ChosenIdea(BaseModel):
     keeps_going: str = ""
     why: str = ""
     passed_over: list[str] = Field(default_factory=list)
+    #: Rough ideas the writer still has to choose from (``choose`` with ways.writer_picks).
+    pool: list[dict[str, Any]] = Field(default_factory=list, exclude=True)
 
 
 GOALS = f"""What makes an idea strong:
@@ -228,7 +230,8 @@ def choose(
         rough_in = len(think + brief) // 3 + 1000
         pick_in = rough_in + 2500  # the pool, at its longest likely
         # Don't buy a pool nobody can afford to choose from.
-        if not (affordable(cheap, rough_in) and affordable(model, pick_in)):
+        writer_picks = bool(ways and ways.writer_picks)
+        if not (affordable(cheap, rough_in) and (writer_picks or affordable(model, pick_in))):
             return None
         common = {"subject": subject, "effort": "low"}
         rough = writer.structured(
@@ -244,6 +247,8 @@ def choose(
         pool = _usable(rough.ideas, told, banned)
         # The first in a list is favoured, so the order says nothing about the order they came in.
         random.Random(seed).shuffle(pool)
+        if writer_picks:
+            return ChosenIdea(idea="", pool=[i.model_dump() for i in pool]) if pool else None
         prompt = f"{brief}\n\nThe pool:\n" + dumps([i.model_dump() for i in pool])
         pick_in = len(picking + prompt) // 3 + 1000
         if not affordable(model, pick_in):
@@ -272,8 +277,27 @@ def choose(
         return None
 
 
+def settled(idea: ChosenIdea, picked: str) -> ChosenIdea:
+    """The writer's own choice from the pool, kept like any other chosen idea."""
+
+    winner = Idea(idea=picked, first_picture="", reaction="")
+    pool = [Idea.model_validate(i) for i in idea.pool]
+    return ChosenIdea(idea=picked, plainly=picked, passed_over=[i.idea for i in _beaten(winner, pool)])
+
+
+WRITER_PICKS = """CHOOSE THE IDEA FIRST. Rough ideas, in no particular order. Drop any claim you would not bet on,
+and any that people would answer with "everyone knows that", "so what?" or "meaning what?". Take the one people
+would stop for and repeat tonight, or one of your own if it beats them all. Make it plainer and more exact: what
+really happened, who, the right number, the everyday case, how it comes out. Put it in `picked`, then write that
+one idea and nothing from the others.
+"""
+
+
 def lines(idea: ChosenIdea) -> str:
-    """The chosen idea, for the writer."""
+    """The chosen idea, for the writer, or the pool to choose it from."""
+
+    if not idea.idea and idea.pool:
+        return WRITER_PICKS + dumps(idea.pool)
 
     return (
         "THE IDEA FOR THIS REEL, picked from many. Write this one, not another. It says what the"
