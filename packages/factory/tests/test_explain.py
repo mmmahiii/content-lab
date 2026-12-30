@@ -664,7 +664,9 @@ def test_a_comparison_is_never_half_empty_while_we_wait() -> None:
 
 def test_a_sign_says_what_the_plan_says_it_says() -> None:
     # REEL_0087 held up an empty yellow sign for seven seconds.
-    plan = filled([picture("one", item("thing", "sign", looks="yellow offer sign reading MULTIPACK OFFER"))])
+    plan = filled(
+        [picture("one", item("thing", "sign", looks="yellow offer sign reading MULTIPACK OFFER"))]
+    )
     settled = explain.settle_looks(plan)
     sign = pictures(explain.to_document(settled, specs("and there is the offer")))[0]["items"][0]
     assert sign["thing"] == "sign" and sign["says"] == "MULTIPACK OFFER"
@@ -681,12 +683,24 @@ def test_the_strong_model_plans_the_pictures_of_a_usual_narrated_reel() -> None:
         model = "claude-haiku-5-5"
 
         def estimate_gbp(self, *, input_tokens: int, output_tokens: int, model: str) -> float:
-            return 0.79 * llm_cost_usd(model, input_tokens=input_tokens, output_tokens=output_tokens)
+            return 0.79 * llm_cost_usd(
+                model, input_tokens=input_tokens, output_tokens=output_tokens
+            )
 
-    script = {"explains": True, "subject": "milk", "story": "why it is at the back", "subject_visuals": ["milk"]}
+    script = {
+        "explains": True,
+        "subject": "milk",
+        "story": "why it is at the back",
+        "subject_visuals": ["milk"],
+    }
     scenes = specs(*["You walk past the biscuits, the crisps and the offers to get to it."] * 6)
-    scenes = [{"role": "tell", "lines": [], "action": "a shopper walks past a shelf of biscuits", **s} for s in scenes]
-    prompt = design.board_prompt(script=script, scenes=scenes, seed={"movement": ""}, recent_looks=[], page=None)
+    scenes = [
+        {"role": "tell", "lines": [], "action": "a shopper walks past a shelf of biscuits", **s}
+        for s in scenes
+    ]
+    prompt = design.board_prompt(
+        script=script, scenes=scenes, seed={"movement": ""}, recent_looks=[], page=None
+    )
 
     def who(spent: float) -> str | None:
         return design.board_designer(
@@ -698,3 +712,66 @@ def test_the_strong_model_plans_the_pictures_of_a_usual_narrated_reel() -> None:
     # A long list of names is words, not a schema, and reads the same.
     acts = answer_schema(explain.Explained, "design_reel")["$defs"]["Item"]["properties"]["act"]
     assert "enum" not in acts and "hands-on-hips" in acts["description"]
+
+
+def _pair(kind: str = "", acts: tuple[str, str] = ("", ""), words: str = "") -> dict[str, Any]:
+    two = (item("person", "Ana", act=acts[0]), item("person", "Ben", act=acts[1]))
+    return picture("together", *two, words=words) | {"contact": kind}
+
+
+def test_what_one_does_to_the_other_is_drawn_as_it_is_said() -> None:
+    script = specs("Ben talks and talks until Ana slams him left and right into the floor")
+    only, *after = pictures(explain.to_document(filled([_pair("slam")]), script))
+    said = dict(script[0]["timed"])["slams"]
+    assert {k: only["contact"][k] for k in ("from", "to", "what")} == {"from": 0, "to": 1, "what": "slam"}  # fmt: skip
+    assert abs(only["contact"]["at"] - said) < 0.3
+    assert all(p["at"] - only["contact"]["at"] > 2 for p in after)  # never cut away from halfway
+
+
+def test_a_plan_that_forgets_the_contact_still_shows_it() -> None:
+    line = "Ben talks and talks until Ana grabs him by the leg and the whole room goes quiet"
+    only = pictures(explain.to_document(filled([_pair()]), specs(line)))[0]
+    assert (only["contact"]["what"], only["contact"]["from"]) == ("grab-by-leg", 0)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Ana throws him a party in the kitchen on the very first day of summer",
+        "Ana never hits him at all even when he is being a real nuisance",
+        "Ana and Ben sit in the kitchen and talk about the weather all day",
+    ],
+)
+def test_nobody_is_hurt_who_was_not(line: str) -> None:
+    for p in pictures(explain.to_document(filled([_pair()]), specs(line))):
+        assert "contact" not in p
+
+
+def test_whoever_laughs_it_off_stays_standing() -> None:
+    line = "Ana punches Ben as hard as she can and nothing at all happens to Ben"
+    only = pictures(explain.to_document(filled([_pair("hit", ("", "laugh"))]), specs(line)))[0]
+    assert only["contact"]["stays"] is True
+
+
+def test_the_dent_in_the_floor_is_the_two_of_them_instead() -> None:
+    line = "Ana looks at Ben for a long while and then slams him right into the floor there"
+    form = filled([_pair(), picture("one", item("thing", "cracked floor"), words="and then slams")])
+    last = pictures(explain.to_document(form, specs(line)))[-1]
+    assert [i["is"] for i in last["items"]] == ["person", "person"]
+    assert last["contact"]["what"] == "slam"
+
+
+def test_no_stars_over_somebodys_face_but_a_star_can_be_the_subject() -> None:
+    dazed = picture("together", item("person", "Ben", act="lie"), item("thing", "stars"))
+    line = "Ben lies there and wonders what on earth just happened"
+    assert len(pictures(explain.to_document(filled([dazed]), specs(line)))[0]["items"]) == 1
+    sky = picture("one", item("thing", "star"))
+    assert pictures(explain.to_document(filled([sky]), specs(line)))[0]["items"]
+
+
+def test_a_famous_place_we_cannot_draw_is_left_plain() -> None:
+    line = "Ben lies there and wonders what on earth just happened"
+    for place, there in (("penthouse: Stark Tower, sofa", False), ("kitchen: a table, a window", True)):  # fmt: skip
+        form = filled([picture("one", item("person", "Ben"))], place=place)
+        doc = explain.to_document(form, specs(line))
+        assert (doc["scenes"][0]["background"]["kind"] == "world") is there
