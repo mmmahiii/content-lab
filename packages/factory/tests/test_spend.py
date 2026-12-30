@@ -137,5 +137,7 @@ def test_the_voice_costs_what_google_charges():
 def test_what_is_set_aside_for_a_line_covers_whichever_voice_speaks_it():
     """The backups aren't all cheaper: with the newest voice full, the oldest costs twice as much."""
 
+    from content_lab_factory.providers import voice
+
     line = "Nobody ever checks the bill, and that is how it gets you."
     assert voice.estimate_usd(line) == max(voice.estimate_usd(line, m) for m in voice.MODELS)
