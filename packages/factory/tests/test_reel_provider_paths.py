@@ -186,6 +186,6 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     assert sum(row["cost_gbp"] for row in rows) == pytest.approx(expected, abs=2e-6)
     assert reel["cost_gbp"] == round(expected, 4)
     assert spend["status"]["reel_cap_gbp"] == 0.10
-    left = 0.10 - expected
+    left = (0.16 if kind == "animation" else 0.10) - expected  # it is an Informative one
     assert factory.spend.would_allow(left - 0.0005, subject=rid)
     assert not factory.spend.would_allow(left + 0.0005, subject=rid)
