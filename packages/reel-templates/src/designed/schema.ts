@@ -659,6 +659,8 @@ export interface NeonItem {
   blank?: boolean;
   red?: boolean;
   crossed?: number;
+  /** card: when a tick is put after the line. */
+  ticked?: number;
   quiets?: number;
   /** What is different about it from `at` on, once that is said. */
   then?: { at: number; red?: boolean; label?: string; amount?: number };

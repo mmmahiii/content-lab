@@ -247,7 +247,7 @@ _CALLED = {
     "idea": "bulb", "light-bulb": "bulb", "lightbulb": "bulb", "plane": "plane", "aeroplane": "plane", "airplane": "plane", "lightning": "bolt", "energy": "bolt", "earth": "world", "globe": "world",
     "spider-web": "spider", "judge": "gavel", "law": "gavel", "music": "music", "song": "music", "doctor": "stethoscope", "medicine": "pill", "exam": "certificate", "warning": "alert-triangle", "danger": "alert-triangle",
     "timer": "stopwatch", "alarm-clock": "alarm", "paper": "file-text", "document": "file-text", "script": "file-text", "contract": "file-text", "note": "note", "target": "target", "goal": "target", "graph": "chart-line",
-    "baby": "baby-carriage", "muscle": "barbell", "gym": "barbell", "dumbbell": "barbell", "weights": "barbell", "fridge": "fridge", "bathroom": "bath", "road-sign": "sign-right", "handshake": "heart-handshake", "deal": "heart-handshake",
+    "card": "note", "baby": "baby-carriage", "muscle": "barbell", "gym": "barbell", "dumbbell": "barbell", "weights": "barbell", "fridge": "fridge", "bathroom": "bath", "road-sign": "sign-right", "handshake": "heart-handshake", "deal": "heart-handshake",
     "lift": "elevator", "lorry": "truck", "van": "truck-delivery", "button": "circle-dot", "lift-button": "circle-dot", "push-button": "circle-dot", "finger": "hand-finger", "pointing-finger": "hand-finger",
     "crate": "package", "parcel": "package", "supermarket": "building-store", "open-door": "door-open", "firefighter": "firetruck", "fire-engine": "firetruck", "fireman": "firetruck", "frying-pan": "pan",
     "word": "typography", "words": "typography", "boat": "sailboat", "sweets": "candy", "seed": "seedling", "plant": "plant", "wind": "wind", "cold": "snowflake", "ice": "snowflake", "heat": "temperature", "thermometer": "temperature",
@@ -581,6 +581,7 @@ def pages(timed: list[tuple[str, float]], marks: list[dict[str, Any]], seconds: 
 _HOLDS = {"icons": (1, 6), "flow": (2, 4), "versus": (2, 2), "many": (1, 2), "chart": (0, 4), "bars": (2, 4), "number": (1, 1), "card": (0, 8), "bubble": (1, 1), "ring": (1, 1), "timeline": (2, 4), "steps": (2, 4), "cycle": (3, 4)}  # fmt: skip
 _WRITTEN = {"card", "bubble", "timeline", "steps", "number"}
 _BEFORE = -9.0
+_TICK = re.compile(r"\s*[✓✔☑✅]\ufe0f?\s*")
 #: These show nothing at all before their first thing comes.
 _BARE = {"icons", "flow", "versus", "many", "bars", "number", "ring", "timeline", "steps", "cycle"}
 _STILL = re.compile(r"\b(?:hardly|barely|scarcely) (?:\w+ )?(?:moved?|changed?|dropped|fell|budged?)\b|\b(?:stayed|stays|held|holds) (?:flat|steady|the same|level)\b|\bdidn't (?:move|change|drop|budge)\b", re.IGNORECASE)  # fmt: skip
@@ -752,7 +753,7 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
         stays = bool(f["stays"] and prev and (prev["kind"] == kind or not f["items"]))
         if stays:
             kind = prev["kind"]
-        items: list[dict[str, Any]] = [{**it, "at": _BEFORE} | {k: _BEFORE for k in ("crossed", "quiets") if k in it} for it in map(_done, prev["items"])] if stays else []  # fmt: skip
+        items: list[dict[str, Any]] = [{**it, "at": _BEFORE} | {k: _BEFORE for k in ("crossed", "ticked", "quiets") if k in it} for it in map(_done, prev["items"])] if stays else []  # fmt: skip
         late, look = at, after
         own = [_named(it, timed, look) if n and not it["from_words"] and kind in _ONE_BY_ONE else None for n, it in enumerate(f["items"])]  # fmt: skip
         # Everything at once, and then nothing for seconds: one after the other instead.
@@ -769,7 +770,9 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
             when = max(at, heard[0] - 0.12) if heard else (late + (step if n else 0.1))
             when = min(when, seconds - 0.5)
             look, late = heard[1] if heard else look, when
-            new = _item(it, kind, when, icons)
+            # "find the folder ✓" is the line that is there already, ticked (REEL_0091 wrote it twice).
+            ticked = kind == "card" and bool(_TICK.search(it["text"]))
+            new = _item(it | {"text": _TICK.sub("", it["text"]).strip()} if ticked else it, kind, when, icons)
             if new is None:
                 continue
             if kind == "chart" and n == 0 and not stays:
@@ -784,7 +787,11 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
                     old |= change
                 if it["crossed"]:
                     old["crossed"] = round(when, 2)
+                if ticked:
+                    old["ticked"] = round(when, 2)
                 continue
+            if ticked:
+                new["ticked"] = round(min(when + 0.6, seconds - 0.3), 2)
             if it["crossed"]:
                 # Seen first, then crossed out.
                 new["crossed"] = round(min(when + 0.6, seconds - 0.3), 2)
@@ -995,7 +1002,7 @@ def _waits(before: dict[str, Any], until: float) -> dict[str, Any]:
     fig |= {k: _BEFORE for k in ("reds", "other_at", "away") if k in fig}
     if "stamp" in fig:
         fig["stamp"] = {**fig["stamp"], "at": _BEFORE}
-    fig["items"] = [{**it, "at": _BEFORE} | {k: _BEFORE for k in ("crossed", "quiets") if k in it} for it in map(_done, before["items"])]  # fmt: skip
+    fig["items"] = [{**it, "at": _BEFORE} | {k: _BEFORE for k in ("crossed", "ticked", "quiets") if k in it} for it in map(_done, before["items"])]  # fmt: skip
     return fig | {"at": 0.0, "out": until, "held": True, "still": _still_for(before), "age": round(before.get("age", 0.0) + before["out"] - before["at"], 2)}  # fmt: skip
 
 
@@ -1008,7 +1015,7 @@ def _still_for(fig: dict[str, Any]) -> float:
 
     moments = [fig["at"], fig.get("reds", _BEFORE), fig.get("other_at", _BEFORE), fig.get("away", _BEFORE), (fig.get("stamp") or {}).get("at", _BEFORE)]  # fmt: skip
     for it in fig["items"]:
-        moments += [it["at"], it.get("crossed", _BEFORE), (it.get("then") or {}).get("at", _BEFORE)]
+        moments += [it["at"], it.get("crossed", _BEFORE), it.get("ticked", _BEFORE), (it.get("then") or {}).get("at", _BEFORE)]
     fresh = max(m for m in moments if m is not None)
     carried = fig.get("still", 0.0) if fig.get("held") and fresh <= fig["at"] else 0.0
     return round(carried + fig["out"] - max(fresh, 0.0), 2)

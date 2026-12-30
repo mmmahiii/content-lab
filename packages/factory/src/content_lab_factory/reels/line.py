@@ -553,6 +553,10 @@ class ReelLine:
             ctx.learned = [item["guide"] for item in patterns.get_patterns(page, "all", 4)]
             retrying = reel["error"] in WAITING and reel["plan"]
             again = self._script_to_draw_again(reel_id) if template.freeform and not retrying else None  # fmt: skip
+            if again:
+                # It passed these when it was written; now it would be too close to its own first go
+                # (REEL_0094, stopped as a copy of the silent reel it was finishing).
+                ctx.previous, ctx.recent_hooks = {}, []
             if retrying or again:
                 # A picture retry should not buy a second script.
                 saved = again or dict(reel["plan"])
