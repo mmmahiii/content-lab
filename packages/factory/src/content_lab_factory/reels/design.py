@@ -1333,6 +1333,7 @@ def design_reel(
     scenes_budget: float = 0.0,
     looks: dict[str, Any] | None = None,
     props: propmaker.Shelf | None = None,
+    board: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str, dict[str, str]]:
     """The reel's design document, who designed it, and the seed it started from.
 
@@ -1340,6 +1341,10 @@ def design_reel(
     """
 
     seed = creative_seed(reel_id, recent_looks, kind)
+    if board and _glows(script):
+        # Planned and paid for already, by the reel this one reads out again.
+        icons = neon.draw_icons(neon.names(board), db=getattr(props, "db", None), writer=None, model=None, reel_id=reel_id)  # fmt: skip
+        return neon.to_document(board, scenes, icons, script.get("line_look")) | {"board": board}, "kept", seed  # fmt: skip
     reason = "writer disabled or missing"
     if writer is not None and getattr(writer, "enabled", False):
         from content_lab_factory.providers.openai_llm import OpenAIWriter

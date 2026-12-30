@@ -214,6 +214,19 @@ def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
     return "not_understood" in kinds and "drawn_again" not in kinds
 
 
+def only_the_voice_failed(db: Database, reel: dict[str, Any]) -> bool:
+    """Its script, and often its drawings, are paid for: the narrator could not record (REEL_0091)."""
+
+    if not reel["plan"]:
+        return False
+    kinds = {e["kind"] for e in db.events_for(reel["id"])}
+    if reel["status"] == "failed":
+        return "voice_lost" in kinds
+    # Asked again, the narrator often manages after all: only a reel that came out silent counts.
+    silent = ((reel.get("recipe") or {}).get("narration") or {}).get("on") is False
+    return reel["status"] == "needs_look" and silent and "narration_failed" in kinds
+
+
 #: What a reel in the queue says when it will carry on by itself with what it has paid for.
 WAITING = (gemini.RETRY_MESSAGE, connection.MESSAGE)
 
@@ -470,7 +483,10 @@ class ReelLine:
 
         old = self.db.get_setting(f"redo_of:{reel_id}")
         row = self.get(old) if old else None
-        if row is None or not only_the_pictures_failed(self.db, row):
+        if row is None:
+            return None
+        voice = only_the_voice_failed(self.db, row)
+        if not voice and not only_the_pictures_failed(self.db, row):
             return None
         takes = self.config.files_dir / "voice-takes"
         if (takes / row["id"]).is_dir():
@@ -478,8 +494,22 @@ class ReelLine:
         # Who speaks in which voice is drawn by lot from the reel's number: the same lot again.
         lot = self.db.get_setting(f"voices_of:{row['id']}") or row["id"]
         self.db.set_setting(f"voices_of:{reel_id}", lot)
-        self.db.log_event(reel_id, "drawn_again", {"from": row["id"]})
+        # Being drawn again counts, so that it happens once; being read out again is not that.
+        self.db.log_event(reel_id, "voiced_again" if voice else "drawn_again", {"from": row["id"]})
         return dict(row["plan"])
+
+    def _drawings_kept(self, reel_id: str) -> dict[str, Any] | None:
+        """The planned drawings of the reel this one reads out again. They follow the words, not the
+        clock, so they fit the new recording."""
+
+        while any(e["kind"] == "voiced_again" for e in self.db.events_for(reel_id)):
+            reel_id = str(self.db.get_setting(f"redo_of:{reel_id}"))
+            path = self.config.files_dir / "reels" / reel_id / "storyboard.json"
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue  # it never got as far as drawings: perhaps the one before it did
+        return None
 
     def make(self, reel_id: str) -> dict[str, Any]:
         timer = StepTimer(self.db, reel_id)
@@ -2849,6 +2879,7 @@ class ReelLine:
                 scenes_budget=self.maker.spend.scenes_left_gbp(reel_id),
                 looks=looks,
                 props=self._shelf(reel_id if explains else None),
+                board=self._drawings_kept(reel_id) if glows and not feedback else None,
             )
             weaker = seed.pop("fallback", None)
             design, notes = timer.run(

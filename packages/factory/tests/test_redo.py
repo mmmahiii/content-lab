@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
 from content_lab_factory import server
-from content_lab_factory.reels import redo
-from content_lab_factory.reels.line import ReelError, only_the_pictures_failed
+from content_lab_factory.reels import design, redo
+from content_lab_factory.reels.line import (
+    ReelError,
+    only_the_pictures_failed,
+    only_the_voice_failed,
+)
 
 
 @pytest.fixture()
@@ -203,3 +209,55 @@ def test_a_reel_whose_drawings_could_not_be_planned_keeps_its_script(factory):
     assert only_the_pictures_failed(factory.db, reel)
     assert not only_the_pictures_failed(factory.db, {**reel, "status": "ready"})
     assert not only_the_pictures_failed(factory.db, {**reel, "recipe": {"design": {"designer": "claude"}}})  # fmt: skip
+
+
+def test_a_reel_whose_voice_failed_keeps_its_script_and_drawings(factory, client, monkeypatch):
+    """REEL_0091: 6p of script and drawings, and a narrator who could not record."""
+
+    old = _failed(factory, page=_page(factory), kind="animation", topic="to-do lists")
+    factory.db.execute(
+        "UPDATE reels SET plan = ?, status = 'needs_look', recipe = ? WHERE id = ?",
+        ('{"hook": "taxes"}', '{"narration": {"on": true}}', old),
+    )
+    factory.db.log_event(old, "narration_failed", {"error": "no free slot"})
+    # It got its voice at the second go: nothing is wrong with that one.
+    assert not only_the_voice_failed(factory.db, factory.line.get(old))
+    factory.db.execute(
+        "UPDATE reels SET recipe = ? WHERE id = ?", ('{"narration": {"on": false}}', old)
+    )
+    board = {"scenes": [{"beat": 0, "words": [], "figures": []}]}
+    folder = factory.config.files_dir / "reels" / old
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "storyboard.json").write_text(json.dumps(board))
+    assert client.post("/reels/redo/preview", json={"reel_ids": [old]}).json()["same_script"] == 1
+
+    [made] = client.post("/reels/redo", json={"reel_ids": [old]}).json()["made"]
+    new = made["id"]
+    assert factory.line._drawings_kept(new) is None  # nothing is kept until it is picked up
+    assert factory.line._script_to_draw_again(new) == {"hook": "taxes"}
+    assert factory.line._drawings_kept(new) == board
+
+    # The narrator failing again is no reason to pay for a new script.
+    factory.db.execute("UPDATE reels SET status = 'failed', plan = ? WHERE id = ?", ('{"hook": "taxes"}', new))
+    factory.db.log_event(new, "voice_lost", {"error": "no free slot"})
+    [third] = client.post("/reels/redo", json={"reel_ids": [new]}).json()["made"]
+    assert factory.line._script_to_draw_again(third["id"]) == {"hook": "taxes"}
+    assert factory.line._drawings_kept(third["id"]) == board
+    # The same narrator all along, or the lines already recorded are bought again.
+    assert factory.db.get_setting(f"voices_of:{third['id']}") == old
+
+
+def test_kept_drawings_are_not_paid_for_again():
+    class Writer:
+        enabled = True
+
+        def structured(self, **_):
+            raise AssertionError("asked the AI again")
+
+    scenes = [{"narration": "Taxes will never get done.", "seconds": 2.0, "words": []}]
+    board = {"scenes": [{"beat": 0, "figures": []}]}
+    made, who, _ = design.design_reel(
+        writer=Writer(), script={"glows": True}, scenes=scenes, kind="animation",
+        reel_id="REEL_X", recent_looks=[], page=None, board=board,
+    )  # fmt: skip
+    assert who == "kept" and made["board"] == board
