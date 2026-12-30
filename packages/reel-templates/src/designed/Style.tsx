@@ -40,7 +40,11 @@ export function artTime(t: number, s: VisualStyle): number {
 const WOBBLE: Record<string, number> = { sketch: 9, brush: 7 };
 const FILL_WOBBLE: Record<string, number> = { watercolour: 12, chalk: 7, paper: 4 };
 
-const wobble = (s: VisualStyle) => Math.max(WOBBLE[s.line ?? ''] ?? 0, FILL_WOBBLE[s.fill ?? ''] ?? 0);
+/** How wide the border round a cut-out piece is, in px. */
+const RIM: Record<string, number> = { thin: 6, thick: 12 };
+
+/** A style with a set is cut out clean, and noise over three sheets a frame took four seconds of it. */
+const wobble = (s: VisualStyle) => (s.set && s.fill === 'paper' && !WOBBLE[s.line ?? ''] ? 0 : Math.max(WOBBLE[s.line ?? ''] ?? 0, FILL_WOBBLE[s.fill ?? ''] ?? 0));
 
 /** The scene's own CSS rules, under a class that belongs to this scene only. */
 export const StyleDefs: React.FC<{ id: string; style: VisualStyle }> = ({ id, style }) => {
@@ -101,7 +105,9 @@ export const Drawn: React.FC<{ style: VisualStyle; t: number; part: 'place' | 'f
   const filter = useRef<SVGFilterElement>(null);
   const amount = wobble(style);
   const cast = part === 'piece' ? shadows(style) : [];
-  const live = amount > 0 || cast.length > 0;
+  // Cut out like a sticker: a border all the way round every piece.
+  const rim = part === 'piece' ? RIM[style.set?.edge ?? 'none'] ?? 0 : 0;
+  const live = amount > 0 || cast.length > 0 || rim > 0;
   const treat = useMemo(() => treatment(style), [style]);
   useLayoutEffect(() => {
     if (treat && drawing.current) recolour(drawing.current, treat, part, style.colours === 'lines');
@@ -132,6 +138,19 @@ export const Drawn: React.FC<{ style: VisualStyle; t: number; part: 'place' | 'f
                 <feColorMatrix in="n" type="matrix" values="0.7 0 0 0 0.17  0.7 0 0 0 0.17  0.7 0 0 0 0.17  0 0 0 0 1" result="wash" />
                 <feBlend in="wash" in2="d" mode="soft-light" result="b" />
                 <feComposite in="b" in2="d" operator="in" />
+              </>
+            ) : null}
+            {rim ? (
+              <>
+                {/* Blurred and cut off again where a trace is left: a tenth of the time feMorphology takes. */}
+                <feGaussianBlur in={amount ? 'd' : 'SourceGraphic'} stdDeviation={rim * 0.62} />
+                <feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 22 -0.9" result="fat" />
+                <feFlood floodColor={style.set!.edge_color} />
+                <feComposite in2="fat" operator="in" result="rim" />
+                <feMerge>
+                  <feMergeNode in="rim" />
+                  <feMergeNode in={amount ? 'd' : 'SourceGraphic'} />
+                </feMerge>
               </>
             ) : null}
             {cast.map(([dx, dy, blur, color, strength], i) => (

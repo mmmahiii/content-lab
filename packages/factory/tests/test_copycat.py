@@ -29,11 +29,16 @@ def _heard(**changes) -> copycat.Heard:
 
 
 DRAWN = {"line": "bold", "ink": "#101010", "fill": "flat", "colours": "limited", "light": "flat", "body": "natural", "face": "dots", "corners": "round", "steps": "smooth", "palette": ["#ffffff", "#111111"]}  # fmt: skip
+SET = {
+    "back": "room", "walls": ["#1f56a8", "#e0b64a", "#7a1f33"], "floor": "#7a4f34", "edge": "thick", "edge_color": "#fffaf0", "words": "torn",
+    "paper": "#f5ecd8", "print": "#241a18", "lit": "#c8283a", "swap": "tear",
+    "host": {"kind": "creature", "who": "", "color": "#4f8fd8", "shape": "round", "pixels": False, "eyes": "round", "limbs": "sticks", "top": "leaf", "hats": True},
+}  # fmt: skip
 SCREEN = {"screen": "texts", "paper": "#ffffff", "ink": "#101114", "accent": "#2f7bff", "font": "Inter", "backdrop": "plain", "motion": "snappy", "lines": 6, "seconds_each": 2}  # fmt: skip
 PICTURES = {"look": "Grainy film photos at dusk. Follow @someone.", "words": "serif", "place": "lower", "lines": 9, "seconds_each": 1.2}  # fmt: skip
 MORE = {
     "lines": {"look": {k: linelook.GLOWING[k] for k in copycat.Look.model_fields} | {"accent": "#00ffaa"}},
-    "drawn": {"look": DRAWN, "acted": True},
+    "drawn": {"look": DRAWN | {"set": SET}, "acted": True},
     "modelled": {"look": DRAWN, "acted": False, "level": "modelled-good"},
     "screen": {"look": SCREEN},
     "pictures": {"look": PICTURES},

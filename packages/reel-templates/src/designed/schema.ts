@@ -607,6 +607,39 @@ export interface ExplainLayer {
   accent?: string;
   opening?: boolean;
   pictures: ExplainPicture[];
+  /** What the style's set puts round them in this scene (Set.tsx). */
+  around?: Around;
+}
+
+/** One scene of a style's set, worked out in reels/sets.py. */
+export interface Around {
+  wall?: string;
+  tone?: string;
+  /** The room it comes out of, when that one is torn away. */
+  before?: { wall: string; tone: string };
+  heading?: string;
+  number?: number;
+  hat?: string;
+  /** The figure stands on the left. */
+  left?: boolean;
+  acts?: Array<{ at: number; act: string }>;
+  /** A person or an animal as the figure that comes back. */
+  figure?: ExplainItem;
+}
+
+/** What a style has besides a way of drawing: a room, a figure of its own, how pieces are cut out, what words are printed on. */
+export interface StyleSet {
+  back: 'plain' | 'room';
+  walls: string[];
+  floor: string;
+  edge: 'none' | 'thin' | 'thick';
+  edge_color: string;
+  words: 'outlined' | 'torn' | 'box';
+  paper: string;
+  print: string;
+  lit: string;
+  swap: 'slide' | 'cut' | 'tear';
+  host: null | { kind: 'creature' | 'animal' | 'person'; color: string; shape: string; eyes: string; limbs: string; top: string; pixels: boolean; hats: boolean; who?: string };
 }
 
 /** A line icon in a 24 by 24 box: its strokes in order, and the one that is red. */
@@ -885,6 +918,7 @@ export interface VisualStyle {
   palette?: string[];
   /** What a line drawing's black is exchanged for (colours.ts). */
   pen?: string;
+  set?: StyleSet;
 }
 
 export interface Direction {
