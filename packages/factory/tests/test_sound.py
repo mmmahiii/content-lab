@@ -27,6 +27,8 @@ def test_scene_text_is_heard_as_sound_words():
     assert "chop" in hear_text("hands dicing garlic on a board")
     assert hear_text("the finished plate on the table") == ["clink"]
     assert hear_text("a quiet kitchen window") == []
+    assert hear_text("two batteries, a search on a server") == []  # not batter, sear, serve
+    assert hear_text("she chopped, seared and served it") == ["sizzle", "chop", "clink"]
     assert clean_words(["Sizzle", "sizzling oil", "violin", "chop"]) == ["sizzle", "chop"]
 
 
