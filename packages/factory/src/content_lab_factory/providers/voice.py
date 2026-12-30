@@ -38,6 +38,11 @@ SAMPLE_RATE = 24000
 PACE = "brisk, energetic social-video pace, about 3 words a second, no long pauses"
 # The same pace for a quiet, low-key look: quick, without being told to sound excited.
 CALM_PACE = "brisk pace, about 3 words a second, no long pauses"
+# Words that land on screen as they are said drag at that pace: Mahi called REEL_0082 (2.9 words a
+# second, a fifth of it silence) too slow and liked REEL_0079 (3.4). Their own example hardly pauses.
+QUICK_PACE = "fast and sure, about 4 words a second, each sentence running straight into the next, no pauses"
+QUICK_WPS = 3.6
+QUICK_PAUSE = 0.16
 SLOWEST_WPS = 2.7
 TARGET_WPS = 3.0
 MAX_SPEEDUP = 1.35
@@ -240,12 +245,14 @@ def _input_tokens(result: Any) -> int:
 
 
 def tighten(
-    wav: bytes, text: str, *, ffmpeg: str = "ffmpeg", hurry: bool = True, pace: float | None = None
-) -> bytes:
+    wav: bytes, text: str, *, ffmpeg: str = "ffmpeg", hurry: bool = True, pace: float | None = None,
+    quick: bool = False,
+) -> bytes:  # fmt: skip
     """Trim dead air at both ends and speed up a slow take (pitch unchanged).
 
     ``hurry`` off only trims: "no." takes as long as it takes. ``pace``: the words a second of the
-    reel's own style, instead of the usual ones.
+    reel's own style, instead of the usual ones. ``quick`` also shortens the silences inside the
+    take, and without a pace of its own brings it up to QUICK_WPS.
 
     Returns the take unchanged when it is already brisk or ffmpeg isn't there.
     """
@@ -261,6 +268,8 @@ def tighten(
         "areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.08,"
         "areverse"
     )
+    if quick:
+        trim += f",silenceremove=stop_periods=-1:stop_threshold=-40dB:stop_duration={QUICK_PAUSE / 2}:stop_silence={QUICK_PAUSE / 2}"
     # Measure the pace on the speech itself, not on leading/trailing silence.
     try:
         trimmed = subprocess.run(
@@ -277,7 +286,11 @@ def tighten(
     if speech <= 0.3:
         return wav
     wps = words / speech
-    slowest, target = (pace * 0.92, pace) if pace else (SLOWEST_WPS, TARGET_WPS)
+    slowest, target = (SLOWEST_WPS, TARGET_WPS)
+    if pace:
+        slowest, target = pace * 0.92, pace
+    elif quick:
+        slowest = target = QUICK_WPS
     factor = 1.0 if wps >= slowest or not hurry else min(MAX_SPEEDUP, target / wps)
     if factor <= 1.001:
         return trimmed

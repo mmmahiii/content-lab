@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import shutil
 from typing import ClassVar
+
+import pytest
 
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import frame_check, neon, telling
@@ -173,3 +176,78 @@ def test_a_counted_line_gets_its_name_later() -> None:
     before, after = (layer["figures"][-1]["items"] for layer in _made(filled, said))
     assert len(before) == len(after) == 8
     assert [it.get("text") for it in after][:3] == ["First line", "Second line", None]
+
+
+def test_the_opening_claim_is_large_and_there_from_the_first_frame():
+    said = "An onion is a booby trap, and you set it off every time you chop one."
+    timed = [(w, 0.15 + n * 0.28) for n, w in enumerate(said.split())]
+    form = neon.Neon.model_validate(
+        {"direction": {"name": "x"}, "scenes": [{"beat": 0, "marks": [{"words": "booby trap", "look": "serif", "red": True}],
+         "figures": [{"from_words": "", "kind": "icons", "items": [{"icon": "onion"}, {"icon": "knife", "from_words": "chop one"}]}]}]}
+    ).model_dump()  # fmt: skip
+    spec = {"said": said, "timed": timed, "seconds": 4.6}
+    layer = neon.to_document(form, [spec], {k: neon._bare(k) for k in ("onion", "knife") if k in neon._lines()})["scenes"][0]["layers"][0]
+    first, later = layer["pages"][0], layer["pages"][1]
+    assert first["hook"] and first["scale"] > 1.3 and "hook" not in later
+    assert all(w["at"] < 0 for line in first["lines"] for w in line["words"])  # "An onion is a booby trap"
+    assert all(w["at"] > 0 for line in later["lines"] for w in line["words"])
+
+
+def test_an_opening_with_nothing_marked_gets_a_word_that_stands_out():
+    timed = [(w, 0.15 + n * 0.28) for n, w in enumerate(["your", "sleep", "tracker", "is", "lying", "to", "you."])]
+    marks = neon._hook_marks(timed, [])
+    page = neon.pages(timed, marks, 3, last=True)[0]
+    assert any(w["look"] == "big" for line in page["lines"] for w in line["words"])
+
+
+def test_the_narrator_hardly_pauses_and_the_rules_say_so():
+    from types import SimpleNamespace
+
+    from content_lab_factory.providers import voice
+    from content_lab_factory.reels import delivery, talk
+
+    plan = SimpleNamespace(beats=[SimpleNamespace(say=s, shot=None) for s in ("One. [1.5s]", "Two.", "Three. [2s]")], voices=[])
+    assert talk.rests(plan, quick=True) == [0.0, 0.0, 0.45]
+    assert voice.QUICK_PACE in delivery.direct("dry", ["One."], {"sound": "hushed"}, quick=True)[0]
+    story = telling.words(telling.STORY, {"kind": "animation", "telling": "neon"})
+    assert "THE OPENING" in story and "Never calm" in story and "Pick a voice_style" not in story
+    assert "THE OPENING" not in telling.words(telling.STORY, {"kind": "animation", "telling": "informative"})
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_quick_take_loses_its_silences():
+    import numpy as np
+
+    from content_lab_factory.providers import voice
+
+    rate = voice.SAMPLE_RATE
+    tone = (np.sin(np.arange(rate) * 0.06) * 9000).astype("<i2")
+    wav = voice._wav(np.concatenate([tone, np.zeros(rate, "<i2"), tone]).tobytes(), rate)
+    said = "one two three four five six seven eight nine ten"
+    assert voice.wav_seconds(voice.tighten(wav, said, quick=True)) < 2.4
+    assert voice.wav_seconds(voice.tighten(wav, said)) > 2.8
+
+
+def test_something_is_drawn_until_a_late_thing_comes():
+    said = ["The phone gets charged.", "The other one gets charged in the middle, roughly 20 to 80."]
+    layers = _made(
+        [
+            {"beat": 0, "figures": [{"from_words": "", "kind": "icons", "items": [{"icon": "phone", "from_words": "charged"}]}]},
+            {"beat": 1, "figures": [{"from_words": "", "kind": "icons", "items": [{"icon": "battery", "from_words": "20 to 80"}]}]},
+        ],
+        said,
+    )
+    assert layers[0]["figures"][0]["items"][0]["at"] < 0.2  # the first scene has nothing to wait with
+    waiting, new = layers[1]["figures"]
+    assert waiting["held"] and waiting["at"] == 0 and waiting["out"] == new["at"] > 1.5
+    assert new["items"][0]["at"] - new["at"] < 0.2
+
+
+def test_two_that_are_compared_do_not_fall_alike():
+    said = ["This phone dropped steeply. The other phone has hardly moved."]
+    [layer] = _made(
+        [{"beat": 0, "figures": [{"from_words": "", "kind": "chart", "shape": "falls", "other": "slides", "other_words": "The other phone", "items": []}]}],
+        said,
+    )
+    [chart] = layer["figures"]
+    assert chart["other"] == "flat" and chart["other_at"] > 1
