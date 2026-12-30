@@ -460,6 +460,7 @@ def test_a_repaint_is_looked_at_again_and_never_costs_the_reel(monkeypatch: Any,
         writer=SimpleNamespace(model="claude-x"),
         maker=SimpleNamespace(spend=SimpleNamespace(reel_left_gbp=lambda _r: 0.02)),
         log=None,
+        _shelf=lambda _r: propmaker.Shelf(db),
     )
     timer = SimpleNamespace(run=lambda _step, do, *a, **kw: do(*a, **kw))
     monkeypatch.setattr(explain, "repaint", lambda design, *_a, **_kw: design.update(new=True) or ["band"])

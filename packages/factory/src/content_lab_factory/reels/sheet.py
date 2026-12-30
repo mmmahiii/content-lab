@@ -1,0 +1,253 @@
+"""Draws everything a narrated reel needs that nobody has drawn yet: one picture, one hand.
+
+A text model asked for an SVG types out shapes blind, and its pancake was a blob, its heat dial a
+clock (REEL_0076). Here an image model draws all of a reel's new things side by side on one sheet,
+for the price of one picture. Each is cut out and traced into flat shapes, so it stays sharp at any
+size, sits on the same shelf as every other drawing and is free the next time."""
+
+from __future__ import annotations
+
+import io
+import logging
+import re
+from typing import Any
+
+from PIL import Image, ImageDraw, ImageFilter
+
+from content_lab_factory.providers.images import GeminiImageProvider, ImageProviderError
+from content_lab_factory.spend import SpendBlocked, image_cost_usd
+
+log = logging.getLogger(__name__)
+
+#: Draws on real transparency, at the price of the app's usual image model.
+MODEL = "gemini-nano-banana-3"
+#: How many fit: columns, rows, shape of the sheet.
+LAYOUTS = ((1, 1, "1:1"), (2, 2, "1:1"), (3, 2, "3:2"), (3, 3, "1:1"), (4, 3, "4:3"))
+MOST = 12
+_LONGEST = 300  # px beside a person of 820, for what has no known size
+#: Says in the drawing itself that it came off a sheet.
+MARK = "data-by='sheet'"
+_CHARS = 24_000  # of one traced drawing
+
+PROMPT = """A sheet of {n} separate cartoon illustrations for a short video, in an even grid of {cols} \
+columns and {rows} rows, on a fully transparent background.
+
+- One subject to a cell, centred, as big as fits with a wide empty gap all round it. Nothing touches or \
+crosses into the next cell. No grid lines, frames, floor, backdrop or cast shadows.
+- All by the same hand: clean flat cartoon, one bold even dark outline, solid flat colours with one darker \
+tone for the shaded side. No gradients, texture, glow or photographic detail.
+- Each is the thing the way everybody pictures it, from the angle that shows most, in its real colours and \
+proportions, with what its description says made big and obvious. Somebody seeing it alone on a phone for \
+one second can say what it is.
+- Where hands or people are described they are simple cartoon ones doing exactly that.
+- Names that differ only by -2 or -3 are the same thing in another state: same shape, size and colours.
+- No writing, letters, numbers, labels, logos or brands unless a description asks for that very word.
+
+The cells, left to right and top to bottom:
+{cells}{spare}"""
+
+
+def layout(n: int) -> tuple[int, int, str]:
+    return next(lay for lay in LAYOUTS if lay[0] * lay[1] >= n)
+
+
+class SheetPainter:
+    """Paints sheets for one reel out of what that reel may spend. Never fails a reel."""
+
+    def __init__(self, provider: Any, spend: Any, reel_id: str, keep_gbp: float = 0.004) -> None:
+        self.provider, self.spend, self.reel_id = provider, spend, reel_id
+        self.keep_gbp = keep_gbp  # for the checks that come after it
+        self.enabled = isinstance(provider, GeminiImageProvider) or bool(
+            getattr(provider, "paints_sheets", False)
+        )
+
+    def price_gbp(self) -> float:
+        """The most a sheet can cost. It reads no pictures in, which the usual estimate allows for."""
+
+        return float(self.spend.to_gbp(_most_usd(self._makers()[0])))
+
+    def _makers(self) -> list[Any]:
+        usual = self.provider
+        first = usual.with_model(MODEL) if isinstance(usual, GeminiImageProvider) else usual
+        return [first] if first is usual or first.model == usual.model else [first, usual]
+
+    def affordable(self) -> bool:
+        return (
+            self.enabled
+            and self.spend.reel_left_gbp(self.reel_id) >= self.price_gbp() + self.keep_gbp
+        )
+
+    def __call__(self, wanted: dict[str, str]) -> dict[str, dict[str, Any]]:
+        """``wanted``: name to what it looks like. Gives back the drawings that came out."""
+
+        names = list(wanted)[:MOST]
+        if not names or not self.affordable():
+            return {}
+        cols, rows, ratio = layout(len(names))
+        spare = cols * rows - len(names)
+        prompt = PROMPT.format(
+            n=len(names), cols=cols, rows=rows,
+            cells="\n".join(f"{i}. {n.replace('-', ' ')}: {wanted[n] or n}" for i, n in enumerate(names, 1)),
+            spare=f"\nLeave the last {spare} cell{'s' if spare > 1 else ''} empty." if spare else "",
+        )  # fmt: skip
+        try:
+            png = self._picture(prompt, ratio, len(names))
+            return cells(png, names, cols, rows) if png else {}
+        except Exception as exc:  # noqa: BLE001 - the text model can still draw them
+            log.warning("Sheet not used for %s: %s", self.reel_id, exc)
+            return {}
+
+    def _picture(self, prompt: str, ratio: str, count: int) -> bytes | None:
+        for provider in self._makers():
+            try:
+                hold = self.spend.authorize(
+                    provider=provider.name, model=provider.model, purpose="draw_sheet",
+                    estimate_gbp=self.spend.to_gbp(_most_usd(provider)), subject=self.reel_id,
+                )  # fmt: skip
+            except SpendBlocked as exc:
+                log.warning("Sheet not drawn for %s: %s", self.reel_id, exc)
+                return None
+            bill = {"provider": provider.name, "model": provider.model, "purpose": "draw_sheet", "subject": self.reel_id, "reservation": hold}  # fmt: skip
+            try:
+                made = provider.generate(prompt, aspect_ratio=ratio, transparent=True)
+            except ImageProviderError as exc:
+                charged = bool(getattr(exc, "maybe_charged", False))
+                self.spend.record(cost_usd=_most_usd(provider) if charged else 0.0, status="failed", **bill)  # fmt: skip
+                log.warning("Sheet failed for %s on %s: %s", self.reel_id, provider.model, exc)
+                if charged:
+                    return None
+                continue
+            except BaseException:
+                self.spend.release(hold)
+                raise
+            self.spend.record(cost_usd=made.cost_usd, units={"things": count, **made.meta}, **bill)
+            return made.png
+        return None
+
+
+def _most_usd(provider: Any) -> float:
+    if isinstance(provider, GeminiImageProvider):
+        return image_cost_usd(provider.model, 1)
+    return float(provider.estimate_usd(1))
+
+
+def cut_out(png: bytes) -> Image.Image:
+    """The sheet with nothing behind the drawings, whether or not the model left it clear."""
+
+    img = Image.open(io.BytesIO(png)).convert("RGBA")
+    if img.getchannel("A").getextrema()[0] < 250:
+        return img
+    w, h = img.size
+    flat = img.convert("RGB")
+    paper = (255, 0, 254)
+    r, g, b = flat.getpixel((0, 0))
+    keyed = g > 180 and g - max(r, b) > 90  # the plain green that was asked for instead
+    edge = [(x, y) for x in range(0, w, 16) for y in (0, h - 1)]
+    edge += [(x, y) for y in range(0, h, 16) for x in (0, w - 1)]
+    for at in edge:
+        if flat.getpixel(at) != paper:
+            ImageDraw.floodfill(flat, at, paper, thresh=60)
+    mask = Image.new("L", (w, h), 255)
+    mask.putdata([0 if p == paper or (keyed and p[1] - max(p[0], p[2]) > 110) else 255 for p in flat.getdata()])  # fmt: skip
+    img.putalpha(mask)
+    return img
+
+
+def _pieces(alpha: Image.Image) -> list[tuple[list[tuple[int, int]], tuple[float, float]]]:
+    """Everything that hangs together on a small copy of the sheet, with where its middle is."""
+
+    w, h = alpha.size
+    data = alpha.tobytes()
+    seen = bytearray(w * h)
+    out = []
+    for start in range(w * h):
+        if seen[start] or data[start] < 60:
+            continue
+        seen[start] = 1
+        todo, spots = [start], []
+        while todo:
+            i = todo.pop()
+            x, y = i % w, i // w
+            spots.append((x, y))
+            for nx in (x - 1, x, x + 1):
+                for ny in (y - 1, y, y + 1):
+                    j = ny * w + nx
+                    if 0 <= nx < w and 0 <= ny < h and not seen[j] and data[j] >= 60:
+                        seen[j] = 1
+                        todo.append(j)
+        xs, ys = [p[0] for p in spots], [p[1] for p in spots]
+        out.append((spots, ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)))
+    return out
+
+
+def cells(png: bytes, names: list[str], cols: int, rows: int) -> dict[str, dict[str, Any]]:
+    """Each drawing by the cell its middle is in, so one that leans over the line stays whole."""
+
+    sheet = cut_out(png)
+    k = max(1, max(sheet.size) // 256)
+    small = sheet.getchannel("A").resize(
+        (max(1, sheet.width // k), max(1, sheet.height // k)), Image.BOX
+    )
+    masks = [Image.new("L", small.size, 0) for _ in names]
+    for spots, (mx, my) in _pieces(small):
+        # The nearest drawing's own cell: with cells left empty, the model likes to centre the rest.
+        cell = min(
+            range(len(names)),
+            key=lambda i: (
+                abs(mx * cols / small.width - i % cols - 0.5) ** 2
+                + abs(my * rows / small.height - i // cols - 0.5) ** 2
+            ),
+        )
+        xs, ys = {p[0] for p in spots}, {p[1] for p in spots}
+        if (
+            len(xs) > 1.4 * small.width / cols
+            and cols > 1
+            or len(ys) > 1.4 * small.height / rows
+            and rows > 1
+        ):
+            raise ValueError("the drawings ran into each other")
+        for spot in spots:
+            masks[cell].putpixel(spot, 255)
+    out = {}
+    for name, mask in zip(names, masks, strict=True):
+        box = mask.getbbox()
+        if not box or (box[2] - box[0]) * (box[3] - box[1]) < 60:
+            continue
+        # A little wider than it is: the drawing's own edge is the one to cut along.
+        whole = mask.filter(ImageFilter.MaxFilter(3)).resize(sheet.size, Image.NEAREST)
+        lone = Image.new("RGBA", sheet.size, (0, 0, 0, 0))
+        lone.paste(sheet, (0, 0), whole)
+        lone = lone.crop(lone.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox())
+        svg = traced(lone)
+        if svg:
+            by = _LONGEST / max(lone.size)
+            out[name] = {"svg": svg, "w": round(lone.width * by), "h": round(lone.height * by), "by": "sheet", "sits": "stand"}  # fmt: skip
+    return out
+
+
+def traced(img: Image.Image) -> str | None:
+    """A cut-out drawing as flat shapes."""
+
+    import vtracer
+
+    up = max(1, min(3, round(1000 / max(img.size))))
+    big = img.resize((img.width * up, img.height * up), Image.LANCZOS)
+    alpha = big.getchannel("A").point(lambda a: 255 if a > 127 else 0)
+    for colours, speckle in ((16, 5), (12, 8), (8, 14)):
+        flat = big.convert("RGB").quantize(
+            colours, method=Image.MAXCOVERAGE, kmeans=2, dither=Image.Dither.NONE
+        )
+        done = flat.convert("RGB").convert("RGBA")
+        done.putalpha(alpha)
+        how = vtracer.Config(
+            hierarchical="stacked", mode="spline", filter_speckle=speckle * up, color_precision=8,
+            layer_difference=0, corner_threshold=60, length_threshold=5.0, splice_threshold=45,
+            path_precision=0, optimize=0, simplify=1.0,
+        )  # fmt: skip
+        raw = how.convert_pixels(done.tobytes(), done.width, done.height)
+        paths = re.findall(r'<path d="([^"]*)" fill="(#\w+)"', raw)
+        drawn = "".join(f"<path d='{d}' fill='{fill}'/>" for d, fill in paths)
+        svg = f"<svg {MARK} viewBox='0 0 {big.width} {big.height}'>{drawn}</svg>"
+        if paths and len(svg) <= _CHARS:
+            return svg
+    return None

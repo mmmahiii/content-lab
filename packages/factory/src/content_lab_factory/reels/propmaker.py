@@ -72,8 +72,9 @@ class Drawings(BaseModel):
 class Shelf:
     """The drawings made so far, kept with the app's settings."""
 
-    def __init__(self, db: Any | None = None) -> None:
+    def __init__(self, db: Any | None = None, painter: Any | None = None) -> None:
         self.db = db
+        self.painter = painter  # draws a whole reel's new things on one sheet (sheet.py)
         self.new: dict[str, dict[str, Any]] = {}
 
     def get(self, name: str) -> dict[str, Any] | None:
@@ -213,6 +214,19 @@ def mended(svg: str) -> str:
     whole = svg[: svg.rfind(">") + 1]
     enough = len(re.findall(r"<\s*(?!svg|/)[a-zA-Z]", whole)) >= 3
     return f"{whole}</svg>" if "<svg" in whole and enough else ""
+
+
+def paint_sheet(names: list[str], special: dict[str, str], shelf: Shelf, wrong: dict[str, str] | None = None) -> list[str]:  # fmt: skip
+    """New things drawn together by the image model, when the reel has one and can pay for it."""
+
+    painter = shelf.painter
+    if painter is None or not names or not painter.affordable():
+        return []
+    orders = {n: special.get(n, "") + (f" (last time it was taken for: {wrong[n][:120]})" if wrong and n in wrong else "") for n in names}  # fmt: skip
+    drawn = painter(orders)
+    for n, art in drawn.items():
+        shelf.put(_shelf_name(n, special), art)
+    return list(drawn)
 
 
 def sound(art: Drawing) -> bool:

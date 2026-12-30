@@ -81,6 +81,11 @@ class GeminiImageProvider:
         self._api_key = api_key
         self._client = client
 
+    def with_model(self, model: str) -> GeminiImageProvider:
+        """The same key and connection, another model."""
+
+        return GeminiImageProvider(self._api_key, model, self._client)
+
     @property
     def client(self) -> Any:
         if self._client is None:
