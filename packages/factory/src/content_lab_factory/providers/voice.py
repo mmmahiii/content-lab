@@ -2,7 +2,7 @@
 
 One short request per beat, so each beat's audio length is known exactly and scenes can be
 timed to the voice. Audio costs about 25 tokens a second, so a 30-second narration is
-roughly 750 audio tokens: about 1.5p at preview prices, well inside the 10p reel limit.
+roughly 750 audio tokens: about 1p.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import wave
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from content_lab_factory.providers import connection, gemini
@@ -25,13 +26,25 @@ from content_lab_factory.providers.llm import NoConnection
 # Gemini 3.8 TTS is current (the 3.1 preview and 2.5 previews are being retired); the lite
 # model is the cheaper fallback, the old preview the last resort.
 MODELS = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview")
-# USD per million tokens: (text in, audio out). Google hasn't published 3.8 TTS prices yet:
-# use the 3.1 preview's, which is the safe (higher) side for the spending limits.
+# USD per million tokens: (text in, audio out), from Google's price list on 2026-12-30. The 3.8 models
+# are half price until the end of 2026.
 PRICES = {
-    "gemini-3.8-flash-tts": (1.00, 20.00),
-    "gemini-3.8-flash-lite-tts": (1.00, 20.00),
+    "gemini-3.8-flash-tts": (1.00, 18.00),
+    "gemini-3.8-flash-lite-tts": (1.00, 12.00),
     "gemini-3.1-flash-tts-preview": (1.00, 20.00),
 }
+HALF_PRICE_UNTIL = datetime(2027, 1, 1, tzinfo=UTC)
+
+
+def prices(model: str, at: datetime | None = None) -> tuple[float, float]:
+    """What a million tokens of text in and of audio out cost now."""
+
+    text_in, audio_out = PRICES.get(model, PRICES["gemini-3.1-flash-tts-preview"])
+    if model.startswith("gemini-3.8-") and (at or datetime.now(UTC)) < HALF_PRICE_UNTIL:
+        return text_in / 2, audio_out / 2
+    return text_in, audio_out
+
+
 AUDIO_TOKENS_PER_S = 25
 SAMPLE_RATE = 24000
 # Reels are spoken at a brisk social pace (Mahi 2026-12-20: "the speech is really slow").
@@ -102,7 +115,7 @@ def estimate_usd(text: str, model: str = MODELS[0]) -> float:
 
     words = max(1, len(text.split()))
     seconds = words / 2.6 + 0.6
-    text_in, audio_out = PRICES.get(model, PRICES[MODELS[0]])
+    text_in, audio_out = prices(model)
     return (seconds * AUDIO_TOKENS_PER_S * audio_out + (words * 2 + 60) * text_in) / 1_000_000
 
 
@@ -193,7 +206,7 @@ class GeminiVoice:
             wav = audio if audio[:4] == b"RIFF" else _wav(audio, _rate(mime))
             seconds = wav_seconds(wav)
             used = _input_tokens(result)
-            text_in, audio_out = PRICES.get(model, PRICES[MODELS[0]])
+            text_in, audio_out = prices(model)
             cost = (seconds * AUDIO_TOKENS_PER_S * audio_out + used * text_in) / 1_000_000
             return Spoken(wav=wav, seconds=seconds, model=model, cost_usd=cost * (1 + lost), input_tokens=used)
         raise VoiceError(f"narration failed: {last}")

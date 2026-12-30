@@ -85,6 +85,8 @@ export function describeEvent(event: ActivityEvent): string {
       return 'API keys updated';
     case 'reel_cap_changed':
       return `Per-reel limit set to ${pence(Number(d.reel_cap_gbp))}`;
+    case 'informative_cap_changed':
+      return `Limit for Informative reels set to ${pence(Number(d.informative_cap_gbp))}`;
     case 'strong_scenes_changed':
       return `Stronger scene planning turned ${d.on ? 'on' : 'off'}`;
     case 'not_understood':
@@ -178,6 +180,7 @@ function SpendCard({ spend, onChange }: { spend: SpendStatus; onChange: () => vo
         <span>Paid calls stop automatically at the cap.</span>
       </div>
       <ReelLimit spend={spend} onChange={onChange} />
+      <InformativeLimit spend={spend} onChange={onChange} />
     </Card>
   );
 }
@@ -239,6 +242,58 @@ function ReelLimit({ spend, onChange }: { spend: SpendStatus; onChange: () => vo
         overspends.
       </p>
       <StrongScenes spend={spend} onChange={onChange} />
+    </div>
+  );
+}
+
+function InformativeLimit({ spend, onChange }: { spend: SpendStatus; onChange: () => void }) {
+  const notify = useToast();
+  const now = spend.informative_cap_gbp;
+  const [limit, setLimit] = useState<string | null>(null);
+  if (now === undefined) return null;
+  const save = async () => {
+    const value = Number(limit);
+    if (!limit?.trim() || !Number.isFinite(value) || value < 0)
+      return notify('Enter an amount in pence', 'danger');
+    try {
+      await sendJson('/settings', 'PUT', { informative_cap_gbp: value / 100 });
+      setLimit(null);
+      onChange();
+      notify('Limit for Informative reels updated', 'success');
+    } catch (err) {
+      notify((err as Error).message, 'danger');
+    }
+  };
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-4">
+      <div className="text-sm font-medium">
+        Informative animation reels cost at most <span className="tabular-nums">{pence(now)}</span>
+      </div>
+      {limit === null ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="Change the limit for Informative reels"
+          onClick={() => setLimit(String(Math.round(now * 1000) / 10))}
+        >
+          <Pencil className="h-3.5 w-3.5" /> Change
+        </Button>
+      ) : (
+        <div className="flex items-center gap-2">
+          <input
+            aria-label="Limit for Informative reels in pence"
+            className={cn(inputClass, 'w-20')}
+            inputMode="decimal"
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && save()}
+          />
+          <span className="text-sm text-fg-muted">p</span>
+          <Button size="sm" variant="primary" onClick={save}>
+            Save
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

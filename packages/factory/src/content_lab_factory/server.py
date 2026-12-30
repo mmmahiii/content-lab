@@ -203,6 +203,7 @@ class SettingsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     monthly_cap_gbp: float | None = Field(default=None, ge=0, le=100_000)
     reel_cap_gbp: float | None = Field(default=None, ge=0, le=100)
+    informative_cap_gbp: float | None = Field(default=None, ge=0, le=100)
     paused: bool | None = None
     strong_scenes: bool | None = None
 
@@ -214,6 +215,8 @@ def update_settings(body: SettingsIn) -> dict[str, Any]:
         f.spend.set_cap(body.monthly_cap_gbp)
     if body.reel_cap_gbp is not None:
         f.spend.set_reel_cap(body.reel_cap_gbp)
+    if body.informative_cap_gbp is not None:
+        f.spend.set_informative_cap(body.informative_cap_gbp)
     if body.paused is not None:
         f.spend.set_paused(body.paused)
     if body.strong_scenes is not None:
@@ -821,13 +824,17 @@ class RedoIn(BaseModel):
 
 def _redo_price(ready: list[dict[str, Any]]) -> dict[str, float]:
     f = factory()
-    cap = f.spend.reel_cap_gbp
     kept = redo.drawn_again(f.line, ready)
+    by_cap: dict[float, list[dict[str, Any]]] = {}
+    for reel in ready:
+        if reel not in kept:
+            by_cap.setdefault(f.spend.reel_cap_of(reel["id"]), []).append(reel)
     prices = [
         estimate(f.db, f.templates, plan, cap, level)
-        for level, plan in redo.price_plan(f.line, [r for r in ready if r not in kept]).items()
+        for cap, reels in by_cap.items()
+        for level, plan in redo.price_plan(f.line, reels).items()
     ]
-    prices += [{"typical_gbp": redo.DRAW_AGAIN_GBP, "most_gbp": cap} for _ in kept]
+    prices += [{"typical_gbp": redo.DRAW_AGAIN_GBP, "most_gbp": f.spend.reel_cap_of(r["id"])} for r in kept]
     return {k: round(sum(p[k] for p in prices), 2) for k in ("typical_gbp", "most_gbp")}
 
 

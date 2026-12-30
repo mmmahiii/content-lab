@@ -277,6 +277,7 @@ export interface KindsResponse {
   page_kind: CreationKind | null;
   spend: { spent_gbp: number; cap_gbp: number; paused: boolean; reel_cap_gbp: number };
   reel_cap_gbp: number;
+  informative_cap_gbp?: number;
 }
 
 export interface BatchResult {

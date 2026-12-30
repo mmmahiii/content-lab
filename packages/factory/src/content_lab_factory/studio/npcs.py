@@ -621,6 +621,8 @@ class NpcStore:
             plan.extend(split_count(count - animations, [t["id"] for t in chosen], scores))
         if animations:
             plan.append((None, animations))
+        drawn = {"quality": quality, **(planned or {}), "kind": "animation"}
+        drawn_cap = self.spend.reel_cap_gbp if copy else self.spend.cap_for(settled(drawn, telling))
         used = [{"id": t, "count": n} for t, n in plan if t]
         all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()]
         # Without an angle of the user's own the writer finds one. A stock phrase sent here
@@ -662,10 +664,10 @@ class NpcStore:
                 "count": len(mixed),
                 "templates": used,
                 "themes": themes,
-                "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality),
+                "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality, drawn_cap),
             }
         if quality == FILMED and animations:
-            price = estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality)
+            price = estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality, drawn_cap)
             left = self.spend.status().remaining_gbp - self.spend.reserved_gbp()
             if price["typical_gbp"] > left:
                 raise NpcError(
@@ -714,7 +716,7 @@ class NpcStore:
             "templates": used,
             "themes": themes,
             "angles": all_angles[: min(len(all_angles), 20)],
-            "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality),
+            "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality, drawn_cap),
             "brief_supported": supports_brief,
         }
 
@@ -970,6 +972,7 @@ def estimate(
     plan: list[tuple[str | None, int]],
     cap_gbp: float = 0.10,
     quality: str = "",
+    drawn_cap_gbp: float | None = None,
 ) -> dict[str, float]:
     typical, drawn = 0.0, 0
     each = {kind: typical_cost(db, kind) for kind in KINDS}
@@ -978,18 +981,20 @@ def estimate(
         kind = template_kind(db, row) if row else "animation"
         typical += each[kind] * n
         drawn += n if kind == "animation" else 0
-    count = sum(n for _, n in plan)
+    # The new animations of a batch may have a limit of their own.
+    free = sum(n for template_id, n in plan if not template_id)
+    most = sum(n for template_id, n in plan if template_id) * cap_gbp + free * (cap_gbp if drawn_cap_gbp is None else drawn_cap_gbp)
     films = sum(n for template_id, n in plan if not template_id) if quality == FILMED else 0
     planned = drawn if db.get_setting("strong_scenes", False) else 0
     return {
         "typical_gbp": round(
-            min(typical, count * cap_gbp)
+            min(typical, most)
             + (films * film_extra(db) if films else 0)
             + planned * SCENES_TYPICAL_GBP,
             2,
         ),
         "most_gbp": round(
-            count * cap_gbp + films * FILM_CAP_GBP + planned * SCENES_CAP_GBP, 2
+            most + films * FILM_CAP_GBP + planned * SCENES_CAP_GBP, 2
         ),
     }
 

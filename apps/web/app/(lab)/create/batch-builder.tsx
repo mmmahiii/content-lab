@@ -272,8 +272,14 @@ export function BatchBuilder() {
   const minutes =
     animationMinutes === null || textMinutes === null ? null : animationMinutes + textMinutes;
   const cap = kindsData.data?.reel_cap_gbp ?? 0.1;
-  const typical = Math.min(typicalDrawn, count * cap) + qualityCost;
-  const most = count * cap + animationCount * (quality?.most_extra_gbp ?? 0);
+  // Informative animations have a limit of their own; 3D levels and copied styles don't.
+  const drawnCap =
+    !copy && telling === 'informative' && !/^(filmed|modelled)/.test(quality?.id ?? '')
+      ? (kindsData.data?.informative_cap_gbp ?? cap)
+      : cap;
+  const limit = textCount * cap + animationCount * drawnCap;
+  const typical = Math.min(typicalDrawn, limit) + qualityCost;
+  const most = limit + animationCount * (quality?.most_extra_gbp ?? 0);
   const spend = kindsData.data?.spend;
   const left = spend ? Math.max(0, spend.cap_gbp - spend.spent_gbp) : null;
 
@@ -761,7 +767,9 @@ export function BatchBuilder() {
                       count === 1 ? 'this one' : `a batch of ${count}`
                     } takes roughly ${duration(minutes)}.`
                   : 'Each reel takes several minutes on your computer.'}{' '}
-                Each reel is hard-limited to {pence(cap)}
+                {animationCount && drawnCap !== cap
+                  ? `Each animation is hard-limited to ${pence(drawnCap)}${textCount ? ` and each text reel to ${pence(cap)}` : ''}`
+                  : `Each reel is hard-limited to ${pence(cap)}`}
                 {quality?.most_extra_gbp && animationCount
                   ? `, plus up to ${gbp(quality.most_extra_gbp)} of filming for each animation`
                   : ''}

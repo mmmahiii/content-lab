@@ -90,3 +90,45 @@ def test_worst_case_reel_with_real_prices_fits_10p():
     plan = llm_cost_usd("claude-opus-5-5", input_tokens=3500, output_tokens=3000) * 0.79
     picture = image_cost_usd("gemini-nano-banana-2.1") * 0.79
     assert plan + picture <= 0.10
+
+
+def test_only_informative_reels_have_the_higher_limit(factory):
+    guard = factory.spend
+    told = {"kind": "animation", "telling": "informative"}
+    briefs = {
+        "REEL_0001": told,
+        "REEL_0002": told | {"quality": "better"},
+        "REEL_0003": told | {"telling": "neon"},
+        "REEL_0004": told | {"telling": "acted"},
+        "REEL_0005": told | {"reel_style": "copy-1"},
+        "REEL_0006": told | {"quality": "modelled"},
+        "REEL_0007": {"kind": "text"},
+    }
+    for reel, brief in briefs.items():
+        factory.db.set_setting(f"reel_brief:{reel}", brief)
+    limits = {reel: guard.reel_left_gbp(reel) for reel in [*briefs, "REEL_0008"]}
+    assert [r for r, left in limits.items() if left == pytest.approx(0.16)] == [
+        "REEL_0001",
+        "REEL_0002",
+    ]
+    assert sum(left == pytest.approx(0.10) for left in limits.values()) == 6
+    with pytest.raises(SpendBlocked, match="16.0p per-reel limit"):
+        guard.authorize(
+            provider="x", model="m", purpose="b", estimate_gbp=0.17, subject="REEL_0001"
+        )
+    guard.set_informative_cap(0.12)
+    assert guard.reel_left_gbp("REEL_0001") == pytest.approx(0.12)
+    assert guard.reel_left_gbp("REEL_0003") == pytest.approx(0.10)
+
+
+def test_the_voice_costs_what_google_charges():
+    from datetime import UTC, datetime
+
+    from content_lab_factory.providers import voice
+
+    now, after = datetime(2026, 12, 31, tzinfo=UTC), datetime(2027, 1, 1, tzinfo=UTC)
+    assert voice.prices("gemini-3.8-flash-tts", now) == (0.5, 9.0)
+    assert voice.prices("gemini-3.8-flash-tts", after) == (1.0, 18.0)
+    assert voice.prices("gemini-3.8-flash-lite-tts", now) == (0.5, 6.0)
+    # One we have no price for is counted at the dearest.
+    assert voice.prices("gemini-9-tts", now) == (1.0, 20.0)

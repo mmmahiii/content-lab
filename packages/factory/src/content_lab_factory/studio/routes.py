@@ -368,6 +368,7 @@ def kinds(page_id: str | None = None) -> dict[str, Any]:
         "page_kind": store.db.get_setting(f"page_kind:{page_id}") if page_id else None,
         "spend": store.spend.status().as_dict(),
         "reel_cap_gbp": store.spend.reel_cap_gbp,
+        "informative_cap_gbp": store.spend.informative_cap_gbp,
     }
 
 

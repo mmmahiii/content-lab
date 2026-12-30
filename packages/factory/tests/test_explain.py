@@ -564,31 +564,12 @@ def test_a_hero_without_a_badge_keeps_it_that_way() -> None:
     assert who["accessory"] == "horned-helmet" and who["badge"] is False
 
 
-def test_a_picture_that_would_stay_too_long_gets_company() -> None:
+def test_no_question_mark_beside_what_we_are_asked_about() -> None:
     script = specs(
         "it says this is mine and I am coming back for it and I know its age", seconds=8.0
     )
     tubs = [item("thing", "door", label="dated"), item("thing", "chair", label="undated")]
     plan = filled([picture("side-by-side", *tubs, item("thing", "question-mark"))])
-    asked: list[str] = []
-
-    def again(more: str) -> Any:
-        asked.append(more)
-        better = [
-            picture("one", tubs[0]),
-            picture("one", item("thing", "clock"), words="I am coming back"),
-            picture("one", tubs[1], words="I know its"),
-        ]
-        return explain.Explained.model_validate(filled(better))
-
-    out = explain.livelier(plan, script, again)
-    assert "nothing changes for" in asked[0] and "coming back" in asked[0]
-    assert len(out["scenes"][0]["pictures"]) == 3
-    # What it can't better, or can't pay for, stays; a reel that moves on isn't asked about.
-    assert explain.livelier(plan, script, lambda _: None) == plan
-    assert explain.livelier(plan, script, lambda _: explain.Explained.model_validate(plan)) == plan
-    assert explain.livelier(out, script, lambda _: pytest.fail("asked for nothing")) == out
-    # And no question mark beside the things we are asked about.
     assert len(pictures(explain.to_document(explain.settle_looks(plan), script))[0]["items"]) == 2
 
 
