@@ -7,7 +7,7 @@ import React from 'react';
 import { mix, shade, tintUp } from './rig';
 
 export const COSTUMES = ['spacesuit', 'superhero', 'armour', 'robe', 'gown', 'uniform', 'football-kit', 'hi-vis', 'scrubs', 'ninja', 'tuxedo', 'turtleneck', 'vest'];
-export const HEADGEAR = ['helmet', 'closed-helmet', 'hard-hat', 'cowboy-hat', 'wizard-hat', 'witch-hat', 'santa-hat', 'top-hat', 'pirate-hat', 'graduation-cap', 'detective-hat', 'sun-hat', 'headband', 'eye-mask', 'headset', 'flower-crown', 'bow', 'halo', 'horns', 'cat-ears', 'cowl'];
+export const HEADGEAR = ['helmet', 'closed-helmet', 'hard-hat', 'cowboy-hat', 'wizard-hat', 'witch-hat', 'santa-hat', 'top-hat', 'pirate-hat', 'graduation-cap', 'detective-hat', 'sun-hat', 'headband', 'eye-mask', 'headset', 'flower-crown', 'bow', 'halo', 'horns', 'cat-ears', 'cowl', 'full-mask', 'web-mask', 'monster-mask'];
 /** One cloth from neck to ankle. */
 /** Steel, unless somebody's armour is known for its colour. */
 const painted = (hex: string): boolean => {
@@ -376,6 +376,37 @@ export function headgear(kind: string | undefined, o: { accent: string; top: str
           {[-1, 1].map((s) => <path key={s} d={`M${o.fx(s * 52, 6)} ${o.eyeY - 18} L${o.fx(s * 13, 8)} ${o.eyeY - 2} Q${o.fx(s * 28, 7)} ${o.eyeY + 18} ${o.fx(s * 48, 6)} ${o.eyeY + 8}Z`} fill="#ffffff" stroke={o.edge(o.accent)} strokeWidth={4} strokeLinejoin="round" />)}
         </g>
       );
+    case 'full-mask':
+    case 'web-mask':
+    case 'monster-mask': {
+      // Pulled over the whole head: no hair, no mouth, only the eyes it is known by.
+      const beast = kind === 'monster-mask';
+      const seam = { stroke: shade(o.accent, 0.5), strokeWidth: 3.6, fill: 'none', strokeLinecap: 'round' as const };
+      const [mx, my] = [o.fx(0, 10), o.eyeY + 22];
+      return (
+        <g>
+          {beast ? <path d="M-78 -8 L-150 -62 L-84 34Z M78 -8 L150 -62 L84 34Z" {...line(o.accent)} /> : null}
+          <path d="M-90 8 C-98 -80 -56 -118 0 -118 C56 -118 98 -80 90 8 C88 60 52 102 0 106 C-52 102 -88 60 -90 8Z" {...line(o.accent)} />
+          {kind === 'web-mask' ? (
+            <g {...seam}>
+              {[-150, -115, -90, -65, -30, 0, 35, 90, 145, 180].map((deg) => {
+                const r = (deg * Math.PI) / 180;
+                return <path key={deg} d={`M${mx} ${my} L${Math.cos(r) * 84} ${-4 + Math.sin(r) * 100}`} />;
+              })}
+              {[0.36, 0.68].map((q) => <ellipse key={q} cx={mx * (1 - q)} cy={my * (1 - q) - 4 * q} rx={84 * q} ry={100 * q} />)}
+            </g>
+          ) : null}
+          {[-1, 1].map((s) => (
+            <path key={s} d={beast
+              ? `M${o.fx(s * 58, 6)} ${o.eyeY - 24} L${o.fx(s * 12, 8)} ${o.eyeY + 2} Q${o.fx(s * 30, 7)} ${o.eyeY + 24} ${o.fx(s * 52, 6)} ${o.eyeY + 8}Z`
+              : `M${o.fx(s * 60, 6)} ${o.eyeY - 30} Q${o.fx(s * 26, 7)} ${o.eyeY - 24} ${o.fx(s * 12, 8)} ${o.eyeY + 8} Q${o.fx(s * 34, 7)} ${o.eyeY + 34} ${o.fx(s * 56, 6)} ${o.eyeY + 12} Q${o.fx(s * 66, 6)} ${o.eyeY - 8} ${o.fx(s * 60, 6)} ${o.eyeY - 30}Z`}
+            fill={beast ? '#ffe14d' : '#ffffff'} stroke="#16141c" strokeWidth={beast ? 5 : 9} strokeLinejoin="round" />
+          ))}
+          {beast ? <path d={`M${o.fx(-48, 6)} 38 Q${o.fx(0, 9)} 58 ${o.fx(48, 6)} 38 Q${o.fx(34, 7)} 88 ${o.fx(0, 9)} 90 Q${o.fx(-34, 7)} 88 ${o.fx(-48, 6)} 38Z`} fill="#fdfdf5" stroke="#16141c" strokeWidth={5} strokeLinejoin="round" /> : null}
+          {beast ? <path d={`M${o.fx(-24, 7)} 50 V80 M${o.fx(0, 9)} 54 V88 M${o.fx(24, 7)} 50 V80`} stroke="#16141c" strokeWidth={4} /> : null}
+        </g>
+      );
+    }
     case 'cat-ears':
       return <g><path d="M-78 -52 L-74 -134 L-22 -92Z" {...line(o.accent)} /><path d="M78 -52 L74 -134 L22 -92Z" {...line(o.accent)} /><path d="M-66 -78 L-65 -112 L-42 -92Z M66 -78 L65 -112 L42 -92Z" fill="#ffb3c1" /></g>;
   }

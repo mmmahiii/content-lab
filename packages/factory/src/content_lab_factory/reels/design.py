@@ -1314,7 +1314,7 @@ def design_reel(
                     document = explain.to_document(settled, scenes, reel_id=reel_id)
                     explain.furnish(document, looks=explain.special(settled), shelf=props or propmaker.Shelf(), writer=writer, reel_id=reel_id, look=look)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
-                    return _themed(document, seed) | {"board": filled}, provider, seed
+                    return _themed(document, seed) | {"board": filled, "painted": explain.special(settled)}, provider, seed
                 if kind == "animation":
                     board = Board.model_validate(
                         form.to_board(document, scenes, script.get("subject_visuals"))
@@ -3128,7 +3128,7 @@ def _police_layer(
             out["aboard"] = {"on": staging.key(on["on"])[:40], "part": _pick(on.get("part"), ("shoulder", "head", "hand"), "shoulder")}  # fmt: skip
         if isinstance(raw.get("lashes"), bool):
             out["lashes"] = raw["lashes"]
-        for name in ("accent", "shoe_color", "wrap", "glove"):
+        for name in ("accent", "shoe_color", "wrap", "glove", "gloves", "tights"):
             if _colour(raw.get(name)):
                 out[name] = _colour(raw.get(name))
         _motion(raw, out, seconds, "none")

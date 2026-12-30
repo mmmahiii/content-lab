@@ -218,7 +218,7 @@ def test_a_hero_only_has_a_cape_if_they_have_one() -> None:
         doc, specs("wolverine has claws"), media_count=0, kind="animation", looks={}
     )
     one, other = pictures(done)[0]["items"]
-    assert one["who"]["cape"] is False and "cape" not in other["who"]
+    assert one["who"]["cape"] is False and other["who"].get("cape", True)
 
 
 def test_a_thing_the_library_has_is_asked_for_by_its_own_name(factory: Any) -> None:
@@ -354,3 +354,128 @@ def test_a_pan_is_not_empty_before_it_has_been_emptied() -> None:
                    picture("one", item("thing", "frying pan", looks="empty frying pan"), words="it has gone")])  # fmt: skip
     first, _ = pictures(explain.to_document(form, specs("dinner is on and then it has gone")))
     assert first["items"][0]["thing"] == "pan"
+
+
+def test_a_famous_character_wears_their_own_costume() -> None:
+    script = specs("spider-man fires a web at gwen stacy as she falls")
+    assert "spider-man, gwen stacy" in explain.ready([{"said": script[0]["said"]}])
+    form = filled(
+        [picture("together", item("person", "Spider-Man", act="pull"), item("person", "Gwen Stacy", act="float"),
+                 item("thing", "web line", looks="thin white web wrapped round her ankles"))],
+        cast=[member("Spider-Man", "man, teal suit"), member("Gwen Stacy", "woman, blonde")],
+    )  # fmt: skip
+    shown = pictures(explain.to_document(form, script))[0]
+    spidey, gwen = (it["who"] for it in shown["items"])
+    assert spidey["accessory"] == "web-mask" and spidey["top_color"] != spidey["tights"]
+    assert gwen["lashes"] and gwen["hair"] == "long"
+    # The web goes from one to the other instead of standing beside them.
+    assert shown["line"] | {"at": 0} == {"at": 0, "from": 0, "to": 1, "on": "feet", "what": "web"}
+
+
+def test_a_robin_next_door_is_not_a_sidekick() -> None:
+    form = filled([picture("one", item("person", "Robin"))], cast=[member("Robin", "woman, red jumper")])
+    who = pictures(explain.to_document(form, specs("robin never washes up")))[0]["items"][0]["who"]
+    assert who["outfit"] != "superhero"
+
+
+def test_nobody_lying_down_is_shown_as_an_empty_close_up() -> None:
+    form = filled([picture("one", item("person", "sam", act="collapse", close=True))], cast=[member("sam", "man")])
+    it = pictures(explain.to_document(form, specs("and he is gone")))[0]["items"][0]
+    assert "close" not in it and it["who"]["perch"] == {"ground": True}
+
+
+def test_a_crowd_is_different_people() -> None:
+    form = filled([picture("many", item("person", "passenger", act="clap", amount=10))], cast=[member("passenger", "man, grey jumper")])  # fmt: skip
+    crowd = pictures(explain.to_document(form, specs("we all clap")))[0]["items"][0]
+    assert len({(p["skin"], p["hair"], p["top_color"]) for p in crowd["others"]}) > 3
+
+
+def test_a_picture_that_stays_too_long_goes_closer() -> None:
+    form = filled([picture("together", item("person", "sam", act="clap", feeling="happy"), item("thing", "door"))], cast=[member("sam", "man")])  # fmt: skip
+    _, face = pictures(explain.to_document(form, specs("we clap for somebody we never see and we do it anyway", seconds=7)))  # fmt: skip
+    assert face["items"][0]["close"] and 1.5 < face["at"] < 5.5
+
+
+def _svg(colour: str) -> str:
+    return f"<svg viewBox='0 0 400 400'>{''.join(f'<circle cx={chr(39)}{x}{chr(39)} cy={chr(39)}200{chr(39)} r={chr(39)}40{chr(39)} fill={chr(39)}{colour}{chr(39)}/>' for x in (60, 160, 260, 340))}</svg>"  # fmt: skip
+
+
+def test_what_nobody_recognised_is_painted_again_by_the_better_painter() -> None:
+    form = filled([picture("one", item("thing", "rubber bands", looks="drawer with a tangle of rubber bands"))])
+    script = specs("that tangle in your drawer")
+    doc = explain.to_document(explain.settle_looks(form), script)
+    painted = explain.special(form)
+    shelf = propmaker.Shelf()
+    shelf.put(propmaker._shelf_name("rubber-bands", painted), {"svg": _svg("#ffffff"), "w": 400, "h": 400})
+    explain.furnish(doc, looks=painted, shelf=shelf, writer=None, reel_id="r", look="")
+    done, _ = design.police_design(doc, script, media_count=0, kind="animation", looks={})
+    assert explain.painted_at(done, painted, [2.0]) == {1: ["rubber-bands"]}
+    asked: list[dict[str, Any]] = []
+
+    class Painter:
+        def estimate_gbp(self, *, input_tokens: int, output_tokens: int, model: str) -> float:
+            return output_tokens * 8e-6
+
+        def structured(self, **kw: Any) -> Any:
+            asked.append(kw)
+            return propmaker.Drawings(drawings=[propmaker.Drawing(name="rubber-bands", w=400, h=400, svg=_svg("#123456"))])  # fmt: skip
+
+    rest = {"shelf": shelf, "writer": Painter(), "model": "strong", "reel_id": "r", "look": ""}
+    wrong = {"rubber-bands": "a fried egg on a tray"}
+    assert explain.repaint(done, painted, wrong, budget=0.005, **rest) == [] and not asked
+    assert explain.repaint(done, painted, wrong, budget=0.03, **rest) == ["rubber-bands"]
+    assert explain.repaint(done, painted, wrong, budget=0.005, cheap="cheap", **rest) == ["rubber-bands"]
+    assert [kw["model"] for kw in asked] == ["strong", "cheap"]
+    assert "fried egg" in asked[0]["prompt"] and asked[0]["model"] == "strong"
+    assert "#123456" in pictures(done)[0]["items"][0]["markup"]
+
+
+def test_a_drawing_that_was_recognised_is_used_again(tmp_path: Any) -> None:
+    from content_lab_factory.db import Database
+
+    shelf = propmaker.Shelf(Database(tmp_path / "f.db"))
+    was = {"rubber-bands": "open drawer with a knotted tangle of pale rubber bands"}
+    key = propmaker._shelf_name("rubber-bands", was)
+    shelf.put(key, {"svg": _svg("#ffffff"), "w": 400, "h": 400})
+    again = "an open drawer with a knotted tangle of rubber bands"
+    assert shelf.like("rubber-bands", again) is None  # nobody has said it is any good
+    shelf.judged(key, True)
+    assert shelf.like("rubber-bands", again)
+    assert shelf.like("rubber-bands", "one thin rubber band snapping in two") is None
+    shelf.judged(key, False)
+    assert shelf.get(key)  # once known, one tired viewer doesn't bin it
+
+
+def test_a_repaint_is_looked_at_again_and_never_costs_the_reel(monkeypatch: Any, tmp_path: Any) -> None:
+    from types import SimpleNamespace
+
+    from content_lab_factory.db import Database
+    from content_lab_factory.reels import line
+
+    db = Database(tmp_path / "f.db")
+    me = SimpleNamespace(
+        db=db,
+        writer=SimpleNamespace(model="claude-x"),
+        maker=SimpleNamespace(spend=SimpleNamespace(reel_left_gbp=lambda _r: 0.02)),
+        log=None,
+    )
+    timer = SimpleNamespace(run=lambda _step, do, *a, **kw: do(*a, **kw))
+    monkeypatch.setattr(explain, "repaint", lambda design, *_a, **_kw: design.update(new=True) or ["band"])
+
+    def go(lands: int) -> tuple[dict[str, Any], Any]:
+        made = {"design": {"direction": {}}, "painted": {"band": "a band"}, "misdrawn": {"band": "an egg"},
+                "record": {}, "watched": {"lands": 1}}  # fmt: skip
+
+        def preview(m: dict[str, Any]) -> str:
+            m["watched"] = {"lands": lands}
+            return "seen again"
+
+        return line.ReelLine._repainted(me, made, "seen", "r", timer, lambda *_a: None, preview)  # type: ignore[arg-type]
+
+    better, seen = go(2)
+    assert better["design"]["new"] and seen == "seen again"
+    assert better["record"]["repaint_check"]["lands"] == 2 and better["record"]["repainted"] == ["band"]
+    worse, seen = go(0)
+    assert "new" not in worse["design"] and seen == "seen" and "repainted" not in worse["record"]
+    monkeypatch.setattr(explain, "repaint", lambda *_a, **_kw: 1 / 0)
+    assert go(2)[1] == "seen"

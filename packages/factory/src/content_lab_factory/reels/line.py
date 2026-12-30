@@ -7,6 +7,7 @@ and quality checks.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -47,6 +48,7 @@ from content_lab_factory.reels import (
     canvas,
     delivery,
     ensemble,
+    explain,
     film,
     frame_check,
     history,
@@ -2784,6 +2786,7 @@ class ReelLine:
                 design=design,
                 asked=(raw.get("direction") or {}).get("style"),
                 board=raw.get("board"),
+                painted=raw.get("painted") or {},
             )
             return made
 
@@ -2844,12 +2847,15 @@ class ReelLine:
                     )
                 made["times"] = [m / fps for m in marks]
                 if look_at:
+                    shows = explain.painted_at(made["design"], made["painted"], [m / fps for m in look_at]) if explains else {}  # fmt: skip
                     made["watched"] = timer.run(
                         "Preview", intent.check,
                         self.writer, plan, paths[len(marks) :], [m / fps for m in look_at],
                         subject=reel_id, seconds=[sc["seconds"] for sc in made["design"]["scenes"]],
                         budget=self.maker.spend.reel_left_gbp(reel_id), audience=audience, narrated=explains,
+                        painted={n: "; ".join(f"{q.replace('-', ' ')}: {made['painted'][q]}" for q in names) for n, names in shows.items()},
                     )
+                    self._judge_drawings(made, shows)
                 return timer.run(
                     "Preview", frame_check.preview,
                     paths[: len(marks)], made["times"], track, plan, self._recent_frames(page_id, reel_id),
@@ -2925,6 +2931,8 @@ class ReelLine:
                         )
                 # Either way the one redesign is spent.
                 made["record"]["preview_redesign"] = {"problems": wrong, "kept": kept}
+            if made.get("misdrawn"):
+                made, seen = self._repainted(made, seen, reel_id, timer, prepare, preview)
             stop = intent.verdict(made["record"], plan.intention, again=any(e["kind"] == "drawn_again" for e in self.db.events_for(reel_id)), narrated=explains)  # fmt: skip
             if stop:
                 self._keep_stopped(folder, made, reel_id, stop)
@@ -2994,6 +3002,65 @@ class ReelLine:
             )
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
         return record
+
+    def _judge_drawings(self, made: dict[str, Any], shows: dict[int, list[str]]) -> None:
+        """What the first-time viewer didn't recognise, and what is good enough to use again."""
+
+        watched = made.get("watched") or {}
+        if "misdrawn" not in watched:
+            return
+        saw = (watched.get("stranger") or {}).get("pictures") or []
+        known = {q for n, names in shows.items() if n not in watched["misdrawn"] for q in names}
+        made["misdrawn"] = {
+            q: (saw[n - 1] if n <= len(saw) else "something else")
+            for n in watched["misdrawn"]
+            for q in shows[n]
+            if q not in known
+        }
+        shelf = propmaker.Shelf(self.db)
+        for q in [*known, *made["misdrawn"]]:
+            shelf.judged(propmaker._shelf_name(q, made["painted"]), q in known)
+
+    def _repainted(
+        self,
+        made: dict[str, Any],
+        seen: Any,
+        reel_id: str,
+        timer: StepTimer,
+        prepare: Any,
+        preview: Any,
+    ) -> tuple[dict[str, Any], Any]:
+        """The same design with the things nobody recognised drawn by the stronger model, looked at
+        once more. Never fails a reel: as it was is still a reel."""
+
+        writer = getattr(self.writer, "active", self.writer)
+        if not str(getattr(writer, "model", "")).startswith("claude-"):
+            return made, seen
+        try:
+            again = made | {"design": copy.deepcopy(made["design"])}
+            style = (again["design"].get("direction") or {}).get("style") or {}
+            done = timer.run(
+                "Design", explain.repaint,
+                again["design"], made["painted"], made["misdrawn"],
+                shelf=propmaker.Shelf(self.db), writer=writer, model=art.BOARD_DESIGNER,
+                budget=self.maker.spend.reel_left_gbp(reel_id), reel_id=reel_id,
+                look=str(style.get("look") or ""), cheap=art.CHEAP_DESIGNER,
+            )
+            if not done:
+                return made, seen
+            made["record"]["repainted"] = done
+            again.pop("misdrawn", None)
+            prepare(again, "plates-3")
+            fresh = preview(again)
+            if again.get("watched"):
+                if intent.doubt(again["watched"]) > intent.doubt(made.get("watched")):
+                    made["record"].pop("repainted")
+                    return made, seen
+                made["record"]["repaint_check"] = again["watched"]
+            return again, fresh or seen
+        except Exception as exc:  # noqa: BLE001 - the reel as it was drawn is still there
+            self.db.log_event(reel_id, "repaint_failed", {"error": str(exc)[:600]})
+            return made, seen
 
     def _keep_stopped(self, folder: Path, made: dict[str, Any], reel_id: str, why: str) -> None:
         """What a reel looked like when it was stopped, so anybody can see whether that was right."""

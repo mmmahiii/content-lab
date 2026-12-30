@@ -11,7 +11,7 @@ import { backOut, clamp01, easeInOut, easeOut } from './motion';
 import type { AnimalLayer, CharacterLayer, ExplainItem, ExplainLayer, ExplainPicture } from './schema';
 import { Drawn, lineWeight, useVisualStyle } from './Style';
 import { ActorView, shapeOf } from './toon/Actor';
-import { momentOf } from './toon/acting';
+import { bonesOf, frameAt, momentOf, onScreen, palmOf, paceOf } from './toon/acting';
 import { Beast } from './toon/Beast';
 import { creatureFor, extentOf } from './toon/creatures';
 import { goingOn, Happen } from './toon/Happen';
@@ -25,6 +25,8 @@ export interface Box { x: number; y: number; w: number; h: number }
 const FONT = '"cl-archivo-black", "cl-inter", sans-serif';
 const SWAP = 0.3;
 const LABEL = 104;
+/** Somebody flat on the ground: how wide for how high. */
+const LYING = 2.9;
 const LIBRARY_HOWS = new Set(['one', 'together', 'side-by-side', 'leads-to', 'inside', 'parts', 'steps', 'bars', 'many']);
 
 /** Everything but the words being said, which have the band from 1370 down (captions.py EXPLAINED_Y). */
@@ -168,6 +170,7 @@ export function counting(text: string, k: number): string {
 function shapeOfItem(item: ExplainItem): number {
   if (item.is === 'number' || item.is === 'words') return 2.2;
   if (item.is === 'person' && item.close) return 1;
+  if (item.is === 'person' && item.who?.perch?.ground) return LYING;
   if (item.is === 'person') return item.who?.build === 'mighty' ? 0.78 : 0.5;
   if (item.is === 'animal') { const e = extentOf(creatureFor(item.species)); return e.w / e.h; }
   const d = drawingOf(item);
@@ -221,6 +224,34 @@ const Label: React.FC<{ text: string; cx: number; y: number; w: number; k: numbe
 
 interface Shown { item: ExplainItem; box: Box; t: number; seconds: number; index: number; tone?: string; /** 0..1: how far it has come in. */ inK: number; /** In one scene with others. */ tight?: boolean }
 
+/** How tall somebody is drawn in this box, by the 820 units of a standing figure, and where their feet are. */
+function figureIn(item: ExplainItem, box: Box, body: string | undefined, tight?: boolean): { k: number; feet: number } {
+  const shape = shapeOf(item.who as CharacterLayer, body);
+  const down = !!item.who!.perch?.ground;
+  const tall = down ? 330 : 820 * Math.max(0.8, shape.tall);
+  const k = Math.min(box.h / (tall * 1.03), box.w / (down ? 330 * LYING : (item.who!.build === 'mighty' ? 640 : 410) * (tight ? 0.76 : 1)));
+  // Three side by side are small: in the middle of their boxes, as things are, not at the foot.
+  return { k, feet: Math.min(box.y + box.h, box.y + box.h / 2 + (tall * k) / 2 + 20) };
+}
+
+/** Walking and running happen on the spot: a runner was out of the picture in a second. */
+const onTheSpot = (who: CharacterLayer): CharacterLayer => ({ ...who, actions: who.actions?.map((a) => (paceOf(who, a.action) ? { ...a, still: true } : a)) });
+
+/** Whoever stands in this box, as the engine draws them. */
+function standing(item: ExplainItem, box: Box, body: string | undefined, tight?: boolean): CharacterLayer {
+  const { k, feet } = figureIn(item, box, body, tight);
+  return { ...onTheSpot(item.who as CharacterLayer), kind: 'character', x: box.x + box.w / 2 - 210 * k, y: feet - 800 * k, w: 420 * k, h: 820 * k, effect: 'none', delay: 0, exit: undefined } as CharacterLayer;
+}
+
+/** Where a part of somebody is in the frame, whatever they are doing. */
+export function partAt(layer: CharacterLayer, body: string | undefined, t: number, seconds: number, index: number, part: 'head' | 'palm' | 'feet' | 'waist'): [number, number] {
+  const m = shapeOf(layer, body);
+  const f = frameAt(layer, Math.max(0, t), seconds, index);
+  const b = bonesOf(f, m);
+  const p: [number, number] = part === 'palm' ? palmOf(b, f).at : part === 'feet' ? [(b.aL[0] + b.aR[0]) / 2, (b.aL[1] + b.aR[1]) / 2] : part === 'waist' ? [(b.pelvis[0] + b.chest[0]) / 2, (b.pelvis[1] + b.chest[1]) / 2] : b.head;
+  return onScreen(layer, f, p, m.tall);
+}
+
 /** One item, drawn as big as its box allows, standing on the bottom of it. */
 const Item: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK, tight }) => {
   const style = useVisualStyle();
@@ -240,26 +271,22 @@ const Item: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK, tight 
     // The head alone, in a round frame of its own.
     const d = Math.min(box.w, box.h);
     const small = shapeOf(item.who as CharacterLayer, style.body);
-    const h = (d * 2.05) / Math.max(0.85, small.head);
-    const layer = { ...item.who, kind: 'character', x: d / 2 - (h * 420) / 820 / 2, y: d * 0.4 - h * (0.2 + 0.8 * (1 - small.tall)), w: (h * 420) / 820, h, effect: 'none', delay: 0, exit: undefined, shadow: false } as CharacterLayer;
+    const h = (d * 2.05) / Math.max(0.62, Math.min(1.1, small.head * small.tall));
+    const there = { ...onTheSpot(item.who as CharacterLayer), kind: 'character', x: 0, y: 0, w: (h * 420) / 820, h, effect: 'none', delay: 0, exit: undefined, shadow: false } as CharacterLayer;
+    // The frame goes where the head goes: a run, a push or a bow took it out of the picture.
+    const near = [-0.4, -0.2, 0, 0.2, 0.4].map((q) => partAt(there, style.body, t + q, seconds, index, 'head'));
+    const follow = (n: 0 | 1) => clamp(near.reduce((sum, p) => sum + p[n], 0) / near.length, near[2]![n] - d * 0.07, near[2]![n] + d * 0.07);
     return (
       <foreignObject x={0} y={0} width={1080} height={1920} style={{ overflow: 'visible' }}>
         <div style={{ position: 'absolute', left: cx - d / 2, top: mid - d / 2, width: d, height: d, borderRadius: '50%', overflow: 'hidden', boxSizing: 'border-box', border: '10px solid #17141f', background: tone ? mix(tone, '#ffffff', 0.45) : '#fffaf0', transform: `translate(${m.x}px, ${m.y}px) scale(${s})`, opacity: m.a }}>
-          <ActorView layer={layer} t={t} sceneSeconds={seconds} index={index} />
+          <div style={{ position: 'absolute', left: d / 2 - follow(0), top: d * 0.47 - follow(1) }}><ActorView layer={there} t={t} sceneSeconds={seconds} index={index} /></div>
         </div>
       </foreignObject>
     );
   }
   if (item.is === 'person' && item.who) {
-    const shape = shapeOf(item.who as CharacterLayer, style.body);
-    const tall = 820 * Math.max(0.8, shape.tall);
-    const k = Math.min(box.h / (tall * 1.03), box.w / ((item.who.build === 'mighty' ? 640 : 410) * (tight ? 0.76 : 1)));
-    const h = 820 * k;
-    // Three side by side are small: in the middle of their boxes, as things are, not at the foot.
-    const feet = Math.min(base, mid + (tall * k) / 2 + 20);
-    const w = 420 * k;
-    const layer = { ...item.who, kind: 'character', x: cx - w / 2, y: feet - h * (800 / 820), w, h, effect: 'none', delay: 0, exit: undefined } as CharacterLayer;
-    const flip = momentOf(layer, Math.max(0, t), seconds).flip;
+    const layer = standing(item, box, style.body, tight);
+    const { flip } = momentOf(layer, Math.max(0, t), seconds);
     const thing = item.holds ? drawingOf(item.holds) : undefined;
     const held = thing && item.holds ? () => {
       // A board, a box or a bag is held near its top, or it hides the face of whoever shows it.
@@ -272,7 +299,7 @@ const Item: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK, tight 
     } : undefined;
     return (
       <foreignObject x={0} y={0} width={1080} height={1920} style={{ overflow: 'visible' }}>
-        <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, transformOrigin: `${cx}px ${feet}px`, transform: `translate(${m.x}px, 0px) scale(${s})`, opacity: m.a }}>
+        <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, transformOrigin: `${cx}px ${layer.y + (layer.h * 800) / 820}px`, transform: `translate(${m.x}px, 0px) scale(${s})`, opacity: m.a }}>
           <ActorView layer={layer} t={t} sceneSeconds={seconds} index={index} held={held} />
         </div>
       </foreignObject>
@@ -330,12 +357,30 @@ const Arrow: React.FC<{ from: [number, number]; to: [number, number]; k: number;
   );
 };
 
+/** What joins two people: a web line, a rope, a lead. Painted on its own it was a stick figure (REEL_0072). */
+const Tether: React.FC<{ a: [number, number]; b: [number, number]; what: string; color?: string; k: number; t: number; round: boolean; ink: string }> = ({ a, b, what, color, k, t, round, ink }) => {
+  if (k <= 0) return null;
+  const fill = color ?? (what === 'web' ? '#ffffff' : what === 'chain' ? '#aab3bf' : '#b98a55');
+  const end: [number, number] = [lerp(a[0], b[0], k), lerp(a[1], b[1], k)];
+  const sag = 10 + 6 * Math.sin(t * 3);
+  const d = `M${a[0]} ${a[1]}Q${(a[0] + end[0]) / 2} ${(a[1] + end[1]) / 2 + sag} ${end[0]} ${end[1]}`;
+  const dash = what === 'chain' ? '26 12' : undefined;
+  return (
+    <g fill="none" strokeLinecap="round">
+      <path d={d} stroke={ink} strokeWidth={what === 'web' ? 17 : 22} />
+      <path d={d} stroke={fill} strokeWidth={what === 'web' ? 9 : 14} strokeDasharray={dash} />
+      {round && k >= 1 ? [-16, 0, 16].map((y) => <g key={y}><ellipse cx={b[0]} cy={b[1] + y} rx={54} ry={12} stroke={ink} strokeWidth={15} /><ellipse cx={b[0]} cy={b[1] + y} rx={54} ry={12} stroke={fill} strokeWidth={8} /></g>) : null}
+    </g>
+  );
+};
+
 const trim = (b: Box, label: boolean): Box => (label ? { ...b, h: b.h - LABEL - 8 } : b);
 
 /** One picture: its items where they belong, with what joins them. */
 const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; accent: string; /** Whatever comes in by then was already there. */ still: number; seed: number }> = ({ p, t, until, r, accent, still, seed }) => {
   const how = LIBRARY_HOWS.has(p.how) ? p.how : 'one';
   const { items } = p;
+  const style = useVisualStyle();
   const n = items.length;
   // One leading to another of a very different size stands beside it too: down the frame the size is lost.
   const sized = (how === 'together' && n > 1) || ((how === 'side-by-side' || how === 'leads-to') && n > 1 && n < 4 && items.every((it) => it.scale));
@@ -399,7 +444,7 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
     const hot = few ? clamp01((t - few.at) / 0.3) : 0;
     const said = hot > 0 && few?.label ? few.label : items[0]!.label;
     const area = trim(r, !!said);
-    const cols = Math.max(1, Math.ceil(Math.sqrt((total * area.w) / area.h)));
+    const cols = Math.max(1, Math.round(Math.sqrt((total * area.w) / area.h / clamp(shapeOfItem(items[0]!), 0.5, 2))));
     const rows = Math.ceil(total / cols);
     const [w, h] = [area.w / cols, area.h / rows];
     return (
@@ -411,10 +456,12 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
           const last = Math.floor(i / cols) === rows - 1 ? (cols * rows - total) / 2 : 0;
           const box = { x: area.x + ((i % cols) + last) * w + 6, y: area.y + Math.floor(i / cols) * h + 6, w: w - 12, h: h - 12 };
           const one = i < lit;
+          const others = items[0]!.others ?? [];
+          const who = i % (others.length + 1) ? { ...items[0]!.who, ...others[(i % (others.length + 1)) - 1] } : undefined;
           return (
             <g key={i} opacity={one ? 1 : 1 - 0.72 * hot}>
               {one && hot ? <ellipse cx={box.x + box.w / 2} cy={box.y + box.h / 2} rx={(box.w / 2) * hot} ry={(Math.min(box.w, box.h) / 2) * hot} fill={accent} /> : null}
-              <Item item={items[0]!} box={box} t={t} seconds={until} index={i} tone={p.tone} inK={inK} />
+              <Item item={who ? { ...items[0]!, who } : items[0]!} box={box} t={t} seconds={until} index={i} tone={p.tone} inK={inK} />
             </g>
           );
         })}
@@ -491,6 +538,20 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
           from={right ? [a.x + a.w + 10, a.y + a.h * 0.55] : [a.x - 10, a.y + a.h * 0.55]} to={right ? [b.x + b.w * 0.72, b.y - 4] : [b.x + b.w * 0.28, b.y - 4]} />;
       }) : null}
       {boxes.map((b, i) => draw(i, b.tall ? stand(b) : trim(b, !!items[i]!.label)))}
+      {(() => {
+        const j = p.line;
+        const [a, b] = j ? [boxes[j.from], boxes[j.to]] : [];
+        if (!j || !a || !b || !shown(j.from) || !shown(j.to)) return null;
+        const [q, s] = [a.tall ? stand(a) : a, b.tall ? stand(b) : b];
+        const way = s.x > q.x ? 1 : -1;
+        // From the hand of the one to the hand, waist or ankles of the other, wherever those are now.
+        const on = (n: number, c: Box, part: 'palm' | 'feet' | 'waist', dir: number): [number, number] => (items[n]!.is === 'person' && items[n]!.who
+          ? partAt(standing(items[n]!, c, style.body, true), style.body, t, until, seed * 7 + n, part)
+          : [c.x + c.w / 2 + dir * c.w * 0.2, c.y + c.h * 0.55]);
+        const from = on(j.from, q, 'palm', way);
+        const to = on(j.to, s, j.on === 'feet' ? 'feet' : j.on === 'waist' ? 'waist' : 'palm', -way);
+        return <Tether a={from} b={to} what={j.what} color={j.color} k={j.at <= still ? 1 : easeOut(clamp01((t - j.at) / 0.25))} t={t} round={j.on !== 'hand'} ink="#17141f" />;
+      })()}
       {boxes.map((b, i) => label(i, b))}
     </>
   );
