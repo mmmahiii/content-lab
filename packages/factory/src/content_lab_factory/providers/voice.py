@@ -17,7 +17,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from content_lab_factory.providers import gemini
+from content_lab_factory.providers import connection, gemini
+from content_lab_factory.providers.llm import NoConnection
 
 # Newest first. A model the key can't use is skipped for the next one.
 # Gemini 3.8 TTS is current (the 3.1 preview and 2.5 previews are being retired); the lite
@@ -115,8 +116,8 @@ class GeminiVoice:
         candidates = list(self.models)  # this call's own list: other calls may be pruning
         for n, model in enumerate(candidates):
             try:
-                result = _through_drops(
-                    lambda model=model: gemini.request(
+                result = connection.reach(lambda model=model: _through_drops(
+                    lambda: gemini.request(
                         lambda: self.client.interactions.create(
                             model=model,
                             input=[{"type": "user_input", "content": [item]}],
@@ -127,9 +128,11 @@ class GeminiVoice:
                         ),
                         deadline=90,
                     )
-                )
+                ))
             except Exception as exc:  # try the next model, then give up
                 last = exc
+                if connection.never_left(exc):
+                    raise NoConnection(connection.MESSAGE) from exc
                 if _unknown_model(exc) and n + 1 < len(candidates):
                     with self._lock:  # don't ask for it again this session
                         if model in self.models and len(self.models) > 1:

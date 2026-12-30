@@ -6,19 +6,24 @@ import anthropic
 import httpx
 import pytest
 
-from content_lab_factory.providers import llm
+from content_lab_factory.providers import connection, llm
+from content_lab_factory.reels import design as art
+
+OFFLINE = httpx.ConnectError("getaddrinfo failed")
 
 
-def _writer(factory):
-    return llm.ClaudeWriter(
-        spend=factory.spend, model="claude-haiku-5-5", enabled=True, client=object()
-    )
+@pytest.fixture()
+def waits(monkeypatch):
+    out: list[int] = []
+    monkeypatch.setattr(connection.time, "sleep", out.append)
+    monkeypatch.setattr(connection, "_gave_up_at", None)
+    return out
 
 
 def _down(times: int, cause: Exception, error=anthropic.APIConnectionError):
     calls: list[int] = []
 
-    def call(**_):
+    def call():
         calls.append(1)
         if len(calls) <= times:
             raise error(request=httpx.Request("POST", "https://example.test")) from cause
@@ -27,27 +32,19 @@ def _down(times: int, cause: Exception, error=anthropic.APIConnectionError):
     return call, calls
 
 
-OFFLINE = httpx.ConnectError("getaddrinfo failed")
-
-
-def test_a_short_drop_is_waited_out(factory, monkeypatch):
-    waits: list[int] = []
-    monkeypatch.setattr(llm.time, "sleep", waits.append)
+def test_a_short_drop_is_waited_out(waits):
     call, _ = _down(3, OFFLINE)
-    assert _writer(factory)._reach(call) == "answer"
+    assert connection.reach(call) == "answer"
     assert waits == [5, 15, 30]
 
 
-def test_a_long_one_is_waited_for_once(factory, monkeypatch):
-    waits: list[int] = []
-    monkeypatch.setattr(llm.time, "sleep", waits.append)
-    writer = _writer(factory)
+def test_a_long_one_is_waited_for_once(waits):
     call, calls = _down(99, OFFLINE)
     for tries in (5, 6):
         with pytest.raises(anthropic.APIConnectionError):
-            writer._reach(call)
+            connection.reach(call)
         assert len(calls) == tries
-    assert waits == list(llm.LINE_DOWN_WAITS)
+    assert waits == list(connection.WAITS)
 
 
 @pytest.mark.parametrize(
@@ -57,33 +54,51 @@ def test_a_long_one_is_waited_for_once(factory, monkeypatch):
         (httpx.ReadTimeout("slow"), anthropic.APITimeoutError),
     ],
 )
-def test_a_request_that_may_have_been_paid_for_is_not_sent_again(
-    factory, monkeypatch, cause, error
-):
-    monkeypatch.setattr(llm.time, "sleep", lambda _: pytest.fail("waited"))
+def test_a_request_that_may_have_been_paid_for_is_not_sent_again(waits, cause, error):
     call, calls = _down(1, cause, error)
     with pytest.raises(error):
-        _writer(factory)._reach(call)
-    assert len(calls) == 1
+        connection.reach(call)
+    assert len(calls) == 1 and not waits
 
 
-def test_the_real_client_says_when_it_could_not_connect(factory, monkeypatch):
-    monkeypatch.setattr(llm.time, "sleep", lambda _: None)
+def _offline_writer(factory):
     # Whichever of httpx and httpx2 the installed SDK is built on.
     net = getattr(anthropic._base_client, "httpx2", None) or httpx
-    asked: list[int] = []
 
     def offline(request):
-        asked.append(1)
         raise net.ConnectError("getaddrinfo failed", request=request)
 
     http = net.Client(transport=net.MockTransport(offline))
     client = anthropic.Anthropic(api_key="test", max_retries=0, http_client=http)
-    with pytest.raises(anthropic.APIConnectionError):
-        _writer(factory)._reach(
-            client.messages.create,
-            model="claude-haiku-5-5",
-            max_tokens=1,
-            messages=[{"role": "user", "content": "hi"}],
-        )
-    assert len(asked) == 1 + len(llm.LINE_DOWN_WAITS)
+    return llm.ClaudeWriter(
+        spend=factory.spend, model="claude-haiku-5-5", enabled=True, client=client
+    )
+
+
+def test_no_made_up_drawings_when_there_is_no_internet(factory, waits):
+    scenes = [{"role": "hook", "seconds": 3.0, "said": "Strangers show up", "lines": [], "timed": [], "action": "", "media": 0, "picture": ""}]  # fmt: skip
+    with pytest.raises(llm.NoConnection):
+        art.design_reel(
+            writer=_offline_writer(factory), script={"glows": True, "subject": "launches"},
+            scenes=scenes, kind="animation", reel_id="REEL_0001", recent_looks=[], page=None,
+        )  # fmt: skip
+    assert waits == list(connection.WAITS)
+    assert factory.spend.reserved_gbp() == 0
+
+
+def test_a_reel_waits_in_the_queue_and_carries_on(factory, monkeypatch):
+    [reel_id] = factory.line.queue(template_id=None, page_id=None, brief={"kind": "animation"}, run=False)  # fmt: skip
+    later: list[str] = []
+    monkeypatch.setattr(factory.line, "_retry_later", later.append)
+
+    def gone(_):
+        raise llm.NoConnection(connection.MESSAGE)
+
+    monkeypatch.setattr(factory.line, "make", gone)
+    factory.line._run_safely(reel_id)
+    row = factory.line.require(reel_id)
+    assert (row["status"], row["error"], later) == ("queued", connection.MESSAGE, [reel_id])
+    made: list[str] = []
+    monkeypatch.setattr(factory.line, "make", made.append)
+    factory.line._retry_if_waiting(reel_id)
+    assert made == [reel_id]

@@ -9,15 +9,14 @@ from __future__ import annotations
 import base64
 import functools
 import json
-import logging
 import mimetypes
-import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from content_lab_factory.providers import connection
 from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.spend import SpendBlocked, SpendGuard, llm_cost_usd
 
@@ -43,6 +42,10 @@ class WriterUnavailable(RuntimeError):
     """No Claude credentials, or the provider failed; callers fall back to drafts."""
 
 
+class NoConnection(WriterUnavailable):
+    """The internet is gone: nothing was asked or paid, and it can be asked when it is back."""
+
+
 class AnswerCutOff(WriterUnavailable):
     """The answer hit its token limit part way through, so none of it could be read."""
 
@@ -62,16 +65,6 @@ KEPT_CHARS = 20_000
 # with this much more room; bigger calls (a whole script or design) are not bought twice.
 CUT_OFF_ROOM = 3
 CUT_OFF_RETRY_LIMIT = 3000
-# Home internet drops for a minute now and then. REEL_0080 lost its drawings to 30 seconds of it, so
-# a call that never reached Claude (and cost nothing) waits this long, in seconds, between new goes.
-LINE_DOWN_WAITS = (5, 15, 30, 60)
-
-
-def _never_left(exc: BaseException) -> bool:
-    """No connection was made at all, so the request was not sent and can't have cost anything."""
-
-    # By name: the SDK moved from httpx to httpx2, whose errors are other classes.
-    return type(exc.__cause__).__name__ in ("ConnectError", "ConnectTimeout")
 
 
 class ClaudeWriter:
@@ -89,7 +82,6 @@ class ClaudeWriter:
         self.enabled = enabled or client is not None
         self._client = client
         self._api_key = api_key
-        self._gave_up_at: float | None = None
 
     def use_key(self, api_key: str | None, *, enabled: bool) -> None:
         """Switch to a newly saved key (or back to the environment's) without a restart."""
@@ -114,28 +106,6 @@ class ClaudeWriter:
                 kwargs["api_key"] = self._api_key
             self._client = anthropic.Anthropic(**kwargs)
         return self._client
-
-    def _reach(self, call: Any, **request: Any) -> Any:
-        """Make the call, and wait for the internet to come back when it is gone."""
-
-        import anthropic
-
-        # When it was just found to be down for good, the next call doesn't wait all over again.
-        recent = self._gave_up_at is not None and time.monotonic() - self._gave_up_at < 120
-        for wait in () if recent else LINE_DOWN_WAITS:
-            try:
-                return call(**request)
-            except anthropic.APIConnectionError as exc:
-                if not _never_left(exc):
-                    raise  # it may have reached Claude, and been paid for
-                logging.getLogger(__name__).warning("No connection to Claude, trying again in %s s", wait)  # fmt: skip
-                time.sleep(wait)
-        try:
-            return call(**request)
-        except anthropic.APIConnectionError as exc:
-            if _never_left(exc):
-                self._gave_up_at = time.monotonic()
-            raise
 
     def estimate_gbp(
         self, *, input_tokens: int, output_tokens: int, model: str | None = None
@@ -242,21 +212,22 @@ class ClaudeWriter:
         by_tool = purpose in SCRIPTS or too_complex(output)
         try:
             if by_tool:
-                response = self._reach(
-                    self.client.beta.messages.create,
-                    **{**common, "system": system + ANSWER_RULE},
-                    tools=[
-                        {
-                            "name": ANSWER_TOOL,
-                            "description": "Give the whole answer in this one call.",
-                            "input_schema": answer_schema(output, purpose),
-                        }
-                    ],
-                    tool_choice={"type": "auto"},
+                response = connection.reach(
+                    lambda: self.client.beta.messages.create(
+                        **{**common, "system": system + ANSWER_RULE},
+                        tools=[
+                            {
+                                "name": ANSWER_TOOL,
+                                "description": "Give the whole answer in this one call.",
+                                "input_schema": answer_schema(output, purpose),
+                            }
+                        ],
+                        tool_choice={"type": "auto"},
+                    )
                 )
             else:
-                response = self._reach(
-                    self.client.beta.messages.parse, **common, output_format=output
+                response = connection.reach(
+                    lambda: self.client.beta.messages.parse(**common, output_format=output)
                 )
         except ValidationError:
             # The SDK can fail parsing a truncated response before returning usage.
@@ -284,6 +255,8 @@ class ClaudeWriter:
                 status="failed",
                 reservation=reservation,
             )
+            if connection.never_left(exc):
+                raise NoConnection(connection.MESSAGE) from None
             raise WriterUnavailable(provider_message("Claude", exc)) from None
         usage = getattr(response, "usage", None)
         tokens = {

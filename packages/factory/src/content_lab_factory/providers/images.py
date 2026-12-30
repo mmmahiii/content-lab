@@ -20,7 +20,7 @@ from typing import Any, Protocol
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from content_lab_factory.providers import gemini
+from content_lab_factory.providers import connection, gemini
 from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.spend import image_cost_usd
 
@@ -135,7 +135,7 @@ class GeminiImageProvider:
         except (ImageTimedOut, ImageBusy):
             raise
         except Exception as exc:  # the SDK raises several unrelated error types
-            if gemini.is_busy(exc):
+            if gemini.is_busy(exc) or connection.never_left(exc):
                 raise ImageBusy(provider_message("Gemini", exc)) from None
             if transparent and "background" in str(exc).lower():
                 # Model without transparency support: ask for a flat key colour instead.
@@ -173,7 +173,7 @@ class GeminiImageProvider:
         """The picture call, waiting out a busy service."""
 
         try:
-            return gemini.request(
+            return connection.reach(lambda: gemini.request(
                 lambda: self.client.interactions.create(
                     model=self.model,
                     input=content,
@@ -183,7 +183,7 @@ class GeminiImageProvider:
                 ),
                 waits=self.BUSY_WAITS_S,
                 deadline=self.DEADLINE_S,
-            )
+            ))
         except gemini.SlotsBusy as exc:
             raise ImageBusy(str(exc)) from None
         except FutureTimeout as exc:
