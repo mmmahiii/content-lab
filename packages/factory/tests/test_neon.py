@@ -122,3 +122,43 @@ def test_with_nothing_plain_to_draw_the_words_stand_alone() -> None:
     assert neon._nearest({"said": "Then it stalls, right at the edge of that circle", "action": "a chart"}) == []
     drawn = neon._nearest({"said": "Your friends see it on their phone"})
     assert [it["icon"] for it in drawn[0]["items"]] == ["users", "device-mobile"]
+
+
+def _card(title: str, *texts: str, crossed: int = 0, stays: bool = False) -> dict:
+    items = [{"text": t, "crossed": n < crossed} for n, t in enumerate(texts)]
+    return {"from_words": "", "kind": "card", "stays": stays, "title": title, "items": items}
+
+
+def test_as_many_lines_are_drawn_and_crossed_out_as_are_said() -> None:
+    """REEL_0082 said eight lines and drew four, then said four go and crossed out three."""
+
+    said = [
+        "Your first draft has eight lines in it.", "Cross out the intro.",
+        "Now there are five. Read each one.", "Four of them, no. All true.",
+    ]  # fmt: skip
+    filled = [
+        {"beat": 0, "figures": [_card("Draft", "Hi, I'm Sam", "Tip one", "Tip two", "My best phrase", crossed=1)]},
+        {"beat": 1, "figures": [_card("Draft", "Hi, I'm Sam", "Tip one", crossed=1)]},
+        {"beat": 2, "figures": [{"from_words": "", "kind": "bubble", "items": [{"icon": "user", "text": "Would I say this?"}]}]},
+        {"beat": 3, "figures": [_card("Left", "Tip one", "Tip two", "Tip three", crossed=3)]},
+    ]  # fmt: skip
+    cards = [layer["figures"][-1]["items"] for layer in _made(filled, said)]
+    assert [len(c) for c in cards] == [8, 8, 1, 5]
+    assert [sum("crossed" in it for it in c) for c in cards] == [1, 1, 0, 4]
+
+
+def test_a_list_nobody_counts_stays_as_written() -> None:
+    said = ["Write it down before 3 minutes are gone.", "Two of my friends did."]
+    layers = _made([{"beat": 0, "figures": [_card("Note", "Buy milk", "Call mum")]}], said)
+    assert len(layers[0]["figures"][0]["items"]) == 2
+
+
+def test_counted_things_are_drawn_that_often() -> None:
+    said = ["You drink three big coffees.", "One in five of us can't sleep."]
+    filled = [
+        {"beat": 0, "figures": [{"from_words": "", "kind": "icons", "items": [{"icon": "coffee cup", "label": "a day"}]}]},
+        {"beat": 1, "figures": [{"from_words": "", "kind": "many", "items": [{"icon": "user", "amount": 10}, {"icon": "user", "amount": 2, "label": "awake"}]}]},
+    ]  # fmt: skip
+    cups, crowd = (layer["figures"][-1]["items"] for layer in _made(filled, said))
+    assert len(cups) == 3 and [it.get("label") for it in cups] == ["a day", None, None]
+    assert [it["amount"] for it in crowd] == [5, 1]
