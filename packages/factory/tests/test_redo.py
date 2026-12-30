@@ -231,6 +231,8 @@ def test_a_reel_whose_voice_failed_keeps_its_script_and_drawings(factory, client
     [third] = client.post("/reels/redo", json={"reel_ids": [new]}).json()["made"]
     assert factory.line._script_to_draw_again(third["id"]) == {"hook": "taxes"}
     assert factory.line._drawings_kept(third["id"]) == board
+    # The same narrator all along, or the lines already recorded are bought again.
+    assert factory.db.get_setting(f"voices_of:{third['id']}") == old
 
 
 def test_kept_drawings_are_not_paid_for_again():

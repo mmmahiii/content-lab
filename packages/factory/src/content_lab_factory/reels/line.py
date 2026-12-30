@@ -486,7 +486,8 @@ class ReelLine:
         if (takes / row["id"]).is_dir():
             shutil.copytree(takes / row["id"], takes / reel_id, dirs_exist_ok=True)
         # Who speaks in which voice is drawn by lot from the reel's number: the same lot again.
-        self.db.set_setting(f"voices_of:{reel_id}", row["id"])
+        first = self.db.get_setting(f"voices_of:{row['id']}") or row["id"]
+        self.db.set_setting(f"voices_of:{reel_id}", first)
         # Being drawn again counts, so that it happens once; being read out again is not that.
         self.db.log_event(reel_id, "drawn_again" if pictures else "voiced_again", {"from": row["id"]})
         return dict(row["plan"])
