@@ -19,6 +19,22 @@ const MADE = {
   neon: 'Moving words and line drawings, with a narrator',
   informative: 'Drawn scenes, with a narrator',
   acted: 'Characters who talk to each other',
+  text: 'Text on a screen, without a narrator',
+  pictures: 'Still pictures with words over them, with a narrator',
+};
+const LEVEL: Record<string, string> = {
+  'modelled-rough': 'terrible 3D',
+  'modelled-quick': 'blocky 3D',
+  'modelled-good': 'plastic 3D',
+  modelled: 'best 3D',
+  '3d': '3D look',
+};
+const SAMPLE = {
+  neon: 'Every style like this draws the same coffee example.',
+  informative: 'Every drawn style gets the same two example scenes.',
+  acted: 'Every drawn style gets the same two example scenes.',
+  text: 'The words are an example from the app, not from the reel.',
+  pictures: '',
 };
 
 /** Upload a reel, get its style to use again and again. */
@@ -120,6 +136,22 @@ function Uploader({ info, onStarted }: { info: CopiedStylesResponse; onStarted: 
           {file ? file.name : 'or drop an MP4 or MOV here, up to 3 minutes long'}
         </span>
       </div>
+      <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="font-semibold">Works with</dt>
+          <dd className="text-fg-muted">
+            Moving words and line drawings, cartoons, 3D cartoons, text screens (chats, notes,
+            quizzes, rankings) and still pictures with words.
+          </dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Not yet</dt>
+          <dd className="text-fg-muted">
+            Filmed reels, even with words on top, and recordings of a screen or a game. The app sees
+            this first, stops there and saves nothing. That check costs about 1p.
+          </dd>
+        </div>
+      </dl>
       {file ? (
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="flex-1">
@@ -180,7 +212,7 @@ function Stills({
             key={n}
             alt={`${label} ${n}`}
             className="aspect-[9/16] w-full rounded-lg border border-line object-cover"
-            src={`${FACTORY_BASE}/copied-styles/${style.id}/files/${kind}-${n}.jpg?v=${style.look?.accent ?? ''}${style.look?.back ?? ''}${style.drawing ? 1 : 0}`.replaceAll(
+            src={`${FACTORY_BASE}/copied-styles/${style.id}/files/${kind}-${n}.jpg?v=${style.look?.accent ?? ''}${style.look?.back ?? style.look?.paper ?? ''}${style.drawing ? 1 : 0}`.replaceAll(
               '#',
               '',
             )}
@@ -224,6 +256,14 @@ export function StyleCard({
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> {style.step}…
         </p>
       ) : null}
+      {style.status === 'cannot' ? (
+        <div className="mt-3 space-y-4">
+          <Notice>{style.error}</Notice>
+          <div className="max-w-sm">
+            <Stills style={style} kind="original" label="The reel you uploaded" />
+          </div>
+        </div>
+      ) : null}
       {style.status === 'failed' ? (
         <div className="mt-3 space-y-3">
           <Notice tone="danger">{style.error}</Notice>
@@ -236,7 +276,10 @@ export function StyleCard({
       ) : null}
       {style.status === 'ready' ? (
         <>
-          <p className="mt-1 text-xs text-fg-subtle">{MADE[style.made]}</p>
+          <p className="mt-1 text-xs text-fg-subtle">
+            {MADE[style.made]}
+            {style.quality && LEVEL[style.quality] ? `, in ${LEVEL[style.quality]}` : ''}
+          </p>
           <div className="mt-4 flex flex-col gap-4 sm:flex-row">
             <Stills style={style} kind="original" label="The reel you uploaded" />
             <Stills style={style} kind="sample" label="How the app draws this style" />
@@ -244,7 +287,7 @@ export function StyleCard({
           {style.sample && !style.drawing ? (
             <details className="mt-3 text-sm">
               <summary className="cursor-pointer text-fg-muted">
-                See it move (8 seconds, no sound)
+                See it move (a few seconds, no sound)
               </summary>
               <video
                 className="mt-2 aspect-[9/16] w-56 rounded-lg border border-line"
@@ -259,8 +302,15 @@ export function StyleCard({
           ) : null}
           {style.stills.sample.length ? (
             <p className="mt-2 text-xs text-fg-subtle">
-              Every style draws this same coffee example. It shows the look only, not how good a
-              whole reel is.
+              {SAMPLE[style.made]} It shows the look only, not how good a whole reel is.
+              {style.quality && style.quality !== '3d'
+                ? ' Real 3D takes longer to draw, so this sample stands in for it with a simpler 3D look.'
+                : ''}
+            </p>
+          ) : style.made === 'pictures' ? (
+            <p className="mt-2 text-xs text-fg-subtle">
+              There is no free sample: new pictures are made for every reel, and each one is paid
+              for as part of that reel.
             </p>
           ) : null}
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
@@ -297,7 +347,15 @@ export function StyleCard({
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {style.status === 'ready' ? (
           <Button asChild variant="accent">
-            <Link href={`/create?style=${style.id}`}>Make reels in this style</Link>
+            <Link
+              href={
+                style.template_id
+                  ? `/create?template=${style.template_id}`
+                  : `/create?style=${style.id}`
+              }
+            >
+              Make reels in this style
+            </Link>
           </Button>
         ) : null}
         {style.status !== 'studying' ? (
@@ -326,10 +384,12 @@ function Tweaks({
   onSave: (body: Record<string, unknown>) => void;
 }) {
   const [name, setName] = useState(style.name);
+  const ground = style.look?.back ?? style.look?.paper;
+  const narrated = style.made !== 'text';
   const [accent, setAccent] = useState(style.look?.accent ?? '#ffffff');
-  const [back, setBack] = useState(style.look?.back ?? '#000000');
+  const [back, setBack] = useState(ground ?? '#000000');
   const want = style.music?.want ?? 'under';
-  const recoloured = accent !== style.look?.accent || back !== style.look?.back;
+  const recoloured = accent !== style.look?.accent || back !== ground;
   return (
     <details className="mt-4 rounded-xl border border-line p-3 text-sm">
       <summary className="cursor-pointer font-semibold">Change something (free)</summary>
@@ -343,37 +403,41 @@ function Tweaks({
             onBlur={() => name.trim() && name !== style.name && onSave({ name })}
           />
         </Field>
-        <Field label="Narrator">
-          <select
-            className={inputClass}
-            value={style.voice?.name ?? ''}
-            onChange={(e) => onSave({ voice: e.target.value })}
-          >
-            <option value="">The page&apos;s usual voice</option>
-            {info.voices.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.id} · {v.what}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Talking speed">
-          <select
-            className={inputClass}
-            value={style.voice?.pace ?? ''}
-            onChange={(e) => onSave({ pace: Number(e.target.value) })}
-          >
-            {!style.voice?.pace ? <option value="">Usual</option> : null}
-            {Array.from(new Set([2.4, 2.8, 3.1, 3.5, style.voice?.pace ?? 2.8]))
-              .sort()
-              .map((p) => (
-                <option key={p} value={p}>
-                  {p < 2.6 ? 'Calm' : p < 3 ? 'Normal' : p < 3.4 ? 'Quick' : 'Very quick'} · {p}{' '}
-                  words a second
-                </option>
-              ))}
-          </select>
-        </Field>
+        {narrated ? (
+          <>
+            <Field label="Narrator">
+              <select
+                className={inputClass}
+                value={style.voice?.name ?? ''}
+                onChange={(e) => onSave({ voice: e.target.value })}
+              >
+                <option value="">The page&apos;s usual voice</option>
+                {info.voices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.id} · {v.what}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Talking speed">
+              <select
+                className={inputClass}
+                value={style.voice?.pace ?? ''}
+                onChange={(e) => onSave({ pace: Number(e.target.value) })}
+              >
+                {!style.voice?.pace ? <option value="">Usual</option> : null}
+                {Array.from(new Set([2.4, 2.8, 3.1, 3.5, style.voice?.pace ?? 2.8]))
+                  .sort()
+                  .map((p) => (
+                    <option key={p} value={p}>
+                      {p < 2.6 ? 'Calm' : p < 3 ? 'Normal' : p < 3.4 ? 'Quick' : 'Very quick'} · {p}{' '}
+                      words a second
+                    </option>
+                  ))}
+              </select>
+            </Field>
+          </>
+        ) : null}
         <Field label="Short sound effects">
           <select
             className={inputClass}
@@ -385,28 +449,30 @@ function Tweaks({
             <option value="many">On nearly everything</option>
           </select>
         </Field>
-        <Field label="Music" hint="Only tracks you added to the asset bank are ever used.">
-          <select
-            className={inputClass}
-            value={want === 'none' ? 'none' : (style.music?.asset_id ?? '')}
-            onChange={(e) =>
-              onSave(
-                e.target.value === 'none'
-                  ? { music: 'none' }
-                  : { music: want === 'leads' ? 'leads' : 'under', track: e.target.value },
-              )
-            }
-          >
-            <option value="none">No music</option>
-            <option value="">Whichever of my tracks fits</option>
-            {info.tracks.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {style.made === 'neon' ? (
+        {narrated ? (
+          <Field label="Music" hint="Only tracks you added to the asset bank are ever used.">
+            <select
+              className={inputClass}
+              value={want === 'none' ? 'none' : (style.music?.asset_id ?? '')}
+              onChange={(e) =>
+                onSave(
+                  e.target.value === 'none'
+                    ? { music: 'none' }
+                    : { music: want === 'leads' ? 'leads' : 'under', track: e.target.value },
+                )
+              }
+            >
+              <option value="none">No music</option>
+              <option value="">Whichever of my tracks fits</option>
+              {info.tracks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+        {style.made === 'neon' || style.made === 'text' ? (
           <Field label="Background and accent colour">
             <div className="flex items-center gap-2">
               <input
@@ -426,7 +492,7 @@ function Tweaks({
                 onClick={() =>
                   onSave({
                     ...(accent !== style.look?.accent ? { accent } : {}),
-                    ...(back !== style.look?.back ? { back } : {}),
+                    ...(back !== ground ? { back } : {}),
                   })
                 }
               >

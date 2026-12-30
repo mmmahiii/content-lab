@@ -14,6 +14,7 @@ from content_lab_factory import server
 from content_lab_factory.providers import listen
 from content_lab_factory.reels import copied, delivery, linelook, neon, telling
 from content_lab_factory.studio import copycat
+from content_lab_factory.studio.npcs import NpcStore
 
 SAID = "Forget hooks because nobody ever told you how curiosity really works in a story"
 
@@ -27,21 +28,31 @@ def _heard(**changes) -> copycat.Heard:
     } | changes)  # fmt: skip
 
 
-def _studied(**changes) -> copycat.Studied:
-    look = {k: linelook.GLOWING[k] for k in copycat.Look.model_fields}
-    return copycat.Studied.model_validate({
-        "name": "White on black", "sees": "Words land on black. Nobody ever told you how curiosity works.", "made": "lines",
-        "match": "close", "cannot": ["The book by @someone at the end."], "look": look | {"accent": "#00ffaa"},
-        "drawn": {"line": "bold", "ink": "#101010", "fill": "flat", "colours": "limited", "light": "flat", "body": "natural", "face": "dots", "corners": "round", "steps": "smooth", "palette": ["#ffffff", "#111111"]},
+DRAWN = {"line": "bold", "ink": "#101010", "fill": "flat", "colours": "limited", "light": "flat", "body": "natural", "face": "dots", "corners": "round", "steps": "smooth", "palette": ["#ffffff", "#111111"]}  # fmt: skip
+SCREEN = {"screen": "texts", "paper": "#ffffff", "ink": "#101114", "accent": "#2f7bff", "font": "Inter", "backdrop": "plain", "motion": "snappy", "lines": 6, "seconds_each": 2}  # fmt: skip
+PICTURES = {"look": "Grainy film photos at dusk. Follow @someone.", "words": "serif", "place": "lower", "lines": 9, "seconds_each": 1.2}  # fmt: skip
+MORE = {
+    "lines": {"look": {k: linelook.GLOWING[k] for k in copycat.Look.model_fields} | {"accent": "#00ffaa"}},
+    "drawn": {"look": DRAWN, "acted": True},
+    "modelled": {"look": DRAWN, "acted": False, "level": "modelled-good"},
+    "screen": {"look": SCREEN},
+    "pictures": {"look": PICTURES},
+}
+
+
+def _studied(kind="lines", **changes) -> copycat.Studied:
+    return copycat.FORMS[kind].model_validate({
+        "name": "White on black", "sees": "Words land on black. Nobody ever told you how curiosity works.",
+        "match": "close", "cannot": ["The book by @someone at the end."],
         "pictures": "One chart that carries on.", "manner": "Short sentences to one person.", "readable_words": "",
-    } | changes)  # fmt: skip
+    } | MORE[kind] | changes)  # fmt: skip
 
 
 @pytest.fixture()
 def app(factory, tmp_path, monkeypatch):
     """The app with an AI that listens and one that looks, both made up."""
 
-    calls = SimpleNamespace(heard=0, looked=0, listen_fails=False, images=[])
+    calls = SimpleNamespace(heard=0, looked=0, listen_fails=False, images=[], kind="lines")
 
     class Ear:
         def hear(self, wav, prompt, output):
@@ -52,10 +63,13 @@ def app(factory, tmp_path, monkeypatch):
             return _heard(), 0.01
 
     def structured(**kw):
+        if kw["output"] is copycat.FirstLook:
+            return copycat.FirstLook(shows="Things.", kind=calls.kind, sure=True)
         calls.looked += 1
         calls.images = [p.name for p in kw["images"]]
         assert kw["subject"].startswith("COPYSTYLE-")
-        return _studied()
+        assert kw["output"] is copycat.FORMS[calls.kind]
+        return _studied(calls.kind)
 
     monkeypatch.setattr(server, "factory", lambda: factory)
     monkeypatch.setattr(copycat._pool, "submit", lambda fn, *args: fn(*args))
@@ -96,6 +110,8 @@ def test_trying_again_never_pays_twice(app, factory, monkeypatch) -> None:
     whole = factory.writer.claude.structured
 
     def fails(**kw):
+        if kw["output"] is copycat.FirstLook:
+            return whole(**kw)
         raise RuntimeError("connection lost")
 
     monkeypatch.setattr(factory.writer.claude, "structured", fails)
@@ -260,3 +276,118 @@ def test_no_effects_means_none_on_the_cuts_either(factory, monkeypatch, tmp_path
     factory.line._sound_state["REEL_1"] = {"design": design, "total": 4.0, "story": [], "music": None, "work": tmp_path, "page_id": None, "niche": ""}  # fmt: skip
     factory.line._score_sound("REEL_1", {"scenes": [{"seconds": 4.0, "layers": [], "cuts": [2.0]}]}, base, [[]])
     assert bool(mixed[0]) == (much != "none")
+
+
+def test_a_reel_is_studied_by_the_stronger_claude(factory):
+    """With the app's own writer, which calls Claude "anthropic"."""
+
+    assert factory.writer.active_name == "anthropic"
+    assert copycat._model(factory) == copycat.MODEL
+
+
+ROUTES = {
+    "lines": ("neon", {}), "drawn": ("acted", {}), "modelled": ("informative", {"quality": "modelled-good"}),
+    "screen": ("text", {}), "pictures": ("pictures", {}),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("kind", ROUTES)
+def test_each_kind_goes_to_the_part_that_makes_it(app, factory, kind) -> None:
+    app.kind = kind
+    made, more = ROUTES[kind]
+    style = _upload(app)
+    assert (style["status"], style["made"]) == ("ready", made), style
+    assert more.items() <= style.items() and "@someone" not in str(copied.get(factory.db, style["id"]))
+    if made in ("text", "pictures"):
+        card = factory.templates.require(style["template_id"])["spec"]["cards"]
+        assert card.get("style", "cards") == ("pictures" if made == "pictures" else "cards")
+        assert made == "text" or len(card["scenes"]) == 5  # pictures are paid for, so never nine
+    elif made != "neon":
+        assert copied.for_brief(style)["style"] == style["drawn_as"]
+
+
+@pytest.mark.parametrize("kind", list(copycat.NOT_YET))
+def test_a_kind_nothing_can_make_stops_before_the_real_cost(app, factory, kind) -> None:
+    app.kind = kind
+    style = _upload(app)
+    assert style["status"] == "cannot" and not style["again"] and app.heard == app.looked == 0
+    assert style["error"] == copycat.NOT_YET[kind] and style["stills"]["original"] == [1, 2, 3]
+    assert not style.get("template_id") and not style.get("drawn_as")
+    assert not [p for p in copycat._folder(factory, style["id"]).iterdir() if not p.name.startswith("original-")]
+    out = app.client.post("/studio/batch", json={"page_id": "x", "count": 1, "topic": "onions", "reel_style": style["id"]})  # fmt: skip
+    assert out.status_code in (404, 409)
+
+
+@pytest.mark.parametrize("screen", list(copycat.looks.screens()))
+def test_every_screen_a_reel_can_look_like_makes_a_template(screen) -> None:
+    look = copycat.clean_look("text", SCREEN | {"screen": screen, "paper": "#ffffff", "ink": "#fafafa"})
+    style = {"id": "copy-1", "name": "x", "made": "text", "look": look, "manner": "Short."}
+    assert copycat.contrast(look["paper"], look["ink"]) >= 4.5
+    for example in (False, True):
+        shown = copycat.deck(style, example=example)
+        assert copycat.builder.template(shown) and shown.scenes
+
+
+def _text_style(app, factory) -> dict:
+    app.kind = "screen"
+    return _upload(app)
+
+
+def _store(factory) -> NpcStore:
+    return NpcStore(db=factory.db, pages=factory.pages, templates=factory.templates, line=factory.line, spend=factory.spend)  # fmt: skip
+
+
+def test_a_copied_text_style_is_only_used_when_picked(app, factory) -> None:
+    ident = _text_style(app, factory)["template_id"]
+    store = _store(factory)
+    assert ident not in [t["id"] for t in store.templates_for("PAGE_1", "text")]
+    assert ident not in [t["id"] for t in store.batch_templates("PAGE_1", "")]
+
+
+@pytest.mark.parametrize(("kind", "asked", "line"), [
+    ("screen", "animation", "text"), ("pictures", "animation", "text"), ("modelled", "animation", "modelled-good"), ("lines", "animation", "neon"),
+])  # fmt: skip
+def test_a_batch_in_a_copied_style_reaches_its_own_line(app, factory, monkeypatch, kind, asked, line) -> None:
+    app.kind = kind
+    style = _upload(app)
+    page = factory.pages.create("@builders")
+    factory.pages.set_dna(page["id"], {"niche": "founders"})
+    factory.pages.approve_dna(page["id"])
+    monkeypatch.setattr(factory.line._pool, "submit", lambda *_a, **_k: None)
+    made = _store(factory).make(page_id=page["id"], count=1, topic="onions", kind=asked, reel_style=style["id"])
+    reel = made["reel_ids"][0]
+    brief = factory.db.get_setting(f"reel_brief:{reel}")
+    assert brief["reel_style"] == style["id"] and brief["manner"] == "Short sentences to one person."
+    if line == "text":
+        assert [t["id"] for t in made["templates"]] == [style["template_id"]]
+        assert "telling" not in brief and "quality" not in brief
+    else:
+        assert line in (brief.get("telling"), brief.get("quality"))
+
+
+def test_deleting_a_text_style_takes_its_template_away(app, factory) -> None:
+    style = _text_style(app, factory)
+    app.client.delete(f"/copied-styles/{style['id']}")
+    assert factory.templates.require(style["template_id"])["status"] == "archived"
+
+
+def test_new_colours_reach_the_text_template(app, factory) -> None:
+    style = _text_style(app, factory)
+    out = app.client.patch(f"/copied-styles/{style['id']}", json={"accent": "#ff8800", "effects": "none"})
+    assert out.status_code == 200, out.text
+    card = factory.templates.require(style["template_id"])["spec"]["cards"]
+    assert (card["accent"], card.get("sounds", False)) == ("#ff8800", False)
+
+
+def test_the_expensive_level_is_never_a_styles_own(app) -> None:
+    app.kind = "modelled"
+    url = f"/copied-styles/{_upload(app)['id']}"
+    assert app.client.patch(url, json={"quality": "filmed"}).status_code == 422
+    assert app.client.patch(url, json={"quality": "standard"}).status_code == 200
+
+
+@pytest.mark.parametrize("acted", [True, False])
+def test_drawn_and_3d_samples_show_the_look(acted) -> None:
+    look = copycat.clean_look("acted" if acted else "informative", DRAWN)
+    props = copycat.stage(look)
+    assert len(props["scenes"]) == 2 and props["durationInFrames"] > 60
