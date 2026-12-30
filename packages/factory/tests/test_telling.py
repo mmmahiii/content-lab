@@ -75,6 +75,24 @@ def test_a_doubt_from_memory_is_looked_up_instead_of_stopping_the_reel() -> None
         assert any("3,000 years" in ref for ref in plan.fact_checks) is not stops
 
 
+def test_no_script_is_bought_again_for_a_rule_about_words() -> None:
+    template = canvas.open_canvas(canvas.blank_animation())
+    page = {"dna": {"audience": "anybody"}}
+    for way, read in (("informative", True), ("acted", False)):
+        ctx = PlanContext(page=page, brief={"kind": "animation", "telling": way, "topic": "hair"})
+        plan = draft_plan(template, PlanContext())
+        plan.review = None
+        plan.story, plan.intention = "The lie we tell.", "It tells you they can tell."
+        plan.reaction, plan.first_frame = "Sent to a mate", "a salon chair with a cape on it"
+        plan.subject, plan.subject_visuals = "Hairdresser lie", ["split ends"]
+        plan.hook = " ".join(["You tell them it was six weeks and it was eight months"] * 2)
+        plan.beats[0].say = "You tell them it was six weeks."
+        plan.beats[0].shot.action = "a salon chair with a cape on it"
+        reviewer = _Reviewer()
+        review, _ = _review(plan, canvas.fit(template, plan), ctx, reviewer, "m", None)  # type: ignore[arg-type]
+        assert bool(reviewer.asked) is read, review.problem
+
+
 def test_the_reviewer_judges_a_narrator_as_a_narrator() -> None:
     assert telling.critic(writing.CRITIC) != writing.CRITIC
 

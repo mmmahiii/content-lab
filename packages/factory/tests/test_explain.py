@@ -634,3 +634,29 @@ def test_what_comes_in_late_never_holds_up_the_next_picture() -> None:
     clocks = [p["at"] for p in shown if p["items"][0].get("thing") == "clock"]
     said = explain.moment("a little longer", script[0]["timed"])
     assert said and clocks and clocks[0] <= said[0] + explain.SHORTEST
+
+
+def test_bars_of_weeks_and_months_are_as_long_as_they_really_are() -> None:
+    bars = picture(
+        "bars",
+        item("thing", "clock", label="6 weeks", amount=6),
+        item("thing", "door", label="8 months", amount=8),
+    )
+    script = specs("six weeks is a finger wide and eight months is a whole hand of it")
+    first, second = pictures(explain.to_document(filled([bars]), script))[0]["items"]
+    assert 5 < second["amount"] / first["amount"] < 6
+    assert "text" not in first and "told" not in second
+    # Amounts that can't be told apart by a unit stay as the script gives them.
+    bars["items"][0]["label"], bars["items"][1]["label"] = "tea", "8 months"
+    first, second = pictures(explain.to_document(filled([bars]), script))[0]["items"]
+    assert (first["amount"], second["amount"], first["text"]) == (6, 8, "6")
+
+
+def test_a_comparison_is_never_half_empty_while_we_wait() -> None:
+    two = picture(
+        "side-by-side", item("thing", "clock"), item("thing", "door", from_words="walk out the")
+    )
+    script = specs("you wait a little longer here before you walk out the door and take it home")
+    alone, both = pictures(explain.to_document(filled([two]), script))
+    assert (alone["how"], len(alone["items"])) == ("one", 1)
+    assert both["how"] == "side-by-side" and both["items"][1]["at"] < both["at"] + 0.3

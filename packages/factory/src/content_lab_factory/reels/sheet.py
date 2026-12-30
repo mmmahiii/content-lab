@@ -43,6 +43,8 @@ tone for the shaded side. No gradients, texture, glow or photographic detail.
 - Each is the thing the way everybody pictures it, from the angle that shows most, in its real colours and \
 proportions, with what its description says made big and obvious. Somebody seeing it alone on a phone for \
 one second can say what it is.
+- An object is there by itself, also one that somebody uses or holds: no hand, arm or person with it, unless \
+its description has them.
 - Where hands or people are described they are simple cartoon ones doing exactly that.
 - Names that differ only by -2 or -3 are the same thing in another state: same shape, size and colours.
 - No writing, letters, numbers, labels, logos or brands unless a description asks for that very word or number, and then exactly that.
