@@ -110,9 +110,15 @@ class Spoken:
     input_tokens: int = 0
 
 
-def estimate_usd(text: str, model: str = MODELS[0]) -> float:
-    """A generous estimate: about 2.6 words a second of speech, plus the prompt."""
+def estimate_usd(text: str, model: str | None = None) -> float:
+    """A generous estimate: about 2.6 words a second of speech, plus the prompt.
 
+    Without a model it is the dearest of them, since any may take over when another is full,
+    and what is set aside for a line has to cover the one that ends up speaking it.
+    """
+
+    if model is None:
+        return max(estimate_usd(text, one) for one in MODELS)
     words = max(1, len(text.split()))
     seconds = words / 2.6 + 0.6
     text_in, audio_out = prices(model)

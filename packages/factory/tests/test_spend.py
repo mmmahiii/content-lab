@@ -132,3 +132,10 @@ def test_the_voice_costs_what_google_charges():
     assert voice.prices("gemini-3.8-flash-lite-tts", now) == (0.5, 6.0)
     # One we have no price for is counted at the dearest.
     assert voice.prices("gemini-9-tts", now) == (1.0, 20.0)
+
+
+def test_what_is_set_aside_for_a_line_covers_whichever_voice_speaks_it():
+    """The backups aren't all cheaper: with the newest voice full, the oldest costs twice as much."""
+
+    line = "Nobody ever checks the bill, and that is how it gets you."
+    assert voice.estimate_usd(line) == max(voice.estimate_usd(line, m) for m in voice.MODELS)
