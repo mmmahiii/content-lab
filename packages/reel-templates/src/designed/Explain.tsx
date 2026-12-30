@@ -15,6 +15,7 @@ import { bonesOf, frameAt, momentOf, onScreen, palmOf, paceOf } from './toon/act
 import { Beast } from './toon/Beast';
 import { creatureFor, extentOf } from './toon/creatures';
 import { goingOn, Happen } from './toon/Happen';
+import { fromAbove } from './toon/FromAbove';
 import { homemade } from './toon/Homemade';
 import { fitWords, inkOf, Kit, type Thing } from './toon/kit';
 import { nameOf, thingFor } from './toon/library';
@@ -112,6 +113,22 @@ export function toScale(r: Box, shapes: number[], scales: number[], labels: numb
   });
 }
 
+/** Rows of people or things one under the other, everybody the same height and the first ones level: which is longer is plain. */
+export function rows(r: Box, shapes: number[], labels: number): Array<Box & { tall: number }> {
+  const n = shapes.length;
+  const tall = Math.min(r.h / n - labels - 24, r.w / Math.max(...shapes));
+  const each = tall + labels + 24;
+  const top = r.y + (r.h - each * n) / 2;
+  return shapes.map((a, i) => ({ x: r.x, y: top + i * each, w: Math.max(a * tall, 60), h: tall + labels, tall }));
+}
+
+/** People next to each other are as tall as each other, however broad: a hero twice as wide was drawn half as high. */
+export function level(r: Box, shapes: number[], labels: number, gap = 36): Array<Box & { tall: number }> {
+  const w = (r.w - gap * (shapes.length - 1)) / shapes.length;
+  const tall = Math.min(r.h - labels, ...shapes.map((a) => w / a));
+  return shapes.map((_, i) => ({ x: r.x + i * (w + gap), y: r.y + (r.h - labels - tall) / 2, w, h: tall + labels, tall }));
+}
+
 /** Wide things go one above the other, tall ones next to each other: whichever shows them bigger. */
 export function stacks(n: number, r: Box, shapes: number[]): boolean {
   if (n < 2 || n > 3 || shapes.length !== n) return false;
@@ -151,7 +168,7 @@ export function moved(does: ExplainItem['does'], t: number, seed: number): { s: 
   return out;
 }
 
-const drawingOf = (item: ExplainItem): Thing | undefined => (item.markup ? homemade({ markup: item.markup, w: item.w, h: item.h, words_at: item.words_at, sits: item.sits }, nameOf(item.thing)) : thingFor(item.thing));
+const drawingOf = (item: ExplainItem): Thing | undefined => (item.markup ? homemade({ markup: item.markup, w: item.w, h: item.h, words_at: item.words_at, sits: item.sits }, nameOf(item.thing)) : fromAbove(item.thing) ?? thingFor(item.thing));
 
 /** "£2.92" counts up to itself; a year or a word is just there. */
 export function counting(text: string, k: number): string {
@@ -166,8 +183,18 @@ export function counting(text: string, k: number): string {
   return `${m[1]}${m[2]!.includes(',') ? Number(a).toLocaleString('en-GB') : a}${b ? `.${b}` : ''}${m[4]}`;
 }
 
-/** Width over height of what an item draws. */
-function shapeOfItem(item: ExplainItem): number {
+/** How far each of a row stands from the next, by its own width. */
+const STEP = { person: 0.72, other: 0.86 };
+const stepOf = (item: ExplainItem) => (item.is === 'person' ? STEP.person : STEP.other);
+const inRow = (item: ExplainItem) => (item.row && item.row > 1 && !item.close ? item.row : 0);
+
+/** Width over height of what an item draws: a queue is as wide as everybody in it. */
+export function shapeOfItem(item: ExplainItem): number {
+  const n = inRow(item);
+  return shapeOfOne(item) * (n ? 1 + (n - 1) * stepOf(item) : 1);
+}
+
+function shapeOfOne(item: ExplainItem): number {
   if (item.is === 'number' || item.is === 'words') return 2.2;
   if (item.is === 'person' && item.close) return 1;
   if (item.is === 'person' && item.who?.perch?.ground) return LYING;
@@ -252,8 +279,26 @@ export function partAt(layer: CharacterLayer, body: string | undefined, t: numbe
   return onScreen(layer, f, p, m.tall);
 }
 
-/** One item, drawn as big as its box allows, standing on the bottom of it. */
-const Item: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK, tight }) => {
+/** One item, or a row of it: a queue comes in one after the other, the last one first behind. */
+const Item: React.FC<Shown> = (q) => {
+  const n = inRow(q.item);
+  if (!n) return <One {...q} />;
+  const { item, box, t, index } = q;
+  const wide = box.w / (1 + (n - 1) * stepOf(item));
+  const others = item.others ?? [];
+  return (
+    <>
+      {Array.from({ length: n }, (_, i) => {
+        const who = i % (others.length + 1) ? { ...item.who, ...others[(i % (others.length + 1)) - 1] } : item.who;
+        const inK = q.inK >= 1 && t - item.at > 0.3 + i * 0.07 ? 1 : q.inK * clamp01((t - item.at - i * 0.07) / 0.2 + (q.inK >= 1 && item.at < 0.1 ? 1 : 0));
+        return inK > 0 ? <One key={i} {...q} item={{ ...item, who, row: undefined }} box={{ ...box, x: box.x + i * wide * stepOf(item), w: wide }} index={index + i * 31} inK={inK} /> : null;
+      })}
+    </>
+  );
+};
+
+/** One of them, drawn as big as its box allows, standing on the bottom of it. */
+const One: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK, tight }) => {
   const style = useVisualStyle();
   const ink = inkOf(style);
   const m = moved(item.does, t, index);
@@ -384,7 +429,11 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
   const n = items.length;
   // One leading to another of a very different size stands beside it too: down the frame the size is lost.
   const sized = (how === 'together' && n > 1) || ((how === 'side-by-side' || how === 'leads-to') && n > 1 && n < 4 && items.every((it) => it.scale));
-  const boxes = useMemo((): Array<Box & { tall?: number }> => (sized ? toScale(r, items.map(shapeOfItem), items.map((it) => it.scale ?? 1), items.some((it) => it.label) ? LABEL + 8 : 0, how === 'together' ? 0 : 30, how === 'together' ? 0.78 : 1) : layout(how, n, r, items.map(shapeOfItem), items.map((it) => it.spot))), [sized, how, n, r, items]);
+  const compared = (how === 'side-by-side' || how === 'leads-to') && n > 1 && n < 4;
+  const queues = compared && items.some(inRow);
+  const people = items.filter((it) => it.is === 'person');
+  const even = compared && !sized && !queues && people.length > 1 && items.every((it) => it.is !== 'number' && it.is !== 'words' && !it.close && !it.who?.perch?.ground);
+  const boxes = useMemo((): Array<Box & { tall?: number }> => (queues || even ? (queues ? rows : level)(r, items.map(shapeOfItem), items.some((it) => it.label) ? LABEL + 8 : 0) : sized ? toScale(r, items.map(shapeOfItem), items.map((it) => (it.scale ?? 1) * (inRow(it) ? Math.max(1, shapeOfItem(it)) : 1)), items.some((it) => it.label) ? LABEL + 8 : 0, how === 'together' ? 0 : 30, how === 'together' ? 0.78 : 1) : layout(how, n, r, items.map(shapeOfItem), items.map((it) => it.spot))), [sized, queues, even, how, n, r, items]);
   const k = (i: number) => cameIn(items[i]!.at, t, still);
   const shown = (i: number) => k(i) > 0;
   const disc = p.tone ? mix(p.tone, '#ffffff', lum(p.tone) > 0.6 ? 0.5 : 0.2) : '#fffaf0';
@@ -530,7 +579,7 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
       {how === 'leads-to' ? items.slice(1).map((it, i) => {
         const [a, b] = [trim(boxes[i]!, !!items[i]!.label), trim(boxes[i + 1]!, !!it.label)];
         const right = b.x > a.x;
-        if (sized) {
+        if (sized || even) {
           const y = stand(boxes[i]!).y + Math.min(boxes[i]!.tall!, boxes[i + 1]!.tall!) * 0.12;
           return <Arrow key={`a${i}`} k={it.at <= still ? 1 : easeOut(clamp01((t - it.at + 0.15) / 0.35))} color={accent} edge="#17141f" from={[a.x + a.w * 0.72, y]} to={[b.x + b.w * 0.2, y]} />;
         }
@@ -584,7 +633,7 @@ export const ExplainView: React.FC<{ layer: ExplainLayer; t: number; drawnAt: nu
           const [dx, dy] = !p.tone ? [0, 0] : (index + i) % 2 ? [1080 * (1 - come), 0] : [0, 1920 * (1 - come)];
           return (
             <div key={i} style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: p.tone, opacity: p.same ? u : 1, transform: dx || dy ? `translate(${dx}px, ${dy}px)` : undefined }}>
-              {p.how === 'side-by-side' && p.items.length === 2 && p.tone && !p.items[0]!.scale ? <div style={{ position: 'absolute', ...(stacks(2, r, p.items.map(shapeOfItem)) ? { left: 0, top: r.y + r.h / 2 - 12, width: 1080, height: 1920 } : { left: 540, top: 0, width: 540, height: 1920 }), background: mix(p.tone, lum(p.tone) > 0.5 ? '#17141f' : '#ffffff', 0.16) }} /> : null}
+              {p.how === 'side-by-side' && p.items.length === 2 && p.tone && !p.items[0]!.scale && !p.items.some(inRow) ? <div style={{ position: 'absolute', ...(stacks(2, r, p.items.map(shapeOfItem)) ? { left: 0, top: r.y + r.h / 2 - 12, width: 1080, height: 1920 } : { left: 540, top: 0, width: 540, height: 1920 }), background: mix(p.tone, lum(p.tone) > 0.5 ? '#17141f' : '#ffffff', 0.16) }} /> : null}
               <Drawn style={style} t={t} part="piece">
               <svg width={1080} height={1920} viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
                 <g transform={`translate(540 ${r.y + r.h / 2}) scale(${z.toFixed(4)}) translate(-540 ${-(r.y + r.h / 2)})`}>

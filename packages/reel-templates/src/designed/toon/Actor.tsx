@@ -465,7 +465,7 @@ const Torso: React.FC<{ /** Sitting in something: nothing below the hips. */ cut
         {L.rim ? <path data-shade d={L.from < 0 ? `M-120 -60 L-120 380 L${-waist - 2} 380 C${-waist + 8} 200 ${-x(66)} 90 ${-x(66)} -20Z` : `M120 -60 L120 380 L${waist + 2} 380 C${waist - 8} 200 ${x(66)} 90 ${x(66)} -20Z`} fill={L.rim} opacity={0.7} /> : null}
         {bare ? <path d={`M${-x(50)} 58 Q${-x(26)} 80 -2 60 Q${x(26)} 80 ${x(50)} 58 M0 26 V172 M${-x(20)} 104 H${x(20)} M${-x(19)} 140 H${x(19)}`} {...fold} /> : outfit !== 'dress' && !floor ? <path d={`M${-waist} 196 Q-20 206 -14 188 M${waist} 176 Q24 190 20 170 M${-x(66)} 44 Q-46 60 -40 84`} {...fold} /> : <path d="M-34 150 Q-44 240 -60 340 M4 150 Q4 250 0 350 M36 150 Q48 240 58 340" {...fold} />}
       </g>
-      {bare ? <path d={`M${-hem} 206 Q0 220 ${hem} 206 V228 Q0 242 ${-hem} 228Z`} fill={c.bottom} stroke={inks.edge(c.bottom)} strokeWidth={inks.w} /> : <Outfit badge={layer.cape !== false} outfit={outfit} c={c} fill={fill} line={line} dark={dark} thin={thin} x={x} inks={inks} waist={waist} hem={hem} bottom={bottom} />}
+      {bare ? <path d={`M${-hem} 206 Q0 220 ${hem} 206 V228 Q0 242 ${-hem} 228Z`} fill={c.bottom} stroke={inks.edge(c.bottom)} strokeWidth={inks.w} /> : <Outfit badge={layer.badge ?? layer.cape !== false} outfit={outfit} c={c} fill={fill} line={line} dark={dark} thin={thin} x={x} inks={inks} waist={waist} hem={hem} bottom={bottom} />}
       {layer.accessory === 'scarf' ? (
         <g fill={c.accent} stroke={inks.edge(c.accent)} strokeWidth={inks.w}>
           <path d="M22 -20 L46 96 L16 104 L2 -10Z" fill={shade(c.accent, 0.12)} />

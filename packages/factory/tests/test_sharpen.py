@@ -201,3 +201,19 @@ def test_a_strong_rewrite_leaves_enough_to_record_the_voices() -> None:
     assert planner._short_of_voices(writer(0.03), "REEL_0001")
     assert not planner._short_of_voices(writer(0.06), "REEL_0001")
     assert not planner._short_of_voices(writer(0.03), None)
+
+
+def test_a_good_narrated_script_is_not_written_twice_with_the_pictures_money():
+    from types import SimpleNamespace
+
+    from content_lab_factory.reels import planner
+    from content_lab_factory.reels.planner import PlanContext
+
+    def writer(left: float) -> SimpleNamespace:
+        return SimpleNamespace(spend=SimpleNamespace(reel_left_gbp=lambda _: left))
+
+    told = PlanContext(brief={"kind": "animation", "telling": "informative"})
+    assert planner._short_of_pictures(told, writer(0.068), "REEL_0001")
+    assert not planner._short_of_pictures(told, writer(0.09), "REEL_0001")
+    acted = PlanContext(brief={"kind": "animation", "telling": "characters"})
+    assert not planner._short_of_pictures(acted, writer(0.068), "REEL_0001")

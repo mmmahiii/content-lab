@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { accentOn, counting, ExplainView, layout, outOf, partAt, roomFor, toScale, type Box } from './Explain';
+import { accentOn, counting, ExplainView, layout, level, outOf, partAt, roomFor, rows, shapeOfItem, toScale, type Box } from './Explain';
 import type { CharacterLayer, ExplainLayer } from './schema';
 
 const HOWS = ['one', 'side-by-side', 'leads-to', 'inside', 'parts', 'steps', 'bars', 'many'];
@@ -32,6 +32,22 @@ describe('pictures for a narrator', () => {
     expect(b!.y).toBeGreaterThan(a!.y);
     const [c, d] = layout('side-by-side', 2, r, [0.4, 0.4]);
     expect(d!.x).toBeGreaterThan(c!.x);
+  });
+
+  it('draws a queue of six longer than a queue of two, with people of one size', () => {
+    const r = roomFor(false);
+    const queue = (row: number) => ({ is: 'person', at: 0, who: {}, row }) as const;
+    const [short, long] = rows(r, [shapeOfItem(queue(2)), shapeOfItem(queue(6))], 112);
+    expect(short!.tall).toBe(long!.tall);
+    expect(long!.w).toBeGreaterThan(short!.w * 2);
+    expect(long!.x + long!.w).toBeLessThanOrEqual(r.x + r.w + 1);
+    expect(apart(short!, long!)).toBe(true);
+  });
+
+  it('draws a broad hero as tall as the slim one next to them', () => {
+    const [thor, loki] = level(roomFor(true), [0.78, 0.5], 0);
+    expect(thor!.tall).toBe(loki!.tall);
+    expect(thor!.y).toBe(loki!.y);
   });
 
   it('names what is high up above the picture and what is low below it', () => {

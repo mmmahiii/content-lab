@@ -91,7 +91,7 @@ class Item(_Box):
     holding: Text = Field(default="", description="the one thing in a person's hand, '' = nothing")
     feeling: form.Feeling = "neutral"  # type: ignore[valid-type]
     where: _one_of(["", *WHERE], "") = Field(default="", description="parts only: how far down the first item this part is")  # type: ignore[valid-type]  # fmt: skip
-    amount: float = Field(default=0, description="bars: how much it is. many: how many of them. Else 0")  # fmt: skip
+    amount: float = Field(default=0, description="bars: how much it is. Else how many of them stand there, when it is more than one: a queue of 6")  # fmt: skip
 
 
 class Picture(_Box):
@@ -116,7 +116,7 @@ class Explained(_Box):
 
 
 #: The room a planner is given, most first. Without the empty boxes an answer is 1,500 to 2,500 tokens.
-ROOMS = (4500, 3400, 2800, 2500)
+ROOMS = (4500, 3400, 2800, 2500, 2200)
 #: Tokens really counted for each one expected (REEL_0068: 10,974 for 22,000 characters).
 COUNTED = 2.0
 
@@ -167,8 +167,9 @@ wand) is what they are `holding`. What is written on it goes in too: 'sign readi
 the script only names the suit: 'man, bulky red and gold armour, closed helmet'. Two suits are two people in `cast`. Only a \
 suit that is broken, open or empty on a stand is a thing.
 - `look` says the build too: skinny, muscled, giant; and 'shirtless' for a bare chest.
-- Several of one thing is `many`, not a `looks`. A queue, a crowd, customers or an audience are people: `many` of a \
-person or people `together`, never the empty place they would be in.
+- Several of one thing is `many`, not a `looks`. A crowd or an audience is `many` of a person. A queue is one person with \
+`amount` 6: six of them in a row. Two queues, short and long, are two such items `side-by-side`; somebody at the front \
+is an item of their own beside it, `together`. Never the empty place they would be in.
 - `place` only if every picture of the scene is there: pictures that go from place to place need none.
 - Labels are rare and short: for what can't be told from the drawing, never a sentence, never what the captions say.
 - A thing moves (`does`) only when that is what is being said. A person is always doing something plain.
@@ -271,7 +272,7 @@ def _colours(looks: str) -> list[str]:
 
 def _person(name: str, cast: dict[str, dict[str, Any]], reel_id: str) -> dict[str, Any]:
     who = cast.get(staging.key(name)) or casting.dress({"id": staging.key(name)}, name, reel_id=reel_id)
-    keep = ("skin", "hair", "hair_color", "top_color", "bottom_color", "outfit", "accessory", "accent", "beard", "age", "build", "eye_color", "lashes", "shoe_color", "glove", "gloves", "cape", "tights")  # fmt: skip
+    keep = ("skin", "hair", "hair_color", "top_color", "bottom_color", "outfit", "accessory", "accent", "beard", "age", "build", "eye_color", "lashes", "shoe_color", "glove", "gloves", "cape", "badge", "tights")  # fmt: skip
     return {k: who[k] for k in keep if who.get(k) is not None}
 
 
@@ -596,6 +597,7 @@ def to_document(
                     if it["name"][:1].isupper() and re.search(rf"\b{re.escape(it['name'])}\b", str(spec.get("said") or ""), re.IGNORECASE):  # fmt: skip
                         item.setdefault("label", it["name"])
                 if item:
+                    _in_a_row(item, it["name"], p["how"])
                     items.append(item)
             _sizes(items)
             items, line = _tied(items, p["items"], at) if p["how"] == "together" else (items, None)
@@ -705,6 +707,23 @@ def _others(who: dict[str, Any], name: str) -> list[dict[str, Any]]:
     return out
 
 
+#: More than this in one row are too small to tell apart.
+MOST_IN_A_ROW = 8
+
+
+def _in_a_row(item: dict[str, Any], name: str, how: str) -> None:
+    """Two of them next to six of them: REEL_0074's plan said so and one woman stood on each side."""
+
+    if how in ("many", "bars", "parts", "steps", "inside") or item["is"] not in ("person", "animal", "thing"):
+        return
+    n = round(item.pop("amount", 0) or 0)
+    if n < 2 or n > 99 or item.get("close"):
+        return
+    item["row"] = min(n, MOST_IN_A_ROW)
+    if item["is"] == "person" and not fandom.costume(name, heroes=True):
+        item["others"] = _others(item["who"], name)
+
+
 def _sizes(items: list[dict[str, Any]]) -> None:
     """How big each is beside the biggest, where they differ: the bulky suit was the smaller one."""
 
@@ -727,6 +746,10 @@ def _same_thing(was: dict[str, Any], now: dict[str, Any]) -> bool:
     return bool(a.get("name")) and a.get("name") == b.get("name")
 
 
+#: What leaves nothing behind it.
+_GOES = {"vanish", "crumble", "explode", "fly", "drive", "slide"}
+
+
 def _sound_pictures(
     pictures: list[dict[str, Any]], seconds: float, place: bool, spec: dict[str, Any]
 ) -> list[dict[str, Any]]:
@@ -739,6 +762,10 @@ def _sound_pictures(
             it["at"] = round(max(p["at"], min(it["at"], end - 0.45)), 2)
             for m in it.get("does") or []:
                 m["at"] = round(max(p["at"], min(m["at"], end - 0.4)), 2)
+        gone = [m for it in p["items"] for m in it.get("does") or [] if m["do"] in _GOES]
+        if gone and len(gone) >= len(p["items"]):
+            for m in gone:  # an empty picture says nothing: it goes as the next one comes
+                m["at"] = round(max(m["at"], end - 0.7), 2)
         if p["how"] == "bars":
             if sum(1 for it in p["items"] if it.get("amount")) < 2:
                 p["how"] = "side-by-side"
@@ -844,6 +871,8 @@ def _things(design: dict[str, Any]) -> list[tuple[float, float, dict[str, Any]]]
         seconds = float(sc.get("seconds") or 0)
         for la in sc.get("layers") or []:
             pictures = la.get("pictures") or []
+            if not pictures:
+                continue  # the words on screen are a layer too, and hold no pictures
             for p, end in zip(pictures, [*(q["at"] for q in pictures[1:]), seconds], strict=True):
                 out += [(start + p["at"], start + end, q) for it in p["items"] for q in (it, it.get("holds")) if q and q.get("markup")]  # fmt: skip
         start += seconds

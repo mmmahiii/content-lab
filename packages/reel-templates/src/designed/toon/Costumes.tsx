@@ -7,7 +7,7 @@ import React from 'react';
 import { mix, shade, tintUp } from './rig';
 
 export const COSTUMES = ['spacesuit', 'superhero', 'armour', 'robe', 'gown', 'uniform', 'football-kit', 'hi-vis', 'scrubs', 'ninja', 'tuxedo', 'turtleneck', 'vest'];
-export const HEADGEAR = ['helmet', 'closed-helmet', 'hard-hat', 'cowboy-hat', 'wizard-hat', 'witch-hat', 'santa-hat', 'top-hat', 'pirate-hat', 'graduation-cap', 'detective-hat', 'sun-hat', 'headband', 'eye-mask', 'headset', 'flower-crown', 'bow', 'halo', 'horns', 'cat-ears', 'cowl', 'full-mask', 'web-mask', 'monster-mask'];
+export const HEADGEAR = ['helmet', 'closed-helmet', 'hard-hat', 'cowboy-hat', 'wizard-hat', 'witch-hat', 'santa-hat', 'top-hat', 'pirate-hat', 'graduation-cap', 'detective-hat', 'sun-hat', 'headband', 'eye-mask', 'headset', 'flower-crown', 'bow', 'halo', 'horns', 'horned-helmet', 'cat-ears', 'cowl', 'full-mask', 'web-mask', 'monster-mask'];
 /** One cloth from neck to ankle. */
 /** Steel, unless somebody's armour is known for its colour. */
 const painted = (hex: string): boolean => {
@@ -366,6 +366,13 @@ export function headgear(kind: string | undefined, o: { accent: string; top: str
       return <g><ellipse cx={0} cy={-140} rx={62} ry={17} fill="none" stroke="#ffe08a" strokeWidth={13} /><ellipse cx={0} cy={-142} rx={62} ry={17} fill="none" stroke="#fff8dc" strokeWidth={4} /></g>;
     case 'horns':
       return <g><path d="M-62 -70 C-92 -96 -92 -130 -74 -148 C-74 -118 -54 -106 -34 -90Z" {...line('#d43c3c')} /><path d="M62 -70 C92 -96 92 -130 74 -148 C74 -118 54 -106 34 -90Z" {...line('#d43c3c')} /></g>;
+    case 'horned-helmet':
+      return (
+        <g>
+          {[-1, 1].map((s) => <path key={s} d={`M${s * 34} -92 C${s * 60} -122 ${s * 112} -138 ${s * 104} -214 C${s * 146} -146 ${s * 122} -84 ${s * 74} -62Z`} {...line(shade(o.accent, 0.06))} />)}
+          <path d={`M-92 6 C-102 -78 -58 -116 0 -116 C58 -116 102 -78 92 6 L74 0 C72 -30 60 -46 44 -52 L${o.fx(0, 8)} -26 L-44 -52 C-60 -46 -72 -30 -74 0Z`} {...line(o.accent)} />
+        </g>
+      );
     case 'cowl':
       // A hero's hood: pointed ears, white eyes, and the mouth and chin left free to talk.
       return (

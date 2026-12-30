@@ -409,6 +409,8 @@ def test_what_nobody_recognised_is_painted_again_by_the_better_painter() -> None
     shelf.put(propmaker._shelf_name("rubber-bands", painted), {"svg": _svg("#ffffff"), "w": 400, "h": 400})
     explain.furnish(doc, looks=painted, shelf=shelf, writer=None, reel_id="r", look="")
     done, _ = design.police_design(doc, script, media_count=0, kind="animation", looks={})
+    # The words on screen are a layer without pictures: they stopped the whole check on 73 to 75.
+    done["scenes"][0]["layers"].append({"kind": "captions"})
     assert explain.painted_at(done, painted, [2.0]) == {1: ["rubber-bands"]}
     asked: list[dict[str, Any]] = []
 
@@ -489,3 +491,32 @@ def test_going_closer_never_hides_what_is_still_to_come() -> None:
     assert all(p["at"] > shown[0]["items"][1]["at"] + 1 for p in shown[1:])
     form = filled([picture("one", item("person", "sam", act="swim"))], cast=[member("sam", "man")])
     assert len(pictures(explain.to_document(form, said))) == 1
+
+
+def test_two_queues_are_as_long_as_the_plan_says() -> None:
+    two = {**item("person", "shopper"), "amount": 2, "label": "short line"}
+    six = {**item("person", "shopper"), "amount": 6, "label": "long line"}
+    form = filled([picture("side-by-side", two, six)], cast=[member("shopper", "woman, purple hoodie")])
+    short, long = pictures(explain.to_document(form, specs("the short line isn't short")))[0]["items"]
+    assert (short["row"], long["row"]) == (2, 6)
+    assert len({(p["skin"], p["hair"]) for p in long["others"]}) > 3
+    # A bar's amount is how tall it is, not how many of it there are.
+    bars = [{**item("thing", "door"), "amount": 5, "label": "a"}, {**item("thing", "door"), "amount": 9, "label": "b"}]
+    assert not any("row" in it for it in pictures(explain.to_document(filled([picture("bars", *bars)]), specs("five and nine")))[0]["items"])  # fmt: skip
+
+
+def test_the_only_thing_in_a_picture_leaves_as_the_picture_does() -> None:
+    gone = {**item("thing", "door"), "does": "vanish"}
+    form = filled([picture("one", gone)])
+    said = specs("he has the biggest grudge of all and he never holds it", seconds=6)
+    assert pictures(explain.to_document(form, said))[0]["items"][0]["does"][0]["at"] >= 5.2
+    kept = pictures(explain.to_document(filled([picture("together", gone, item("person", "sam"))]), said))
+    assert kept[0]["items"][0]["does"][0]["at"] < 2
+
+
+def test_a_hero_without_a_badge_keeps_it_that_way() -> None:
+    form = filled([picture("one", item("person", "Loki"))], cast=[member("Loki", "man, green and gold")])
+    script = specs("we always forgive loki")
+    done, _ = design.police_design(explain.to_document(form, script), script, media_count=0, kind="animation", looks={})  # fmt: skip
+    who = next(la for la in done["scenes"][0]["layers"] if la.get("pictures"))["pictures"][0]["items"][0]["who"]
+    assert who["accessory"] == "horned-helmet" and who["badge"] is False

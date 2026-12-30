@@ -960,6 +960,16 @@ class ReelLine:
                     f"built-in design. Try again. Reason: {design_record['weaker']}",
                 )
             )
+        if design_record.get("unwatched"):
+            needs_look = True
+            findings.append(
+                Finding(
+                    "preview",
+                    "warning",
+                    "The app could not look over the pictures before drawing this reel, so nothing "
+                    f"unclear was redrawn. Watch it closely. Reason: {design_record['unwatched']}",
+                )
+            )
         if design_record.get("still_scenes"):
             needs_look = True
             findings.append(
@@ -2864,6 +2874,8 @@ class ReelLine:
                 )
             except (DesignedRenderError, OSError, KeyError, ValueError) as exc:
                 self.db.log_event(reel_id, "preview_failed", {"error": str(exc)[:600]})
+                # Said on the reel itself: three went out unwatched and nothing told anybody.
+                made["record"]["unwatched"] = str(exc)[:300]
                 return None
 
         page_id = (self.get(reel_id) or {}).get("page_id")

@@ -509,10 +509,30 @@ def _unwrap(data: Any, path: list[Any]) -> bool:
     try:
         value = json.loads(parent[path[-1]])
     except (TypeError, ValueError):
-        return False
+        return _spilled(parent, path[-1])
     if not isinstance(value, list | dict):
         return False
     parent[path[-1]] = value
+    return True
+
+
+def _spilled(parent: Any, name: Any) -> bool:
+    """One field's text that runs on into the fields after it: {"scenes": "[...], \"hook\": ...}"}.
+
+    REEL_0074's rewrite came like that, whole and paid for, and was thrown away."""
+
+    text = parent.get(name) if isinstance(parent, dict) else None
+    if not isinstance(text, str):
+        return False
+    try:
+        whole = json.loads(f"{{{json.dumps(name)}: {text}")
+    except ValueError:
+        return False
+    if isinstance(whole.get(name), str):
+        return False
+    for key, value in whole.items():
+        if key == name or key not in parent:
+            parent[key] = value
     return True
 
 

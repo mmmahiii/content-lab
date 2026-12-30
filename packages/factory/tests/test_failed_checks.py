@@ -378,3 +378,13 @@ def test_scenes_written_out_as_text_are_read():
     fixed = salvage(Repair, {"scenes": json.dumps([{"keep": 1}, {"keep": 2}]), "hook": "hi"})
     assert [s.keep for s in fixed.scenes] == [1, 2] and fixed.hook == "hi"
     assert salvage(Repair, {"scenes": "not a list"}) is None
+
+
+def test_scenes_whose_text_runs_on_into_the_rest_of_the_answer_are_read():
+    """REEL_0074's rewrite, whole and paid for, came as {"scenes": "[...], \\"hook\\": ...}"}."""
+
+    whole = json.dumps({"scenes": [{"keep": 1}, {"keep": 2}], "hook": "hi", "story": "a queue"})
+    block = {"scenes": whole.removeprefix('{"scenes": ')}
+    fixed = reread(Repair, json.dumps(["", block]))
+    assert [s.keep for s in fixed.scenes] == [1, 2] and fixed.hook == "hi" and fixed.story == "a queue"
+    assert salvage(Repair, {"scenes": block["scenes"][:-9]}) is None

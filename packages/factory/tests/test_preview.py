@@ -96,8 +96,11 @@ def test_a_clean_preview_still_allows_one_redo_that_says_what_failed(studio) -> 
 
 def test_a_preview_that_cannot_be_drawn_never_stops_the_reel(studio, monkeypatch) -> None:
     monkeypatch.setattr(line, "draw_frames", Mock(side_effect=designed.DesignedRenderError("no")))
-    assert studio["make"]()["status"] == "ready"
+    row = studio["make"]()
     assert studio["renders"] == 1 and studio["checks"] == [None]
+    # Made all the same, but it says that nobody looked at its pictures first.
+    assert row["status"] == "needs_look"
+    assert row["recipe"]["design"]["unwatched"] == "no"
 
 
 def test_the_movie_is_read_again_only_when_its_frames_changed(tmp_path) -> None:
