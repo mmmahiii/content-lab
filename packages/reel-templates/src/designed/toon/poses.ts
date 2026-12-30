@@ -349,6 +349,10 @@ export function act(action: string, u: number, dur = 3): Partial<Frame> {
       const q = smooth(u / Math.min(1.2, dur * 0.5));
       return { hLx: 30, hLy: lerp(640, 120, q), hRx: 92, hRy: lerp(640, 116, q), handL: 'grip', handR: 'grip', front: q < 0.6, drop: 70 * (1 - q), lean: 26 * (1 - q), teeth: 1, open: 0.2, knit: -0.8, sweat: true, hip: 2 * s(u * 24) * q };
     }
+    case 'flail': {
+      // In somebody's grip: arms and the free leg everywhere.
+      return { hLx: -118 + 34 * s(u * 13), hLy: 236 + 70 * s(u * 13 + 1), hRx: 122 + 34 * s(u * 11 + 2), hRy: 240 + 74 * s(u * 11), handL: 'open', handR: 'open', fLx: -54 + 26 * s(u * 10), fLy: -34 + 30 * s(u * 10 + 1), aL: 20, fRx: 18, fRy: 0, aR: 24, wide: 1, brow: 1, knit: 0.6, open: 0.75 + 0.15 * s(u * 9), round: 0.5, smile: -0.4 };
+    }
     case 'push':
       return { hLx: 150, hLy: 380, hRx: 172, hRy: 402, handL: 'flat', handR: 'flat', wL: -70, wR: -70, front: true, lean: 62 + 4 * s(u * 5), drop: 26, turned: 1, yaw: 0.9, fLx: -118, aL: 24, fRx: 20, knit: -0.9, teeth: 1, open: 0.15, sweat: true };
     case 'pull':

@@ -37,6 +37,21 @@ DOES = ["", "grow", "shrink", "shake", "spin", "bounce", "fall", "fly", "drive",
 HAPPENS = {"burn", "smoke", "steam", "leak", "ring", "sparkle", "splash", "explode"}
 #: A house painted sliding into the sea was tipped over as well, and nobody knew what it was.
 PAINTED = HAPPENS | {"fall", "crumble"}
+#: What one of two can do to the other, by the names contact.ts knows, and how a narrator says it.
+CONTACTS = {
+    "hit": r"punch(?:es|ed|ing)?|hits?|hitting|slap(?:s|ped|ping)?|smack(?:s|ed|ing)?|whack(?:s|ed|ing)?",
+    "kick": r"kick(?:s|ed|ing)?",
+    "push": r"push(?:es|ed|ing)?|shov(?:es?|ed|ing)",
+    "grab": r"grab(?:s|bed|bing)?|seiz(?:es?|ed|ing)",
+    "grab-by-leg": r"dangl(?:es?|ed|ing)",
+    "lift": r"lift(?:s|ed|ing)?|hoist(?:s|ed|ing)?|pick(?:s|ed|ing)?",
+    "carry": r"carr(?:y|ies|ied|ying)",
+    "catch": r"catch(?:es|ing)?|caught",
+    "throw": r"throw(?:s|n|ing)?|threw|toss(?:es|ed|ing)?|hurl(?:s|ed|ing)?|chuck(?:s|ed|ing)?|fling(?:s|ing)?|flung",
+    "slam": r"slam(?:s|med|ming)?|smash(?:es|ed|ing)?",
+    "drag": r"drag(?:s|ged|ging)?",
+    "hug": r"hug(?:s|ged|ging)?",
+}  # fmt: skip
 MOST_ITEMS = 5
 #: A picture up for less than this is a flash, not something seen.
 SHORTEST = 0.7
@@ -60,7 +75,15 @@ def _does(value: Any) -> str | None:
     return next((d for d in DOES if d and d in k), None)
 
 
+def _contact_name(value: Any) -> str | None:
+    said = str(value).lower().replace("-", " ").replace("_", " ")
+    if re.search(r"\b(?:leg|ankle|foot|feet|upside)\b", said) and re.search(r"grab|hold|hang|dangl|lift", said):
+        return "grab-by-leg"
+    return next((k for k, rx in CONTACTS.items() if re.search(rf"\b(?:{rx})\b", said)), None)
+
+
 How = _one_of(HOWS, "one", _how)
+Touch = _one_of(["", *CONTACTS], "", _contact_name)
 Kind = _one_of(KINDS, "thing")
 ThingDoes = _one_of(DOES, "", _does)
 Act = _one_of(["", *staging.ACTIONS], "", staging.action_name)
@@ -109,6 +132,7 @@ class Item(_Box):
 class Picture(_Box):
     from_words: Text = Field(description="the first 2-4 words of the line we see it at, copied exactly. '' = as the scene starts")  # fmt: skip
     how: How = Field(default="one", description="how its items belong together")  # type: ignore[valid-type]  # fmt: skip
+    contact: Touch = Field(default="", description="together, exactly two items: what the first does to the second with its own hands or feet. '' = nothing")  # type: ignore[valid-type]  # fmt: skip
     items: list[Item] = Field(default_factory=list)
 
 
@@ -149,8 +173,10 @@ spoken words: go closer, show what it did, show who it happened to.
 itself, not a symbol for it (no light bulbs, question marks or gears), and nothing that isn't being talked about.
 3. Pick how its items belong together:
 - one: a single thing, animal or person, or one big number or a few words. No items at all shows the place.
-- together: two or three people, animals or things in one scene, doing something to each other: one \
-does `punch` and the other `fall`; one does `give` and the other `take`; someone `kneel` by a dog.
+- together: two or three people, animals or things in one scene: one does `give` and the other `take`; someone \
+`kneel` by a dog. When one does something to the other's body, say it in `contact`, whoever does it first in `items`: \
+it is drawn as it happens, hands on them, and whoever is hit or thrown really goes down. The other one's `act` is '' \
+unless they stand it: `laugh`, `crossed-arms`.
 - side-by-side: two or three to compare. The difference is plain in how they look, or labelled.
 - leads-to: the first causes or becomes the next, with an arrow. Two or three.
 - inside: the first is the whole, the others are what is in it, seen through a lens.
@@ -173,7 +199,8 @@ belongs to, with enough of that around it to know it by.
 - `looks` when the point turns on how it looks (burnt, cut open, twice as big, empty): everything there is to \
 see, whole and concrete. One thing in one state; what it does or what is done to it is a state too: 'pan with its lid \
 lifted, steam pouring out'. What is written on it goes in: 'sign reading 60%'. A sign, note or screen always says something.
-- Somebody acting on somebody is two people `together`, never a painting of a fist or a hand. What \
+- Somebody acting on somebody is two people `together` with a `contact`, never a painting of a fist or a hand, and \
+never only what it leaves behind: a cracked floor or a hole in a wall doesn't say who did it to whom. What \
 hands do to a thing is one illustration of the thing, seen close: 'two hands wiping a black frying pan with a sheet of \
 kitchen roll'. So are objects that touch: 'wooden spoon scraping the crust in a pan'.
 - What happens to a body or a head is shown on the person: thrown back is `fall`, dazed is `close` with a \
@@ -189,7 +216,7 @@ colours and their thing in hand, whatever the script says about a plain figure. 
 - Several of one thing is `many`, not a `looks`; so is a crowd, of a person. A queue is one person with \
 `amount` 6: six of them in a row. Two queues, short and long, are two such items `side-by-side`; somebody at the front \
 is an item of their own beside it, `together`. Never the empty place they would be in.
-- `place` only if every picture of the scene is there: pictures that go from place to place need none.
+- `place` is a kind of place, never a famous one by name (what comes out is an ordinary room), and only if every picture of the scene is there: pictures that go from place to place need none.
 - Labels are rare and short: for what can't be told from the drawing, never what the captions say.
 - A thing moves (`does`) only when that is what is being said. A person is always doing something plain.
 - Numbers on screen are the ones the narrator says, written as people read them: '£2.92', '3,000 years'.
@@ -591,16 +618,24 @@ def to_document(
     for sc in filled.get("scenes") or []:
         by_beat.setdefault(int(sc["beat"]), sc)
     met: set[str] = set()
+    pair: list[dict[str, Any]] = []
     out, turn = [], 0
     for i, spec in enumerate(scenes):
         seconds = float(spec["seconds"])
         sc = by_beat.get(i) or {"place": "", "time": "day", "pictures": []}
         timed = [(str(w), float(t)) for w, t in spec.get("timed") or []]
-        place, made = places.where(sc["place"]) if sc["place"] and staging.key(sc["place"]) not in ("plain", "none") else (None, None)  # fmt: skip
+        real = sc["place"] and staging.key(sc["place"]) not in ("plain", "none") and not _FAMOUS.search(sc["place"].partition(":")[2])  # fmt: skip
+        place, made = places.where(sc["place"]) if real else (None, None)
         place = place or (places.NAME if made else None)
         pictures: list[dict[str, Any]] = []
         last = 0
-        for n, p in enumerate(sc["pictures"][:6]):
+        asked = sc["pictures"][:6]
+        for n, p in enumerate(asked):
+            if len(whom := [q for q in p["items"] if q["kind"] in ("person", "animal")]) == 2:
+                pair = whom
+            elif again := _left_behind(p, pair, _heard(asked, n, timed)):
+                p = again
+            p = _no_ornaments(p)
             found = moment(p["from_words"], timed, last) if p["from_words"] else None
             at = max(0.0, found[0] - EARLY) if found else None
             if not n:
@@ -637,7 +672,13 @@ def to_document(
                     _in_a_row(item, it["name"], p["how"])
                     items.append(item)
             _sizes(items)
+            touch = _touch(p, items, _heard(asked, n, timed), str(spec.get("said") or ""), at)
+            if touch:
+                items = [q for q in items if not _GROUND.search(str(q.get("name") or "").replace("-", " "))]
+                p = {**p, "how": "together"}
             items, line = _tied(items, p["items"], at) if p["how"] == "together" else (items, None)
+            if line or len(items) != 2:
+                touch = None
             if p["how"] == "many" and items and items[0]["is"] == "person" and not fandom.costume(p["items"][0]["name"], heroes=True):  # fmt: skip
                 items[0]["others"] = _others(items[0]["who"], p["items"][0]["name"])
             if p["how"] == "together" and len(items) > 1:
@@ -653,7 +694,7 @@ def to_document(
                 at = coming
                 items = [it | {"at": max(it["at"], at)} for it in items]
             picture = {"at": round(at, 2), "how": p["how"], "items": items} | ({"host": p["host"]} if p.get("host") else {})  # fmt: skip
-            pictures.append(picture | ({"line": line} if line else {}))
+            pictures.append(picture | ({"line": line} if line else {}) | ({"contact": touch} if touch else {}))
         pictures = _go_closer(_sound_pictures(pictures, seconds, bool(place), spec), seconds, timed)
         for was, p in zip([None, *pictures], pictures, strict=False):
             if place:
@@ -678,6 +719,112 @@ def to_document(
                 bg["made"] = places.police(made)
         out.append({"beat": i, "background": bg, "layers": [layer]})
     return {"direction": dict(filled.get("direction") or {}), "scenes": out, "explain": True}
+
+
+#: "Stark Tower" in what a room is made of: we would draw anybody's living room (REEL_0093).
+_FAMOUS = re.compile(r"\b[A-Z][a-z]+ [A-Z][a-z]+")
+_GROUND = re.compile(r"\b(?:floor|ground|wall|crater|pavement|tiles|concrete)\b")
+_ORNAMENT = re.compile(r"^(?:cartoon |little |dizzy |spinning )*(?:stars?|sparkles?|birds?|swirls?)$")
+#: What may follow "him" when he is who it is done to: "grabs him by", not "throws him a party".
+_THEN = r"(?=\s*(?:$|[.,;:!?…-]|(?:by|up|down|left|right|and|into|onto|to|off|out|so|then|across|through|over|around|against|like|on|in|again|back|away|from|until|straight|hard|as|with)\b))"
+
+
+def _heard(pictures: list[dict[str, Any]], n: int, timed: list[tuple[str, float]]) -> list[tuple[str, float]]:  # fmt: skip
+    """The words said while a picture is up."""
+
+    marks = [moment(q["from_words"], timed)[1] if q["from_words"] and moment(q["from_words"], timed) else None for q in pictures]  # type: ignore[index]  # fmt: skip
+    start = marks[n] if n and marks[n] is not None else 0 if not n else None
+    if start is None:
+        return []
+    end = next((m for m in marks[n + 1 :] if m is not None and m > start), len(timed))
+    return timed[start:end]
+
+
+def _done_to(words: list[tuple[str, float]], names: list[str]) -> tuple[str, float, str] | None:
+    """What somebody is said to do to somebody, when, and to whom: "then slams him left and right"."""
+
+    said = " ".join(w for w, _ in words).lower()
+    whom = "|".join(["him", "her", "them", *(re.escape(n.lower()) for n in names if n)])
+    first = None
+    for kind, rx in CONTACTS.items():
+        if (m := re.search(rf"\b(?:{rx})\s+(?:up\s+)?({whom})\b{_THEN}", said)) and (first is None or m.start() < first[1].start()):  # fmt: skip
+            first = (kind, m)
+    if not first:
+        return None
+    kind, m = first
+    if re.search(r"\b(?:never|not|almost|nearly|\w+n['’]t)(?:\s+\w+)?\s*$", said[: m.start()]):
+        return None
+    if kind == "grab" and re.match(r"\s*by (?:the|his|her|their|one) (?:leg|ankle|foot|feet)", said[m.end() :]):
+        kind = "grab-by-leg"
+    return kind, words[min(said[: m.start()].count(" "), len(words) - 1)][1], m[1]
+
+
+#: Whoever does this while they are hit is not going down.
+_STANDS_IT = {"laugh", "crossed-arms", "hands-on-hips", "shrug", "yawn", "flex", "eat", "drink", "read", "scroll", "check-watch"}  # fmt: skip
+#: What a planner that forgot `contact` says instead: one does this while the other falls or hangs there.
+_BY_ACT = {"punch": "hit", "kick": "kick", "push": "push", "lift": "lift", "carry": "carry", "throw": "throw", "catch": "catch", "pull": "drag"}  # fmt: skip
+
+
+def _touch(p: dict[str, Any], items: list[dict[str, Any]], heard: list[tuple[str, float]], scene: str, at: float) -> dict[str, Any] | None:  # fmt: skip
+    """Who in a picture of two does what to whom. "Hulk slams him" was somebody lifting nothing
+    beside somebody falling over (REEL_0093)."""
+
+    if p["how"] not in ("one", "together") or len(items) != len(p["items"]):
+        return None
+    two = [(q, it) for q, it in zip(p["items"], items, strict=True) if not _GROUND.search(q["name"].lower())]
+    if len(two) != 2 or any(it["is"] in ("number", "words") or it.get("row") for _, it in two):
+        return None
+    alive = [it["is"] in ("person", "animal") for _, it in two]
+    names = [q["name"] for q, _ in two]
+    told = _done_to(heard, names) if all(alive) else None
+    kind, who = p.get("contact") or "", 0
+    if told and (not kind or CONTACTS_SAID.get(kind, kind) == CONTACTS_SAID.get(told[0], told[0])):
+        if not kind:
+            named = next((i for i, n in enumerate(names) if n.lower() == told[2]), None)
+            if named is None:
+                # "him" is not whoever was named last: that is who does it.
+                before = scene.lower()
+                cut = before.find(" ".join(w for w, _ in heard).lower()[:40])
+                verb = re.search(rf"\b(?:{CONTACTS[told[0]]})\b", before[max(cut, 0) :])
+                before = before[: max(cut, 0) + (verb.start() if verb else 0)]
+                last = [before.rfind(n.lower()) for n in names]
+                named = 1 - last.index(max(last)) if max(last) >= 0 else 1
+            who = 1 - named
+        kind = kind or told[0]
+    acts = [(it.get("who") or {}).get("actions", [{}])[0].get("action", "") for _, it in two]
+    if not kind and all(alive):
+        who = next((i for i in (0, 1) if acts[i] in _BY_ACT and acts[1 - i] in ("fall", "float", "fly", "lie", "trip")), 0)  # fmt: skip
+        kind = _BY_ACT.get(acts[who], "") if acts[1 - who] in ("fall", "float", "fly", "lie", "trip") else ""
+    if not kind or two[who][1]["is"] != "person" or two[1 - who][1].get("close"):
+        return None
+    for _, it in two:
+        (it.get("who") or {}).pop("perch", None)
+    start = max(at, *(it["at"] for _, it in two)) + 0.2
+    out = {"at": round(max(start, told[1] - EARLY) if told else start, 2), "from": who, "to": 1 - who, "what": kind}
+    return out | ({"stays": True} if kind in ("hit", "kick", "push") and acts[1 - who] in _STANDS_IT else {})
+
+
+#: Words for one and the same thing: "grabs him by the leg" may be planned as either.
+CONTACTS_SAID = {"grab-by-leg": "grab", "carry": "lift", "slam": "throw"}
+
+
+def _left_behind(p: dict[str, Any], pair: list[dict[str, Any]], heard: list[tuple[str, float]]) -> dict[str, Any] | None:  # fmt: skip
+    """The dent in the floor, while we hear somebody being slammed into it: the two of them instead."""
+
+    if len(pair) != 2 or not p["items"] or not all(it["kind"] == "thing" and (_GROUND.search(it["name"].lower()) or _BROKEN.search(f"{it['name']} {it['looks']}".lower())) for it in p["items"]):  # fmt: skip
+        return None
+    if not _done_to(heard, [q["name"] for q in pair]):
+        return None
+    return {**p, "how": "together", "items": [{**q, "from_words": "", "act": ""} for q in pair]}
+
+
+def _no_ornaments(p: dict[str, Any]) -> dict[str, Any]:
+    """Stars round somebody's head came out as big as they were, over their face (REEL_0093)."""
+
+    if not any(it["kind"] == "person" for it in p["items"]):
+        return p
+    kept = [it for it in p["items"] if it["kind"] != "thing" or it["looks"].strip() or not _ORNAMENT.match(it["name"].strip().lower())]  # fmt: skip
+    return {**p, "items": kept}
 
 
 _LINE = re.compile(r"\b(?:web(?:bing)?(?: line| strand)?|rope|lead|leash|chain|string|cord|cable|tether|thread|ribbon)s?$")
@@ -794,6 +941,8 @@ def _go_closer(pictures: list[dict[str, Any]], seconds: float, timed: list[tuple
         middle = (p["at"] + end) / 2
         # Whatever comes in later has been seen by then too.
         since = max([p["at"], (p.get("line") or {}).get("at", 0), *(it["at"] for it in p["items"])])
+        if p.get("contact"):
+            since = max(since, p["contact"]["at"] + 0.8)  # and what one does to the other is seen to the end
         word = min((t for _, t in timed if since + 1.5 < t < end - 1.5), key=lambda t: abs(t - middle), default=None)
         if word is None:
             continue
@@ -868,6 +1017,9 @@ def _sound_pictures(
     ends = [p["at"] for p in pictures[1:]] + [seconds]
     out = []
     for p, end in zip(pictures, ends, strict=False):
+        if p.get("contact"):
+            # Time enough to see it land.
+            p["contact"]["at"] = round(max(p["at"], min(p["contact"]["at"], end - 1.1)), 2)
         for it in [*p["items"], *([p["line"]] if p.get("line") else [])]:
             it["at"] = round(max(p["at"], min(it["at"], end - 0.45)), 2)
             for m in it.get("does") or []:

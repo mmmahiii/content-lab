@@ -146,4 +146,13 @@ describe('what somebody is doing', () => {
     const layer = { kind: 'explain', pictures: [{ at: 0, how: 'together', items: [who('a', 'pull'), who('b', 'float')], line: { at: 0, from: 0, to: 1, on: 'feet', what: 'web' } }] } as unknown as ExplainLayer;
     expect(drawn(layer, 1.5).split('<ellipse').length).toBeGreaterThan(drawn({ ...layer, pictures: [{ ...layer.pictures[0]!, line: undefined }] }, 1.5).split('<ellipse').length + 5);
   });
+
+  it('draws one with their hands on the other', () => {
+    const who = (id: string, size: number) => ({ is: 'person', at: 0, size, who: { id, actions: [{ at: 0, action: 'idle' }] } });
+    const layer = { kind: 'explain', pictures: [{ at: 0, how: 'together', items: [who('a', 1), who('b', 0.6)], contact: { at: 0.4, from: 0, to: 1, what: 'slam' } }] } as unknown as ExplainLayer;
+    // Before it starts they stand there; then the one goes round in the other's hand.
+    const seen = [0.3, 0.9, 1.4].map((t) => drawn(layer, t));
+    expect(new Set(seen).size).toBe(3);
+    for (const s of seen) expect(s).not.toMatch(/NaN|undefined/);
+  });
 });

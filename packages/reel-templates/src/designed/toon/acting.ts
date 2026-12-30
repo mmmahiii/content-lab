@@ -153,7 +153,8 @@ export function momentOf(layer: CharacterLayer, since: number, sceneSeconds: num
 
 /** The pose of one action, standing still once a walk has arrived. */
 function poseOf(layer: CharacterLayer, a: Act, u: number, dur: number, going: boolean, how: Posture, high: number): Frame {
-  const known = ACTIONS.includes(a.action) ? a.action : 'idle';
+  // 'flail' is what somebody else's grip does to you (Explain.tsx): nobody is asked to do it.
+  const known = ACTIONS.includes(a.action) || a.action === 'flail' ? a.action : 'idle';
   const done = (PACE[known] || a.rise) && !going;
   const action = done ? AFTER[known] ?? 'idle' : known;
   const f = framed(action, a.expression ?? layer.expression, done && known === 'crawl' ? 0.253 : u, dur);
