@@ -323,6 +323,8 @@ def input_allowance(estimate: int, system: str, prompt: str, output: type[BaseMo
 
 @functools.cache
 def _schema_length(output: type[BaseModel]) -> int:
+    if getattr(output, "BRIEFLY", False):
+        return len(json.dumps(answer_schema(output, "design_reel")))
     return len(json.dumps(output.model_json_schema()))
 
 
@@ -373,6 +375,8 @@ def _untitled(node: Any) -> Any:
 def answer_schema(output: type[BaseModel], purpose: str) -> dict[str, Any]:
     """Keep the scene structure but describe sparse drawing options in plain text."""
     schema: dict[str, Any] = _untitled(output.model_json_schema())
+    if getattr(output, "BRIEFLY", False):
+        schema = _briefly(schema)
     if purpose not in ("design_reel", "design_more"):
         return schema
     definitions = schema["$defs"]
@@ -416,6 +420,22 @@ def answer_schema(output: type[BaseModel], purpose: str) -> dict[str, Any]:
                 if by in definitions:
                     definitions[by]["description"] += f". {name}: " + ", ".join([*fields, text])
     return schema
+
+
+def _briefly(node: Any) -> Any:
+    """The same boxes in fewer tokens: no defaults, and a long list of names as words. Only for a form
+    that reads a name it doesn't know as the nearest one it does."""
+
+    if isinstance(node, list):
+        return [_briefly(v) for v in node]
+    if not isinstance(node, dict):
+        return node
+    names = node.get("enum")
+    if isinstance(names, list) and len(names) > 8:
+        told = str(node.get("description") or "").strip()
+        words = "one of: " + " ".join(str(n) for n in names if n)
+        return {"type": "string", "description": f"{told}. {words}" if told else words}
+    return {k: _briefly(v) for k, v in node.items() if k != "default"}
 
 
 def _tool_answer(response: Any, output: type[T]) -> T | None:

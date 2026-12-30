@@ -121,6 +121,7 @@ class ExplainScene(_Box):
 
 class Explained(_Box):
     BY_TOOL: ClassVar[bool] = True
+    BRIEFLY: ClassVar[bool] = True
     direction: form.FormDirection
     cast: list[form.Member] = Field(default_factory=list, description="only the people we see, usually none")  # fmt: skip
     title: Text = Field(default="", description="2-6 words on the first frame: what the reel answers or shows")  # fmt: skip
@@ -129,78 +130,76 @@ class Explained(_Box):
 
 #: The room a planner is given, most first. Without the empty boxes an answer is 1,500 to 2,500 tokens.
 ROOMS = (4500, 3400, 2800, 2500, 2200)
+#: What an answer usually comes to (1,300 to 1,700 so far). The sheet of drawings is paid for afterwards, so
+#: the strong planner is asked when this much fits beside it, not only when the most it could write does.
+USUAL = 1700
 #: Tokens really counted for each one expected (REEL_0068: 10,974 for 22,000 characters).
-COUNTED = 2.0
+COUNTED = 1.95
 
 SYSTEM = """You choose the pictures for a short vertical video in which a narrator tells us something. You get \
 the finished script (never rewrite it) and fill in a form that says what is on screen at every phrase. A drawing \
 engine draws exactly that, big and centred, and places everything itself.
 
 For each scene:
-1. Read what the narrator says and "what happens (draw it)". Cut the line into phrases. Whenever what is talked \
-about changes, the picture changes: about every one to three seconds, one to four pictures a scene. No picture \
-stays up for more than about 8 spoken words: go closer, show what it did, show who it happened to.
+1. Read what the narrator says and "what happens (draw it)", the writer's own shots: keep each of them, with who is \
+in it and what they do, unless something shows the words better. Whenever what is talked about changes, the picture \
+changes: about every one to three seconds, one to four pictures a scene. No picture stays up for more than about 8 \
+spoken words: go closer, show what it did, show who it happened to.
 2. For each picture ask: what would make a stranger understand this phrase with the sound off? Show the thing \
-itself. Not a symbol for it (no light bulbs for ideas, no question marks, no gears), and nothing that isn't being \
-talked about.
+itself, not a symbol for it (no light bulbs, question marks or gears), and nothing that isn't being talked about.
 3. Pick how its items belong together:
 - one: a single thing, animal or person, or one big number or a few words. No items at all shows the place.
-- together: two or three people, animals or things in one scene, facing each other, doing something to each other: one \
+- together: two or three people, animals or things in one scene, doing something to each other: one \
 does `punch` and the other `fall`; one does `give` and the other `take`; someone `kneel` by a dog.
 - side-by-side: two or three to compare. The difference is plain in how they look, or labelled.
 - leads-to: the first causes or becomes the next, with an arrow. Two or three.
 - inside: the first is the whole, the others are what is in it, seen through a lens.
-- parts: the first in the middle, the others name its parts or what it does, up to four. A line \
-runs to each: say `where` on the first item it is.
+- parts: the first in the middle, the others name its parts or what it does, up to four, with a line to each: \
+say `where` on the first it is.
 - steps: two to four in order, each with a label. Each comes in at its own words.
 - bars: two to four amounts. `amount` is the number, `label` says what it is. Only amounts the script gives.
 - many: the first item with `amount` 10 is ten of them; a second with `amount` 3 and a label picks out three.
 4. If things in one picture are named one after another, give each its `from_words`, so it comes in when it is said.
 
 Rules:
-- An item always has kind, name, looks and size. Leave out every other box that has nothing in it.
-- `from_words` is copied from that scene's narration, word for word, in the order they are said.
+- Leave out every box that has nothing in it. `from_words` is copied from that scene's narration, word for word, in order.
 - A thing keeps its name and its `looks` all through the reel, unless it changes; then the later one has the new look.
 - People, animals and the everyday objects under READY DRAWN are drawn already, and people and animals move. \
 Everything with `looks` is illustrated for this reel by a good artist who gets only those words. Ask of every phrase who \
-does it, and show them doing it (`act`, `feeling`, `close`), or which thing it is about, and show that thing as it is \
-at that moment. At most 10 different illustrations in a reel; one that comes back unchanged has the very same name and \
-`looks` and costs nothing.
+does it, and show them doing it (`act`, `feeling`, `close`), or which thing it is about, as it is at that moment. At \
+most 10 different illustrations in a reel; one that comes back has the very same name and `looks` and costs nothing.
 - A small part blown up is a riddle: a split hair as big as the screen was a tree branch. Show the part on what it \
 belongs to, with enough of that around it to know it by.
 - `looks` when the point turns on how it looks (burnt, cut open, twice as big, empty): everything there is to \
-see in the picture, whole and concrete, since a painter draws exactly those words. Keep it to one thing in one \
-state. What it does or what is done to it is a state too: 'pan with its lid lifted, steam pouring out'.
+see, whole and concrete. One thing in one state; what it does or what is done to it is a state too: 'pan with its lid \
+lifted, steam pouring out'. What is written on it goes in: 'sign reading 60%'. A sign, note or screen always says something.
 - Somebody acting on somebody is two people `together`, never a painting of a fist or a hand. What \
 hands do to a thing is one illustration of the thing, seen close: 'two hands wiping a black frying pan with a sheet of \
 kitchen roll'. So are objects that touch: 'wooden spoon scraping the crust in a pan'.
-- What happens to a body or a head is shown on the person it happens to: thrown back is `fall`, dazed is `close` with a \
-`feeling`, pain is `hands-on-head`.
-- Who a person is goes in `cast`, once, their `look` starting with man, woman, boy or girl: what the script says they are, or for a known \
-character what fans know them as. A mask, cowl or hood they are known for goes in too. Their `looks` stays empty; what makes them who they are (a shield, claws, a \
-wand) is what they are `holding`. What is written on it goes in too: 'sign reading 60%'.
-- Somebody in a costume, a suit of armour or a uniform is a `person` whose `look` says it all, also when \
+- What happens to a body or a head is shown on the person: thrown back is `fall`, dazed is `close` with a \
+`feeling`, pain is `hands-on-head`. `close` shows a face, so whoever is `close` isn't falling or lying down.
+- Who a person is goes in `cast`, once, their `look` starting with man, woman, boy or girl, with their build (skinny, \
+muscled, giant), any mask or hood they are known for, and 'shirtless' for a bare chest. Their `looks` stays empty; what \
+makes them who they are (a shield, a wand) is what they are `holding`.
+- Somebody in a costume, armour or a uniform is a `person` whose `look` says it all, also when \
 the script only names the suit: 'man, bulky red and gold armour, closed helmet'. Two suits are two people in `cast`. Only a \
 suit that is broken, open or empty on a stand is a thing.
-- `look` says the build too: skinny, muscled, giant; and 'shirtless' for a bare chest.
-- Several of one thing is `many`, not a `looks`. A crowd or an audience is `many` of a person. A queue is one person with \
+- A character the script names keeps that name in `cast`, exactly, as fans know them at a glance: hair, build, clothes, \
+colours and their thing in hand, whatever the script says about a plain figure. Never a look-alike. No logos, no real people's faces.
+- Several of one thing is `many`, not a `looks`; so is a crowd, of a person. A queue is one person with \
 `amount` 6: six of them in a row. Two queues, short and long, are two such items `side-by-side`; somebody at the front \
 is an item of their own beside it, `together`. Never the empty place they would be in.
 - `place` only if every picture of the scene is there: pictures that go from place to place need none.
-- Labels are rare and short: for what can't be told from the drawing, never a sentence, never what the captions say.
+- Labels are rare and short: for what can't be told from the drawing, never what the captions say.
 - A thing moves (`does`) only when that is what is being said. A person is always doing something plain.
 - Numbers on screen are the ones the narrator says, written as people read them: '£2.92', '3,000 years'.
 - Something that surprises us is not on screen before its words. Two things compared keep their sides and looks.
-- The place or thing the reel is about is seen in it, as itself, however much is said about something in it.
-- The first picture is the subject itself, recognisable in half a second. The last leads back to it if it can.
+- The first picture is the subject itself, recognisable in half a second, and the reel's own place or thing is seen in \
+it as itself. The last leads back to it if it can.
 - Variety: don't use the same `how` for three pictures running if another fits as well.
 - `title` is what a viewer would want to know, as somebody would ask it. It never gives the answer away.
-- No logos and no real people's faces. A character the script names keeps that name in `cast`, exactly, and is \
-one a fan knows at a glance: the hair, the build, the clothes and colours everybody knows, and their thing in hand, \
-whatever the script says about a plain figure. Never rename them or invent a look-alike.
-- A web line, rope, lead, chain or string between two people is an item of its own, named just that, between the two in \
-`together`: it is drawn from one to the other. Never paint people, wrists or ankles into its `looks`.
-- `close` shows a face, so whoever is `close` isn't falling, lying or collapsing: a dead or hurt person is seen whole."""
+- A web line, rope, lead, chain or string between two people is an item of its own, named just that, between the \
+two in `together`: it is drawn from one to the other. Never paint people, wrists or ankles into its `looks`."""
 
 EXAMPLE = """One scene filled in (from another reel; never copy it). The narrator says: "The Eiffel Tower was \
 only meant to stay for 20 years. Then somebody stuck a radio aerial on top, and the army wouldn't let it go."
@@ -268,6 +267,17 @@ No brands, logos or real people."""
 
 
 # ---- from the form to scenes -----------------------------------------------------------------------
+
+
+def catalogue(hair: list[str], outfits: list[str]) -> str:
+    """What form.catalogue() tells a director of scenes, as far as pictures need it."""
+
+    return (
+        "A `place` is a room, building or landscape by its plain name (kitchen, supermarket, street, beach), or a name"
+        " and what it is made of: 'courtroom: indoors, panelled walls, arched windows'.\n"
+        f"`cast`: hair {' '.join(hair)}; outfit {' '.join(outfits)}. People in one reel look clearly different from"
+        " each other: hair, skin and the colour of their clothes."
+    )
 
 
 def ready(scenes: list[dict[str, Any]], *also: str) -> str:
@@ -361,6 +371,8 @@ def _an_item(
         act = staging.action_name(it["act"], animal=True) if it["act"] else None
         return {**out, "is": "animal", "species": species, "acts": [{"at": 0, "action": act or "idle"}], "colors": _colours(it["looks"])}  # fmt: skip
     out |= {"is": "thing", "thing": it.get("key") or known, "name": known, "colors": it.get("tint") or _colours(it["looks"])}
+    if it.get("says"):
+        out["says"] = it["says"]
     # What burns, leaks or steams in a painted picture is painted there already.
     if it["does"] and not (it["looks"].strip() and it["does"] in PAINTED):
         out["does"] = [{"at": round(at + (0.05 if it["does"] == "appear" else 0.55), 2), "do": it["does"]}]  # fmt: skip
@@ -479,7 +491,8 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
                 if it["kind"] == "thing" and it["looks"].strip() and staging.key(it["name"]) in staging.THINGS and not propmaker.changed(it["looks"]):  # fmt: skip
                     # "stopwatch, round and silver" is the one already drawn by hand,
                     # in the colour asked for: a red apple and a green one are two apples.
-                    it["tint"] = _colours(it["looks"])
+                    # What is written on it is part of it: REEL_0087 held up an empty sign for 7 s.
+                    it["tint"], it["says"] = _colours(it["looks"]), _written(it["looks"])[1]
                     it["looks"] = ""
                 looks = it["looks"].strip()
                 if it["kind"] == "person" and _alike(looks, people.get(staging.key(it["name"]), ""), 0.4, part=True):  # fmt: skip

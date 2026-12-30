@@ -351,6 +351,20 @@ def test_a_line_no_page_mentions_gets_a_second_opinion_before_it_is_cut():
     assert run(writer, ["he tears the arm off"])[1].facts[0].status == "unsure"
 
 
+def test_a_sensible_reason_is_not_swapped_for_a_fact_beside_the_point():
+    """REEL_0087 lost why milk is at the back of the shop to a share of UK milk sales."""
+
+    def after(claim):
+        writer = Writer(
+            Claims(claims=[spidey().model_copy(update={"claim": claim})]), Verdicts(verdicts=[verdict("unsure")]),
+            facts.Recalled(certain=[], fair=[1]), Rewrites(correct_after_all=[], rewrites=[]),
+        )  # fmt: skip
+        return run(writer, ["it is at the back on purpose"])[1].facts[0].status
+
+    assert after("shops put milk at the back so people walk past the rest") == "known"
+    assert after("95% of shops put milk at the back") == "unsure"  # a number is looked up or goes
+
+
 def test_a_safety_mistake_is_fixed_by_the_strong_model_even_when_money_is_short():
     writer = Writer(
         Claims(claims=[spidey(serious=True)]), Verdicts(verdicts=[verdict("false")]), RuntimeError(), left=0.049
@@ -387,3 +401,80 @@ def test_a_wrong_caption_is_left_out_and_never_stops_the_video():
     # Wrong in the video itself still stops it.
     said = check_facts(plan, SOFT_LUXURY_POV, ctx, writer=writer(plan.hook.strip()), fetch=shelf)
     assert [f.severity for f in fact_findings(said)] == ["blocker"]
+
+
+def cutting(writer, lines):
+    """Like run(), for a reel whose lines may be cut."""
+
+    return facts.settle(
+        writer, list(lines),
+        lines_of=lambda item: [facts.Line("screen", t) for t in item],
+        edit=lambda item, swaps: [n for t in item if (n := swaps.get(t, t))],
+        subject="REEL_1", fetch=shelf, can_cut=True,
+    )  # fmt: skip
+
+
+def rewrite(text, line=2, **more):
+    return Rewrites(correct_after_all=[], rewrites=[facts.Rewrite(line=line, instead=text)], **more)
+
+
+def wrong(**more):
+    return Claims(claims=[spidey(line=2, **more)]), Verdicts(verdicts=[verdict("false")])
+
+
+REEL = ["a spider bit him", "it was issue 14", "he told nobody", "he should have"]
+
+
+def test_a_line_still_wrong_after_its_correction_gets_a_stricter_second_go():
+    # REEL_0088: the one rewrite kept the false half, and 4p of script went with it.
+    writer = Writer(*wrong(), rewrite("issue 14 it was"), *wrong(), rewrite("it was issue 15"), Claims(claims=[]))
+    after, check = cutting(writer, REEL)
+    assert after[1] == "it was issue 15" and check.rating != "Failed"
+    asked = [c["system"] for c in writer.calls if c["purpose"] == "fix_facts"]
+    assert len(asked) == 2 and "corrected once already" not in asked[0] and "corrected once already" in asked[1]
+
+
+def test_a_harmless_line_that_never_holds_is_cut_and_the_reel_goes_on():
+    writer = Writer(*wrong(), rewrite("issue 14 it was"), *wrong(), rewrite("14 was the issue"), *wrong())
+    after, check = cutting(writer, REEL)
+    assert after == [REEL[0], *REEL[2:]]
+    assert not [f for f in check.findings() if f[0] == "blocker"]
+
+
+def test_a_false_point_or_a_danger_still_stops_the_reel():
+    def stops(*answers):
+        after, check = cutting(Writer(*answers), REEL)
+        return len(after) == 4 and check.rating == "Failed"
+
+    assert stops(*wrong(), rewrite("issue 14 it was"), *wrong(), rewrite("", point_is_false=True))
+    # Left out, what could hurt somebody may be the very warning they needed.
+    assert stops(*wrong(serious=True), rewrite("issue 14 it was"), *wrong(serious=True), rewrite(""))
+    # Nobody read it a second time, so nobody can say that the reel stands without it.
+    assert stops(*wrong(), rewrite("issue 14 it was"), *wrong(), WriterUnavailable("no money"))
+
+
+def test_a_cut_line_takes_its_scene_with_it_and_a_pause_never_hides_a_line():
+    from content_lab_factory.reels import canvas, planner
+
+    blank = canvas.open_canvas(canvas.blank_animation())
+    ctx = PlanContext(brief={"kind": "animation", "telling": "informative"})
+    plan = draft_plan(SOFT_LUXURY_POV, ctx)
+    scene = plan.beats[0].model_copy(update={"text": "", "cuts": []})
+    said = ["[0.4s] Issue 14.", "It sold out.", "Nobody saw it coming.", "Then came the films."]
+    plan = plan.model_copy(update={"beats": [scene.model_copy(update={"say": s}) for s in said], "logic": [], "hook": ""})
+    seen = {}
+
+    def settle(writer, item, **kw):
+        seen["fixed"] = kw["edit"](item, {"Issue 14.": "Issue 15."})
+        seen["cut"] = kw["edit"](item, {"It sold out.": ""})
+        seen["opening"] = kw["edit"](item, {"Issue 14.": ""})
+        return item, facts.FactCheck()
+
+    old, planner.facts.settle = planner.facts.settle, settle
+    try:
+        check_facts(plan, blank, ctx, writer=None)
+    finally:
+        planner.facts.settle = old
+    assert seen["fixed"].beats[0].say == "Issue 15."
+    assert [b.say for b in seen["cut"].beats] == [said[0], *said[2:]]
+    assert seen["opening"] is None

@@ -270,8 +270,10 @@ def brief(
     chosen: dict[str, Any] | None,
     others: list[dict[str, Any]],
     recent: list[dict[str, Any]] | None = None,
+    short: bool = False,
 ) -> str:
-    """What the art director is told about how this reel should be drawn."""
+    """What the art director is told about how this reel should be drawn. ``short``: for a planner whose
+    every word is paid for out of the same 10p as the drawings."""
 
     options = "; ".join(f"{k}: {'/'.join(v)}" for k, v in CHOICES.items())
     head = (
@@ -281,6 +283,8 @@ def brief(
         "decides what happens, how many scenes there are or where things go. "
         f"direction.style.sound = how the look is heard, no music: {'/'.join(SOUNDS)}."
     )
+    if short:
+        head = f"direction.style is how everything is drawn ({options}; ink = outline colour). A look never decides what is shown."  # fmt: skip
     if chosen:
         return (
             f"{head}\nThe person chose this style, so keep it: {_describe(chosen)}. Tailor its "

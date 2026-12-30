@@ -1071,7 +1071,26 @@ def check_facts(
     """A finished, policed plan with its facts looked up and any wrong ones put right."""
 
     def edit(old: ReelPlan, swaps: dict[str, str]) -> ReelPlan | None:
-        new = type(old).model_validate(_swap_lines(old.model_dump(), swaps))
+        data = _swap_lines(old.model_dump(), swaps)
+        gone = set()
+        for i, (was, beat) in enumerate(zip(old.beats, data["beats"], strict=True)):
+            # Looked up without its pauses, so it is found again without them.
+            said = talk.REST.sub("", was.say).strip()
+            beat["say"] = swaps.get(said, beat["say"])
+            if said and not beat["say"].strip():
+                gone.add(i)
+        if gone:
+            # A line that was cut takes its picture along. The opening stays, and so does enough to tell.
+            if 0 in gone or len(old.beats) - len(gone) < 3:
+                return None
+            data["beats"] = [b for i, b in enumerate(data["beats"]) if i not in gone]
+            if len(old.logic) == len(old.beats):
+                data["logic"] = [x for i, x in enumerate(data["logic"]) if i not in gone]
+        if (old.hook.strip() and not data["hook"].strip()) or not data["subject"].strip():
+            return None
+        data["captions"] = [c for c in data["captions"] if c.strip()] or [data["hook"] or data["subject"]]
+        data["cover_text"] = data["cover_text"] or data["hook"]
+        new = type(old).model_validate(data)
         clean, findings = police(new, canvas.fit(template, new), ctx)
         if any(f.severity == "blocker" for f in findings):
             return None
@@ -1092,6 +1111,8 @@ def check_facts(
         fixed=fixed,
         subject=subject,
         fetch=fetch,
+        keep=NARRATED_GBP if telling.informs(ctx.brief) else facts.FINISHING_GBP,
+        can_cut=template.freeform,
     )
     checked, result = _without_doubtful_posts(checked, result)
     return checked.model_copy(update={"facts": result})
@@ -1138,9 +1159,9 @@ def fact_findings(plan: ReelPlan) -> list[Finding]:
 FINISHING_GBP = 0.025
 
 
-#: The same for a narrated reel: 1.5p voice, 0.5p scenes, 3.3p held for the sheet its objects are drawn
-#: on (sheet.py), 0.4p of checks.
-NARRATED_GBP = 0.057
+#: The same for a narrated reel: 1.4p voice, 2.9p for the strong model to plan its pictures, 2.7p for the
+#: sheet its objects are drawn on (sheet.py), 0.2p of checks.
+NARRATED_GBP = 0.072
 
 #: What a strong rewrite usually comes to.
 REWRITE_GBP = 0.015
@@ -1161,7 +1182,7 @@ def _short_of_pictures(ctx: PlanContext, writer: Any, subject: str | None) -> bo
     cheap model then planned pictures that lost both stories."""
 
     left = getattr(getattr(writer, "spend", None), "reel_left_gbp", None)
-    return bool(subject and left and telling.informs(ctx.brief) and left(subject) < 0.02 + NARRATED_GBP)
+    return bool(subject and left and telling.informs(ctx.brief) and left(subject) < REWRITE_GBP + NARRATED_GBP)
 
 
 def _only_lines(plan: ReelPlan | None) -> bool:
