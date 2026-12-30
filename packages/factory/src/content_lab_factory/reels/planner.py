@@ -975,6 +975,8 @@ def plan_reel(
                 sent_back.append(writing.complaint(plan.review))
                 plan.sent_back = list(sent_back)
                 return _sharpen(plan, template, ctx, writer, script_model, editor, subject), "claude"
+            if not attempt and plan.review.strong and _short_of_pictures(ctx, writer, subject):
+                break  # a good script told in clear pictures beats a perfect one in poor ones
             if plan.review.passed or enough or (retried_voice and not template.freeform):
                 break
             retried_voice = voice_failed
@@ -1092,6 +1094,16 @@ def _short_of_voices(writer: Any, subject: str | None) -> bool:
 
     left = getattr(getattr(writer, "spend", None), "reel_left_gbp", None)
     return bool(subject and left and left(subject) < FINISHING_GBP + REWRITE_GBP)
+
+
+def _short_of_pictures(ctx: PlanContext, writer: Any, subject: str | None) -> bool:
+    """Whether a strong rewrite would take the money that plans a narrated reel's pictures.
+
+    REEL_0074 and REEL_0075 had their scripts written twice, for 2.2p and 3.4p, over a detail; the
+    cheap model then planned pictures that lost both stories."""
+
+    left = getattr(getattr(writer, "spend", None), "reel_left_gbp", None)
+    return bool(subject and left and telling.informs(ctx.brief) and left(subject) < 0.02 + NARRATED_GBP)
 
 
 def _only_lines(plan: ReelPlan | None) -> bool:

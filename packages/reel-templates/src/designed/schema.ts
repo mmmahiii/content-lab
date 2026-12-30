@@ -319,6 +319,8 @@ export interface CharacterLayer extends Motion {
   accessory?: string;
   /** false: a hero without a cape and a badge on the chest. */
   cape?: boolean;
+  /** false: nothing on a hero's chest. None: a badge where there is a cape. */
+  badge?: boolean;
   /** The legs of a hero's suit, where they aren't the colour of its top. */
   tights?: string;
   /** Held in the front hand: any drawn object (toon/Things.tsx). */
@@ -544,6 +546,8 @@ export interface ExplainItem {
   /** The number or words themselves, or the amount as it is read on a bar. */
   text?: string;
   label?: string;
+  /** So many of them in one row: a queue of six, two coins. */
+  row?: number;
   /** bars: how tall. many: how many of them. */
   amount?: number;
   /** How big it is beside the biggest in its picture, 0 to 1. None: they aren't compared by size. */

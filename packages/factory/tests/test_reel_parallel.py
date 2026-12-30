@@ -110,8 +110,15 @@ def test_only_skip_an_identical_browser_redo(factory, monkeypatch, change):
     monkeypatch.setattr(
         line.art,
         "to_props",
-        lambda *a, **kw: {"view": len(passes) if change == "props" else 1},
+        lambda *a, **kw: {
+            "view": len(passes) if change == "props" else 1,
+            "fps": 30,
+            "durationInFrames": 90,
+        },
     )
+    # The preview has its own tests; here it finds nothing wrong.
+    monkeypatch.setattr(line, "draw_frames", lambda props, folder, marks, out: [out])
+    monkeypatch.setattr(line.frame_check, "preview", lambda *a, **kw: None)
     monkeypatch.setattr(line.qa, "check_media", lambda *a, **kw: ([], {}))
     bad = ([Finding("wrong", "blocker", "Frame 4 differs from script")], {"vision": True})
     check = Mock(side_effect=[bad, ([], {"vision": True})])
