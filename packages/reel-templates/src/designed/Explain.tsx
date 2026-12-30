@@ -7,11 +7,12 @@
  */
 import React, { useMemo } from 'react';
 import { AbsoluteFill } from 'remotion';
+import { CONTACTS, holdAt, onFloor, roomOf, type ContactKind } from './contact';
 import { backOut, clamp01, easeInOut, easeOut } from './motion';
 import type { AnimalLayer, CharacterLayer, ExplainItem, ExplainLayer, ExplainPicture } from './schema';
 import { Drawn, lineWeight, useVisualStyle } from './Style';
 import { ActorView, shapeOf } from './toon/Actor';
-import { bonesOf, frameAt, momentOf, onScreen, palmOf, paceOf } from './toon/acting';
+import { bonesOf, frameAt, momentOf, onScreen, palmOf, paceOf, type Aim } from './toon/acting';
 import { Beast } from './toon/Beast';
 import { creatureFor, extentOf } from './toon/creatures';
 import { goingOn, Happen } from './toon/Happen';
@@ -419,6 +420,136 @@ const Tether: React.FC<{ a: [number, number]; b: [number, number]; what: string;
   );
 };
 
+/** What somebody does while they do it to the other one, and after. */
+const DOING: Record<ContactKind, Array<[number, string]>> = {
+  hit: [[0, 'punch'], [0.55, 'idle']], kick: [[0, 'kick'], [1.05, 'idle']], push: [[-0.05, 'push'], [0.8, 'idle']], hug: [[-0.1, 'hug']],
+  drag: [[-0.1, 'pull']], lift: [[0, 'idle']], throw: [[0, 'idle']], slam: [[0, 'idle']], grab: [[0, 'idle']], 'grab-by-leg': [[0, 'idle']], carry: [[0, 'idle']], catch: [[0, 'idle']],
+};
+const ON_ARMS = new Set<ContactKind>(['lift', 'throw', 'carry', 'catch']);
+/** The other one is still standing there, whatever is done to them. */
+const UPRIGHT = new Set<ContactKind>(['hug']);
+
+/** Two in one scene, one doing something to the other: hit, thrown, lifted, slammed. */
+const Contact: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; still: number; seed: number; disc: string }> = ({ p, t, until, r, still, seed, disc }) => {
+  const style = useVisualStyle();
+  const c = p.contact!;
+  const kind = c.what as ContactKind;
+  const [a, b] = [p.items[c.from]!, p.items[c.to]!];
+  const labelled = p.items.some((it) => it.label) ? LABEL + 8 : 0;
+  const q = clamp((b.scale ?? 1) / (a.scale ?? 1), 0.25, 2.2);
+  const need = roomOf(kind, q, c.stays);
+  const tallA = Math.min((r.w + 90) / (need.back + need.ahead), (r.h - labelled) / need.up);
+  const tallB = tallA * q;
+  const dir = c.from < c.to ? 1 : -1;
+  const floor = r.y + (r.h - labelled + need.up * tallA) / 2;
+  const mid = r.x + r.w / 2 - (dir * (need.ahead - need.back) * tallA) / 2;
+  const u = t - c.at;
+  const h = holdAt(kind, u, q, c.stays);
+
+  const shapeA = shapeOf(a.who as CharacterLayer, style.body);
+  const ka = tallA / (820 * Math.max(0.8, shapeA.tall));
+  const feels = a.who!.actions?.[0]?.expression;
+  const layerA = {
+    ...onTheSpot(a.who as CharacterLayer), kind: 'character', x: mid - 210 * ka, y: floor - 800 * ka, w: 420 * ka, h: 820 * ka, effect: 'none', delay: 0, exit: undefined, facing: dir > 0 ? 'right' : 'left', perch: undefined,
+    actions: [...(DOING[kind][0]![0] + c.at > 0.05 ? [{ at: 0, action: 'idle', expression: feels }] : []), ...DOING[kind].map(([at, action]) => ({ at: Math.max(0, c.at + at), action, expression: feels }))],
+  } as CharacterLayer;
+  const aim: Aim | undefined = h.to && h.k > 0 ? { to: h.to, left: h.left, k: h.k, fix: 1, hand: 'grip', lk: 0.6 * h.k } : undefined;
+  const fa = frameAt(layerA, Math.max(0, t), until, seed * 7 + c.from, aim);
+  const palm = onScreen(layerA, fa, palmOf(bonesOf(fa, shapeA), fa).at, shapeA.tall);
+
+  // Where they are by themselves, and where the hand has them.
+  const thick = 0.085 * tallB;
+  const free: [number, number] = [mid + dir * h.them.x * tallA, floor - h.them.y * tallA];
+  const by = h.them.by ?? 0;
+  const high = h.them.by === undefined ? 0 : lerp(by * tallB, floor - palm[1] + (h.them.over ?? 0) * tallB, h.them.k);
+  const lean = h.them.by === undefined ? h.them.lean : onFloor(h.them.lean, Math.max(high, thick), tallB, by, thick);
+  const at: [number, number] = h.them.by === undefined ? free : [lerp(free[0], palm[0], h.them.k), floor - Math.max(high, by > 0.1 ? 0 : thick * h.them.k)];
+  const struck = u > (kind === 'catch' ? -9 : kind === 'hit' ? 0.14 : kind === 'kick' ? 0.38 : kind === 'push' ? 0.2 : 0);
+  const landed = kind === 'hit' || kind === 'kick' || kind === 'push' ? u > 0.75 : false;
+  const [inA, inB] = [cameIn(a.at, t, still), cameIn(b.at, t, still)];
+  const jolt = h.blow && h.blow.since < 0.22 ? 16 * (1 - h.blow.since / 0.22) * Math.sin(h.blow.since * 90) * (c.stays ? 0.4 : 1) : 0;
+  let them: React.ReactNode;
+  if (b.is === 'person' && b.who) {
+    const shape = shapeOf(b.who as CharacterLayer, style.body);
+    const kb = tallB / (820 * Math.max(0.8, shape.tall));
+    const mood = b.who.actions?.[0]?.expression;
+    const own = b.who.actions?.[0]?.action ?? 'idle';
+    const before = ['fall', 'lie', 'float', 'fly', 'collapse', 'faint', 'trip', 'slip', 'flail'].includes(own) ? 'idle' : own;
+    const act = kind === 'hug' ? 'hug' : c.stays || !struck ? before : landed ? 'idle' : 'flail';
+    const layer = {
+      ...onTheSpot(b.who as CharacterLayer), kind: 'character', x: -210 * kb, y: -800 * kb + by * tallB, w: 420 * kb, h: 820 * kb, effect: 'none', delay: 0, exit: undefined, facing: dir > 0 ? 'left' : 'right', perch: undefined, shadow: false,
+      actions: [{ at: 0, action: act, expression: landed && !c.stays ? 'confused' : struck && !UPRIGHT.has(kind) && !c.stays ? 'scared' : mood }],
+    } as CharacterLayer;
+    them = <ActorView layer={layer} t={t} sceneSeconds={until} index={seed * 7 + c.to} />;
+  } else {
+    // A car or a dog is as wide as it is: it is held up the way it stands.
+    const wide = tallB * shapeOfItem(b);
+    const box = { x: -wide / 2, y: -tallB + (by ? tallB / 2 : 0), w: wide, h: tallB };
+    them = <svg width={1} height={1} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}><Item item={{ ...b, label: undefined }} box={box} t={t} seconds={until} index={seed * 7 + c.to} tone={p.tone} inK={1} /></svg>;
+  }
+  const upright = b.is !== 'person' && (h.them.by ?? 0) > 0.3 ? 90 * clamp01(h.them.k) : 0;
+  const shade = clamp(1 - (floor - at[1]) / (tallA * 1.3), 0.25, 1);
+  const headed = Math.sin((lean * Math.PI) / 180) * dir * tallB * (0.5 - by);
+  const other = h.gone || inB <= 0 ? null : (
+    <foreignObject key="them" x={0} y={0} width={1080} height={1920} style={{ overflow: 'visible' }}>
+      <div style={{ position: 'absolute', left: at[0], top: at[1], width: 0, height: 0, transform: `rotate(${(dir * (lean - upright)).toFixed(2)}deg) scale(${inB.toFixed(3)})`, transformOrigin: '0 0' }}>{them}</div>
+    </foreignObject>
+  );
+  const actor = inA > 0 ? (
+    <foreignObject key="actor" x={0} y={0} width={1080} height={1920} style={{ overflow: 'visible' }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, transformOrigin: `${mid}px ${floor}px`, transform: `scale(${inA})` }}><ActorView layer={layerA} t={t} sceneSeconds={until} index={seed * 7 + c.from} aim={aim} /></div>
+    </foreignObject>
+  ) : null;
+  const hit = h.blow;
+  const spot: [number, number] | undefined = hit && [mid + dir * hit.x * tallA, floor - hit.y * tallA];
+  const cracked = kind === 'slam' && u > SLAMMED;
+  return (
+    <g>
+      <ellipse cx={540} cy={floor - (need.up * tallA) / 2} rx={r.w / 2 + 40} ry={(need.up * tallA) / 2 + 60} fill={disc} opacity={p.tone ? 1 : 0} />
+      <g transform={`translate(${(jolt * 0.4).toFixed(1)} ${jolt.toFixed(1)})`}>
+        {cracked ? [-1, ...(u > SLAMMED * 2.2 ? [1] : [])].map((s) => <Cracks key={s} x={mid + s * dir * (0.24 + q * 0.6) * tallA} y={floor} w={tallB * 0.62} />) : null}
+        {inB > 0 && !h.gone ? <ellipse cx={at[0] + headed} cy={floor + 4} rx={(0.12 + 0.3 * Math.abs(Math.sin((lean * Math.PI) / 180))) * tallB} ry={0.022 * tallB} fill="#0b0620" opacity={0.24 * shade} /> : null}
+        {/* Whoever is carried lies in front of the arms; else the hand that does it is what we see. */}
+        {ON_ARMS.has(kind) ? [actor, other] : [other, actor]}
+        {hit && spot && hit.since < 0.26 ? <Burst x={spot[0]} y={spot[1]} k={hit.since / 0.26} size={tallA * (kind === 'slam' ? 0.24 : 0.16)} /> : null}
+      </g>
+      {p.items.map((it, i) => {
+        // Theirs stays put, clear of the other one's, wherever they are flung.
+        const flung = LYING_AFTER.has(kind) && !c.stays ? need.ahead * tallA * 0.72 : 0;
+        const from = mid + dir * Math.max(250, flung);
+        const k = cameIn(it.at, t, still);
+        return it.label && k > 0 ? <Label key={`l${i}`} text={it.label} cx={i === c.from ? mid : from} y={floor + 18} w={r.w / 2 - 20} k={it.at <= still ? 1 : backOut(clamp01((t - it.at - 0.12) / 0.24))} /> : null;
+      })}
+    </g>
+  );
+};
+const LYING_AFTER = new Set<ContactKind>(['hit', 'kick', 'push', 'drag', 'throw', 'slam']);
+/** When the first swing has landed. */
+const SLAMMED = 0.72;
+
+/** Where a blow lands: a jagged star that is gone in a quarter of a second. */
+const Burst: React.FC<{ x: number; y: number; k: number; size: number }> = ({ x, y, k, size }) => {
+  const pts = Array.from({ length: 20 }, (_, i) => {
+    const far = (i % 2 ? 0.5 : i % 4 ? 0.86 : 1) * size * (0.55 + 0.6 * easeOut(k));
+    const a = (i / 20) * Math.PI * 2 + 0.2;
+    return `${(x + far * Math.cos(a)).toFixed(1)} ${(y + far * Math.sin(a) * 0.86).toFixed(1)}`;
+  });
+  return <path d={`M${pts.join('L')}Z`} fill="#ffd84a" stroke="#17141f" strokeWidth={8} strokeLinejoin="round" opacity={1 - clamp01((k - 0.6) / 0.4)} />;
+};
+
+const Cracks: React.FC<{ x: number; y: number; w: number }> = ({ x, y, w }) => (
+  <g fill="none" stroke="#17141f" strokeWidth={9} strokeLinecap="round" strokeLinejoin="round">
+    <path d={`M${x - w * 0.5} ${y + 14}l${w * 0.2} -10l${w * 0.12} 16l${w * 0.18} -14l${w * 0.16} 16l${w * 0.2} -12`} />
+    <path d={`M${x - w * 0.18} ${y + 20}l${-w * 0.08} 22M${x + w * 0.12} ${y + 20}l${w * 0.1} 24`} strokeWidth={7} />
+  </g>
+);
+
+/** Two that something can happen between: the one who does it has hands. */
+const touching = (p: ExplainPicture): boolean => {
+  const c = p.contact;
+  return !!c && (CONTACTS as readonly string[]).includes(c.what) && c.from !== c.to && p.items.length === 2 && p.items[c.from]?.is === 'person' && !!p.items[c.from]?.who && ['person', 'animal', 'thing'].includes(p.items[c.to]?.is ?? '');
+};
+
 const trim = (b: Box, label: boolean): Box => (label ? { ...b, h: b.h - LABEL - 8 } : b);
 
 /** One picture: its items where they belong, with what joins them. */
@@ -448,6 +579,7 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
     return <ellipse key={`h${i}`} cx={b.x + b.w / 2} cy={b.y + b.h / 2} rx={(b.w / 2) * 1.02 * k(i)} ry={Math.min(b.h / 2, b.w / 2) * 1.02 * k(i)} fill={disc} opacity={p.tone ? 1 : 0.93} />;
   };
 
+  if (touching(p)) return <Contact p={p} t={t} until={until} r={r} still={still} seed={seed} disc={disc} />;
   if (how === 'steps' && n > 1) {
     return <>{items.map((it, i) => {
       if (!shown(i)) return null;

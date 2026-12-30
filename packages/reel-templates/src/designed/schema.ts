@@ -591,6 +591,8 @@ export interface ExplainPicture {
     what: 'web' | 'rope' | 'chain';
     color?: string;
   };
+  /** What one of its two does to the other (contact.ts), and whether the other one stands it. */
+  contact?: { at: number; from: number; to: number; what: string; stays?: boolean };
   /** one | together | side-by-side | leads-to | inside | parts | steps | bars | many */
   how: string;
   /** The thing that was already there, in its next state: it changes on the spot. */
