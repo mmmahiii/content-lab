@@ -3033,7 +3033,8 @@ class ReelLine:
         return record
 
     def _painter(self, reel_id: str) -> sheet.SheetPainter:
-        return sheet.SheetPainter(self.maker.provider, self.maker.spend, reel_id)
+        folder = self.config.files_dir / "reels" / reel_id
+        return sheet.SheetPainter(self.maker.provider, self.maker.spend, reel_id, folder=folder)
 
     def _shelf(self, reel_id: str | None) -> propmaker.Shelf:
         """The drawings kept so far, and for a narrated reel the painter of new ones."""

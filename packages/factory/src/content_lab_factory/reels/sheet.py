@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -19,22 +20,25 @@ from content_lab_factory.spend import SpendBlocked, image_cost_usd
 
 log = logging.getLogger(__name__)
 
-#: Draws on real transparency, at the price of the app's usual image model.
+#: Better than the app's usual image model at the same price a picture.
 MODEL = "gemini-nano-banana-3"
 #: How many fit: columns, rows, shape of the sheet.
 LAYOUTS = ((1, 1, "1:1"), (2, 2, "1:1"), (3, 2, "3:2"), (3, 3, "1:1"), (4, 3, "4:3"))
 MOST = 12
 _LONGEST = 300  # px beside a person of 820, for what has no known size
+#: More than a picture model thinks for when it is asked to think as little as it can.
+_THOUGHTS = 1500
 #: Says in the drawing itself that it came off a sheet.
 MARK = "data-by='sheet'"
-_CHARS = 24_000  # of one traced drawing
+_CHARS = 45_000  # of one traced drawing
 
 PROMPT = """A sheet of {n} separate cartoon illustrations for a short video, in an even grid of {cols} \
-columns and {rows} rows, on a fully transparent background.
+columns and {rows} rows, on a plain, pure white background (#ffffff).
 
 - One subject to a cell, centred, as big as fits with a wide empty gap all round it. Nothing touches or \
 crosses into the next cell. No grid lines, frames, floor, backdrop or cast shadows.
-- All by the same hand: clean flat cartoon, one bold even dark outline, solid flat colours with one darker \
+- All by the same hand: clean flat cartoon, one bold dark outline that goes all the way round \
+without a gap, solid flat colours with one darker \
 tone for the shaded side. No gradients, texture, glow or photographic detail.
 - Each is the thing the way everybody pictures it, from the angle that shows most, in its real colours and \
 proportions, with what its description says made big and obvious. Somebody seeing it alone on a phone for \
@@ -54,8 +58,8 @@ def layout(n: int) -> tuple[int, int, str]:
 class SheetPainter:
     """Paints sheets for one reel out of what that reel may spend. Never fails a reel."""
 
-    def __init__(self, provider: Any, spend: Any, reel_id: str, keep_gbp: float = 0.004) -> None:
-        self.provider, self.spend, self.reel_id = provider, spend, reel_id
+    def __init__(self, provider: Any, spend: Any, reel_id: str, keep_gbp: float = 0.004, folder: Path | None = None) -> None:  # fmt: skip
+        self.provider, self.spend, self.reel_id, self.folder = provider, spend, reel_id, folder
         self.keep_gbp = keep_gbp  # for the checks that come after it
         self.enabled = isinstance(provider, GeminiImageProvider) or bool(
             getattr(provider, "paints_sheets", False)
@@ -68,8 +72,12 @@ class SheetPainter:
 
     def _makers(self) -> list[Any]:
         usual = self.provider
-        first = usual.with_model(MODEL) if isinstance(usual, GeminiImageProvider) else usual
-        return [first] if first is usual or first.model == usual.model else [first, usual]
+        if not isinstance(usual, GeminiImageProvider):
+            return [usual]
+        # Left to itself it thought for 1.6p over REEL_0078's sheet, and took that reel over its 10p.
+        return [
+            usual.with_model(m, thinking="minimal") for m in dict.fromkeys((MODEL, usual.model))
+        ]
 
     def _within_reach(self) -> list[Any]:
         """The usual image model costs less at the most than the better one: it thinks for less."""
@@ -95,7 +103,17 @@ class SheetPainter:
         )  # fmt: skip
         try:
             png = self._picture(prompt, ratio, len(names))
-            return cells(png, names, cols, rows) if png else {}
+            if not png:
+                return {}
+            if self.folder:  # paid for, so it can always be looked at and cut out again
+                self.folder.mkdir(parents=True, exist_ok=True)
+                (
+                    self.folder / f"sheet-{len(list(self.folder.glob('sheet-*.png'))) + 1}.png"
+                ).write_bytes(png)
+            got = cells(png, names, cols, rows)
+            if lost := [n for n in names if n not in got]:
+                log.warning("Sheet for %s: %s could not be cut out", self.reel_id, ", ".join(lost))
+            return got
         except Exception as exc:  # noqa: BLE001 - the text model can still draw them
             log.warning("Sheet not used for %s: %s", self.reel_id, exc)
             return {}
@@ -112,7 +130,7 @@ class SheetPainter:
                 return None
             bill = {"provider": provider.name, "model": provider.model, "purpose": "draw_sheet", "subject": self.reel_id, "reservation": hold}  # fmt: skip
             try:
-                made = provider.generate(prompt, aspect_ratio=ratio, transparent=True)
+                made = provider.generate(prompt, aspect_ratio=ratio, transparent=False)
             except ImageProviderError as exc:
                 charged = bool(getattr(exc, "maybe_charged", False))
                 self.spend.record(cost_usd=_most_usd(provider) if charged else 0.0, status="failed", **bill)  # fmt: skip
@@ -130,7 +148,7 @@ class SheetPainter:
 
 def _most_usd(provider: Any) -> float:
     if isinstance(provider, GeminiImageProvider):
-        return image_cost_usd(provider.model, 1)
+        return image_cost_usd(provider.model, 1, thought_tokens=_THOUGHTS)
     return float(provider.estimate_usd(1))
 
 
@@ -152,7 +170,8 @@ def cut_out(png: bytes) -> Image.Image:
             ImageDraw.floodfill(flat, at, paper, thresh=60)
     mask = Image.new("L", (w, h), 255)
     mask.putdata([0 if p == paper or (keyed and p[1] - max(p[0], p[2]) > 110) else 255 for p in flat.getdata()])  # fmt: skip
-    img.putalpha(mask)
+    # The outermost ring is half paper: left on, it is a pale rim on every coloured ground.
+    img.putalpha(mask.filter(ImageFilter.MinFilter(3)))
     return img
 
 
@@ -228,19 +247,49 @@ def cells(png: bytes, names: list[str], cols: int, rows: int) -> dict[str, dict[
     return out
 
 
+def _flat(img: Image.Image, colours: int, apart: int) -> Image.Image:
+    """The few flat colours it was meant to have. An image model's flat red is a hundred reds that
+    differ by a hair, and every patch of them was traced: eleven of REEL_0078's twelve drawings came
+    out too heavy to use."""
+
+    few = img.quantize(colours, method=Image.MAXCOVERAGE, kmeans=2, dither=Image.Dither.NONE)
+    raw = few.getpalette() or []
+    used = {i: n for n, i in few.getcolors() or []}
+    kept: list[tuple[int, int, int]] = []
+    table = list(range(256))
+    names: dict[int, tuple[int, int, int]] = {}
+    for i in sorted(used, key=lambda i: -used[i]):
+        mine = (raw[3 * i], raw[3 * i + 1], raw[3 * i + 2])
+        like = min(kept, key=lambda k: _far(k, mine), default=None)
+        if like is None or _far(like, mine) > apart:
+            kept.append(mine)
+            like = mine
+        names[i] = like
+    for i, colour in names.items():
+        table[i] = kept.index(colour)
+    flat = few.point(table)
+    flat.putpalette([c for colour in kept for c in colour])
+    # Lone specks and ragged borders take the colour round them.
+    return flat.filter(ImageFilter.ModeFilter(5)).convert("RGB")
+
+
+def _far(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
+    return float(sum((x - y) ** 2 for x, y in zip(a, b, strict=True)) ** 0.5)
+
+
 def traced(img: Image.Image) -> str | None:
-    """A cut-out drawing as flat shapes."""
+    """A cut-out drawing as flat shapes: the finest version that is light enough."""
 
     import vtracer
 
     up = max(1, min(3, round(1000 / max(img.size))))
-    big = img.resize((img.width * up, img.height * up), Image.LANCZOS)
-    alpha = big.getchannel("A").point(lambda a: 255 if a > 127 else 0)
-    for colours, speckle in ((16, 5), (12, 8), (8, 14)):
-        flat = big.convert("RGB").quantize(
-            colours, method=Image.MAXCOVERAGE, kmeans=2, dither=Image.Dither.NONE
-        )
-        done = flat.convert("RGB").convert("RGBA")
+    size = (img.width * up, img.height * up)
+    # What was see-through is black underneath, which would bleed in at the edges.
+    solid = img.convert("RGB").filter(ImageFilter.MedianFilter(3)).resize(size, Image.LANCZOS)
+    alpha = img.getchannel("A").resize(size, Image.LANCZOS).point(lambda a: 255 if a > 127 else 0)
+    svg = None
+    for colours, apart, speckle in ((24, 18, 3), (20, 26, 4), (14, 34, 7), (8, 48, 14)):
+        done = _flat(solid, colours, apart).convert("RGBA")
         done.putalpha(alpha)
         how = vtracer.Config(
             hierarchical="stacked", mode="spline", filter_speckle=speckle * up, color_precision=8,
@@ -249,8 +298,11 @@ def traced(img: Image.Image) -> str | None:
         )  # fmt: skip
         raw = how.convert_pixels(done.tobytes(), done.width, done.height)
         paths = re.findall(r'<path d="([^"]*)" fill="(#\w+)"', raw)
+        if not paths:
+            continue
         drawn = "".join(f"<path d='{d}' fill='{fill}'/>" for d, fill in paths)
-        svg = f"<svg {MARK} viewBox='0 0 {big.width} {big.height}'>{drawn}</svg>"
-        if paths and len(svg) <= _CHARS:
-            return svg
-    return None
+        svg = f"<svg {MARK} viewBox='0 0 {done.width} {done.height}'>{drawn}</svg>"
+        if len(svg) <= _CHARS:
+            break
+    # Heavier than hoped is still far better than what a text model would type out instead.
+    return svg if svg and len(svg) <= 2 * _CHARS else None

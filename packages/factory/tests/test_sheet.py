@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw
 from test_explain import filled, item, picture, specs
 
 from content_lab_factory.providers.images import GeneratedImage, ImageProviderError
-from content_lab_factory.reels import explain, propmaker, sheet
+from content_lab_factory.reels import design, explain, propmaker, sheet
 
 
 def drawing(cols: int, rows: int, n: int, paper=(0, 0, 0, 0), size: int = 900) -> bytes:
@@ -60,8 +60,37 @@ def test_every_drawing_is_cut_out_and_keeps_its_colours(paper) -> None:
         assert any(r > 180 and g < 90 for r, g, _ in fills), "the red body"
         assert any(r > 200 and g > 160 and b < 110 for r, g, b in fills), "the small yellow spot"
         assert not any(g > 200 and r < 60 for r, g, _ in fills), "nothing of the paper"
-        assert propmaker.mended(art["svg"]) and len(art["svg"]) < 24_000
+        assert propmaker.mended(art["svg"]) and len(art["svg"]) < sheet._CHARS
         assert abs(art["w"] - art["h"]) < 12
+
+
+def test_a_sheet_as_a_model_really_hands_it_over_loses_nothing() -> None:
+    """REEL_0078 paid for twelve drawings and could use one: every patch of slightly different red was
+    traced by itself until the drawing was too heavy."""
+
+    import random
+
+    clean = Image.open(io.BytesIO(drawing(4, 3, 12, (255, 255, 255, 255), 1184))).convert("RGB")
+    rng = random.Random(1)
+    blotch = Image.new("L", (60, 60))
+    blotch.putdata([rng.randrange(256) for _ in range(3600)])
+    blotches = blotch.resize(clean.size, Image.BICUBIC).convert("RGB")
+    grain = Image.effect_noise(clean.size, 14).convert("RGB")
+    messy = Image.blend(Image.blend(clean, blotches, 0.08), grain, 0.05).point(
+        lambda v: min(255, int(v * 1.12))
+    )
+    out = io.BytesIO()
+    messy.save(out, "JPEG", quality=80)
+    names = [f"thing-{i}" for i in range(12)]
+    got = sheet.cells(out.getvalue(), names, 4, 3)
+    assert list(got) == names
+    for art in got.values():
+        fills = [
+            tuple(int(f[i : i + 2], 16) for i in (0, 2, 4))
+            for f in re.findall(r"fill='#(\w{6})'", art["svg"])
+        ]
+        assert any(r > 200 and g > 160 and b < 130 for r, g, b in fills), "the small yellow spot"
+        assert len(art["svg"]) < 2 * sheet._CHARS < design.MOST_SVG and design.sanitize_svg(art["svg"])
 
 
 def test_drawings_that_ran_into_each_other_are_not_used() -> None:
@@ -147,6 +176,7 @@ def test_the_usual_image_model_draws_it_when_the_better_one_is_out_of_reach(fact
         "REEL_0001",
     )
     first, usual = painter._makers()
+    assert (first.thinking, usual.thinking) == ("minimal", "minimal")
     assert first.model == sheet.MODEL and [m.model for m in painter._within_reach()] == [
         first.model,
         usual.model,
