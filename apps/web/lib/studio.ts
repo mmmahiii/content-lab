@@ -371,3 +371,37 @@ export async function uploadScreenshots(
   }
   return ids;
 }
+
+// ---- styles copied from an uploaded reel (packages/factory studio/copycat.py) ----
+
+export interface CopiedStyle {
+  id: string;
+  name: string;
+  status: 'studying' | 'ready' | 'failed';
+  step?: string;
+  error?: string;
+  again?: boolean;
+  drawing?: boolean;
+  cost_gbp: number;
+  made: 'neon' | 'informative' | 'acted';
+  match?: 'close' | 'partly' | 'far';
+  sees?: string;
+  hears?: string;
+  unsure?: string;
+  cannot?: string[];
+  look?: { accent: string; back: string };
+  voice?: { name?: string; talks?: string; pace?: number };
+  effects?: { much?: 'none' | 'few' | 'many' };
+  music?: { want: 'none' | 'under' | 'leads'; mood?: string; asset_id?: string } | null;
+  stills: { original: number[]; sample: number[] };
+  sample: boolean;
+}
+
+export interface CopiedStylesResponse {
+  styles: CopiedStyle[];
+  price: { typical_gbp: number; most_gbp: number; minutes: number };
+  ready: boolean;
+  hears: boolean;
+  tracks: { id: string; title: string }[];
+  voices: { id: string; what: string }[];
+}

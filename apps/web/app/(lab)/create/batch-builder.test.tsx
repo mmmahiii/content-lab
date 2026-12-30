@@ -61,7 +61,20 @@ vi.mock('@/lib/factory', () => ({
                 { id: 'noir', name: 'lamplit film noir', look: 'One lamp.' },
               ],
             }
-          : data,
+          : path === '/copied-styles'
+            ? {
+                styles: [
+                  {
+                    id: 'copy-1',
+                    name: 'Loud poster',
+                    status: 'ready',
+                    made: 'neon',
+                    sees: 'Big.',
+                  },
+                  { id: 'copy-2', name: 'Half done', status: 'studying', made: 'neon' },
+                ],
+              }
+            : data,
   }),
   sendJson: send,
   pence: String,
@@ -235,6 +248,16 @@ it('has glowing lines as a third way, with its own look instead of a style or qu
   expect(screen.queryByText('Animation style')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
   const body = { ...base, kinds: ['text', 'animation'], telling: 'neon' };
+  expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
+});
+
+it('offers finished styles from uploaded reels as a way to tell it', () => {
+  setup();
+  expect(screen.queryByRole('radio', { name: 'Half done' })).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: 'Loud poster' }));
+  expect(screen.queryByText('Animation style')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  const body = { ...base, kinds: ['text', 'animation'], reel_style: 'copy-1' };
   expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
 });
 

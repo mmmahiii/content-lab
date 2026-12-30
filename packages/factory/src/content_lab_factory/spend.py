@@ -358,6 +358,9 @@ class SpendGuard:
     FULL_TEST_GBP = 0.85
     # The same for the first run of standouts.py.
     STANDOUTS_GBP = 0.40
+    # Studying one uploaded reel to copy its style (studio/copycat.py): pressing its button approves
+    # up to this much, for each reel.
+    STYLE_GBP = 0.15
 
     def purse_spent(self, purse: str) -> float:
         return float(
@@ -390,6 +393,8 @@ class SpendGuard:
             approved = (self.db.get_setting("standouts") or {}).get("approved")
             limit = self.STANDOUTS_GBP if approved else 0.0
             return limit - self.purse_spent("STANDOUTS") - self._purse_held("STANDOUTS")
+        if str(subject or "").startswith("COPYSTYLE-"):
+            return self.STYLE_GBP - self.purse_spent(str(subject)) - self._purse_held(str(subject))
         return None
 
     def catch_up_spent(self) -> float:

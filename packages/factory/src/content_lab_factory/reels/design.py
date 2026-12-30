@@ -1360,7 +1360,7 @@ def design_reel(
             try:
                 design = writer.structured(
                     purpose="design_reel",
-                    system=plan.SYSTEM if kind == "animation" else SYSTEM,
+                    system=(neon.told(script.get("line_look"), script.get("line_notes", "")) if _glows(script) else plan.SYSTEM) if kind == "animation" else SYSTEM,
                     prompt=prompt,
                     output=answer if kind == "animation" else ReelDesign,
                     subject=reel_id,
@@ -1375,7 +1375,7 @@ def design_reel(
                 if kind == "animation" and _glows(script):
                     icons = neon.draw_icons(neon.names(document), db=getattr(props, "db", None), writer=writer, model=model, reel_id=reel_id)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
-                    return neon.to_document(document, scenes, icons) | {"board": document}, provider, seed  # fmt: skip
+                    return neon.to_document(document, scenes, icons, script.get("line_look")) | {"board": document}, provider, seed  # fmt: skip
                 if kind == "animation" and _explains(script):
                     document = explain.livelier(document, scenes, _asks_again(writer, plan, prompt, answer, reel_id, painter))
                     filled = copy.deepcopy(document)
@@ -1418,7 +1418,7 @@ def design_reel(
         "Reel %s using built-in procedural_design fallback: %s", reel_id, reason
     )
     if kind == "animation" and _glows(script):
-        return neon.plain(scenes), "built-in", seed
+        return neon.plain(scenes, script.get("line_look")), "built-in", seed
     fallback_design = _themed(
         procedural_design(
             scenes,
