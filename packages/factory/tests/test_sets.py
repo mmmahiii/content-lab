@@ -82,7 +82,7 @@ def test_a_reel_in_the_style_is_planned_with_its_figure() -> None:
             asked.setdefault("output", output)
             return output.model_validate(copycat._SHOWN)
 
-    scenes = [{"seconds": 2.8, "said": s, "lines": [], "action": "", "media": 0, "timed": [], "role": "story"} for s in copycat._SHOWN_SAID]  # fmt: skip
+    scenes = [{"seconds": 2.8, "said": s, "lines": [], "action": "", "picture": "", "media": 0, "timed": [], "role": "story"} for s in copycat._SHOWN_SAID]  # fmt: skip
     chosen = {"home": None, "chosen": styles.clean(LOOK | {"set": SET}), "others": [], "recent": []}
     raw, designer, _ = art.design_reel(writer=Writer(), script={"explains": True, "subject": "coffee", "story": "", "subject_visuals": []}, scenes=scenes, kind="animation", reel_id="REEL_1", recent_looks=[], page=None, looks=chosen)  # fmt: skip
     assert designer == "claude" and asked["output"] is sets.HostExplained and "figure of its own" in asked["prompt"]
