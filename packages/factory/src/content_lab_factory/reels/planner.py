@@ -1110,7 +1110,11 @@ def _without_doubtful_posts(plan: ReelPlan, found: facts.FactCheck) -> tuple[Ree
         for f in found.facts
         if not f.own_words and (f.status == "wrong" or (f.status == "unsure" and f.serious))
     }
-    out = stops & around
+    risky = {f.line.strip() for f in found.facts if f.serious}
+    video = [facts.squash(t) for t in seen]
+    # The same words inside a longer line are in the video too, and what could hurt somebody is
+    # never waved through: a claim is only listed once, and may be said another way out loud.
+    out = {t for t in stops & around - risky if not any(f" {facts.squash(t)} " in f" {v} " for v in video)}
     # With something wrong in the video itself there is nothing to save.
     if not out or stops - out:
         return plan, found

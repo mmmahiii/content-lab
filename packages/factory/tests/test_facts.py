@@ -375,6 +375,15 @@ def test_a_wrong_caption_is_left_out_and_never_stops_the_video():
     kept = check_facts(plan, SOFT_LUXURY_POV, ctx, writer=writer(wrong), fetch=shelf)
     assert kept.captions == ["a good one"] and kept.cover_text == plan.hook
     assert not fact_findings(kept) and kept.facts.facts[0].status == "fixed"
+    # So does a dangerous one, and one that is also said inside a longer line.
+    risky = writer(wrong)
+    risky.answers[0].claims[0].serious = True
+    longer = plan.model_copy(update={"hook": f"It was {wrong.upper()}, honestly"})
+    n = [x.text for x in facts._distinct(planner_lines(longer))].index(wrong) + 1
+    inside = Writer(Claims(claims=[spidey(line=n)]), Verdicts(verdicts=[verdict("false")]), WriterUnavailable("no fix"))  # fmt: skip
+    for p, w in ((plan, risky), (longer, inside)):
+        stopped = check_facts(p, SOFT_LUXURY_POV, ctx, writer=w, fetch=shelf)
+        assert "blocker" in [f.severity for f in fact_findings(stopped)] and wrong in stopped.captions
     # Wrong in the video itself still stops it.
     said = check_facts(plan, SOFT_LUXURY_POV, ctx, writer=writer(plan.hook.strip()), fetch=shelf)
     assert [f.severity for f in fact_findings(said)] == ["blocker"]

@@ -316,6 +316,12 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 or w.isdigit()}
 
 
+def squash(text: str) -> str:
+    """The words alone, to see whether one line is said inside another."""
+
+    return " ".join(re.findall(r"[a-z0-9]+", _plain(text).replace("'", "")))
+
+
 def passages(claim: str, article: str, count: int = PASSAGES) -> list[str]:
     """The article's paragraphs that share the most telling words with the claim."""
 
