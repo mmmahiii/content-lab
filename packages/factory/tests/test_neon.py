@@ -66,9 +66,9 @@ def test_a_drawing_waits_until_the_next_one_instead_of_an_empty_screen() -> None
     late = {"beat": 1, "figures": [{"from_words": "gives you energy", "kind": "icons", "items": [{"icon": "battery"}]}]}  # fmt: skip
     waits, battery = _made([COFFEE, late])[1]["figures"]
     assert waits["held"] and waits["at"] == 0 and waits["out"] == battery["at"] > 1
-    # A scene whose drawings were all unusable keeps the last one too.
+    # A scene whose drawings were all unusable isn't empty: the last one has been there long enough, so it is what the line names.
     [kept] = _made([COFFEE, {"beat": 1, "figures": [{"from_words": "", "kind": "ring", "items": []}]}])[1]["figures"]  # fmt: skip
-    assert kept["held"]
+    assert kept["items"][0]["icon"] and not kept.get("held")
 
 
 def test_a_kept_drawing_changes_at_its_word() -> None:
@@ -297,3 +297,36 @@ def test_the_reviewer_turns_down_a_riddle_for_an_opening():
     critic = telling.critic(writing.CRITIC)
     assert neon.OPENS in telling.words(critic, {"kind": "animation", "telling": "neon"})
     assert neon.OPENS not in telling.words(critic, {"kind": "animation", "telling": "informative"})
+
+
+def test_a_drawing_does_not_stand_still_over_scenes():
+    """REEL_0089: a ring that said "day 1" stood there for 11 seconds, and the bars after it were never drawn."""
+    said = [
+        "Your memory files all of it as one day.",
+        "That is my theory for why two weeks feel over so fast, with barely anything left to count.",
+        "A new thing, I'd bet, makes a new memory every single time. A boat, a bad bus.",
+    ]
+    layers = _made(
+        [
+            {"beat": 0, "figures": [{"from_words": "", "kind": "icons", "items": [{"icon": "dot", "label": "day 1"}]}]},
+            {"beat": 1, "figures": [{"from_words": "", "kind": "bars", "items": [
+                {"label": "what you remember", "text": "tiny", "amount": 1}, {"label": "the trip", "text": "14 days", "amount": 14}, {"label": "made up", "text": "33 days", "amount": 33}]}]},
+            {"beat": 2, "figures": [{"from_words": "A boat", "kind": "icons", "items": [{"icon": "boat", "label": "boat"}, {"icon": "bus", "label": "bad bus"}, {"icon": "mountain"}]}]},
+        ],
+        said,
+    )
+    [bars] = layers[1]["figures"]
+    assert bars["kind"] == "bars" and [it.get("text") for it in bars["items"]] == ["tiny", "14 days", ""]
+    assert bars["items"][1]["at"] > 1  # one after the other, not all at once and then nothing
+    figs = layers[2]["figures"]
+    assert not any(f.get("held") for f in figs)  # the bars have been there long enough
+    boat, bus, mountain = figs[-1]["items"]
+    assert bus["at"] > boat["at"] + 0.3 and mountain["label"] == "mountain"
+
+
+def test_a_bare_shape_becomes_the_thing_it_stands_for():
+    day = neon.Figure.model_validate({"from_words": "", "kind": "icons", "items": [{"icon": "circle-dot", "label": "14 days"}]})
+    assert day.items[0].icon == "calendar"
+    crowd = neon.Figure.model_validate({"from_words": "", "kind": "many", "items": [{"icon": "circle", "amount": 14}]})
+    assert crowd.items[0].icon == "circle"
+    assert neon.find("wave") == "big-wave" and neon.find("pin") == "map-pin"

@@ -106,6 +106,11 @@ class Item(_Box):
         return self
 
 
+#: Shapes that only stand for something. On their own they show nothing: a holiday became a ring that said "day 1".
+_ONLY_SHAPES = {"dot", "point", "circle", "circle-dot", "ring", "square", "shape", "blob"}
+_TIMES = (("calendar", r"\b(?:days?|weeks?|months?|years?|weekend)\b"), ("clock", r"\b(?:hours?|minutes?|seconds?|time)\b"))
+
+
 class Figure(_Box):
     from_words: Text = Field(description="the 2-4 words it is drawn at, copied exactly. '' = as the scene starts")  # fmt: skip
     kind: _one_of(KINDS, "icons") = "icons"  # type: ignore[valid-type]
@@ -123,6 +128,21 @@ class Figure(_Box):
     stamp_words: Text = Field(default="", description="the words it is stamped at")
     leave_words: Text = Field(default="", description="many: the words at which those not picked out walk off")
     thinks: Yes = Field(default=False, description="bubble: true if it is thought, not said")  # type: ignore[valid-type]  # fmt: skip
+
+    @model_validator(mode="after")
+    def _things(self) -> Figure:
+        """A thing for a bare shape where its name gives one, and a name for the one of a group that has none."""
+
+        if self.kind not in ("icons", "flow", "versus", "cycle"):
+            return self
+        for it in self.items:
+            if staging.key(it.icon) in _ONLY_SHAPES:
+                it.icon = next((icon for icon, w in _TIMES if re.search(w, it.label.lower())), "")
+        if self.kind == "icons" and any(it.label for it in self.items):
+            for it in self.items:
+                if it.icon and not it.label and not self.stays:
+                    it.label = it.icon.replace("-", " ")
+        return self
 
 
 class Scene(_Box):
@@ -163,7 +183,8 @@ The kinds:
 - flow: two to four, an arrow from each to the next. The first causes or becomes the next.
 - versus: two, one against the other.
 - many: the first item is the crowd (`icon`, `amount` 5 to 50). A second item is how many of them are picked out in red \
-(`amount`, `label`): one in five, 7 of 10. `leave_words`: the rest walk off.
+(`amount`, `label`): one in five, 7 of 10. `leave_words`: the rest walk off. Also for many that shrink to few or melt into one: \
+14 'calendar', the second item `amount` 1, and the rest leave at the word that says so.
 - chart: a curve for anything that goes up, down or away over time, also what nobody measured (interest, trust, pain). \
 `shape`, `up` and `along` or `zones`. Items are named points on it, each `amount` percent of the way along, with a \
 `label` and perhaps an `icon`. `other`: the second thing when two are compared, going the way it is told (`flat` when it hardly changes), or what would have \
@@ -186,6 +207,7 @@ in a reel, and come back to the main drawing at the end if it fits.
 for an idea take the everyday thing it is about. Those under READY are drawn already; at most \
 4 others in a reel. A person is 'user', people are 'users'. A known character is the thing they are known by, with their name as the \
 `label`.
+- Draw the thing itself, not a sign for it: 'beach' for a beach, not 'wave'; 'map' for being lost, not 'pin'.
 - Something too small or strange to see (a gas, a germ, a chemical) is shown by what it is kept in, comes out of or does: 'flask', \
 'cloud', 'droplet'. Never a dot, star, circle or square that only stands for it.
 - `from_words` is copied from that scene's narration, word for word, in order. A surprise is not drawn before it is said.
@@ -194,7 +216,7 @@ ten" is a crowd of 10 with 7 picked out. If that can't be drawn, draw something 
 - Numbers are the ones the narrator says, never made up. A curve without numbers is fine.
 - Labels are 1 to 3 words and never repeat the sentence. Leave out every box that has nothing in it.
 - Every sentence brings something new into the drawing at its own words (a next item, a point, a cross, `turns_red`, a stamp), so \
-nothing stands still for more than about two seconds.
+nothing stands still for more than about two seconds. Give every item after the first its own `from_words`.
 - The opening stops people or nobody sees the rest. Scene 0: the first mark is the word that stings and comes in the first five \
 words of the narration, `big` or `serif`, red if it hurts. The first drawing is there from the first word and is one large thing (icons with one \
 item, or a chart, number, versus or card) that shows the claim itself, not a small object that only names the topic. It is the real subject as people know it (a phone for a reel, a battery for a battery), \
@@ -229,6 +251,7 @@ _CALLED = {
     "lift": "elevator", "lorry": "truck", "van": "truck-delivery", "button": "circle-dot", "lift-button": "circle-dot", "push-button": "circle-dot", "finger": "hand-finger", "pointing-finger": "hand-finger",
     "crate": "package", "parcel": "package", "supermarket": "building-store", "open-door": "door-open", "firefighter": "firetruck", "fire-engine": "firetruck", "fireman": "firetruck", "frying-pan": "pan",
     "word": "typography", "words": "typography", "boat": "sailboat", "sweets": "candy", "seed": "seedling", "plant": "plant", "wind": "wind", "cold": "snowflake", "ice": "snowflake", "heat": "temperature", "thermometer": "temperature",
+    "wave": "big-wave", "waves": "sea-waves", "sea": "sea-waves", "ocean": "sea-waves", "pin": "map-pin", "location": "map-pin", "lost": "map-question", "footprints": "footsteps", "footprint": "footsteps",
     "dot": "circle-dot", "point": "circle-dot", "drop": "droplet", "tear": "droplet", "tears": "droplet", "chemical": "flask", "gas": "cloud", "wall": "wall",
 }  # fmt: skip
 # Words that name signs on a screen in icon sets, not things.
@@ -586,7 +609,7 @@ def _item(it: dict[str, Any], kind: str, at: float, icons: dict[str, dict[str, A
         return None
     if kind == "bars" and not out.get("amount"):
         return None
-    if kind in ("number", "bars") and "text" not in out:
+    if kind == "number" and "text" not in out:
         out["text"] = f"{out['amount']:,.10g}" if out.get("amount") else out.pop("label")
     return out
 
@@ -605,17 +628,33 @@ def _same(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return bool(said[0] & said[1])
 
 
+def _digits(text: Any) -> list[str]:
+    return [n.replace(",", "").rstrip(".") for n in re.findall(r"\d[\d,.]*", str(text or ""))]
+
+
+def _heard(said: str) -> set[str]:
+    """The numbers the narrator gives, also as a word, and the days in the weeks they name."""
+
+    line = said.lower()
+    heard = set(_digits(line)) | {str(_number(w)) for w in re.findall(rf"\b{_N}\b", line)}
+    return heard | {str(7 * _number(w)) for w in re.findall(rf"\b{_N}[ -]weeks?\b", line)}
+
+
 def _known(fig: dict[str, Any], said: str) -> bool:
     """Only numbers the narrator gives are drawn as numbers."""
 
     if fig["kind"] not in ("number", "bars", "ring"):
         return True
-    heard = {n.replace(",", "").rstrip(".") for n in re.findall(r"\d[\d,.]*", said)}
-    for it in fig["items"]:
-        shown = [n.replace(",", "").rstrip(".") for n in re.findall(r"\d[\d,.]*", str(it.get("text") or ""))]
-        if any(n not in heard for n in shown):
-            return False
-    return True
+    heard = _heard(said)
+    if fig["kind"] == "bars":
+        # Which one is longer still holds: only the number nobody says goes.
+        for it in fig["items"]:
+            if any(n not in heard for n in _digits(it.get("text"))):
+                it["text"] = ""
+            elif not it.get("text") and f"{it.get('amount', 0):g}" in heard:
+                it["text"] = f"{it['amount']:g}"
+        return True
+    return all(n in heard for it in fig["items"] for n in _digits(it.get("text")))
 
 
 _NUMBERS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
@@ -678,13 +717,28 @@ def _fill(items: list[dict[str, Any]], total: int, cross: int, late: float, unti
             it["crossed"] = round(min(max(gone) + 0.15 * (n + 1), until), 2)
 
 
+#: Their things come one after the other, each when it is said.
+_ONE_BY_ONE = {"icons", "flow", "versus", "bars", "timeline", "steps", "card"}
+
+
+def _named(it: dict[str, Any], timed: list[tuple[str, float]], after: int) -> tuple[float, int] | None:
+    """When the narrator says this thing by its own name."""
+
+    for name in (it["label"], it["icon"], it["text"]):
+        words = [w for w in _said(name) if w not in _WEAK]
+        for q in ([" ".join(_said(name))] if len(words) > 1 else []) + [w for w in words if len(w) > 2 and not w.isdigit()]:
+            if hit := moment(q, timed, after):
+                return hit
+    return None
+
+
 def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str, dict[str, Any]], before: dict[str, Any] | None, said: str) -> list[dict[str, Any]]:  # fmt: skip
     """The scene's drawings with their moments. ``before``: what the last scene ended on."""
 
     timed, seconds = spec.get("timed") or [], float(spec["seconds"])
     out: list[dict[str, Any]] = []
     after = 0
-    for f in filled:
+    for k, f in enumerate(filled):
         found = moment(f["from_words"], timed, after) if f["from_words"] else None
         at = max(0.0, found[0] - 0.15) if found and (out or found[0] > 0.9) else 0.0
         if out:
@@ -700,9 +754,16 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
             kind = prev["kind"]
         items: list[dict[str, Any]] = [{**it, "at": _BEFORE} | {k: _BEFORE for k in ("crossed", "quiets") if k in it} for it in map(_done, prev["items"])] if stays else []  # fmt: skip
         late, look = at, after
+        own = [_named(it, timed, look) if n and not it["from_words"] and kind in _ONE_BY_ONE else None for n, it in enumerate(f["items"])]  # fmt: skip
+        # Everything at once, and then nothing for seconds: one after the other instead.
+        ends = next((m[0] for g in filled[k + 1 :] if g["from_words"] and (m := moment(g["from_words"], timed, after))), seconds)  # fmt: skip
+        alone = kind in _ONE_BY_ONE and before is not None and not f.get("total") and not stays and not any(own) and not any(it["from_words"] for it in f["items"])
+        step = min(1.4, max(0.16, (ends - at - 1.2) / max(1, len(f["items"])))) if alone else 0.16
         for n, it in enumerate(f["items"]):
-            heard = moment(it["from_words"], timed, look) if it["from_words"] else None
-            when = max(at, heard[0] - 0.12) if heard else (late + (0.16 if n else 0.1))
+            heard = moment(it["from_words"], timed, look) if it["from_words"] else own[n]
+            if heard and not it["from_words"] and heard[0] < late:
+                heard = None
+            when = max(at, heard[0] - 0.12) if heard else (late + (step if n else 0.1))
             when = min(when, seconds - 0.5)
             look, late = heard[1] if heard else look, when
             new = _item(it, kind, when, icons)
@@ -781,7 +842,9 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
                 it.setdefault("label", text)
             if fig["kind"] == "icons" and not all("icon" in it for it in items):
                 continue
-        if not _known({**fig, "items": [_done(q) for q in items]}, said):
+        if kind == "bars":
+            _known(fig, said)
+        elif not _known({**fig, "items": [_done(q) for q in items]}, said):
             continue
         first = min((it["at"] for it in items), default=at)
         # A sheet with nothing on it yet is as empty.
@@ -808,7 +871,7 @@ def _nearest(spec: dict[str, Any]) -> list[dict[str, Any]]:
 
     found: list[str] = []
     for w in re.findall(r"[a-z]{3,}", str(spec.get("said") or "").lower()):
-        if (name := _CALLED.get(w) or _CALLED.get(_single(w))) and name not in found:
+        if w not in ("lost", "wave", "waves", "location", "pin", "point", "word", "words") and (name := _CALLED.get(w) or _CALLED.get(_single(w))) and name not in found:
             found.append(name)
     if not found:
         return []
@@ -885,7 +948,19 @@ def _laid_out(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[
             figs = figures(spec, plain, {it["icon"]: _bare(it["icon"]) for f in plain for it in f["items"]}, None, said)  # fmt: skip
         if drawings == "always" and before is not None and (not figs or figs[0]["at"] > 0.8):
             # Never an empty screen while somebody talks: the last drawing waits for the next one.
-            figs.insert(0, _waits(before, figs[0]["at"] if figs else float(spec["seconds"])))
+            until = figs[0]["at"] if figs else float(spec["seconds"])
+            stale = until + _still_for(before) > STILL
+            if stale:
+                # It has said what it had to say. Something the narrator names now, or the words alone, large.
+                near = _nearest({**spec, "said": " ".join(w for w, at in timed if at < until - 0.8)})
+                near = [f for f in near if {it["icon"] for it in f["items"]}.isdisjoint(it.get("name") for it in before["items"])]
+                new = figures({**spec, "seconds": until}, near, {it["icon"]: _bare(it["icon"]) for f in near for it in f["items"]}, before, said) if until > 1.2 else []  # fmt: skip
+                if new:
+                    new[-1]["out"] = until
+                    figs = new + figs
+                    until = new[0]["at"]
+            if not stale or (figs and 0.05 < until < 0.8):
+                figs.insert(0, _waits(before, until))
         marks = sc.get("marks") or _own_marks(timed)
         if i == 0:
             marks = _hook_marks(timed, marks)
@@ -918,7 +993,22 @@ def _waits(before: dict[str, Any], until: float) -> dict[str, Any]:
     if "stamp" in fig:
         fig["stamp"] = {**fig["stamp"], "at": _BEFORE}
     fig["items"] = [{**it, "at": _BEFORE} | {k: _BEFORE for k in ("crossed", "quiets") if k in it} for it in map(_done, before["items"])]  # fmt: skip
-    return fig | {"at": 0.0, "out": until, "held": True, "age": round(before.get("age", 0.0) + before["out"] - before["at"], 2)}  # fmt: skip
+    return fig | {"at": 0.0, "out": until, "held": True, "still": _still_for(before), "age": round(before.get("age", 0.0) + before["out"] - before["at"], 2)}  # fmt: skip
+
+
+#: How long a drawing may stand there with nothing new in it, once it is taken into the next scene.
+STILL = 5.0
+
+
+def _still_for(fig: dict[str, Any]) -> float:
+    """How long nothing has changed in a drawing by the time its scene ends."""
+
+    moments = [fig["at"], fig.get("reds", _BEFORE), fig.get("other_at", _BEFORE), fig.get("away", _BEFORE), (fig.get("stamp") or {}).get("at", _BEFORE)]  # fmt: skip
+    for it in fig["items"]:
+        moments += [it["at"], it.get("crossed", _BEFORE), (it.get("then") or {}).get("at", _BEFORE)]
+    fresh = max(m for m in moments if m is not None)
+    carried = fig.get("still", 0.0) if fig.get("held") and fresh <= fig["at"] else 0.0
+    return round(carried + fig["out"] - max(fresh, 0.0), 2)
 
 
 #: The first page of words, against the size words have later on.
@@ -1003,6 +1093,7 @@ def police(document: dict[str, Any], scenes: list[dict[str, Any]]) -> dict[str, 
         seconds = round(float(spec["seconds"]), 3)
         layer = sc["layers"][0]
         for f in layer["figures"]:
+            f.pop("still", None)
             for it in f["items"]:
                 it.pop("name", None)
         cuts: list[float] = []
