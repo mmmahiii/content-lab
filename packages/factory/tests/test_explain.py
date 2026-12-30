@@ -479,3 +479,13 @@ def test_a_repaint_is_looked_at_again_and_never_costs_the_reel(monkeypatch: Any,
     assert "new" not in worse["design"] and seen == "seen" and "repainted" not in worse["record"]
     monkeypatch.setattr(explain, "repaint", lambda *_a, **_kw: 1 / 0)
     assert go(2)[1] == "seen"
+
+
+def test_going_closer_never_hides_what_is_still_to_come() -> None:
+    said = specs("we clap for somebody we never see behind the big heavy door and we do it anyway", seconds=9)
+    door = {**item("thing", "door"), "from_words": "door"}
+    form = filled([picture("together", item("person", "sam", act="clap", feeling="happy"), door)], cast=[member("sam", "man")])  # fmt: skip
+    shown = pictures(explain.to_document(form, said))
+    assert all(p["at"] > shown[0]["items"][1]["at"] + 1 for p in shown[1:])
+    form = filled([picture("one", item("person", "sam", act="swim"))], cast=[member("sam", "man")])
+    assert len(pictures(explain.to_document(form, said))) == 1

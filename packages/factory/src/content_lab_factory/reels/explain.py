@@ -675,11 +675,14 @@ def _go_closer(pictures: list[dict[str, Any]], seconds: float, timed: list[tuple
     out = []
     for p, end in zip(pictures, [*(q["at"] for q in pictures[1:]), seconds], strict=True):
         out.append(p)
-        whole = [it for it in p["items"] if it["is"] == "person" and not it.get("close") and not it["who"].get("perch")]
+        whole = [it for it in p["items"] if it["is"] == "person" and not it.get("close") and not it["who"].get("perch")
+                 and it["who"]["actions"][0]["action"] not in _DOWN]  # fmt: skip
         if end - p["at"] <= LONGEST or p["how"] not in ("one", "together") or not whole:
             continue
         middle = (p["at"] + end) / 2
-        word = min((t for _, t in timed if p["at"] + 1.5 < t < end - 1.5), key=lambda t: abs(t - middle), default=None)
+        # Whatever comes in later has been seen by then too.
+        since = max([p["at"], (p.get("line") or {}).get("at", 0), *(it["at"] for it in p["items"])])
+        word = min((t for _, t in timed if since + 1.5 < t < end - 1.5), key=lambda t: abs(t - middle), default=None)
         if word is None:
             continue
         # Whoever feels something, not the one who only stands there.
