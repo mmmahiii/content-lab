@@ -4,6 +4,7 @@ goes to Gemini, which takes audio itself (32 tokens a second, not only speech)."
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
@@ -18,6 +19,8 @@ MOST_OUT = 5000
 MAX_BYTES = 14_000_000  # Google takes 20 MB in one request, and base64 adds a third
 
 T = TypeVar("T", bound=BaseModel)
+#: Its own line: voice and picture calls that hang keep the shared one busy, and it then never got sent.
+_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="listen")
 
 
 def cost_usd(tokens_in: float, tokens_out: float) -> float:
@@ -41,7 +44,9 @@ class Listener:
             from google import genai
 
             self._client = genai.Client(
-                api_key=self._api_key, http_options={"api_version": "v1beta", "timeout": 150_000}
+                api_key=self._api_key,
+                # One attempt: a refusal comes back at once instead of being tried again out of sight.
+                http_options={"api_version": "v1beta", "timeout": 150_000, "retry_options": {"attempts": 1}},
             )
         return self._client
 
@@ -69,6 +74,7 @@ class Listener:
                 timeout=140,
             ),
             deadline=150,
+            pool=_pool,
         ))
         usage = getattr(result, "usage", None)
         used = {k: int(getattr(usage, f"total_{k}_tokens", 0) or 0) for k in ("input", "output", "thought")}

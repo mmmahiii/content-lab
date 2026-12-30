@@ -386,6 +386,8 @@ export interface CopiedStyle {
   cost_gbp: number;
   /** Which part of the app makes its reels. */
   made: 'neon' | 'informative' | 'acted' | 'text' | 'pictures';
+  /** What the app took the uploaded reel for. */
+  kind?: string;
   /** The text template that makes them, for text and pictures. */
   template_id?: string;
   /** The animation quality that comes closest to a 3D reel. */

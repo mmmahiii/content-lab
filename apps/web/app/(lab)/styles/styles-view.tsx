@@ -22,6 +22,13 @@ const MADE = {
   text: 'Text on a screen, without a narrator',
   pictures: 'Still pictures with words over them, with a narrator',
 };
+const KINDS: Record<string, string> = {
+  lines: 'Moving words and line drawings',
+  drawn: 'Cartoon, cut-out or other flat drawing',
+  modelled: '3D cartoon',
+  screen: 'Text on a screen: chat, notes, quiz, ranking',
+  pictures: 'Still pictures with words',
+};
 const LEVEL: Record<string, string> = {
   'modelled-rough': 'terrible 3D',
   'modelled-quick': 'blocky 3D',
@@ -69,6 +76,7 @@ function Uploader({ info, onStarted }: { info: CopiedStylesResponse; onStarted: 
   const picker = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState('');
+  const [kind, setKind] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -94,9 +102,14 @@ function Uploader({ info, onStarted }: { info: CopiedStylesResponse; onStarted: 
         await factoryFetch(`/scroll/${id}/chunk?offset=${i}`, { method: 'POST', body });
         setMessage(`Uploading… ${Math.min(100, Math.floor((100 * (i + CHUNK)) / file.size))}%`);
       }
-      await sendJson('/copied-styles', 'POST', { upload: id, name: name.trim() });
+      await sendJson('/copied-styles', 'POST', {
+        upload: id,
+        name: name.trim(),
+        ...(kind ? { kind } : {}),
+      });
       setFile(null);
       setName('');
+      setKind('');
       onStarted();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The upload was interrupted. Try again.');
@@ -163,6 +176,18 @@ function Uploader({ info, onStarted }: { info: CopiedStylesResponse; onStarted: 
                 onChange={(e) => setName(e.target.value)}
                 placeholder="The app names it if you don't"
               />
+            </Field>
+          </div>
+          <div className="flex-1">
+            <Field label="What kind of reel is it? (optional)">
+              <select className={inputClass} value={kind} onChange={(e) => setKind(e.target.value)}>
+                <option value="">The app works it out</option>
+                {Object.entries(KINDS).map(([id, what]) => (
+                  <option key={id} value={id}>
+                    {what}
+                  </option>
+                ))}
+              </select>
             </Field>
           </div>
           <Button variant="accent" disabled={!!message || !info.ready} onClick={() => void study()}>
@@ -234,6 +259,7 @@ export function StyleCard({
 }) {
   const [error, setError] = useState('');
   const [sure, setSure] = useState(false);
+  const [kind, setKind] = useState(style.kind ?? '');
   const act = async (path: string, method: string, body: unknown = {}) => {
     setError('');
     try {
@@ -267,8 +293,28 @@ export function StyleCard({
       {style.status === 'failed' ? (
         <div className="mt-3 space-y-3">
           <Notice tone="danger">{style.error}</Notice>
+          {style.again && style.kind && KINDS[style.kind] ? (
+            <Field label="The app took this reel for">
+              <select
+                className={inputClass}
+                value={kind || style.kind}
+                onChange={(e) => setKind(e.target.value)}
+              >
+                {Object.entries(KINDS).map(([id, what]) => (
+                  <option key={id} value={id}>
+                    {what}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
           {style.again ? (
-            <Button variant="accent" onClick={() => void act('/again', 'POST')}>
+            <Button
+              variant="accent"
+              onClick={() =>
+                void act('/again', 'POST', kind && kind !== style.kind ? { kind } : {})
+              }
+            >
               Try again
             </Button>
           ) : null}
