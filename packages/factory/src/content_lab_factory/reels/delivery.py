@@ -62,12 +62,12 @@ def speak(sounds: str, how: str, text: str) -> str:
     return "; ".join([_clip(sounds or "an ordinary person", ROOM - sum(len(p) + 2 for p in after)), *after])
 
 
-def direct(voice_style: str, lines: list[str], style: dict[str, Any] | None) -> list[str]:
+def direct(voice_style: str, lines: list[str], style: dict[str, Any] | None, *, quick: bool = False) -> list[str]:  # fmt: skip
     """The direction for each line. The pace always survives: it is never what gets cut."""
 
     sound = str((style or {}).get("sound") or "natural")
     tone = LOOK_VOICE.get(sound, "")
-    pace = voice.CALM_PACE if sound in _QUIET else voice.PACE
+    pace = voice.QUICK_PACE if quick else voice.CALM_PACE if sound in _QUIET else voice.PACE
     said = [i for i, text in enumerate(lines) if text]
     out = []
     for i, text in enumerate(lines):

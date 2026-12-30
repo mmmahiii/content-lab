@@ -235,6 +235,7 @@ class ReelLine:
         # Per reel being made: each beat's narration ({"path", "seconds", ...} or None).
         self._voices: dict[str, list[dict[str, Any] | None]] = {}
         self._voice_failed: dict[str, str] = {}
+        self._quick: set[str] = set()  # reels whose narrator hardly pauses
         self._voice_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice")
         self._line_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice-line")
         self.db = db
@@ -589,10 +590,14 @@ class ReelLine:
         beat = 0.1 if kind == "animation" else beat_seconds(music_style)
         stock = kind == "real" and bool(self._clips().stock_sources())
         _, beat_counts = self._timing(plan, template, beat)
+        # Glowing words have one look, so the page's own (hushed, say) doesn't slow the voice.
+        quick = kind == "animation" and telling.glows(ctx.brief)
+        if quick:
+            self._quick.add(reel_id)
         # The narrator records while the pictures are made.
         narration = self._voice_pool.submit(
             timer.run, "Narration", self._narrate, plan, page, reel_id, kind, folder, source,
-            self._known_look(ctx, page) if kind == "animation" else None,
+            None if quick or kind != "animation" else self._known_look(ctx, page), quick,
         )
         if _still_pictures(template):
             narration.result()  # what the narrator cost decides how many pictures still fit
@@ -606,7 +611,7 @@ class ReelLine:
         if any(spoken):
             # A narrated reel runs as long as its narration needs (the template's longest
             # length is for silent reading). QA then checks the length the edit really has.
-            _, per = self._timing(plan, template, beat, spoken, talk.rests(plan))
+            _, per = self._timing(plan, template, beat, spoken, talk.rests(plan, quick=quick))
             need = math.ceil(sum(per) * beat) + 1
             if not template.freeform and need > template.max_seconds:
                 template = template.model_copy(update={"max_seconds": float(need)})
@@ -1035,6 +1040,7 @@ class ReelLine:
         recipe["design"] = design_record
         self._sound_state.pop(reel_id, None)
         recipe["narration"] = self._narration_record(self._voices.pop(reel_id, None), plan)
+        self._quick.discard(reel_id)
         (folder / "recipe.json").write_text(
             json.dumps(recipe, indent=2, ensure_ascii=False), encoding="utf-8"
         )
@@ -1989,6 +1995,7 @@ class ReelLine:
         folder: Path,
         source: str = "claude",
         look: dict[str, Any] | None = None,
+        quick: bool = False,
     ) -> list[dict[str, Any] | None]:
         """Record each beat's spoken line. Any failure leaves the reel unnarrated (captions
         still tell the story), never half-narrated. ``look``: the visual style the reel is
@@ -2010,13 +2017,16 @@ class ReelLine:
         told = [[talk.Turn("", t)] if t else [] for t in lines] if drafted else [talk.of(plan, i) for i in range(len(plan.beats))]  # fmt: skip
         if not any(lines):
             return silent
+        if quick:
+            for turn in (t for ts in told for t in ts if t.rest):
+                turn.rest = min(turn.rest or 0.0, voice_provider.QUICK_PAUSE)
         lot = self.db.get_setting(f"voices_of:{reel_id}") or reel_id
         seed = (page or {}).get("id") or lot
         narrator = self.db.get_setting(f"narrator_voice:{seed}") or voice_provider.pick_voice(seed)
         voice_of = talk.cast_voices(plan, narrator, seed=lot)
         sounds = {v.who.strip(): v.sounds for v in plan.voices}
         over = [" ".join(t.text for t in ts if not t.who) for ts in told]
-        directions = delivery.direct(plan.voice_style, over, look)
+        directions = delivery.direct(plan.voice_style, over, look, quick=quick)
         spend = self.maker.spend
 
         takes = self.config.files_dir / "voice-takes" / reel_id
@@ -2063,7 +2073,7 @@ class ReelLine:
             # Dead air trimmed and a slow read brought up to a brisk pace (pitch kept).
             # Somebody told how to say it ("slowly, not believing it") takes the time that takes.
             hurry = not turn.who or (len(text.split()) > 4 and not turn.how)
-            wav = voice_provider.tighten(said.wav, text, ffmpeg=self.config.ffmpeg_bin, hurry=hurry)
+            wav = voice_provider.tighten(said.wav, text, ffmpeg=self.config.ffmpeg_bin, hurry=hurry, quick=quick)
             seconds = voice_provider.wav_seconds(wav)
             path.write_bytes(wav)
             _keep_take(takes, key, wav, {"seconds": seconds, "model": said.model})
@@ -2455,7 +2465,7 @@ class ReelLine:
         """Beats -> cuts on the music's beat grid, each framed and moved; text -> captions."""
 
         counts, beats_per = self._timing(
-            plan, template, beat, self._spoken(reel_id), talk.rests(plan)
+            plan, template, beat, self._spoken(reel_id), talk.rests(plan, quick=reel_id in self._quick)
         )
         # 2. Framings: one look per picture for all its cuts (remembered on the asset).
         wanted: dict[int, list[tuple[str, str]]] = {}

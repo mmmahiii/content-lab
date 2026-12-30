@@ -81,8 +81,9 @@ const Page: React.FC<{ page: NeonPage; t: number }> = ({ page, t }) => {
   const fits = page.lines.map((l) => Math.min(1, WIDE / Math.max(1, widthOf(l) * page.scale)));
   const total = heights.reduce((sum, h, i) => sum + h * fits[i]!, 0) * page.scale;
   let y = page.mid ? page.y - total / 2 : page.y;
+  const slam = page.hook ? 1 + 0.16 * (1 - easeOut(since(t, 0, 0.4))) : 1;
   return (
-    <div style={{ position: 'absolute', inset: 0, transform: gone ? `translateX(${-150 * gone}px)` : undefined, filter: gone ? `blur(${18 * gone}px)` : undefined, opacity: 1 - gone }}>
+    <div style={{ position: 'absolute', inset: 0, transformOrigin: `${LEFT}px ${page.y}px`, transform: gone ? `translateX(${-150 * gone}px)` : slam > 1 ? `scale(${slam})` : undefined, filter: gone ? `blur(${18 * gone}px)` : undefined, opacity: 1 - gone }}>
       {page.lines.map((line, i) => {
         const k = page.scale * fits[i]!;
         const top = y;
@@ -170,7 +171,7 @@ const Row: React.FC<Drawing> = ({ fig, t, h }) => {
   const labelled = fig.items.some((it) => it.label);
   if (n === 1) {
     const it = fig.items[0]!;
-    const size = Math.min(h - (it.label ? 110 : 30), 460);
+    const size = Math.min(h - (it.label ? 110 : 30), fig.hook ? 680 : 460);
     const cy = (h - (it.label ? 90 : 0)) / 2;
     return (
       <>
@@ -186,9 +187,11 @@ const Row: React.FC<Drawing> = ({ fig, t, h }) => {
   const cell = WIDE / across;
   const high = Math.min(h / downs, 440);
   const top = (h - high * downs) / 2;
-  const size = Math.min(cell * (joined ? 0.62 : 0.72), high - (labelled ? 120 : 40));
+  const small = Math.min(cell * (joined ? 0.62 : 0.72), high - (labelled ? 120 : 40));
   // What is here so far stands in the middle, and moves over as the next one comes.
   const here = fig.items.map((it) => easeInOut(since(t, it.at - 0.3, 0.4)));
+  // The one thing a reel opens on is large until the next one needs the room.
+  const size = fig.hook && downs === 1 ? lerp(small, Math.max(small, Math.min(600, h - 140)), 1 - here[1]!) : small;
   const slide = downs === 1 ? -cell * (here.reduce((sum, p, i) => sum + p * (i - (n - 1) / 2), 0) / Math.max(1, here.reduce((sum, p) => sum + p, 0))) : 0;
   const where = (i: number) => {
     const r = Math.floor(i / across);
@@ -575,7 +578,7 @@ const Figure: React.FC<{ fig: NeonFigure; t: number; index: number }> = ({ fig: 
   const life = t - fig.at + (fig.age ?? 0);
   const way = index % 2 ? -1 : 1;
   const turn = DEEP.has(fig.kind) ? way * (9 * Math.exp(-life * 1.1) - Math.min(5, life * 0.9)) : 0;
-  let zoom = 1 + Math.min(0.05, life * 0.009);
+  let zoom = 1 + (fig.hook ? Math.min(0.1, life * 0.035) : Math.min(0.06, life * 0.016));
   let [ox, oy] = [50, 50];
   if (fig.close) {
     // In on the point that was just named.
