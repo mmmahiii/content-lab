@@ -213,3 +213,20 @@ def test_effects_of_a_style_land_where_it_says() -> None:
     design = {"scenes": props["scenes"]}
     usual = [c for beat in neon.cues(design) for c in beat]
     assert usual and not [c for beat in neon.cues(design, {}) for c in beat]
+
+
+def test_the_narrator_of_a_new_reel_talks_as_the_style_does(factory, monkeypatch, tmp_path) -> None:
+    from test_narration import FAST, FakeClient
+
+    from content_lab_factory.providers import voice as voice_provider
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+
+    client = FakeClient(seconds=1.5)
+    monkeypatch.setattr(voice_provider, "build_voice", lambda config: voice_provider.GeminiVoice("k", client=client))
+    factory.db.set_setting("reel_brief:REEL_1", {"kind": "animation"} | copied.for_brief(_ready(factory)))
+    plan = draft_plan(FAST, PlanContext())
+    for beat in plan.beats:
+        beat.say = "one plain line"
+    factory.line._narrate(plan, None, "REEL_1", "animation", tmp_path, "claude")
+    said = str(client.calls)
+    assert "'voice': 'Kore'" in said and "Calm" in said and "2.4 words a second" in said

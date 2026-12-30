@@ -161,8 +161,12 @@ def measure(movie: Path, folder: Path, ffmpeg: str) -> dict[str, Any]:
     for name, t in (("close-1", through[2]), ("close-2", through[7])):
         if img := at(t):
             img.save(folder / f"{name}.jpg", quality=90)
-    for n, t in enumerate((through[1], through[4], through[8])):
-        if img := at(t):
+    full = tiny.reshape(len(tiny), -1).std(axis=1)
+    for n, t in enumerate((through[1], through[4], through[7])):
+        # The fullest picture around that moment, not one caught between two.
+        since = max(0, round((t - 1.2) * _FPS))
+        near = full[since : round((t + 1.2) * _FPS)]
+        if img := at((since + int(np.argmax(near))) / _FPS if len(near) else t):
             img.resize((360, 640)).save(folder / f"original-{n + 1}.jpg", quality=88)
     work.unlink(missing_ok=True)
     return {
@@ -351,14 +355,14 @@ def _plain_words(text: str) -> list[str]:
 
 
 def _tidy(text: str, said: str) -> str:
-    """The text without handles, and without any sentence that repeats four words of the reel."""
+    """The text without any sentence that has a handle in it or repeats four words of the reel."""
 
     heard = _plain_words(said)
     runs = {tuple(heard[n : n + 4]) for n in range(len(heard) - 3)}
     out = []
-    for part in re.split(r"(?<=[.!?])\s+", " ".join(_HANDLE.sub("", str(text or "")).split())):
+    for part in re.split(r"(?<=[.!?])\s+", " ".join(str(text or "").split())):
         w = _plain_words(part)
-        if not any(tuple(w[n : n + 4]) in runs for n in range(len(w) - 3)):
+        if not _HANDLE.search(part) and not any(tuple(w[n : n + 4]) in runs for n in range(len(w) - 3)):
             out.append(part)
     return " ".join(out).strip()
 
@@ -438,7 +442,7 @@ def _show(f: Any, style: dict[str, Any], folder: Path) -> None:
         style["compared"] = True
         try:
             better = _compared(f, style, folder)
-        except Exception as exc:  # the first look is good enough to go on with
+        except Exception as exc:  # noqa: BLE001 - the first look is good enough to go on with
             log.warning("style check skipped: %s", exc)
             better = style["look"]
         if better != style["look"]:

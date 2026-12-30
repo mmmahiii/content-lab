@@ -8,7 +8,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from content_lab_factory.providers import gemini
+from content_lab_factory.providers import connection, gemini
 
 MODEL = "gemini-3.8-flash"
 # USD per million tokens, sound in and text (with thinking) out: Google's prices from 1 January 2027.
@@ -52,7 +52,7 @@ class Listener:
 
         if len(wav) > MAX_BYTES:
             raise ValueError("too long to listen to")
-        result = gemini.request(
+        result = connection.reach(lambda: gemini.request(
             lambda: self.client.interactions.create(
                 model=MODEL,
                 input=[
@@ -69,7 +69,7 @@ class Listener:
                 timeout=140,
             ),
             deadline=150,
-        )
+        ))
         usage = getattr(result, "usage", None)
         used = {k: int(getattr(usage, f"total_{k}_tokens", 0) or 0) for k in ("input", "output", "thought")}
         cost = cost_usd(used["input"], used["output"] + used["thought"])
