@@ -26,6 +26,8 @@ import {
   KIND_STYLE,
   STATUS_BADGE,
   type BatchResult,
+  type CopiedStyle,
+  type CopiedStylesResponse,
   type CreationKind,
   type KindsResponse,
   type NpcSummary,
@@ -77,7 +79,10 @@ export function BatchBuilder() {
   const kindsData = useFactory<KindsResponse>(
     pageId ? `/studio/kinds?page_id=${pageId}` : '/studio/kinds',
   );
-  const [kinds, setKinds] = useState<Set<CreationKind>>(new Set(['text', 'animation']));
+  const [kinds, setKinds] = useState<Set<CreationKind>>(
+    // Arriving from a style: only animation can be made in one.
+    new Set(params.get('style') ? ['animation'] : ['text', 'animation']),
+  );
   const toggleKind = (k: CreationKind) => {
     const next = new Set(kinds);
     if (next.has(k) && next.size > 1) next.delete(k);
@@ -97,8 +102,13 @@ export function BatchBuilder() {
   const look = looks.data?.styles.find((s) => s.id === lookId);
   const [qualityId, setQualityId] = useState('standard');
   const [telling, setTelling] = useState<Telling>('informative');
-  // Glowing lines has one look of its own, so there is no style or quality to pick.
-  const ownLook = telling === 'neon';
+  // Styles made from an uploaded reel say themselves how it is told and drawn.
+  const copies = useFactory<CopiedStylesResponse>('/copied-styles').data?.styles;
+  const ready = copies?.filter((s) => s.status === 'ready') ?? [];
+  const [copyId, setCopyId] = useState(params.get('style') ?? '');
+  const copy = ready.find((s) => s.id === copyId);
+  // Lines have one look of their own, so there is no style or quality to pick.
+  const ownLook = (copy?.made ?? telling) === 'neon';
   const quality = kindsData.data?.qualities?.find(
     (q) => q.id === (ownLook ? 'standard' : qualityId),
   );
@@ -260,11 +270,26 @@ export function BatchBuilder() {
       kinds: Array.from(kinds),
       ...(chosen ? { template_ids: [chosen.id] } : {}),
       ...(textOnly && angles.length ? { angles } : {}),
-      ...(!textOnly && telling !== 'informative' ? { telling } : {}),
-      ...(!textOnly && !ownLook && look ? { style: look.id } : {}),
+      ...(!textOnly && copy ? { reel_style: copy.id } : {}),
+      ...(!textOnly && !copy && telling !== 'informative' ? { telling } : {}),
+      ...(!textOnly && !ownLook && !copy && look ? { style: look.id } : {}),
       ...(!textOnly && !ownLook && qualityId !== 'standard' ? { quality: qualityId } : {}),
     }),
-    [pageId, count, topic, themes, kinds, chosen, textOnly, angles, telling, ownLook, look, qualityId],
+    [
+      pageId,
+      count,
+      topic,
+      themes,
+      kinds,
+      chosen,
+      textOnly,
+      angles,
+      telling,
+      copy,
+      ownLook,
+      look,
+      qualityId,
+    ],
   );
 
   useEffect(() => {
@@ -456,8 +481,18 @@ export function BatchBuilder() {
                   </select>
                 </label>
               )}
-              {!textOnly && <TellingPicker value={telling} onPick={setTelling} />}
-              {!textOnly && !ownLook && (
+              {!textOnly && (
+                <TellingPicker
+                  value={copy?.id ?? telling}
+                  copies={ready}
+                  onPick={(id) => {
+                    const own = TELLINGS.find((t) => t.id === id);
+                    setCopyId(own ? '' : id);
+                    if (own) setTelling(own.id);
+                  }}
+                />
+              )}
+              {!textOnly && !ownLook && !copy && (
                 <label className="mt-4 block text-sm font-medium">
                   Animation style
                   <select
@@ -921,12 +956,28 @@ const TELLINGS: { id: Telling; name: string; what: string }[] = [
 ];
 
 /** How an animation reel tells its topic. */
-function TellingPicker({ value, onPick }: { value: Telling; onPick: (id: Telling) => void }) {
+function TellingPicker({
+  value,
+  copies,
+  onPick,
+}: {
+  value: string;
+  copies: CopiedStyle[];
+  onPick: (id: string) => void;
+}) {
+  const ways: { id: string; name: string; what: string }[] = [
+    ...TELLINGS,
+    ...copies.map((s) => ({
+      id: s.id,
+      name: s.name,
+      what: `Your style from a reel. ${s.sees ?? ''}`,
+    })),
+  ];
   return (
     <fieldset className="mt-4">
       <legend className="mb-2 text-sm font-medium">How the animation tells it</legend>
       <div className="grid gap-2 sm:grid-cols-3">
-        {TELLINGS.map((t) => (
+        {ways.map((t) => (
           <label
             key={t.id}
             className={cn(
@@ -947,10 +998,13 @@ function TellingPicker({ value, onPick }: { value: Telling; onPick: (id: Telling
               onChange={() => onPick(t.id)}
             />
             <span className="block text-sm font-semibold">{t.name}</span>
-            <span className="mt-0.5 block text-xs text-fg-muted">{t.what}</span>
+            <span className="mt-0.5 line-clamp-3 block text-xs text-fg-muted">{t.what}</span>
           </label>
         ))}
       </div>
+      <Link href="/styles" className="mt-2 inline-block text-xs text-accent hover:underline">
+        Make a new style from a reel you like
+      </Link>
     </fieldset>
   );
 }

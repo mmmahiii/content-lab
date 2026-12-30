@@ -124,8 +124,10 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logging.getLogger(__name__).exception("studio setup failed")
     from content_lab_factory import scroll
+    from content_lab_factory.studio import copycat
 
     scroll.clear_leftovers(factory().config.data_dir)
+    copycat.clear_interrupted(factory().db)
     workers = [
         asyncio.create_task(_backup_checks()),
         asyncio.create_task(_daily_checks()),
@@ -1801,10 +1803,12 @@ def _include_studio() -> None:
     """NPCs, the batch builder and the Ears (packages/factory studio/)."""
 
     from content_lab_factory import scroll
+    from content_lab_factory.studio import copycat
     from content_lab_factory.studio.routes import router
 
     app.include_router(router)
     app.include_router(scroll.router)
+    app.include_router(copycat.router)
 
 
 _include_studio()

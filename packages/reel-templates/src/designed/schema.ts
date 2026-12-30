@@ -66,7 +66,8 @@ export type Idle =
   | 'flicker'
   | 'rainbow';
 
-export type Exit = 'none' | 'fade' | 'drop' | 'blur' | 'zoom' | 'slide-left' | 'slide-up' | 'shrink';
+export type Exit =
+  'none' | 'fade' | 'drop' | 'blur' | 'zoom' | 'slide-left' | 'slide-up' | 'shrink';
 
 export type Transition =
   | 'flip'
@@ -289,7 +290,16 @@ export interface CharacterLayer extends Motion {
   expression?: string;
   facing?: 'left' | 'right';
   /** Set by code: the height of the seat they sit on (figure units), that they are in bed, flat out on the ground, or what they ride. */
-  perch?: { seat?: number; bed?: boolean; ground?: boolean; under?: string; mount?: string; size?: number; side?: number; lead?: CharacterLayer };
+  perch?: {
+    seat?: number;
+    bed?: boolean;
+    ground?: boolean;
+    under?: string;
+    mount?: string;
+    size?: number;
+    side?: number;
+    lead?: CharacterLayer;
+  };
   /** Small enough to be on somebody or something: who or what, and where on it (shoulder, head, hand). */
   aboard?: { on: string; part?: string };
   /** The colour of the glove or gauntlet on the hand they do things with. */
@@ -365,7 +375,13 @@ export interface CaptionsLayer {
   stroke?: string;
   case?: 'upper' | 'lower' | 'as-is';
   /** Chunks of 1-4 words; times in seconds from the scene start. */
-  chunks: Array<{ at: number; end: number; words: Array<{ text: string; at: number }>; color?: string; accent?: string }>;
+  chunks: Array<{
+    at: number;
+    end: number;
+    words: Array<{ text: string; at: number }>;
+    color?: string;
+    accent?: string;
+  }>;
 }
 
 export interface WordWallLayer extends Motion {
@@ -466,7 +482,14 @@ export interface AnimalLayer extends Motion {
   speaks?: boolean;
   fx?: Array<{ at: number; do: string; seconds?: number }>;
   /** Any of BEAST_ACTIONS; `target` is a thing, a person or another animal, `to` a place to go. */
-  actions?: Array<{ at: number; action: string; expression?: string; facing?: 'left' | 'right'; to?: number; target?: string }>;
+  actions?: Array<{
+    at: number;
+    action: string;
+    expression?: string;
+    facing?: 'left' | 'right';
+    to?: number;
+    target?: string;
+  }>;
 }
 
 /** A drawn thing that lives in the scene: people can pick it up, press it, read it, throw it. */
@@ -560,7 +583,14 @@ export interface ExplainItem {
 export interface ExplainPicture {
   at: number;
   /** A web line, rope or lead from one of its people to another: from whose hand (item number) to whom, and where on them. */
-  line?: { at: number; from: number; to: number; on: 'hand' | 'feet' | 'waist'; what: 'web' | 'rope' | 'chain'; color?: string };
+  line?: {
+    at: number;
+    from: number;
+    to: number;
+    on: 'hand' | 'feet' | 'waist';
+    what: 'web' | 'rope' | 'chain';
+    color?: string;
+  };
   /** one | together | side-by-side | leads-to | inside | parts | steps | bars | many */
   how: string;
   /** The thing that was already there, in its next state: it changes on the spot. */
@@ -660,6 +690,33 @@ export interface NeonFigure {
   close?: { at: number; item: number };
 }
 
+/** How words and line drawings look (reels/linelook.py, where the choices are explained). */
+export interface NeonLook {
+  ground: 'glow' | 'flat' | 'fade' | 'paper' | 'grid' | 'dots';
+  line: 'glow' | 'clean' | 'sketch' | 'marker';
+  fill: 'none' | 'tint';
+  arrive: 'rise' | 'pop' | 'fade' | 'slide' | 'type' | 'cut';
+  mark: 'none' | 'box' | 'underline' | 'highlight';
+  caps: 'none' | 'big' | 'all';
+  edge: 'none' | 'outline' | 'shadow';
+  leave: 'blur' | 'fade' | 'cut';
+  align: 'left' | 'center';
+  back: string;
+  back2: string;
+  ink: string;
+  accent: string;
+  quiet: string;
+  faint: string;
+  /** What a card is filled with. */
+  sheet: string;
+  thick: number;
+  tilt: boolean;
+  types: Record<
+    'plain' | 'big' | 'serif',
+    { size: number; high: number; font: string; weight: number; tracking: string; caps?: boolean }
+  >;
+}
+
 /** Glowing words and line drawings on black (Neon.tsx, reels/neon.py). */
 export interface NeonLayer {
   kind: 'neon';
@@ -668,7 +725,25 @@ export interface NeonLayer {
   figures: NeonFigure[];
 }
 
-export type Layer = NeonLayer | ExplainLayer | ObjectLayer | CaptionsLayer | WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
+export type Layer =
+  | NeonLayer
+  | ExplainLayer
+  | ObjectLayer
+  | CaptionsLayer
+  | WordWallLayer
+  | TextLayer
+  | ShapeLayer
+  | SvgLayer
+  | ChatLayer
+  | NoteLayer
+  | ListLayer
+  | CounterLayer
+  | MediaLayer
+  | CharacterLayer
+  | CardLayer
+  | ChartLayer
+  | StickerLayer
+  | AnimalLayer;
 
 /** A place put together from what the script says it is made of. */
 export interface MadePlace {
@@ -685,7 +760,15 @@ export interface MadePlace {
   lamp?: string;
   /** Far off, nearest first: hills, sea, city, or any drawn thing. */
   beyond?: string[];
-  set?: Array<{ thing: string; at?: string | number; on?: string; size?: number; many?: number; says?: string; colors?: string[] }>;
+  set?: Array<{
+    thing: string;
+    at?: string | number;
+    on?: string;
+    size?: number;
+    many?: number;
+    says?: string;
+    colors?: string[];
+  }>;
 }
 
 export interface Background {
@@ -709,7 +792,17 @@ export interface Background {
   /** Drawn places: which part the shot shows: wide | left | right | close | mirrored. */
   view?: string;
   /** More drawn things that belong to the place: [name, x, base y, size]. */
-  decor?: Array<{ thing: string; x: number; y?: number; size?: number; colors?: string[]; says?: string; on?: boolean; flip?: boolean; depth?: number }>;
+  decor?: Array<{
+    thing: string;
+    x: number;
+    y?: number;
+    size?: number;
+    colors?: string[];
+    says?: string;
+    on?: boolean;
+    flip?: boolean;
+    depth?: number;
+  }>;
   /** Furniture in front of the characters: desk | table | counter, its top edge at front_y. */
   front?: string;
   front_y?: number;
@@ -789,6 +882,8 @@ export interface VisualStyle {
 }
 
 export interface Direction {
+  /** Words and line drawings only: how they look. None is Glowing lines. */
+  look?: NeonLook;
   style?: VisualStyle;
   subjectLabel?: string;
   subjectSticker?: string;

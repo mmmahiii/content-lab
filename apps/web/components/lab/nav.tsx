@@ -12,6 +12,7 @@ import {
   Heart,
   LayoutTemplate,
   Map as MapIcon,
+  Palette,
   Settings,
   Sparkles,
   Users,
@@ -46,6 +47,7 @@ const GROUPS: { title?: string; items: Item[] }[] = [
     title: 'Factory',
     items: [
       { href: '/pages', label: 'Pages', icon: Heart },
+      { href: '/styles', label: 'Styles from reels', icon: Palette, badge: 'new' },
       { href: '/templates', label: 'Templates', icon: LayoutTemplate },
       { href: '/assets', label: 'Asset bank', icon: Boxes },
     ],

@@ -56,6 +56,7 @@ from content_lab_factory.reels import (
     looks,
     modelled,
     neon,
+    copied,
     patterns,
     propmaker,
     qa,
@@ -1911,14 +1912,16 @@ class ReelLine:
             )
             energy = energy[int(start * 30) :]
             beat_peaks.append([b0 + p for p in peaks(energy) if b0 + p < b1])
-        if _still_pictures(template):
+        wanted = copied.music(copied.of_reel(self.db, reel_id))
+        if _still_pictures(template) or (wanted and wanted["want"] == "none"):
             # Still pictures promise no music: the narrator and real scene sounds only.
             music_path, music = None, {}
         else:
             music_path, music = self._music(plan, template, page, reel_id, work, chosen, total)
         design = director.design(
             template=template,
-            plan_mood=plan.music_mood,
+            # A style that was picked says itself whether there is music.
+            plan_mood=(wanted or {}).get("mood") or plan.music_mood,
             heard=[words for words, _how in heard],
             beat_spans=spans,
             beat_roles=[p.role for p in plan.beats],
@@ -2004,10 +2007,12 @@ class ReelLine:
         lot = self.db.get_setting(f"voices_of:{reel_id}") or reel_id
         seed = (page or {}).get("id") or lot
         narrator = self.db.get_setting(f"narrator_voice:{seed}") or voice_provider.pick_voice(seed)
+        theirs = copied.voice(copied.of_reel(self.db, reel_id))
+        narrator = theirs["name"] or narrator
         voice_of = talk.cast_voices(plan, narrator, seed=lot)
         sounds = {v.who.strip(): v.sounds for v in plan.voices}
         over = [" ".join(t.text for t in ts if not t.who) for ts in told]
-        directions = delivery.direct(plan.voice_style, over, look)
+        directions = delivery.direct(theirs["talks"] or plan.voice_style, over, look, theirs["pace"])
         spend = self.maker.spend
 
         takes = self.config.files_dir / "voice-takes" / reel_id
@@ -2054,7 +2059,7 @@ class ReelLine:
             # Dead air trimmed and a slow read brought up to a brisk pace (pitch kept).
             # Somebody told how to say it ("slowly, not believing it") takes the time that takes.
             hurry = not turn.who or (len(text.split()) > 4 and not turn.how)
-            wav = voice_provider.tighten(said.wav, text, ffmpeg=self.config.ffmpeg_bin, hurry=hurry)
+            wav = voice_provider.tighten(said.wav, text, ffmpeg=self.config.ffmpeg_bin, hurry=hurry, pace=theirs["pace"])
             seconds = voice_provider.wav_seconds(wav)
             path.write_bytes(wav)
             _keep_take(takes, key, wav, {"seconds": seconds, "model": said.model})
@@ -2328,7 +2333,13 @@ class ReelLine:
         """A music track from the bank when one fits, else none. Computer-made music is never
         used: it was judged not good enough (2026-12-15)."""
 
-        mood = plan.music_mood or template.sound.mood
+        wanted = copied.music(copied.of_reel(self.db, reel_id)) or {}
+        mood = wanted.get("mood") or plan.music_mood or template.sound.mood
+        own = self.bank.get(wanted["asset_id"]) if wanted.get("asset_id") else None
+        if own and own["status"] == "approved":
+            # The track the person put with this style.
+            out = fit_track(self._path(own["id"]), total, work / "music.wav", section="start", track_length=own["attrs"].get("duration"), ffmpeg=self.config.ffmpeg_bin)  # fmt: skip
+            return out, {"asset_id": own["id"], "section": "start", "decision": {"why": "the track of this style"}}
         res = self.resolver.resolve(
             Slot(
                 role="music",
@@ -2715,6 +2726,7 @@ class ReelLine:
         # The 3D and filmed levels are made of a stage with people and things on it.
         asked = (self.db.get_setting(f"reel_brief:{reel_id}") or {}).get("quality")
         glows = telling.glows(ctx.brief)
+        copied_style = copied.of_reel(self.db, reel_id)
         explains = telling.informs(ctx.brief) and (glows or quality.known(asked) not in quality.CLIPS)
         if explains:
             for i, scene in enumerate(scenes):
@@ -2775,6 +2787,7 @@ class ReelLine:
                     "explains": explains and not glows,
                     "glows": glows,
                 }
+                | copied.drawing(copied_style)
                 | ({"drawing_feedback": feedback} if feedback else {}),
                 scenes=scenes,
                 kind=kind,
@@ -2985,7 +2998,8 @@ class ReelLine:
                 json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
             )
             base_sound, _ = mix.result()
-            cues = neon.cues(design) if neon.is_one(design) else stage_cues(props, folder) if kind == "animation" else []  # fmt: skip
+            hits = copied.heard_at(copied_style)
+            cues = neon.cues(design, hits) if neon.is_one(design) else stage_cues(props, folder) if kind == "animation" and hits != {} else []  # fmt: skip
             sound = self._score_sound(reel_id, design, base_sound, cues)
             # One heavy drawing job at a time. Other reels can plan, fetch, mix
             # and check their finished movies meanwhile.

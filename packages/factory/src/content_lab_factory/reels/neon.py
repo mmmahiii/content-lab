@@ -14,6 +14,7 @@ template: what is said, in what order and with which drawings is the topic's.
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import gzip
 import json
@@ -24,7 +25,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from content_lab_factory.reels import staging
+from content_lab_factory.reels import linelook, staging
 from content_lab_factory.reels.explain import _said, moment
 from content_lab_factory.reels.form import Text, Yes, _one_of
 
@@ -369,13 +370,16 @@ def _bare(name: str) -> dict[str, Any]:
 
 #: Size, height of a line and average width of a letter for each look (Neon.tsx LOOKS measures it exactly).
 _TYPE = {"plain": (64, 82, 0.51), "big": (136, 147, 0.56), "serif": (156, 159, 0.39)}
+#: The same for the look being laid out, when it isn't Glowing lines (linelook.py).
+_SIZES: contextvars.ContextVar[dict[str, tuple[int, int, float]]] = contextvars.ContextVar("sizes", default=_TYPE)  # fmt: skip
 WIDE = 940
 _BREAKS = {"and", "but", "because", "so", "that", "which", "when", "until", "if", "for", "with", "without", "to", "from", "than", "while", "where", "into", "in", "on", "at", "as", "like", "or", "then", "before", "after", "by"}  # fmt: skip
 _WEAK = {"the", "a", "an", "of", "to", "and", "or", "but", "is", "are", "was", "it", "its", "it's", "in", "on", "at", "for", "with", "your", "you", "that", "this", "just", "so", "be", "not", "no", "his", "her", "their", "my", "our", "i"}  # fmt: skip
 
 
 def _wide(words: list[dict[str, Any]]) -> float:
-    return sum(len(w["t"]) * _TYPE[w["look"]][0] * _TYPE[w["look"]][2] + 18 for w in words)
+    k = _SIZES.get()
+    return sum(len(w["t"]) * k[w["look"]][0] * k[w["look"]][2] + 18 for w in words)
 
 
 def _marked(timed: list[tuple[str, float]], marks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -477,7 +481,8 @@ def _rows(phrase: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
 
 
 def _high(rows: list[list[dict[str, Any]]]) -> float:
-    return sum(max(_TYPE[w["look"]][1] for w in r) for r in rows)
+    k = _SIZES.get()
+    return sum(max(k[w["look"]][1] for w in r) for r in rows)
 
 
 def pages(timed: list[tuple[str, float]], marks: list[dict[str, Any]], seconds: float, *, last: bool, most: float = 430) -> list[dict[str, Any]]:  # fmt: skip
@@ -720,9 +725,21 @@ def _place(pages_: list[dict[str, Any]], figs: list[dict[str, Any]], *, under: b
             p |= {"y": 800, "mid": True, "scale": 1.0 if high > 520 else 1.22}
 
 
-def to_document(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[str, dict[str, Any]]) -> dict[str, Any]:  # fmt: skip
-    """The form as scenes, one per beat of the script, whatever was left out of it."""
+def to_document(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[str, dict[str, Any]], look: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
+    """The form as scenes, one per beat of the script, whatever was left out of it. ``look``: None is
+    Glowing lines."""
 
+    if look is None:
+        return _laid_out(filled, scenes, icons, "always", "mix")
+    sizes = {k: (v["size"], round(v["size"] * v["high"]), v["wide"]) for k, v in linelook.types(look).items()}
+    token = _SIZES.set(sizes)
+    try:
+        return _laid_out(filled, scenes, icons, look["drawings"], look["words"]) | {"look": look}
+    finally:
+        _SIZES.reset(token)
+
+
+def _laid_out(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[str, dict[str, Any]], drawings: str, words_at: str) -> dict[str, Any]:  # fmt: skip
     by_beat = {sc["beat"]: sc for sc in reversed(filled.get("scenes") or [])}
     said = " ".join(str(s.get("said") or "") for s in scenes)
     out = []
@@ -735,11 +752,11 @@ def to_document(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dic
             words = " ".join(spec.get("lines") or []).split()
             timed = [(w, 0.15 + n * 0.32) for n, w in enumerate(words)]
             spec = {**spec, "timed": timed}
-        figs = figures(spec, sc.get("figures") or [], icons, before, said)
-        if not figs and not sc.get("figures"):
+        figs = figures(spec, sc.get("figures") or [], icons, before, said) if drawings != "never" else []
+        if not figs and not sc.get("figures") and drawings == "always":
             plain = _nearest(spec)
             figs = figures(spec, plain, {it["icon"]: _bare(it["icon"]) for f in plain for it in f["items"]}, None, said)  # fmt: skip
-        if before is not None and (not figs or figs[0]["at"] > 0.8):
+        if drawings == "always" and before is not None and (not figs or figs[0]["at"] > 0.8):
             # Never an empty screen while somebody talks: the last drawing waits for the next one.
             figs.insert(0, _waits(before, figs[0]["at"] if figs else float(spec["seconds"])))
         marks = sc.get("marks") or _own_marks(timed)
@@ -749,6 +766,8 @@ def to_document(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dic
             before["holds"] = True
         # Now and then the drawing is on top: always the same half of the screen gets dull.
         under = not goes_on and bool(figs) and drawn % 4 == 2 and all(f["kind"] in ("number", "card", "bubble", "icons", "flow", "versus") for f in figs)  # fmt: skip
+        if words_at != "mix" and not goes_on:
+            under = bool(figs) and words_at == "bottom"
         if goes_on and before["y"] < 400:
             under = True
         _place(written, figs, under=under, keep=before["y"] if goes_on and not under else None)
@@ -791,19 +810,42 @@ def _open(written: list[dict[str, Any]], figs: list[dict[str, Any]]) -> None:
         first["at"] = round(first["at"] - shift, 2)
 
 
+def told(look: dict[str, Any] | None, notes: str = "") -> str:
+    """SYSTEM for a reel in another look than Glowing lines."""
+
+    if look is None:
+        return SYSTEM
+    text = SYSTEM.replace(
+        "On black, every word appears big as it is said, and under the words one glowing white line drawing at a time"
+        " draws itself, with a touch of red.",
+        f"Every word appears big as it is said, and with the words one line drawing at a time draws itself: {linelook.in_words(look)}.",
+    ).replace("It looks like the best explainer videos: calm, exact, always moving. ", "")
+    text += (
+        "\n- `red` means the accent colour, whatever that is in this look."
+        + (f"\n\nTHIS STYLE. How its drawings are used: {notes}" if notes else "")
+    )
+    if look["drawings"] == "some":
+        text += "\nIn this style some scenes are words alone: give those no figures. Never the first one."
+    if look["drawings"] == "never":
+        text += "\nThis style has words only: leave `figures` empty everywhere, and choose the marks with twice the care."
+    return text
+
+
 def names(filled: dict[str, Any]) -> list[str]:
     return [it["icon"] for sc in filled.get("scenes") or [] for f in sc.get("figures") or [] for it in f["items"] if it["icon"]]  # fmt: skip
 
 
-def plain(scenes: list[dict[str, Any]]) -> dict[str, Any]:
+def plain(scenes: list[dict[str, Any]], look: dict[str, Any] | None = None) -> dict[str, Any]:
     """The reel in this style with no planner to ask: its words, and the plain things they name."""
 
-    return to_document({}, scenes, {})
+    return to_document({}, scenes, {}, look)
 
 
 def police(document: dict[str, Any], scenes: list[dict[str, Any]]) -> dict[str, Any]:
     """The finished design. `cuts` are the moments something new is drawn, for whoever checks it."""
 
+    look = document.get("look")
+    palette = [look["back"], look["back2"], look["ink"], look["accent"], linelook.for_drawing(look)["quiet"], look["ink"]] if look else PALETTE  # fmt: skip
     out = []
     for sc, spec in zip(document["scenes"], scenes, strict=True):
         seconds = round(float(spec["seconds"]), 3)
@@ -815,9 +857,11 @@ def police(document: dict[str, Any], scenes: list[dict[str, Any]]) -> dict[str, 
         for at in sorted([f["at"] for f in layer["figures"]] + [p["at"] for p in layer["pages"]]):
             if at > 0.8 and at < seconds - 0.8 and (not cuts or at - cuts[-1] > 0.8):
                 cuts.append(at)
-        out.append({"seconds": seconds, "background": {"kind": "gradient", "colors": PALETTE[:2]}, "atmosphere": [], "layers": [layer], "transition": "cut", "camera": "none", "cuts": cuts})  # fmt: skip
+        out.append({"seconds": seconds, "background": {"kind": "gradient", "colors": palette[:2]}, "atmosphere": [], "layers": [layer], "transition": "cut", "camera": "none", "cuts": cuts})  # fmt: skip
     asked = document.get("direction") or {}
-    direction = {"name": str(asked.get("name") or "Lines on black")[:80], "why": str(asked.get("why") or "")[:240], "palette": list(PALETTE), "texture": "none", "furniture": "none"}  # fmt: skip
+    direction = {"name": str(asked.get("name") or "Lines on black")[:80], "why": str(asked.get("why") or "")[:240], "palette": list(palette), "texture": "none", "furniture": "none"}  # fmt: skip
+    if look:
+        direction["look"] = linelook.for_drawing(look)
     return {"direction": direction, "scenes": out}
 
 
@@ -848,17 +892,34 @@ def calm(design: dict[str, Any]) -> list[float]:
     return out
 
 
-def cues(design: dict[str, Any]) -> list[list[dict[str, Any]]]:
+#: What is heard at each kind of moment, unless the reel's style has sounds of its own.
+HEARD = {"word": "", "drawing": "", "point": "pop", "cross": "marker", "stamp": "thud"}
+_LOUD = {"word": 0.5, "drawing": 0.4, "point": 0.45, "cross": 0.6, "stamp": 0.8}
+
+
+def cues(design: dict[str, Any], heard_at: dict[str, str] | None = None) -> list[list[dict[str, Any]]]:
     """The few things you hear: a stamp, a cross, a point landing. Short and quiet, under the voice."""
 
+    use = HEARD if heard_at is None else heard_at
     out = []
     for sc in design["scenes"]:
         heard: list[dict[str, Any]] = []
         for la in sc["layers"]:
+            at: list[tuple[str, float]] = [
+                ("word", w["at"])
+                for p in la.get("pages") or []
+                for line in p["lines"]
+                for n, w in enumerate(line["words"])
+                # A marked phrase is one hit, not one for each of its words.
+                if w["look"] != "plain" and (n == 0 or line["words"][n - 1]["look"] != w["look"])
+            ]
             for f in la.get("figures") or []:
-                if f.get("stamp") and f["stamp"]["at"] >= 0:
-                    heard.append({"at": f["stamp"]["at"] + 0.12, "what": "thud", "loud": 0.8})
-                heard += [{"at": it["crossed"], "what": "marker", "loud": 0.6} for it in f["items"] if it.get("crossed", -1) >= 0]  # fmt: skip
-                heard += [{"at": it["at"], "what": "pop", "loud": 0.45} for it in f["items"] if f["kind"] == "chart" and it["at"] > 0]  # fmt: skip
+                if f.get("stamp"):
+                    at.append(("stamp", f["stamp"]["at"] + 0.12))
+                if not f.get("held"):
+                    at.append(("drawing", f["at"] + 0.05))
+                at += [("cross", it["crossed"]) for it in f["items"] if "crossed" in it]
+                at += [("point", it["at"]) for it in f["items"] if f["kind"] == "chart" and it["at"] > 0]
+            heard += [{"at": when, "what": use[k], "loud": _LOUD[k]} for k, when in at if use.get(k) and when >= 0]  # fmt: skip
         out.append(sorted(heard, key=lambda c: c["at"]))
     return out

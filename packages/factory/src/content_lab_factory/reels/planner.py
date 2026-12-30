@@ -18,7 +18,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import AnswerUnreadable, ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import canvas, facts, ideas, storyline, talk, telling, writing
+from content_lab_factory.reels import canvas, copied, facts, ideas, storyline, talk, telling, writing
 from content_lab_factory.reels.facts import FactCheck
 from content_lab_factory.reels.spec import TemplateSpec
 from content_lab_factory.sounds import WORDS as _SOUND_WORDS
@@ -848,6 +848,7 @@ def _brief_lines(brief: dict[str, Any]) -> list[str]:
             " naturally, in the story or the shots): " + "; ".join(themes[:12])
         )
     out += storyline.lines(brief)
+    out += copied.manner_line(brief)
     if brief.get("angle"):
         angle = str(brief["angle"])
         shape = re.match(r"^([\w /-]{2,40}) hook:\s*", angle, re.IGNORECASE)
