@@ -635,6 +635,8 @@ def to_document(
                 pair = whom
             elif again := _left_behind(p, pair, _heard(asked, n, timed)):
                 p = again
+            elif {q["name"] for q in whom} - {q["name"] for q in pair}:
+                pair = []  # somebody else is in it now: "him" is no longer one of those two
             p = _no_ornaments(p)
             found = moment(p["from_words"], timed, last) if p["from_words"] else None
             at = max(0.0, found[0] - EARLY) if found else None
