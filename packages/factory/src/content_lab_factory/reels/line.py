@@ -592,9 +592,9 @@ class ReelLine:
         stock = kind == "real" and bool(self._clips().stock_sources())
         _, beat_counts = self._timing(plan, template, beat)
         # Glowing words have one look, so the page's own (hushed, say) doesn't slow the voice.
-        # A style copied from a reel keeps that reel's pace.
+        # A style copied from a reel keeps that reel's pace, and only a fast one hardly pauses.
         own = copied.voice(copied.of_reel(self.db, reel_id))["pace"]
-        quick = kind == "animation" and telling.glows(ctx.brief) and not own
+        quick = kind == "animation" and telling.glows(ctx.brief) and (not own or own >= 3)
         if quick:
             self._quick.add(reel_id)
         # The narrator records while the pictures are made.

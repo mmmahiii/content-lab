@@ -106,7 +106,8 @@ class Figure(_Box):
     title: Text = Field(default="", description="card: 1-3 words at its top")
     items: list[Item] = Field(default_factory=list)
     shape: _one_of(["", *SHAPES], "") = Field(default="", description="chart: how the curve goes")  # type: ignore[valid-type]  # fmt: skip
-    other: _one_of(["", *SHAPES], "") = Field(default="", description="chart: a second, dashed curve to compare it with")  # type: ignore[valid-type]  # fmt: skip
+    other: _one_of(["", *SHAPES], "") = Field(default="", description="chart: a second, dashed curve to compare it with. flat: it hardly moves")  # type: ignore[valid-type]  # fmt: skip
+    other_words: Text = Field(default="", description="chart: the words at which the dashed curve comes in")
     up: Text = Field(default="", description="chart: what goes up, 1-3 words")
     along: Text = Field(default="", description="chart: what goes along, 1-2 words: 'time'")
     zones: list[Text] = Field(default_factory=list, description="chart: 2-4 parts of the way along, 1-2 words each, instead of `along`")  # fmt: skip
@@ -158,7 +159,8 @@ The kinds:
 (`amount`, `label`): one in five, 7 of 10. `leave_words`: the rest walk off.
 - chart: a curve for anything that goes up, down or away over time, also what nobody measured (interest, trust, pain). \
 `shape`, `up` and `along` or `zones`. Items are named points on it, each `amount` percent of the way along, with a \
-`label` and perhaps an `icon`. `other`: what would have happened instead.
+`label` and perhaps an `icon`. `other`: the second thing when two are compared, going the way it is told (`flat` when it hardly changes), or what would have \
+happened instead; it comes in at `other_words`.
 - bars: two to four amounts the script gives. number: one number the script gives, huge, `label` says of what. ring: \
 a share of a whole.
 - card: a sheet with one to four short written lines (`text`): a list, a rule, a message, a receipt. When the narrator counts them \
@@ -548,6 +550,9 @@ def pages(timed: list[tuple[str, float]], marks: list[dict[str, Any]], seconds: 
 _HOLDS = {"icons": (1, 6), "flow": (2, 4), "versus": (2, 2), "many": (1, 2), "chart": (0, 4), "bars": (2, 4), "number": (1, 1), "card": (0, 8), "bubble": (1, 1), "ring": (1, 1), "timeline": (2, 4), "steps": (2, 4), "cycle": (3, 4)}  # fmt: skip
 _WRITTEN = {"card", "bubble", "timeline", "steps", "number"}
 _BEFORE = -9.0
+#: These show nothing at all before their first thing comes.
+_BARE = {"icons", "flow", "versus", "many", "bars", "number", "ring", "timeline", "steps", "cycle"}
+_STILL = re.compile(r"\b(?:hardly|barely|scarcely) (?:\w+ )?(?:moved?|changed?|dropped|fell|budged?)\b|\b(?:stayed|stays|held|holds) (?:flat|steady|the same|level)\b|\bdidn't (?:move|change|drop|budge)\b", re.IGNORECASE)  # fmt: skip
 
 
 def _item(it: dict[str, Any], kind: str, at: float, icons: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
@@ -736,8 +741,10 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
             fig.setdefault("shape", "rises")
             if zones := [" ".join(z.split()[:3]) for z in f["zones"] if z][:4]:
                 fig["zones"] = zones
-            if f["other"] and f["other"] != fig["shape"]:
-                fig |= {"other": f["other"], "other_at": round(at + (0.2 if stays else 1.0), 2)}
+            other = "flat" if f["other"] and _STILL.search(str(spec.get("said") or "")) and fig["shape"] != "flat" else f["other"]
+            if other and other != fig["shape"]:
+                hit = moment(f["other_words"], timed) if f["other_words"] else None
+                fig |= {"other": other, "other_at": round(max(at + 0.2, min(hit[0], seconds - 0.8)) if hit else at + (0.2 if stays else 1.0), 2)}  # fmt: skip
                 fig.setdefault("reds", fig["other_at"])
             if f["turns_red"] and (red := moment(f["turns_red"], timed)):
                 fig["reds"] = round(max(at + 0.3, red[0]), 2)
@@ -764,6 +771,13 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
                 continue
         if not _known({**fig, "items": [_done(q) for q in items]}, said):
             continue
+        first = min((it["at"] for it in items), default=at)
+        if kind in _BARE and not stays and first > at + 0.4:
+            # Nothing of it is there yet: REEL_0084 showed a few small words on black for four seconds.
+            if out or before:
+                fig["at"] = round(first - 0.1, 2)  # what was drawn last stays until then
+            else:
+                items[0]["at"] = round(at + 0.1, 2)
         if out:
             out[-1]["out"] = fig["at"]
             if stays:

@@ -764,6 +764,15 @@ const Chart: React.FC<Drawing> = ({ fig, t, h }) => {
     Array.from({ length: 61 }, (_, i) => at(name, from + ((1 - from) * i) / 60))
       .map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`)
       .join('');
+  /** The one it is compared with sets off from the same place, or nobody sees which did better. */
+  const against = () => {
+    const from = (name?: string) => CURVES[name ?? ''] ?? CURVES.rises!;
+    const lift = from(fig.shape)(0) - from(fig.other)(0);
+    return Array.from({ length: 61 }, (_, i) => {
+      const high = Math.min(0.97, Math.max(0.03, from(fig.other)(i / 60) + lift));
+      return `${i ? 'L' : 'M'}${(box.x + (i / 60) * box.w).toFixed(1)} ${(box.y + (1 - high) * box.h).toFixed(1)}`;
+    }).join('');
+  };
   const start = fig.held ? -9 : fig.at;
   const axes = easeInOut(since(t, start, 0.35));
   const line = easeInOut(since(t, start + 0.15, 1));
@@ -815,7 +824,7 @@ const Chart: React.FC<Drawing> = ({ fig, t, h }) => {
         />
       ) : null}
       {other > 0 ? (
-        <Line d={curve(fig.other)} p={other} dash="16 16" color={GREY} w={5} glow={0} />
+        <Line d={against()} p={other} dash="22 18" color={WHITE} w={7} glow={0.5} />
       ) : null}
       <Line d={curve(fig.shape)} p={line} w={9} />
       {reds > 0 ? <Line d={curve(fig.shape, 0)} p={reds} w={10} color={RED} /> : null}

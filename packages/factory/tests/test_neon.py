@@ -226,3 +226,28 @@ def test_a_quick_take_loses_its_silences():
     said = "one two three four five six seven eight nine ten"
     assert voice.wav_seconds(voice.tighten(wav, said, quick=True)) < 2.4
     assert voice.wav_seconds(voice.tighten(wav, said)) > 2.8
+
+
+def test_something_is_drawn_until_a_late_thing_comes():
+    said = ["The phone gets charged.", "The other one gets charged in the middle, roughly 20 to 80."]
+    layers = _made(
+        [
+            {"beat": 0, "figures": [{"from_words": "", "kind": "icons", "items": [{"icon": "phone", "from_words": "charged"}]}]},
+            {"beat": 1, "figures": [{"from_words": "", "kind": "icons", "items": [{"icon": "battery", "from_words": "20 to 80"}]}]},
+        ],
+        said,
+    )
+    assert layers[0]["figures"][0]["items"][0]["at"] < 0.2  # the first scene has nothing to wait with
+    waiting, new = layers[1]["figures"]
+    assert waiting["held"] and waiting["at"] == 0 and waiting["out"] == new["at"] > 1.5
+    assert new["items"][0]["at"] - new["at"] < 0.2
+
+
+def test_two_that_are_compared_do_not_fall_alike():
+    said = ["This phone dropped steeply. The other phone has hardly moved."]
+    [layer] = _made(
+        [{"beat": 0, "figures": [{"from_words": "", "kind": "chart", "shape": "falls", "other": "slides", "other_words": "The other phone", "items": []}]}],
+        said,
+    )
+    [chart] = layer["figures"]
+    assert chart["other"] == "flat" and chart["other_at"] > 1
