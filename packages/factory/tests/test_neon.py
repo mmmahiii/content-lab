@@ -101,6 +101,12 @@ def test_things_are_found_by_their_everyday_name() -> None:
     assert off.icon == "eye" and off.crossed
 
 
+def test_nothing_is_drawn_as_a_speck_and_no_label_is_cut_off() -> None:
+    assert neon.find("dot") == "circle-dot" and neon.find("drop") == "droplet"
+    long = {"beat": 0, "figures": [{"from_words": "", "kind": "icons", "items": [{"icon": "coffee cup", "label": "coffee lies for a reason"}]}]}  # fmt: skip
+    assert "label" not in _made([long])[0]["figures"][0]["items"][0]
+
+
 def test_without_a_planner_it_is_still_this_style() -> None:
     scenes = _scenes()
     design, _ = art.police_design(neon.plain(scenes), scenes, media_count=2, kind="animation")
@@ -110,3 +116,9 @@ def test_without_a_planner_it_is_still_this_style() -> None:
     assert calm and marks == sorted(set(marks)) and len(marks) == 6 and marks[-1] < 180
     assert {round(t * 30) for t in calm} & set(marks[1:])
     assert 0 < neon.cover_at(design) < design["scenes"][0]["seconds"]
+
+
+def test_with_nothing_plain_to_draw_the_words_stand_alone() -> None:
+    assert neon._nearest({"said": "Then it stalls, right at the edge of that circle", "action": "a chart"}) == []
+    drawn = neon._nearest({"said": "Your friends see it on their phone"})
+    assert [it["icon"] for it in drawn[0]["items"]] == ["users", "device-mobile"]

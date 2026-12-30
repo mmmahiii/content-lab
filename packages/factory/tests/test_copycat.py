@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from content_lab_factory import scroll, server
+from content_lab_factory import server
 from content_lab_factory.providers import listen
 from content_lab_factory.reels import copied, delivery, linelook, neon, telling
 from content_lab_factory.studio import copycat

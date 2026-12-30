@@ -371,7 +371,7 @@ _SAYS = ["Your coffee is lying to you. It never gives you energy.", "It just hid
 def sample(look: dict[str, Any], pace: float | None) -> dict[str, Any]:
     """Two scenes everybody gets, in this look, ready to draw. No AI, no sound."""
 
-    asked = [json.loads(m) for m in re.findall(r'^\{"beat".*?(?=^\{"beat"|\Z)', neon.EXAMPLE, re.S | re.M)]
+    asked = [json.loads(m) for m in re.findall(r'^\{"beat".*?(?=^\{"beat"|\Z)', neon.EXAMPLE, re.DOTALL | re.MULTILINE)]
     form = neon.Neon.model_validate({"direction": {"name": "sample"}, "scenes": asked}).model_dump()
     scenes = []
     for line in _SAYS:
@@ -438,7 +438,7 @@ def _show(f: Any, style: dict[str, Any], folder: Path) -> None:
         style["compared"] = True
         try:
             better = _compared(f, style, folder)
-        except Exception as exc:  # noqa: BLE001 - the first look is good enough to go on with
+        except Exception as exc:  # the first look is good enough to go on with
             log.warning("style check skipped: %s", exc)
             better = style["look"]
         if better != style["look"]:
@@ -541,14 +541,14 @@ def study(f: Any, ident: str) -> None:
         step("draw")
         try:
             _show(f, style, folder)
-        except Exception:  # noqa: BLE001 - the style itself is finished
+        except Exception:  # the style itself is finished
             log.exception("sample of %s not drawn", ident)
         style |= {"status": copied.READY, "step": "", "error": ""}
         for name in ("sound.wav", "overview.jpg", "moves.jpg", "close-1.jpg", "close-2.jpg", "beside.jpg", "measured.json", "heard.json", "studied.json"):  # fmt: skip
             (folder / name).unlink(missing_ok=True)
     except (Failed, SpendBlocked) as exc:
         style |= {"status": copied.FAILED, "step": "", "error": str(exc)}
-    except Exception:  # noqa: BLE001 - shown to the person, who can press Try again
+    except Exception:  # shown to the person, who can press Try again
         log.exception("copying the style of %s failed", ident)
         style |= {"status": copied.FAILED, "step": "", "error": "Something went wrong. Press Try again: what is done already is kept."}  # fmt: skip
     style["again"] = style["status"] == copied.FAILED and (folder / "measured.json").exists()
@@ -746,7 +746,7 @@ def _redraw(f: Any, ident: str) -> None:
         return
     try:
         _show(f, style, _folder(f, ident))
-    except Exception:  # noqa: BLE001 - the look is saved either way
+    except Exception:  # the look is saved either way
         log.exception("sample of %s not redrawn", ident)
     _save(f, style | {"drawing": False})
 

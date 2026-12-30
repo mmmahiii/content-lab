@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from content_lab_factory import server
 from content_lab_factory.reels import redo
-from content_lab_factory.reels.line import ReelError
+from content_lab_factory.reels.line import ReelError, only_the_pictures_failed
 
 
 @pytest.fixture()
@@ -194,3 +194,12 @@ def test_a_reel_that_failed_for_another_reason_gets_a_new_script(factory, client
     old = _failed(factory, page=_page(factory), kind="animation", topic="the snap")
     [made] = client.post("/reels/redo", json={"reel_ids": [old]}).json()["made"]
     assert factory.line._script_to_draw_again(made["id"]) is None
+
+
+def test_a_reel_whose_drawings_could_not_be_planned_keeps_its_script(factory):
+    """REEL_0080: the internet dropped after the script and voices were paid for."""
+
+    reel = {"id": "REEL_X", "status": "needs_look", "plan": {"beats": []}, "recipe": {"design": {"designer": "built-in"}}}  # fmt: skip
+    assert only_the_pictures_failed(factory.db, reel)
+    assert not only_the_pictures_failed(factory.db, {**reel, "status": "ready"})
+    assert not only_the_pictures_failed(factory.db, {**reel, "recipe": {"design": {"designer": "claude"}}})  # fmt: skip

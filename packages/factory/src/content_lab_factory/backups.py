@@ -24,6 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 from content_lab_factory.db import Database
+from content_lab_factory.providers import connection
 from content_lab_factory.providers.gemini import RETRY_MESSAGE
 from content_lab_factory.reels.qa import PACKAGE_FILES
 
@@ -193,8 +194,8 @@ class Backups:
     def _refuse_while_making(self) -> None:
         if self.db.scalar(
             "SELECT 1 FROM reels WHERE status IN ('planning', 'rendering')"
-            " OR (status = 'queued' AND COALESCE(error, '') != ?) LIMIT 1",
-            (RETRY_MESSAGE,),
+            " OR (status = 'queued' AND COALESCE(error, '') NOT IN (?, ?)) LIMIT 1",
+            (RETRY_MESSAGE, connection.MESSAGE),
         ):
             raise BackupError("A reel is being made. Restore when it has finished.")
 

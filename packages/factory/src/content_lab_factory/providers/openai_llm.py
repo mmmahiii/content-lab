@@ -18,9 +18,11 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from content_lab_factory.providers import connection
 from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.providers.llm import (
     ANSWER_TOOL,
+    NoConnection,
     WriterUnavailable,
     answer_schema,
     input_allowance,
@@ -124,7 +126,7 @@ class OpenAIWriter:
             }
             if purpose == "design_reel":
                 # Strict mode requires every property, even unused layer options.
-                response = self.client.responses.create(
+                response = connection.reach(lambda: self.client.responses.create(
                     **request,
                     tools=[
                         {
@@ -137,9 +139,11 @@ class OpenAIWriter:
                     ],
                     tool_choice={"type": "function", "name": ANSWER_TOOL},
                     parallel_tool_calls=False,
-                )
+                ))
             else:
-                response = self.client.responses.parse(**request, text_format=output)
+                response = connection.reach(
+                    lambda: self.client.responses.parse(**request, text_format=output)
+                )
         except BaseException as exc:
             if not isinstance(exc, openai.OpenAIError):
                 self.spend.release(reservation)
@@ -153,6 +157,8 @@ class OpenAIWriter:
                 status="failed",
                 reservation=reservation,
             )
+            if connection.never_left(exc):
+                raise NoConnection(connection.MESSAGE) from None
             raise WriterUnavailable(provider_message("ChatGPT", exc)) from None
         usage = getattr(response, "usage", None)
         cached = int(getattr(getattr(usage, "input_tokens_details", None), "cached_tokens", 0) or 0)

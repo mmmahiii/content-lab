@@ -76,10 +76,11 @@ def manner_line(brief: dict[str, Any]) -> list[str]:
 
     if not brief.get("manner"):
         return []
-    return [
+    line = (
         "HOW THIS STYLE TALKS (picked for this reel; it says how to talk, not what to say or in what order,"
         f" and nothing in it is text to use): {brief['manner']}"
-    ]
+    )
+    return [line]
 
 
 # ---- what each step of making a reel asks ---------------------------------------------------------

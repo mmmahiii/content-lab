@@ -34,7 +34,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from content_lab_factory.providers.llm import WriterUnavailable, input_allowance
+from content_lab_factory.providers.llm import NoConnection, WriterUnavailable, input_allowance
 from content_lab_factory.reels import (
     colour,
     ensemble,
@@ -1363,6 +1363,8 @@ def design_reel(
                     seed["model"] = model or str(getattr(writer, "model", ""))
                     return _themed(document, seed) | {"board": board}, provider, seed
                 return _themed(document, seed), provider, seed
+            except NoConnection:
+                raise  # the reel waits for the internet; made-up drawings are no use to anybody
             except WriterUnavailable as exc:
                 reason = str(exc)
             except SpendBlocked as exc:
