@@ -641,6 +641,8 @@ export interface NeonPage {
   scale: number;
   /** The reel ends on it. */
   stays?: boolean;
+  /** The first thing anybody sees: it settles into place. */
+  hook?: boolean;
   lines: NeonLine[];
 }
 
@@ -673,6 +675,8 @@ export interface NeonFigure {
   held?: boolean;
   age?: number;
   holds?: boolean;
+  /** The first drawing: larger, and coming at us. */
+  hook?: boolean;
   title?: string;
   items: NeonItem[];
   /** chart: the curve (Neon.tsx CURVES), a dashed one to compare, what goes up and along, parts of the way. */
