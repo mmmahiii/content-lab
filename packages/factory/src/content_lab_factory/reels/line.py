@@ -1930,7 +1930,8 @@ class ReelLine:
             energy = energy[int(start * 30) :]
             beat_peaks.append([b0 + p for p in peaks(energy) if b0 + p < b1])
         wanted = copied.music(copied.of_reel(self.db, reel_id))
-        if _still_pictures(template) or (wanted and wanted["want"] == "none"):
+        picked = (wanted or {}).get("asset_id")
+        if (_still_pictures(template) and not picked) or (wanted and wanted["want"] == "none"):
             # Still pictures promise no music: the narrator and real scene sounds only.
             music_path, music = None, {}
         else:

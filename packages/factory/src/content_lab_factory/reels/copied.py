@@ -15,6 +15,7 @@ from content_lab_factory.reels import linelook, neon
 
 _KEY = "copied_style:"
 STUDYING, READY, FAILED = "studying", "ready", "failed"
+CANNOT = "cannot"  # a kind of reel nothing in the app can make: nothing to pick
 
 #: Voices a style can have: who they are, and the feel Google gives them. pick_voice() has a list of
 #: its own, because a page's narrator follows from its order.
@@ -60,12 +61,20 @@ def of_reel(db: Any, reel_id: str) -> dict[str, Any] | None:
     return found if found and found.get("status") == READY else None
 
 
+def of_template(db: Any, template_id: str | None) -> dict[str, Any] | None:
+    """The copied style a text template was made for."""
+
+    return next((s for s in every(db) if template_id and s.get("template_id") == template_id), None)
+
+
 def for_brief(style: dict[str, Any]) -> dict[str, Any]:
     """What a new reel's brief says when this style is picked."""
 
-    out = {"reel_style": style["id"], "telling": style["made"]}
-    if style["made"] != "neon" and style.get("drawn_as"):
-        out["style"] = style["drawn_as"]
+    out = {"reel_style": style["id"]}
+    if style["made"] not in ("text", "pictures"):
+        out["telling"] = style["made"]
+    if style["made"] in ("informative", "acted"):
+        out |= {k: v for k, v in (("style", style.get("drawn_as")), ("quality", style.get("quality"))) if v}
     if manner := str(style.get("manner") or "").strip():
         out["manner"] = manner
     return out

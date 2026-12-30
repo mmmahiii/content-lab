@@ -377,19 +377,25 @@ export async function uploadScreenshots(
 export interface CopiedStyle {
   id: string;
   name: string;
-  status: 'studying' | 'ready' | 'failed';
+  /** cannot: a kind of reel nothing in the app can make yet, so there is no style to pick. */
+  status: 'studying' | 'ready' | 'failed' | 'cannot';
   step?: string;
   error?: string;
   again?: boolean;
   drawing?: boolean;
   cost_gbp: number;
-  made: 'neon' | 'informative' | 'acted';
+  /** Which part of the app makes its reels. */
+  made: 'neon' | 'informative' | 'acted' | 'text' | 'pictures';
+  /** The text template that makes them, for text and pictures. */
+  template_id?: string;
+  /** The animation quality that comes closest to a 3D reel. */
+  quality?: string;
   match?: 'close' | 'partly' | 'far';
   sees?: string;
   hears?: string;
   unsure?: string;
   cannot?: string[];
-  look?: { accent: string; back: string };
+  look?: { accent?: string; back?: string; paper?: string };
   voice?: { name?: string; talks?: string; pace?: number };
   effects?: { much?: 'none' | 'few' | 'many' };
   music?: { want: 'none' | 'under' | 'leads'; mood?: string; asset_id?: string } | null;

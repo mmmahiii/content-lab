@@ -506,7 +506,8 @@ class NpcStore:
         if kind and "text" not in kind:
             return []
         niche = self.pages.niche_of(page_id) if page_id else None
-        rows = self.templates.text_templates(status="active")
+        copies = {s.get("template_id") for s in copied.every(self.db)}
+        rows = [t for t in self.templates.text_templates(status="active") if t["id"] not in copies]
         for row in rows:
             row["kind"] = "text"
         own = [t for t in rows if niche and t["spec"].get("niche") == niche]
@@ -517,9 +518,11 @@ class NpcStore:
         rested longest first, so small batches still move through all of them. They never buy a
         picture. Without a topic or a writer key only the older templates can be filled."""
 
+        # A style copied from an uploaded reel is used when somebody picks it, never by itself.
+        copies = {s.get("template_id") for s in copied.every(self.db)}
         drawn = [
             t for t in self.templates.text_templates(status="active")
-            if t["spec"].get("cards") and t["spec"]["cards"].get("style", "cards") == "cards"
+            if t["id"] not in copies and t["spec"].get("cards") and t["spec"]["cards"].get("style", "cards") == "cards"
             and t["page_id"] in (None, page_id)
         ]
         writer = getattr(self.line, "writer", None)
@@ -586,6 +589,10 @@ class NpcStore:
         copy = copied.get(self.db, reel_style) if reel_style else None
         if reel_style and (copy is None or copy.get("status") != copied.READY):
             raise NpcError("That style isn't there any more, or isn't finished yet. Pick another one.")
+        if copy and copy.get("template_id"):  # made by the text line, whatever else was ticked
+            kind, template_ids = "text", [copy["template_id"]]
+        elif copy and not quality:
+            quality = str(copy.get("quality") or "")
         count = max(1, min(int(count), 100))
         topic = topic.strip()[:200]
         themes = [t.strip()[:120] for t in (themes or []) if t.strip()][:12]
@@ -684,10 +691,8 @@ class NpcStore:
                     brief["style"] = style
                 if quality and not template_id:
                     brief["quality"] = quality
-                if copy and not template_id:
-                    brief = settled(brief | copied.for_brief(copy))
-                else:
-                    brief = settled(brief, telling)
+                own = copied.of_template(self.db, template_id) if template_id else copy
+                brief = settled(copied.for_brief(own) | brief) if own else settled(brief, telling)
                 if supports_brief:
                     reel_ids = self.line.queue(template_id=template_id, page_id=page_id, count=chunk, brief=brief)
                 else:
