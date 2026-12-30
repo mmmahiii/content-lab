@@ -337,7 +337,7 @@ const Page: React.FC<{ page: NeonPage; t: number }> = ({ page, t }) => {
       style={{
         position: 'absolute',
         inset: 0,
-        transformOrigin: `${LEFT}px ${page.y}px`,
+        transformOrigin: `${look.align === 'center' ? LEFT + WIDE / 2 : LEFT}px ${page.y}px`,
         transform:
           gone && look.leave === 'blur'
             ? `translateX(${-150 * gone}px)`

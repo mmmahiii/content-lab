@@ -263,8 +263,11 @@ def words(text: str, brief: dict[str, Any] | None) -> str:
     text = text.replace(CAN_SHOW, neon.CAN_SHOW)
     if "THE PICTURES change" in text:
         start, end = text.index("THE PICTURES change"), text.index("Pick a voice_style")
-        text = text[:start] + neon.OPENING + "\n\n" + neon.PICTURES + "\n" + neon.VOICE + text[text.index("amazed.", end) + 7 :]
-    text = text.replace("about two and a half words a second", "about three and a half words a second")
+        # A style copied from a reel talks the way that reel does, which can be slow and soft.
+        voice = "" if (brief or {}).get("reel_style") else neon.VOICE + text[text.index("amazed.", end) + 7 :]
+        text = text[:start] + neon.OPENING + "\n\n" + neon.PICTURES + "\n" + (voice or text[end:])
+    if not (brief or {}).get("reel_style"):
+        text = text.replace("about two and a half words a second", "about three and a half words a second")
     return text.replace("over simple bold drawings that change with the words", "over glowing line drawings on black, with every word on screen as it is said").replace("simple drawings show it", "line drawings show it")
 
 
