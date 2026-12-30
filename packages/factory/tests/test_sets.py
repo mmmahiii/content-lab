@@ -36,7 +36,12 @@ def test_every_scene_has_its_room_and_the_same_figure() -> None:
 def test_the_figure_can_be_somebody(kind) -> None:
     host = HOST | {"kind": kind, "who": "woman, short black hair" if kind == "person" else "cat"}
     look = copycat.clean_look("informative", LOOK | {"set": SET | {"host": host}})
-    assert {a["figure"]["is"] for a in _arounds(look)} == {kind}
+    around = _arounds(look)
+    assert {a["figure"]["is"] for a in around} == {kind}
+    if kind == "person":
+        assert [a["figure"]["who"].get("accessory") for a in around] == ["chef-hat", "glasses", "cowboy-hat"]
+    else:
+        assert not look["set"]["host"]["hats"]
 
 
 def test_a_style_without_a_set_is_as_it_was() -> None:
@@ -55,6 +60,7 @@ def test_characters_who_talk_keep_only_paper_and_borders() -> None:
 
 def test_nonsense_in_a_set_can_still_be_drawn() -> None:
     found = sets.clean({"back": "castle", "walls": ["red", "#zzzzzz"], "edge": "thick", "paper": "#ffffff", "print": "#fafafa", "host": "x"})  # fmt: skip
+    assert sets.clean(SET | {"walls": ["#7a1", "#abc"]})["walls"] == ["#77aa11", "#aabbcc"]
     assert found and found["back"] == "plain" and found["host"] is None and found["print"] == "#1b1b1b"
 
 

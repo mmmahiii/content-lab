@@ -41,12 +41,19 @@ _ROOMS = [
     (r"street|city|town|road|roof", "skyline"),
 ]  # fmt: skip
 _TURNS = ("stripes", "frames", "grid", "shelves", "tiles")
+#: The same hats as the drawn people have them. Beret and headband are the creature's own.
+_WORN = {"hard-hat": "hard-hat", "top-hat": "top-hat", "cap": "cap", "crown": "crown", "graduation": "graduation-cap", "cowboy": "cowboy-hat", "chef": "chef-hat", "glasses": "glasses"}  # fmt: skip
 _ACTED = {"point": "point", "cheer": "cheer", "wave": "wave", "think": "think", "shocked": "hands-on-head", "worried": "hands-on-head", "angry": "crossed-arms"}  # fmt: skip
 _FELT = {"cheer": "happy", "shocked": "surprised", "worried": "worried", "angry": "angry", "sad": "sad", "wave": "happy"}  # fmt: skip
 
 
 def _hex(value: Any, other: str) -> str:
-    return str(value).lower() if colour.lum(str(value or "")) is not None else other
+    """#rrggbb, also for #rgb, or the other one."""
+
+    said = str(value or "").strip().lower()
+    if re.fullmatch(r"#[0-9a-f]{3}", said):
+        said = "#" + "".join(c * 2 for c in said[1:])
+    return said if re.fullmatch(r"#[0-9a-f]{6}", said) else other
 
 
 def clean(raw: Any) -> dict[str, Any] | None:
@@ -55,7 +62,7 @@ def clean(raw: Any) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
     out: dict[str, Any] = {k: raw[k] if raw.get(k) in v else v[0] for k, v in CHOICES.items()}
-    walls = [str(c).lower() for c in raw.get("walls") or [] if colour.lum(str(c)) is not None]
+    walls = [found for c in raw.get("walls") or [] if (found := _hex(c, ""))]
     out["walls"] = list(dict.fromkeys(walls))[:8]
     if out["back"] == "room" and not out["walls"]:
         out["back"] = "plain"
@@ -73,7 +80,7 @@ def clean(raw: Any) -> dict[str, Any] | None:
         host: dict[str, Any] = {"kind": kind, "color": _hex(asked.get("color"), "#4f8fd8")}
         host |= {k: asked[k] if asked.get(k) in v else v[0] for k, v in HOST_CHOICES.items()}
         host["pixels"] = bool(asked.get("pixels"))
-        host["hats"] = bool(asked.get("hats"))
+        host["hats"] = bool(asked.get("hats")) and kind != "animal"  # no hat fits every animal
         host["who"] = " ".join(str(asked.get("who") or "").split())[:80]
         out["host"] = host
     adds = out["back"] != "plain" or out["edge"] != "none" or out["words"] != "outlined" or out["host"] or out["swap"] != "slide"  # fmt: skip
@@ -197,6 +204,8 @@ def dress(document: dict[str, Any], filled: dict[str, Any], found: dict[str, Any
             if host["kind"] != "creature":
                 figure = _somebody(host, reel_id)
                 if host["kind"] == "person":
+                    if hat := _WORN.get(around["hat"]):
+                        figure["who"]["accessory"] = hat
                     figure["who"]["actions"] = [
                         {"at": a["at"], "action": _ACTED.get(a["act"], "talk"), "expression": _FELT.get(a["act"], "neutral")}
                         for a in around["acts"]
