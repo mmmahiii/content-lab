@@ -353,3 +353,5 @@ def test_a_ticked_line_is_the_line_already_there() -> None:
     items = layers[1]["figures"][0]["items"]
     assert [it["text"] for it in items] == ["taxes", "find the folder"]
     assert items[1]["ticked"] > 0 and "ticked" not in items[0]
+    fig = {"at": 0.0, "out": 6.0, "held": True, "still": 4.0, "items": [{"at": -9.0, "ticked": 4.9}]}
+    assert neon._still_for(fig) == 1.1  # a tick is news: the card may carry on

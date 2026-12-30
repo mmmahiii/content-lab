@@ -1015,7 +1015,7 @@ def _still_for(fig: dict[str, Any]) -> float:
 
     moments = [fig["at"], fig.get("reds", _BEFORE), fig.get("other_at", _BEFORE), fig.get("away", _BEFORE), (fig.get("stamp") or {}).get("at", _BEFORE)]  # fmt: skip
     for it in fig["items"]:
-        moments += [it["at"], it.get("crossed", _BEFORE), (it.get("then") or {}).get("at", _BEFORE)]
+        moments += [it["at"], it.get("crossed", _BEFORE), it.get("ticked", _BEFORE), (it.get("then") or {}).get("at", _BEFORE)]
     fresh = max(m for m in moments if m is not None)
     carried = fig.get("still", 0.0) if fig.get("held") and fresh <= fig["at"] else 0.0
     return round(carried + fig["out"] - max(fresh, 0.0), 2)
