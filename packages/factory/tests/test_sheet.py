@@ -90,7 +90,9 @@ def test_a_sheet_as_a_model_really_hands_it_over_loses_nothing() -> None:
             for f in re.findall(r"fill='#(\w{6})'", art["svg"])
         ]
         assert any(r > 200 and g > 160 and b < 130 for r, g, b in fills), "the small yellow spot"
-        assert len(art["svg"]) < 2 * sheet._CHARS < design.MOST_SVG and design.sanitize_svg(art["svg"])
+        assert len(art["svg"]) < 2 * sheet._CHARS < design.MOST_SVG and design.sanitize_svg(
+            art["svg"]
+        )
 
 
 def test_drawings_that_ran_into_each_other_are_not_used() -> None:
@@ -131,11 +133,16 @@ def test_a_reels_new_things_are_one_picture_and_free_the_next_time(factory) -> N
     artist = Artist()
     drawn, things, _ = furnished(factory, artist)
     assert len(artist.asked) == 1 and len(drawn) == 2
-    assert "torn ragged pancake" in artist.asked[0] and "door" not in artist.asked[0]
-    assert [sheet.MARK in str(t.get("markup")) for t in things] == [True, False, True]
+    # The library's plain door joins in for nothing, and isn't counted as painted for this reel.
+    assert "torn ragged pancake" in artist.asked[0] and "door: an ordinary door" in artist.asked[0]
+    assert "door" not in drawn and all(sheet.MARK in t["markup"] for t in things)
     assert factory.spend.spent_on("REEL_0001") == pytest.approx(factory.spend.to_gbp(0.0336))
     _, again, _ = furnished(factory, artist, "REEL_0002")
-    assert len(artist.asked) == 1 and sheet.MARK in again[0]["markup"]
+    assert (
+        len(artist.asked) == 1
+        and sheet.MARK in again[0]["markup"]
+        and sheet.MARK in again[1]["markup"]
+    )
 
 
 def test_no_sheet_without_the_money_or_when_it_fails(factory) -> None:
@@ -143,8 +150,9 @@ def test_no_sheet_without_the_money_or_when_it_fails(factory) -> None:
     furnished(factory, dear)
     assert not dear.asked and factory.spend.spent_on("REEL_0001") == 0
     broken = Artist(png=b"")
-    drawn, _, _ = furnished(factory, broken)
+    drawn, things, _ = furnished(factory, broken)
     assert broken.asked and not drawn
+    assert any(t["thing"] == "door" and not t.get("markup") for t in things)  # the library's own
     assert factory.spend.spent_on("REEL_0001") == 0 and factory.spend.reserved_gbp() == 0
 
 
