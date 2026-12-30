@@ -189,7 +189,7 @@ def test_the_usual_image_model_draws_it_when_the_better_one_is_out_of_reach(fact
         first.model,
         usual.model,
     ]
-    for left, models in ((0.034, [usual.model]), (0.03, [])):
+    for left, models in ((0.034, [usual.model]), (0.027, [])):
         spent = factory.spend.reel_left_gbp("REEL_0001") - left
         factory.spend.record(
             provider="x",
@@ -199,3 +199,5 @@ def test_the_usual_image_model_draws_it_when_the_better_one_is_out_of_reach(fact
             cost_usd=spent / factory.spend.to_gbp(1),
         )
         assert [m.model for m in painter._within_reach()] == models
+    # What a plan has to leave for it is the cheaper one's price.
+    assert painter.price_gbp() < 0.0275

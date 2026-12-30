@@ -351,6 +351,20 @@ def test_a_line_no_page_mentions_gets_a_second_opinion_before_it_is_cut():
     assert run(writer, ["he tears the arm off"])[1].facts[0].status == "unsure"
 
 
+def test_a_sensible_reason_is_not_swapped_for_a_fact_beside_the_point():
+    """REEL_0087 lost why milk is at the back of the shop to a share of UK milk sales."""
+
+    def after(claim):
+        writer = Writer(
+            Claims(claims=[spidey().model_copy(update={"claim": claim})]), Verdicts(verdicts=[verdict("unsure")]),
+            facts.Recalled(certain=[], fair=[1]), Rewrites(correct_after_all=[], rewrites=[]),
+        )  # fmt: skip
+        return run(writer, ["it is at the back on purpose"])[1].facts[0].status
+
+    assert after("shops put milk at the back so people walk past the rest") == "known"
+    assert after("95% of shops put milk at the back") == "unsure"  # a number is looked up or goes
+
+
 def test_a_safety_mistake_is_fixed_by_the_strong_model_even_when_money_is_short():
     writer = Writer(
         Claims(claims=[spidey(serious=True)]), Verdicts(verdicts=[verdict("false")]), RuntimeError(), left=0.049

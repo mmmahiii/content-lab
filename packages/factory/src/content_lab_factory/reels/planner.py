@@ -1092,6 +1092,7 @@ def check_facts(
         fixed=fixed,
         subject=subject,
         fetch=fetch,
+        keep=NARRATED_GBP if telling.informs(ctx.brief) else facts.FINISHING_GBP,
     )
     checked, result = _without_doubtful_posts(checked, result)
     return checked.model_copy(update={"facts": result})
@@ -1138,9 +1139,9 @@ def fact_findings(plan: ReelPlan) -> list[Finding]:
 FINISHING_GBP = 0.025
 
 
-#: The same for a narrated reel: 1.5p voice, 0.5p scenes, 3.3p held for the sheet its objects are drawn
-#: on (sheet.py), 0.4p of checks.
-NARRATED_GBP = 0.057
+#: The same for a narrated reel: 1.4p voice, 2.9p for the strong model to plan its pictures, 2.7p for the
+#: sheet its objects are drawn on (sheet.py), 0.2p of checks.
+NARRATED_GBP = 0.072
 
 #: What a strong rewrite usually comes to.
 REWRITE_GBP = 0.015
@@ -1161,7 +1162,7 @@ def _short_of_pictures(ctx: PlanContext, writer: Any, subject: str | None) -> bo
     cheap model then planned pictures that lost both stories."""
 
     left = getattr(getattr(writer, "spend", None), "reel_left_gbp", None)
-    return bool(subject and left and telling.informs(ctx.brief) and left(subject) < 0.02 + NARRATED_GBP)
+    return bool(subject and left and telling.informs(ctx.brief) and left(subject) < REWRITE_GBP + NARRATED_GBP)
 
 
 def _only_lines(plan: ReelPlan | None) -> bool:

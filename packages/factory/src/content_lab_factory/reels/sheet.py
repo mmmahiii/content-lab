@@ -27,7 +27,8 @@ LAYOUTS = ((1, 1, "1:1"), (2, 2, "1:1"), (3, 2, "3:2"), (3, 3, "1:1"), (4, 3, "4
 MOST = 12
 _LONGEST = 300  # px beside a person of 820, for what has no known size
 #: More than a picture model thinks for when it is asked to think as little as it can.
-_THOUGHTS = 1500
+_THOUGHTS = {"gemini-3.1-flash-lite-image": 300}  # it never thought at all
+_MOST_THOUGHTS = 1500
 #: Says in the drawing itself that it came off a sheet.
 MARK = "data-by='sheet'"
 _CHARS = 60_000  # of one traced drawing
@@ -60,7 +61,7 @@ def layout(n: int) -> tuple[int, int, str]:
 class SheetPainter:
     """Paints sheets for one reel out of what that reel may spend. Never fails a reel."""
 
-    def __init__(self, provider: Any, spend: Any, reel_id: str, keep_gbp: float = 0.004, folder: Path | None = None) -> None:  # fmt: skip
+    def __init__(self, provider: Any, spend: Any, reel_id: str, keep_gbp: float = 0.0025, folder: Path | None = None) -> None:  # fmt: skip
         self.provider, self.spend, self.reel_id, self.folder = provider, spend, reel_id, folder
         self.keep_gbp = keep_gbp  # for the checks that come after it
         self.enabled = isinstance(provider, GeminiImageProvider) or bool(
@@ -68,9 +69,10 @@ class SheetPainter:
         )
 
     def price_gbp(self) -> float:
-        """The most a sheet can cost. It reads no pictures in, which the usual estimate allows for."""
+        """What has to be left for a sheet: the most the cheaper painter can cost. The better one is used
+        when there is more, but a good plan drawn by the cheaper one beats the other way round (REEL_0087)."""
 
-        return float(self.spend.to_gbp(_most_usd(self._makers()[0])))
+        return float(self.spend.to_gbp(min(map(_most_usd, self._makers()))))
 
     def _makers(self) -> list[Any]:
         usual = self.provider
@@ -150,7 +152,7 @@ class SheetPainter:
 
 def _most_usd(provider: Any) -> float:
     if isinstance(provider, GeminiImageProvider):
-        return image_cost_usd(provider.model, 1, thought_tokens=_THOUGHTS)
+        return image_cost_usd(provider.model, 1, thought_tokens=_THOUGHTS.get(provider.model, _MOST_THOUGHTS))
     return float(provider.estimate_usd(1))
 
 

@@ -660,3 +660,41 @@ def test_a_comparison_is_never_half_empty_while_we_wait() -> None:
     alone, both = pictures(explain.to_document(filled([two]), script))
     assert (alone["how"], len(alone["items"])) == ("one", 1)
     assert both["how"] == "side-by-side" and both["items"][1]["at"] < both["at"] + 0.3
+
+
+def test_a_sign_says_what_the_plan_says_it_says() -> None:
+    # REEL_0087 held up an empty yellow sign for seven seconds.
+    plan = filled([picture("one", item("thing", "sign", looks="yellow offer sign reading MULTIPACK OFFER"))])
+    settled = explain.settle_looks(plan)
+    sign = pictures(explain.to_document(settled, specs("and there is the offer")))[0]["items"][0]
+    assert sign["thing"] == "sign" and sign["says"] == "MULTIPACK OFFER"
+    assert sign["colors"] and not explain.special(settled)
+
+
+def test_the_strong_model_plans_the_pictures_of_a_usual_narrated_reel() -> None:
+    """Script, checks and voice come to about 4.1p. All but one reel up to 87 were planned by the cheap one."""
+
+    from content_lab_factory.providers.llm import answer_schema, llm_cost_usd
+    from content_lab_factory.reels import design
+
+    class Priced:
+        model = "claude-haiku-5-5"
+
+        def estimate_gbp(self, *, input_tokens: int, output_tokens: int, model: str) -> float:
+            return 0.79 * llm_cost_usd(model, input_tokens=input_tokens, output_tokens=output_tokens)
+
+    script = {"explains": True, "subject": "milk", "story": "why it is at the back", "subject_visuals": ["milk"]}
+    scenes = specs(*["You walk past the biscuits, the crisps and the offers to get to it."] * 6)
+    scenes = [{"role": "tell", "lines": [], "action": "a shopper walks past a shelf of biscuits", **s} for s in scenes]
+    prompt = design.board_prompt(script=script, scenes=scenes, seed={"movement": ""}, recent_looks=[], page=None)
+
+    def who(spent: float) -> str | None:
+        return design.board_designer(
+            Priced(), 0.10 - spent, prompt, explain, explain.Explained, drawings=0.027
+        )[0]
+
+    assert who(0.041) == design.BOARD_DESIGNER
+    assert who(0.06) == design.CHEAP_DESIGNER  # the drawings' money is never taken for it
+    # A long list of names is words, not a schema, and reads the same.
+    acts = answer_schema(explain.Explained, "design_reel")["$defs"]["Item"]["properties"]["act"]
+    assert "enum" not in acts and "hands-on-hips" in acts["description"]

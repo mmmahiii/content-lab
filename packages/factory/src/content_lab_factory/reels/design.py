@@ -1102,20 +1102,21 @@ def board_prompt(
     dna = (page or {}).get("dna") or {}
     about = {k: dna.get(k) for k in ("niche", "tone", "audience") if dna.get(k)}
     parts = [
-        form.catalogue(hair=CHAR_HAIR, outfits=CHAR_OUTFITS),
+        explain.catalogue(CHAR_HAIR, CHAR_OUTFITS) if explains else form.catalogue(hair=CHAR_HAIR, outfits=CHAR_OUTFITS),
         explain.EXAMPLE if explains else form.EXAMPLE,
         explain.ready(scenes, script.get("subject", "")) if explains else "",
-        script.get("ideas", ""),
+        # They are for the writer, who has used them already.
+        "" if explains else script.get("ideas", ""),
         explain.GUIDE if explains else KIND_GUIDE["animation"],
         f"Story and action to show: {script.get('story', '')}",
         _point(script),
         str(script.get("drawing_feedback") or ""),
         str(script.get("returning") or ""),
         ensemble.brief(script.get("known_cast") or {}),
-        f"Opening: {script.get('first_frame', '')}. Reaction wanted: {script.get('reaction', '')}",
+        f"Opening: {script.get('first_frame', '')}." + ("" if explains else f" Reaction wanted: {script.get('reaction', '')}"),
         # How it is drawn may be a surprise. Who does what is the script's alone: a drawn lot like
         # "the same person in three places" used to be handed in here, and turned up on screen.
-        f"An optional idea for the look, freely ignored: {seed['movement']}",
+        "" if explains else f"An optional idea for the look, freely ignored: {seed['movement']}",
         "direction.palette: six colours with real contrast between them, chosen for this story"
         " (not dark by default).\n\n"
         + styles.brief(
@@ -1123,6 +1124,7 @@ def board_prompt(
             (looks or {}).get("chosen"),
             (looks or {}).get("others") or [],
             (looks or {}).get("recent"),
+            short=explains,
         )
         + " The page's look is line, colour and how people are drawn. The script alone decides"
         " the place, the hour, the light and what is in the scene.",
@@ -1131,9 +1133,13 @@ def board_prompt(
         f"Page: {(page or {}).get('handle', '')} {json.dumps(about, ensure_ascii=False)}",
         (
             f"The subject is {script.get('subject', '')}: show it in the first frame. "
-            f"Recognisable visuals: {script.get('subject_visuals', [])}. "
-            f"Hook {json.dumps(script.get('hook', ''), ensure_ascii=False)}; "
-            f"concept: {script.get('concept', '')}"
+            f"Recognisable visuals: {script.get('subject_visuals', [])}."
+            + (
+                ""  # its narrator says all of it, word for word, below
+                if explains
+                else f" Hook {json.dumps(script.get('hook', ''), ensure_ascii=False)}; "
+                f"concept: {script.get('concept', '')}"
+            )
         ),
         _who_talks(script, scenes),
         "Scenes to stage (one per beat, same order):\n" + _beat_rows(scenes, "animation"),
@@ -1222,6 +1228,8 @@ BOARD_ROOMS = (6000, 4500, 3400)
 CHEAP_BOARD_TOKENS = 8000
 # Left for what comes after: drawing new things, the read by a stranger, a cheap second design.
 AFTER_DESIGN_GBP = 0.005
+# What the checks of a narrated reel really cost, with some over.
+AFTER_PLAN_GBP = 0.0025
 
 
 #: The most that asking the cheap planner once more can cost.
@@ -1263,19 +1271,26 @@ def _asks_again(writer: Any, plan: Any, prompt: str, answer: Any, reel_id: str, 
 
 
 def board_designer(
-    writer: Any, budget: float, prompt: str, plan: Any = form, answer: Any = form.Form
+    writer: Any, budget: float, prompt: str, plan: Any = form, answer: Any = form.Form, drawings: float = 0.0
 ) -> tuple[str | None, int]:
     """Who storyboards an animation reel, and how long the answer may be.
 
     The whole storyboard hangs on this one call, and the cheap model wrote reels where little
-    happened (REEL_0044), so the strong one does it whenever it fits what the reel has left."""
+    happened (REEL_0044), so the strong one does it whenever it fits what the reel has left.
+
+    ``drawings``: what the sheet painted afterwards costs. All but one of the narrated reels up to 87 were
+    planned by the cheap model, because the most either could cost had to fit."""
 
     model = str(getattr(writer, "model", ""))
     if not model.startswith("claude-"):
         return None, DESIGN_OUTPUT_TOKENS
     # Lists of names and a schema run at fewer characters a token than prose: 7,000 were
     # expected for REEL_0045 and 10,900 were counted.
-    asked = round(getattr(plan, "COUNTED", 1.5) * input_allowance(DESIGN_INPUT_TOKENS, plan.SYSTEM, prompt, answer))
+    asked = round(getattr(plan, "COUNTED", 1.5) * input_allowance(0 if drawings else DESIGN_INPUT_TOKENS, plan.SYSTEM, prompt, answer))
+    if drawings:
+        usual = writer.estimate_gbp(input_tokens=asked, output_tokens=plan.USUAL, model=BOARD_DESIGNER)
+        if usual > budget - drawings - AFTER_PLAN_GBP:
+            return CHEAP_DESIGNER, CHEAP_BOARD_TOKENS
     for room in getattr(plan, "ROOMS", BOARD_ROOMS):
         most = writer.estimate_gbp(input_tokens=asked, output_tokens=room, model=BOARD_DESIGNER)
         if most <= budget - AFTER_DESIGN_GBP:
@@ -1348,9 +1363,10 @@ def design_reel(
             painter = props.painter if props and _explains(script) else None
             model, room = board_designer(
                 writer,
-                # The drawings are where the cheap model fails (REEL_0076), so their money goes first.
-                max(budget - (painter.price_gbp() if painter else 0), scenes_budget + AFTER_DESIGN_GBP),
+                max(budget, scenes_budget + AFTER_DESIGN_GBP),
                 prompt, plan, answer,
+                # The drawings are where the cheap model fails (REEL_0076), so their money is kept.
+                painter.price_gbp() if painter and scenes_budget <= 0 else 0.0,
             )  # fmt: skip
         # An unusable answer gets one more go before settling for the weaker layout.
         for attempt in range(2):
