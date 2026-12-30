@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -230,3 +231,32 @@ def test_the_narrator_of_a_new_reel_talks_as_the_style_does(factory, monkeypatch
     factory.line._narrate(plan, None, "REEL_1", "animation", tmp_path, "claude")
     said = str(client.calls)
     assert "'voice': 'Kore'" in said and "Calm" in said and "2.4 words a second" in said
+
+
+@pytest.mark.parametrize(("error", "charged"), [
+    (httpx.ReadTimeout("slow"), True), (httpx.ReadError("cut off"), True), (TimeoutError(), True),
+    (httpx.ConnectError("getaddrinfo failed"), False),
+])  # fmt: skip
+def test_a_listen_that_may_have_been_billed_counts(app, factory, monkeypatch, error, charged) -> None:
+    def hear(*a):
+        raise error
+
+    monkeypatch.setattr(copycat, "_listener", lambda f: SimpleNamespace(hear=hear))
+    style = _upload(app)
+    assert style["status"] == "failed" and style["again"] and (style["cost_gbp"] > 0) == charged
+    assert factory.spend.reserved_gbp() == 0
+
+
+@pytest.mark.parametrize("much", ["none", "few"])
+def test_no_effects_means_none_on_the_cuts_either(factory, monkeypatch, tmp_path, much) -> None:
+    from content_lab_factory.reels import line, sound
+
+    factory.db.set_setting("reel_brief:REEL_1", {"kind": "animation"} | copied.for_brief(_ready(factory, effects={"much": much})))
+    base = tmp_path / "base.wav"
+    base.write_bytes(b"x")
+    mixed = []
+    monkeypatch.setattr(line.director, "mix", lambda d, **kw: (mixed.append(d.layers), (base, []))[1])
+    design = sound.Design(mode="ui", layers=[sound.Layer("pop-small-in", 1.0, -12.0)])
+    factory.line._sound_state["REEL_1"] = {"design": design, "total": 4.0, "story": [], "music": None, "work": tmp_path, "page_id": None, "niche": ""}  # fmt: skip
+    factory.line._score_sound("REEL_1", {"scenes": [{"seconds": 4.0, "layers": [], "cuts": [2.0]}]}, base, [[]])
+    assert bool(mixed[0]) == (much != "none")

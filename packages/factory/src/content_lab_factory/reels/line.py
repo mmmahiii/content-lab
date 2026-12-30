@@ -2292,6 +2292,8 @@ class ReelLine:
             scored = director.score_design(
                 state["design"], design_doc, state["total"], state["story"], cues
             )
+            if copied.heard_at(copied.of_reel(self.db, reel_id)) == {}:
+                scored = replace(scored, layers=[])  # its style has no effects at all, on cuts neither
             out, used = director.mix(
                 scored,
                 total=state["total"],

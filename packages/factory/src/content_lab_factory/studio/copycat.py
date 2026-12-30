@@ -36,7 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory import scroll
 from content_lab_factory.db import now_iso
-from content_lab_factory.providers import listen
+from content_lab_factory.providers import connection, gemini, listen
 from content_lab_factory.reels import copied, linelook, neon, styles
 from content_lab_factory.reels import design as art
 from content_lab_factory.spend import SpendBlocked
@@ -487,8 +487,9 @@ def _hear(f: Any, ident: str, measured: dict[str, Any], folder: Path) -> tuple[H
     hold = f.spend.authorize(estimate_gbp=f.spend.to_gbp(most), **who)
     try:
         heard, cost = listener.hear((folder / "sound.wav").read_bytes(), prompt, Heard)
-    except Exception as exc:  # the call may have been billed when it only timed out
-        f.spend.record(cost_usd=most if isinstance(exc, TimeoutError) else 0.0, status="failed", reservation=hold, **who)  # fmt: skip
+    except Exception as exc:  # a sent call that got no answer may still be billed
+        free = connection.never_left(exc) or isinstance(exc, gemini.SlotsBusy) or getattr(exc, "status_code", None) or getattr(exc, "code", None)  # fmt: skip
+        f.spend.record(cost_usd=0.0 if free else most, status="failed", reservation=hold, **who)  # fmt: skip
         raise Failed("The AI that listens did not answer. Press Try again: what is done already is kept.") from exc  # fmt: skip
     f.spend.record(cost_usd=cost, reservation=hold, **who)
     if heard is None:
