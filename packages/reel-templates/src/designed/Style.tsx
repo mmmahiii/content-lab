@@ -143,7 +143,9 @@ export const Drawn: React.FC<{ style: VisualStyle; t: number; part: 'place' | 'f
             {rim ? (
               <>
                 {/* Blurred and cut off again where a trace is left: a tenth of the time feMorphology takes. */}
-                <feGaussianBlur in={amount ? 'd' : 'SourceGraphic'} stdDeviation={rim * 0.62} />
+                {/* Steam and shadows aren't cut out: only what is solid gets a border. */}
+                <feColorMatrix in={amount ? 'd' : 'SourceGraphic'} type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 8 -5" />
+                <feGaussianBlur stdDeviation={rim * 0.62} />
                 <feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 22 -0.9" result="fat" />
                 <feFlood floodColor={style.set!.edge_color} />
                 <feComposite in2="fat" operator="in" result="rim" />
