@@ -341,3 +341,15 @@ def test_everything_in_a_drawing_comes_before_the_next_one():
     )
     many, star = layers[1]["figures"]
     assert len(many["items"]) == 6 and max(it["at"] for it in many["items"]) < star["at"] - 0.4
+
+
+def test_a_ticked_line_is_the_line_already_there() -> None:
+    """REEL_0091 wrote "find the folder" and, under it, "find the folder ✓"."""
+
+    said = ["Find the tax folder first.", "It gets ticked the same evening."]
+    card = {"from_words": "", "kind": "card", "items": [{"text": "taxes"}, {"text": "find the folder"}]}
+    done = {"from_words": "", "kind": "card", "stays": True, "items": [{"text": "find the folder ✓", "from_words": "ticked"}]}  # fmt: skip
+    layers = _made([{"beat": 0, "figures": [card]}, {"beat": 1, "figures": [done]}], said)
+    items = layers[1]["figures"][0]["items"]
+    assert [it["text"] for it in items] == ["taxes", "find the folder"]
+    assert items[1]["ticked"] > 0 and "ticked" not in items[0]

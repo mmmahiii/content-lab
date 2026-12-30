@@ -261,3 +261,43 @@ def test_kept_drawings_are_not_paid_for_again():
         reel_id="REEL_X", recent_looks=[], page=None, board=board,
     )  # fmt: skip
     assert who == "kept" and made["board"] == board
+
+
+def test_a_silent_reel_finished_later_is_not_called_a_copy_of_itself(factory, monkeypatch):
+    """REEL_0094 was stopped for being too close to REEL_0091, the silent reel it was finishing."""
+
+    say = [
+        "Taxes will never get done on your list.",
+        "It's a whole project wearing a task's name.",
+        "So write the first move instead.",
+    ]
+    plan = {
+        "hook": say[0], "concept": "A vague item never gets done.", "subject": "to-do item",
+        "subject_visuals": ["a card"], "music_mood": "no music", "voice_style": "quick, dry",
+        "captions": ["a", "b", "c"], "hashtags": ["#a", "#b", "#c"], "cover_text": "Taxes",
+        "alt_text": "card", "source": "brief",
+        "beats": [
+            {"role": f"scene {i}", "say": s, "text": "", "seconds": 4.0,
+             "shot": {"action": f"card {i}", "camera": "push_in", "setting": "plain"}}
+            for i, s in enumerate(say)
+        ],
+    }  # fmt: skip
+    [old] = factory.line.queue(
+        template_id=None, page_id=None, run=False,
+        brief={"kind": "animation", "telling": "neon", "topic": "to-do lists"},
+    )  # fmt: skip
+    factory.db.execute(
+        "UPDATE reels SET status = 'needs_look', plan = ?, recipe = ? WHERE id = ?",
+        (json.dumps(plan), '{"narration": {"on": false}}', old),
+    )
+    factory.db.log_event(old, "narration_failed", {"error": "x"})
+    [made] = redo.redo(factory.line, [old], run=False)["made"]
+
+    def lost(plan, page, reel_id, *_):
+        factory.line._voice_failed[reel_id] = "still busy"
+        return [None] * len(plan.beats)
+
+    monkeypatch.setattr(factory.line, "_narrate", lost)
+    row = factory.line.make(made["id"])
+    # It got as far as its narrator, and nothing was written or paid for on the way.
+    assert "could not record" in row["error"] and row["cost_gbp"] == 0

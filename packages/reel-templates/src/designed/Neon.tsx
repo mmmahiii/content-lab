@@ -583,7 +583,10 @@ const Row: React.FC<Drawing> = ({ fig, t, h }) => {
   // What is here so far stands in the middle, and moves over as the next one comes.
   const here = fig.items.map((it) => easeInOut(since(t, it.at - 0.3, 0.4)));
   // The one thing a reel opens on is large until the next one needs the room.
-  const size = fig.hook && downs === 1 ? lerp(small, Math.max(small, Math.min(600, h - 140)), 1 - here[1]!) : small;
+  const size =
+    fig.hook && downs === 1
+      ? lerp(small, Math.max(small, Math.min(600, h - 140)), 1 - here[1]!)
+      : small;
   const slide =
     downs === 1
       ? -cell *
@@ -1038,7 +1041,10 @@ const Card: React.FC<Drawing> = ({ fig, t, h }) => {
         const wide = it.blank
           ? [470, 620, 390, 540][i % 4]
           : measureText({ text: said, fontSize: size, ...type }).width;
-        const k = Math.min(1, (WIDE - x - 60) / Math.max(1, wide));
+        const k = Math.min(
+          1,
+          (WIDE - x - (it.ticked !== undefined ? 60 + size * 1.3 : 60)) / Math.max(1, wide),
+        );
         return (
           <g key={i} opacity={q} transform={`translate(0 ${(1 - q) * 26})`}>
             {it.icon ? (
@@ -1071,6 +1077,14 @@ const Card: React.FC<Drawing> = ({ fig, t, h }) => {
                 p={easeInOut(since(t, it.crossed, 0.3))}
                 color={RED}
                 w={8}
+              />
+            ) : null}
+            {it.ticked !== undefined ? (
+              <Line
+                d={`M${x + wide * k + size * 0.45} ${y + size * 0.02}l${size * 0.24} ${size * 0.26}l${size * 0.5} ${-size * 0.58}`}
+                p={easeInOut(since(t, it.ticked, 0.3))}
+                color={WHITE}
+                w={7}
               />
             ) : null}
           </g>
@@ -1431,8 +1445,7 @@ const Figure: React.FC<{ fig: NeonFigure; t: number; index: number }> = ({
     DEEP.has(fig.kind) && look.tilt
       ? way * (9 * Math.exp(-life * 1.1) - Math.min(5, life * 0.9))
       : 0;
-  let zoom =
-    1 + (fig.hook ? Math.min(0.1, life * 0.035) : Math.min(0.06, life * 0.016));
+  let zoom = 1 + (fig.hook ? Math.min(0.1, life * 0.035) : Math.min(0.06, life * 0.016));
   let [ox, oy] = [50, 50];
   if (fig.close) {
     // In on the point that was just named.
