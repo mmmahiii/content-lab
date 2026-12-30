@@ -409,14 +409,17 @@ def test_the_person_can_say_what_kind_it_is(app) -> None:
     assert app.client.post("/copied-styles", json={"upload": "x", "kind": "filmed"}).status_code == 422
 
 
-def test_a_wrong_kind_can_be_put_right_when_trying_again(app) -> None:
+def test_a_wrong_kind_can_be_put_right_when_trying_again(app, factory) -> None:
     app.kind, app.listen_fails = "modelled", True
     style = _upload(app)
     assert (style["status"], style["kind"]) == ("failed", "modelled")
+    # As if it had been cut off while drawing its 3D sample.
+    copied.keep(factory.db, copied.get(factory.db, style["id"]) | {"quality": "modelled-good", "compared": True})
     app.kind, app.listen_fails = "drawn", False
     app.client.post(f"/copied-styles/{style['id']}/again", json={"kind": "drawn"})
     done = app.client.get(f"/copied-styles/{style['id']}").json()
     assert (done["status"], done["kind"], done["made"]) == ("ready", "drawn", "acted")
+    assert "quality" not in done and "quality" not in copied.for_brief(done)
 
 
 def test_stuck_voice_calls_never_keep_it_from_listening(monkeypatch) -> None:

@@ -1026,6 +1026,9 @@ def again(ident: str, body: AgainIn | None = None) -> dict[str, Any]:
             raise HTTPException(409, "There is nothing to try again here.")
         if body and body.kind and body.kind != style.get("kind"):
             _tell(_folder(f, ident), body.kind)
+            # What the other kind left behind would still send its reels there.
+            for old in ("quality", "drawn_as", "compared"):
+                style.pop(old, None)
             style["kind"] = body.kind
         style |= {"status": copied.STUDYING, "error": "", "again": False, "step": "Carrying on"}
         copied.keep(f.db, style)
