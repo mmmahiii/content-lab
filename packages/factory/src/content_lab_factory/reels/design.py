@@ -1816,11 +1816,15 @@ _SVG_BAD = re.compile(
 )
 
 
+#: Characters of one drawing. Anything longer is dropped, so a sheet's drawings must fit (sheet._CHARS).
+MOST_SVG = 100_000
+
+
 def sanitize_svg(markup: str) -> str | None:
     """Keep drawing and CSS animation; drop scripts, events, links and external fetches."""
 
     m = re.search(r"<svg\b.*</svg\s*>", markup or "", re.IGNORECASE | re.DOTALL)
-    if not m or len(m.group(0)) > 40000:
+    if not m or len(m.group(0)) > MOST_SVG:
         return None
     s = m.group(0)
     s = _SVG_BAD.sub("", s)

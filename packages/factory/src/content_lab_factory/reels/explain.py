@@ -813,6 +813,37 @@ def _read(amount: float, said: str) -> str:
     return plain
 
 
+def _everyday(name: str) -> str:
+    return f"an ordinary {name.replace('-', ' ')}, the everyday kind"
+
+
+def _plain(items: list[dict[str, Any]], looks: dict[str, str]) -> list[str]:
+    """The library's things that this reel shows just as they are, most seen first."""
+
+    seen: dict[str, int] = {}
+    kept_as_is: set[str] = set()
+    for it in items:
+        n = it["thing"]
+        if it.get("markup") or n in looks or not staging.thing_name(n):
+            continue
+        seen[n] = seen.get(n, 0) + 1
+        # Something written on it, moving in it or coloured for this reel is what the library can do.
+        if it.get("says") or it.get("does") or it.get("colors"):
+            kept_as_is.add(n)
+    return sorted((n for n in seen if n not in kept_as_is), key=lambda n: -seen[n])
+
+
+def _better_drawn(items: list[dict[str, Any]], looks: dict[str, str], shelf: Any) -> dict[str, str]:
+    """Those that an earlier reel's sheet drew already."""
+
+    plain = {n: _everyday(n) for n in _plain(items, looks)}
+    return {
+        n: what
+        for n, what in plain.items()
+        if (art := shelf.get(propmaker._shelf_name(n, plain))) and sheet.MARK in str(art)
+    }
+
+
 def furnish(document: dict[str, Any], *, looks: dict[str, str], shelf: Any, writer: Any, reel_id: str, look: str) -> list[str]:  # fmt: skip
     """A drawing for everything nobody has drawn, through the same shelf as the acted reels."""
 
@@ -835,6 +866,7 @@ def furnish(document: dict[str, Any], *, looks: dict[str, str], shelf: Any, writ
         left = [it["thing"] for it in items if not it.get("markup")]
         return [n for n in dict.fromkeys(left) if n in looks or not staging.thing_name(n)]
 
+    looks = {**looks, **_better_drawn(items, looks, shelf)}
     # A few at a time, side by side, and whatever came back broken once more.
     names = undrawn()[:MOST_DRAWN]
     # One hand draws a thing in all its states, or the pan changes shape between two pictures.
@@ -843,7 +875,14 @@ def furnish(document: dict[str, Any], *, looks: dict[str, str], shelf: Any, writ
     names.sort(key=lambda n: order.index(base[n]))
     drawn: list[str] = []
     new = [n for n in names if shelf.get(propmaker._shelf_name(n, looks)) is None and not (n in looks and shelf.like(n, looks[n]))]  # fmt: skip
-    drawn += propmaker.paint_sheet(new, looks, shelf)
+    # A sheet costs the same for two drawings as for twelve, so the library's own plain ones join in.
+    spare = [n for n in _plain(items, looks) if shelf.painter][: max(0, sheet.MOST - len(new))]
+    both = {**looks, **{n: _everyday(n) for n in spare}}
+    came = propmaker.paint_sheet([*new, *spare], both, shelf)
+    drawn += [n for n in came if n in new]
+    looks |= (more := {n: both[n] for n in spare if n in came})
+    names += list(more)
+    base |= {n: n for n in more}
     for again in (False, True):
         names = names if not again else [n for n in undrawn() if n in names]
         parts: list[list[str]] = []
