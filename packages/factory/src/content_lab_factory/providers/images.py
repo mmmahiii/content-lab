@@ -78,13 +78,17 @@ class GeminiImageProvider:
 
     def __init__(self, api_key: str, model: str, client: Any | None = None) -> None:
         self.model = model
+        self.thinking: str | None = None
         self._api_key = api_key
         self._client = client
 
-    def with_model(self, model: str) -> GeminiImageProvider:
-        """The same key and connection, another model."""
+    def with_model(self, model: str, *, thinking: str | None = None) -> GeminiImageProvider:
+        """The same key and connection, another model. ``thinking``: how hard it thinks before it draws,
+        which is billed; left out, the model decides."""
 
-        return GeminiImageProvider(self._api_key, model, self._client)
+        other = GeminiImageProvider(self._api_key, model, self._client)
+        other.thinking = thinking
+        return other
 
     @property
     def client(self) -> Any:
@@ -172,6 +176,7 @@ class GeminiImageProvider:
     def _create(self, content: list[dict[str, Any]], response_format: dict[str, Any]) -> Any:
         """The picture call, waiting out a busy service."""
 
+        extra = {"generation_config": {"thinking_level": self.thinking}} if self.thinking else {}
         try:
             return connection.reach(lambda: gemini.request(
                 lambda: self.client.interactions.create(
@@ -180,6 +185,7 @@ class GeminiImageProvider:
                     response_format=response_format,
                     store=False,
                     timeout=120,
+                    **extra,
                 ),
                 waits=self.BUSY_WAITS_S,
                 deadline=self.DEADLINE_S,
