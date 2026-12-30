@@ -108,3 +108,32 @@ def test_a_narrated_script_is_asked_for_without_what_only_filmed_reels_use() -> 
     assert plan.hook == "Milk has two dates." and len(plan.beats) == 2
     assert plan.beats[1].shot.cast_roles == ["baker (woman)"]
     assert plan.beats[1].shot.action == "she sniffs it" and plan.beats[0].say.startswith("[0.4s]")
+
+
+def test_the_writer_of_a_narrated_reel_picks_its_own_idea() -> None:
+    """Choosing the idea in a call of its own took the money that draws the objects (REEL_0077)."""
+
+    from content_lab_factory.reels import ideas, planner
+
+    pool = [
+        telling.Finding(idea=t, first_picture="", reaction="")
+        for t in ("a toaster dial counts minutes on some makes", "bread browns twice as fast the second time")
+    ]
+
+    class Cheap:
+        def __init__(self) -> None:
+            self.asked: list[str] = []
+
+        def structured(self, **kw):  # type: ignore[no-untyped-def]
+            self.asked.append(kw["purpose"])
+            return telling.FindingPool(ideas=pool)
+
+    cheap = Cheap()
+    idea = ideas.choose(cheap, "toast", told=[], banned=[], cheap="c", model="s", subject=None,
+                        script_tokens=(1, 1), ways=telling.Ways)  # fmt: skip
+    assert cheap.asked == ["reel_ideas"] and idea
+    told = ideas.lines(idea)
+    assert "`picked`" in told and all(p.idea in told for p in pool)
+    done = ideas.settled(idea, "a toaster dial counts minutes, not brownness, on some makes")
+    assert done.passed_over == [pool[1].idea] and "not brownness" in ideas.lines(done)
+    assert "picked" in planner.ToldPlan.model_fields

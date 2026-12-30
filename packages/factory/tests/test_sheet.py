@@ -136,3 +136,28 @@ def test_what_the_image_model_drew_is_never_swapped_for_typed_shapes(factory) ->
     # None left: it stays as it is, and nobody is asked to type one out.
     shelf.painter.provider = Artist(usd=0.2)
     assert explain.repaint(doc, painted, {name: "a biscuit"}, writer=None, **rest) == []
+
+
+def test_the_usual_image_model_draws_it_when_the_better_one_is_out_of_reach(factory) -> None:
+    from content_lab_factory.providers.images import GeminiImageProvider
+
+    painter = sheet.SheetPainter(
+        GeminiImageProvider("unused", "gemini-3.1-flash-lite-image", client=object()),
+        factory.spend,
+        "REEL_0001",
+    )
+    first, usual = painter._makers()
+    assert first.model == sheet.MODEL and [m.model for m in painter._within_reach()] == [
+        first.model,
+        usual.model,
+    ]
+    for left, models in ((0.034, [usual.model]), (0.03, [])):
+        spent = factory.spend.reel_left_gbp("REEL_0001") - left
+        factory.spend.record(
+            provider="x",
+            model="x",
+            purpose="x",
+            subject="REEL_0001",
+            cost_usd=spent / factory.spend.to_gbp(1),
+        )
+        assert [m.model for m in painter._within_reach()] == models

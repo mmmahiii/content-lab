@@ -41,7 +41,7 @@ proportions, with what its description says made big and obvious. Somebody seein
 one second can say what it is.
 - Where hands or people are described they are simple cartoon ones doing exactly that.
 - Names that differ only by -2 or -3 are the same thing in another state: same shape, size and colours.
-- No writing, letters, numbers, labels, logos or brands unless a description asks for that very word.
+- No writing, letters, numbers, labels, logos or brands unless a description asks for that very word or number, and then exactly that.
 
 The cells, left to right and top to bottom:
 {cells}{spare}"""
@@ -71,11 +71,14 @@ class SheetPainter:
         first = usual.with_model(MODEL) if isinstance(usual, GeminiImageProvider) else usual
         return [first] if first is usual or first.model == usual.model else [first, usual]
 
+    def _within_reach(self) -> list[Any]:
+        """The usual image model costs less at the most than the better one: it thinks for less."""
+
+        left = self.spend.reel_left_gbp(self.reel_id) - self.keep_gbp
+        return [m for m in self._makers() if self.spend.to_gbp(_most_usd(m)) <= left]
+
     def affordable(self) -> bool:
-        return (
-            self.enabled
-            and self.spend.reel_left_gbp(self.reel_id) >= self.price_gbp() + self.keep_gbp
-        )
+        return self.enabled and bool(self._within_reach())
 
     def __call__(self, wanted: dict[str, str]) -> dict[str, dict[str, Any]]:
         """``wanted``: name to what it looks like. Gives back the drawings that came out."""
@@ -98,7 +101,7 @@ class SheetPainter:
             return {}
 
     def _picture(self, prompt: str, ratio: str, count: int) -> bytes | None:
-        for provider in self._makers():
+        for provider in self._within_reach():
             try:
                 hold = self.spend.authorize(
                     provider=provider.name, model=provider.model, purpose="draw_sheet",
