@@ -88,3 +88,8 @@ def test_a_made_place_sounds_like_what_it_is_made_of() -> None:
     assert air("football pitch") == "crowd"
     assert air("desert") == "wind"
     assert air("courtroom") is None
+
+
+def test_a_fridge_is_not_an_ice_cave():
+    _, made = places.where("office fridge: indoors, white fridge shelf, strip light")
+    assert made["wall"] == "plain" and made["ground"] == "tiles"
