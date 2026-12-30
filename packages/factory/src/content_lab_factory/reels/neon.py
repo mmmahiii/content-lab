@@ -149,7 +149,8 @@ The kinds:
 `label` and perhaps an `icon`. `other`: what would have happened instead.
 - bars: two to four amounts the script gives. number: one number the script gives, huge, `label` says of what. ring: \
 a share of a whole.
-- card: a sheet with one to four short written lines (`text`): a list, a rule, a message, a receipt. A line can be `crossed`. \
+- card: a sheet with one to four short written lines (`text`): a list, a rule, a message, a receipt. When the narrator counts them \
+("eight lines"), write the ones that are named; the sheet is filled up to that number, 8 at most, with unnamed lines. A line can be `crossed`. \
 `stamp` puts one word across it.
 - bubble: `icon` says or thinks `text`: 'user' for a person.
 - timeline: two to four moments, `text` the date, `label` what happened. steps: two to four things to do, in order.
@@ -167,6 +168,8 @@ for an idea take the everyday thing it is about. Those under READY are drawn alr
 - Something too small or strange to see (a gas, a germ, a chemical) is shown by what it is kept in, comes out of or does: 'flask', \
 'cloud', 'droplet'. Never a dot, star, circle or square that only stands for it.
 - `from_words` is copied from that scene's narration, word for word, in order. A surprise is not drawn before it is said.
+- What is counted out loud is drawn in that number: "four of them, no" has four crossed out, "three cups" is three cups, "seven of \
+ten" is a crowd of 10 with 7 picked out. If that can't be drawn, draw something that isn't counted.
 - Numbers are the ones the narrator says, never made up. A curve without numbers is fine.
 - Labels are 1 to 3 words and never repeat the sentence. Leave out every box that has nothing in it.
 - The first drawing is the subject itself and is there from the first word."""
@@ -521,7 +524,7 @@ def pages(timed: list[tuple[str, float]], marks: list[dict[str, Any]], seconds: 
 # ---- the drawings ------------------------------------------------------------------------------------
 
 #: How many things each kind holds, fewest and most.
-_HOLDS = {"icons": (1, 6), "flow": (2, 4), "versus": (2, 2), "many": (1, 2), "chart": (0, 4), "bars": (2, 4), "number": (1, 1), "card": (0, 4), "bubble": (1, 1), "ring": (1, 1), "timeline": (2, 4), "steps": (2, 4), "cycle": (3, 4)}  # fmt: skip
+_HOLDS = {"icons": (1, 6), "flow": (2, 4), "versus": (2, 2), "many": (1, 2), "chart": (0, 4), "bars": (2, 4), "number": (1, 1), "card": (0, 8), "bubble": (1, 1), "ring": (1, 1), "timeline": (2, 4), "steps": (2, 4), "cycle": (3, 4)}  # fmt: skip
 _WRITTEN = {"card", "bubble", "timeline", "steps", "number"}
 _BEFORE = -9.0
 
@@ -581,6 +584,66 @@ def _known(fig: dict[str, Any], said: str) -> bool:
     return True
 
 
+_NUMBERS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_N = rf"(\d+|one|{'|'.join(_NUMBERS)})"
+_LISTED = "lines|things|rules|tips|steps|words|items|reasons|sentences|ideas|jobs|tasks|mistakes|questions|ingredients|points|ways|habits|options|names|signs|facts"  # fmt: skip
+
+
+def _number(word: str) -> int:
+    return 1 if word == "one" else _NUMBERS.get(word) or int(word)
+
+
+def counted(filled: list[dict[str, Any]], said: str, sheet: dict[str, Any]) -> list[dict[str, Any]]:
+    """The drawings with as many of a thing as the narrator says. The planner writes four lines on a sheet of
+    "eight lines" (REEL_0082). ``sheet``: the list the reel is about so far, its `total` and `titles`."""
+
+    line = re.sub(r"\[[^\]]*\]|[^a-z0-9' ]", " ", said.lower())
+    line = " ".join(line.split())
+    whole = re.search(rf"\b{_N} (?:\w+ )?(?:{_LISTED})\b", line) or re.search(rf"\bthere(?:'s| are| were) (?:only |just )?{_N}\b", line)  # fmt: skip
+    part = re.search(rf"\b{_N} of (?:them|these|those)\b", line)
+    share = re.search(rf"\b{_N} (?:out of|of|in)(?: every)? {_N}\b", line)
+    if whole and _number(whole[1]) < 2:
+        whole = None  # "one thing" is no list
+    if whole:
+        sheet["total"] = _number(whole[1])
+        sheet["titles"] = set()
+    out = []
+    for f in filled:
+        f = {**f, "items": [dict(it) for it in f["items"]]}
+        its, title = f["items"], staging.key(f["title"])
+        if f["kind"] == "card" and its:
+            if sheet.get("total") and (whole or part or (title and title in sheet["titles"])):
+                f["total"] = sheet["total"]
+                sheet["titles"].add(title)
+            if part:
+                f["cross"] = _number(part[1])
+        elif f["kind"] == "many" and share and its and 1 < _number(share[2]) <= 50 and _number(share[1]) < _number(share[2]):  # fmt: skip
+            its[0]["amount"] = _number(share[2])
+            if len(its) > 1:
+                its[1]["amount"] = _number(share[1])
+        elif f["kind"] == "icons" and len(its) == 1 and its[0]["icon"] and not f["stays"]:
+            for hit in re.finditer(rf"(?=\b{_N} (?:\w+ )?([a-z]{{3,}})\b)", line):
+                if 1 < _number(hit[1]) <= _HOLDS["icons"][1] and find(hit[2]) == (find(its[0]["icon"]) or ""):
+                    f["items"] = its + [{**its[0], "label": "", "from_words": ""} for _ in range(_number(hit[1]) - 1)]  # fmt: skip
+                    break
+        out.append(f)
+    return out
+
+
+def _fill(items: list[dict[str, Any]], total: int, cross: int, late: float, until: float) -> None:
+    """A sheet's unnamed lines up to ``total``, and ``cross`` of its lines crossed out."""
+
+    most = _HOLDS["card"][1]
+    for n in range(min(total, most) - len(items) if total <= most else 0):
+        items.append({"at": round(min(late + 0.1 * (n + 1), until), 2), "name": "", "blank": True})
+    gone = [it["crossed"] for it in items if "crossed" in it]
+    # One crossed out is one example; two or more are meant to be all of them.
+    if len(gone) > 1:
+        rest = [it for it in items if "crossed" not in it][: max(0, cross - len(gone))]
+        for n, it in enumerate(rest):
+            it["crossed"] = round(min(max(gone) + 0.15 * (n + 1), until), 2)
+
+
 def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str, dict[str, Any]], before: dict[str, Any] | None, said: str) -> list[dict[str, Any]]:  # fmt: skip
     """The scene's drawings with their moments. ``before``: what the last scene ended on."""
 
@@ -613,7 +676,7 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
                 continue
             if kind == "chart" and n == 0 and not stays:
                 new.setdefault("amount", 0.0)  # the start of the curve
-            old = next((q for q in items if _same(q, new)), None) if stays else None
+            old = next((q for q in items if not q.get("blank") and _same(q, new)), None) if stays else None
             if old:
                 change = {k: new[k] for k in ("red", "label", "amount") if k in new and new[k] != old.get(k)}
                 if change and when > at + 0.3:
@@ -627,7 +690,13 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
             if it["crossed"]:
                 # Seen first, then crossed out.
                 new["crossed"] = round(min(when + 0.6, seconds - 0.3), 2)
-            items.append(new)
+            unnamed = next((i for i, q in enumerate(items) if q.get("blank") and "crossed" not in q), None)
+            if unnamed is None:
+                items.append(new)
+            else:
+                items[unnamed] = new  # one of the counted lines gets its name
+        if kind == "card" and items:
+            _fill(items, f.get("total") or 0, f.get("cross") or 0, late, seconds - 0.3)
         few, most = _HOLDS[kind]
         if kind == "many" and stays and len(items) > 2:
             items = [items[0], items[-1]]
@@ -735,6 +804,7 @@ def to_document(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dic
     out = []
     before: dict[str, Any] | None = None
     drawn = 0
+    sheet: dict[str, Any] = {"titles": set()}
     for i, spec in enumerate(scenes):
         sc = by_beat.get(i) or {}
         timed = list(spec.get("timed") or [])
@@ -742,7 +812,8 @@ def to_document(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dic
             words = " ".join(spec.get("lines") or []).split()
             timed = [(w, 0.15 + n * 0.32) for n, w in enumerate(words)]
             spec = {**spec, "timed": timed}
-        figs = figures(spec, sc.get("figures") or [], icons, before, said)
+        asked = counted(sc.get("figures") or [], str(spec.get("said") or ""), sheet)
+        figs = figures(spec, asked, icons, before, said)
         if not figs and not sc.get("figures"):
             plain = _nearest(spec)
             figs = figures(spec, plain, {it["icon"]: _bare(it["icon"]) for f in plain for it in f["items"]}, None, said)  # fmt: skip

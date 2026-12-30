@@ -623,6 +623,8 @@ export interface NeonItem {
   text?: string;
   /** How much (bars, ring), how many (many), or how far along the curve in percent (chart). */
   amount?: number;
+  /** card: a line that is counted but not named, drawn as a stroke. */
+  blank?: boolean;
   red?: boolean;
   crossed?: number;
   quiets?: number;
