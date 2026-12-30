@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from content_lab_factory.providers import voice as voice_provider
-from content_lab_factory.reels.line import ReelLine
+from content_lab_factory.reels.line import ReelLine, only_the_pictures_failed
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
 
 FAST = SOFT_LUXURY_POV.model_copy(deep=True)
@@ -195,7 +195,57 @@ def test_real_video_and_switched_off_reels_stay_silent(factory, monkeypatch):
     assert recipe["narration"] == {"on": False}
 
 
-def test_failed_voice_leaves_reel_unnarrated(factory, monkeypatch):
+def test_a_line_that_never_answers_is_asked_for_again():
+    client = FakeClient(seconds=2.0)
+    answer, silences = client.create, [1]
+
+    def slow(**kw):
+        if silences:
+            silences.pop()
+            raise TimeoutError
+        return answer(**kw)
+
+    client.create = slow
+    once = voice_provider.GeminiVoice("k", client=FakeClient(seconds=2.0)).speak("hello there")
+    said = voice_provider.GeminiVoice("k", client=client).speak("hello there")
+    assert said.cost_usd == pytest.approx(2 * once.cost_usd)  # the lost one may be billed
+    silences[:] = [1, 2]
+    with pytest.raises(voice_provider.VoiceError, match="TimeoutError"):
+        voice_provider.GeminiVoice("k", client=client).speak("hello there")
+
+
+def test_a_model_that_is_full_for_today_hands_over_to_the_next(monkeypatch):
+    """REEL_0090 and REEL_0091 went silent on the 100th line of the day."""
+
+    monkeypatch.setattr(voice_provider, "_full_since", {})
+    client, asked = FakeClient(), []
+    answer = client.create
+    full = {voice_provider.MODELS[0]}
+
+    def create(**kw):
+        asked.append(kw["model"])
+        if kw["model"] in full:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel, limit: 100")
+        return answer(**kw)
+
+    client.create = create
+    speaker = voice_provider.GeminiVoice("k", client=client)
+    assert speaker.speak("hello there").model == voice_provider.MODELS[1]
+    speaker.speak("hello again")
+    assert asked == [voice_provider.MODELS[0], voice_provider.MODELS[1], voice_provider.MODELS[1]]
+    full.update(voice_provider.MODELS)
+    with pytest.raises(voice_provider.VoiceError, match="limit for recording voices"):
+        voice_provider.GeminiVoice("k", client=client).speak("hello there")
+
+
+def test_the_sdk_never_sleeps_on_a_refusal_by_itself():
+    from google.genai._gaos.google_genai import _translate_retry_config
+
+    client = voice_provider.GeminiVoice("k").client
+    assert _translate_retry_config(client._api_client._http_options).max_retries == 0
+
+
+def test_failed_voice_stops_the_reel_before_its_pictures(factory, monkeypatch):
     class Broken:
         def __init__(self):
             self.models = list(voice_provider.MODELS)
@@ -207,12 +257,9 @@ def test_failed_voice_leaves_reel_unnarrated(factory, monkeypatch):
     t = _template(factory, "animation")
     [reel_id] = factory.line.queue(template_id=t["id"], run=False)
     reel = factory.line.make(reel_id)
-    # Still made, but an animation that lost its voice is held back, never shown as ready.
-    assert reel["status"] == "needs_look" and "could not record" in reel["error"]
-    recipe = json.loads(
-        (factory.config.files_dir / reel["package_dir"] / "recipe.json").read_text()
-    )
-    assert recipe["narration"] == {"on": False}
+    assert reel["status"] == "failed" and "could not record" in reel["error"]
+    assert not list((factory.config.files_dir / "reels" / reel_id).glob("*.mp4"))
+    assert only_the_pictures_failed(factory.db, reel)  # a redo keeps the script and the good takes
     assert any(f["check"] == "narration" for f in reel["qa"]["findings"])
 
 

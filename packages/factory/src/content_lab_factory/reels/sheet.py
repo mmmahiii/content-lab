@@ -54,6 +54,17 @@ The cells, left to right and top to bottom:
 {cells}{spare}"""
 
 
+#: A description that asks for a word or a number on the thing.
+_WRITTEN = re.compile(r"\d|[\"“”]|\b(?:read(?:s|ing)|say(?:s|ing)|spell(?:s|ing)|words?|letters?|numbers?|written|labell?ed|titled|marked)\b", re.IGNORECASE)
+
+
+def _blank(told: str) -> str:
+    """Said at the thing itself: the rule for the whole sheet didn't stop a receipt headed "RECEINT" and a
+    calendar headed "Calenary" (REEL_0090)."""
+
+    return "" if _WRITTEN.search(told) else " (no writing anywhere on it; where it would have text, plain grey lines)"
+
+
 def layout(n: int) -> tuple[int, int, str]:
     return next(lay for lay in LAYOUTS if lay[0] * lay[1] >= n)
 
@@ -102,7 +113,7 @@ class SheetPainter:
         spare = cols * rows - len(names)
         prompt = PROMPT.format(
             n=len(names), cols=cols, rows=rows,
-            cells="\n".join(f"{i}. {n.replace('-', ' ')}: {wanted[n] or n}" for i, n in enumerate(names, 1)),
+            cells="\n".join(f"{i}. {n.replace('-', ' ')}: {wanted[n] or n}{_blank(wanted[n] or n)}" for i, n in enumerate(names, 1)),
             spare=f"\nLeave the last {spare} cell{'s' if spare > 1 else ''} empty." if spare else "",
         )  # fmt: skip
         try:

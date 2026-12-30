@@ -209,6 +209,8 @@ def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
     if reel["status"] != "failed":
         return False
     kinds = {e["kind"] for e in db.events_for(reel["id"])}
+    if "voice_lost" in kinds:
+        return True  # stopped before any picture was planned
     return "not_understood" in kinds and "drawn_again" not in kinds
 
 
@@ -609,6 +611,25 @@ class ReelLine:
             plan, template, ctx, page, reel_id, beat_counts, beat, stock
         )
         voices = narration.result()
+        if kind == "animation" and reel_id in self._voice_failed:
+            # Its lines that did record are kept, so this only asks for the lost ones.
+            voices = timer.run(
+                "Narration", self._narrate, plan, page, reel_id, kind, folder, source,
+                None if quick else self._known_look(ctx, page), quick,
+            )
+        if kind == "animation" and (lost := self._voice_failed.pop(reel_id, None)):
+            # Nobody can follow a told reel without its voice: stop before its pictures are paid for.
+            why = (
+                f"The narrator could not record ({lost}), so it stopped before paying for its pictures. "
+                "Redo it: the script and the lines already recorded are used again."
+            )
+            self._quick.discard(reel_id)
+            self._set(
+                reel_id, status="failed", error=why, cost_gbp=self._spent(reel_id),
+                qa={"findings": [Finding("narration", "blocker", why).as_dict()]},
+            )
+            self.db.log_event(reel_id, "voice_lost", {"error": lost})
+            return self.require(reel_id)
         self._voices[reel_id] = voices
         spoken = [v["seconds"] if v else 0.0 for v in voices]
         if any(spoken):
