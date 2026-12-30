@@ -201,3 +201,11 @@ def test_the_usual_image_model_draws_it_when_the_better_one_is_out_of_reach(fact
         assert [m.model for m in painter._within_reach()] == models
     # What a plan has to leave for it is the cheaper one's price.
     assert painter.price_gbp() < 0.0275
+
+
+def test_a_thing_with_no_words_asked_for_is_told_to_stay_blank():
+    """REEL_0090 showed a receipt headed "RECEINT" and a calendar headed "Calenary"."""
+
+    assert "no writing" in sheet._blank("a wall calendar with one day circled")
+    assert sheet._blank("small pile of notes with a tag reading £8") == ""
+    assert sheet._blank('a door sign, "closed"') == ""

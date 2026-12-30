@@ -14,6 +14,7 @@ import threading
 import time
 import wave
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -53,6 +54,18 @@ MAX_SPEEDUP = 1.35
 # A dropped connection is common when several lines record at once. Without another go, one
 # lost line silenced the whole reel (REEL_0039). A repeat costs about 0.2p at most.
 DROPPED_WAITS_S = (1, 4)
+# A line takes a few seconds, so one that is still out after this isn't coming. It is asked for once
+# more; the lost request may be billed.
+ANSWER_S = 45
+# Google allows 100 lines a day for each voice model below its $100 tier, counted from midnight in
+# California (ai.google.dev/gemini-api/docs/rate-limits). REEL_0090 and REEL_0091 ran into it, and the
+# SDK slept on the "try again tomorrow" answer inside the call, so all the app saw was silence.
+# Being refused costs nothing, so a full model is asked again after an hour.
+FULL_FOR_S = 3600
+FULL = "today's limit for recording voices is used up; it starts again at midnight in California (8am in the UK)"
+_full_since: dict[str, float] = {}
+# Its own workers: a line that hangs must not hold up the pictures, nor they the lines.
+_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="gemini-voice")
 
 # Prebuilt voices that suit a narrator, with the feel Google describes for each.
 VOICES = {
@@ -110,7 +123,12 @@ class GeminiVoice:
             # The speech models are only served on the v1beta API (v1 answers 404).
             self._client = genai.Client(
                 api_key=self._api_key,
-                http_options={"api_version": "v1beta", "timeout": 90_000},
+                http_options={
+                    "api_version": "v1beta",
+                    "timeout": 90_000,
+                    # Its own retries would sleep as long as the answer says, a whole day included.
+                    "retry_options": {"attempts": 1},
+                },
             )
         return self._client
 
@@ -122,32 +140,52 @@ class GeminiVoice:
         if style:
             item["annotations"] = [{"type": "speech_metadata", "style": style[:200]}]
         last: Exception | None = None
-        candidates = list(self.models)  # this call's own list: other calls may be pruning
+        lost = 0
+        # This call's own list: other calls may be pruning.
+        candidates = [m for m in list(self.models) if not _full(m)]
+        if not candidates:
+            raise VoiceError(FULL)
         for n, model in enumerate(candidates):
             try:
-                result = connection.reach(lambda model=model: _through_drops(
-                    lambda: gemini.request(
-                        lambda: self.client.interactions.create(
-                            model=model,
-                            input=[{"type": "user_input", "content": [item]}],
-                            response_format={"type": "audio"},
-                            generation_config={"speech_config": [{"voice": voice}]},
-                            store=False,
-                            timeout=60,
-                        ),
-                        deadline=90,
-                    )
-                ))
+
+                def ask(model: str = model) -> Any:
+                    return connection.reach(lambda: _through_drops(
+                        lambda: gemini.request(
+                            lambda: self.client.interactions.create(
+                                model=model,
+                                input=[{"type": "user_input", "content": [item]}],
+                                response_format={"type": "audio"},
+                                generation_config={"speech_config": [{"voice": voice}]},
+                                store=False,
+                                timeout=ANSWER_S - 5,
+                            ),
+                            deadline=ANSWER_S,
+                            pool=_pool,
+                        )
+                    ))
+
+                try:
+                    result = ask()
+                except Exception as exc:
+                    if not _no_answer(exc):
+                        raise
+                    lost += not isinstance(exc, gemini.SlotsBusy)  # that one was never sent
+                    result = ask()
             except Exception as exc:  # try the next model, then give up
                 last = exc
                 if connection.never_left(exc):
                     raise NoConnection(connection.MESSAGE) from exc
+                if gemini.is_used_up(exc):
+                    _full_since[model] = time.monotonic()
+                    if n + 1 < len(candidates):
+                        continue  # each model has a limit of its own
+                    raise VoiceError(FULL) from exc
                 if _unknown_model(exc) and n + 1 < len(candidates):
                     with self._lock:  # don't ask for it again this session
                         if model in self.models and len(self.models) > 1:
                             self.models.remove(model)
                     continue
-                raise VoiceError(f"narration failed: {str(exc)[:300]}") from exc
+                raise VoiceError(f"narration failed: {str(exc)[:300] or type(exc).__name__}") from exc
             audio, mime = _audio(result)
             if audio is None:
                 last = VoiceError("the voice model returned no audio")
@@ -157,7 +195,7 @@ class GeminiVoice:
             used = _input_tokens(result)
             text_in, audio_out = PRICES.get(model, PRICES[MODELS[0]])
             cost = (seconds * AUDIO_TOKENS_PER_S * audio_out + used * text_in) / 1_000_000
-            return Spoken(wav=wav, seconds=seconds, model=model, cost_usd=cost, input_tokens=used)
+            return Spoken(wav=wav, seconds=seconds, model=model, cost_usd=cost * (1 + lost), input_tokens=used)
         raise VoiceError(f"narration failed: {last}")
 
 
@@ -204,6 +242,17 @@ def _through_drops(call: Callable[[], Any]) -> Any:
                 raise
         time.sleep(wait)
     raise AssertionError("unreachable")
+
+
+def _full(model: str) -> bool:
+    since = _full_since.get(model)
+    return since is not None and time.monotonic() - since < FULL_FOR_S
+
+
+def _no_answer(exc: Exception) -> bool:
+    return isinstance(exc, (TimeoutError, gemini.SlotsBusy)) or bool(
+        re.search(r"time[d ]*out|timeout|deadline", f"{type(exc).__name__} {exc}", re.IGNORECASE)
+    )
 
 
 def _dropped(exc: Exception) -> bool:

@@ -7,7 +7,11 @@ from fastapi.testclient import TestClient
 
 from content_lab_factory import server
 from content_lab_factory.reels import design, redo
-from content_lab_factory.reels.line import ReelError, only_the_pictures_failed
+from content_lab_factory.reels.line import (
+    ReelError,
+    only_the_pictures_failed,
+    only_the_voice_failed,
+)
 
 
 @pytest.fixture()
@@ -211,8 +215,16 @@ def test_a_reel_whose_voice_failed_keeps_its_script_and_drawings(factory, client
     """REEL_0091: 6p of script and drawings, and a narrator who could not record."""
 
     old = _failed(factory, page=_page(factory), kind="animation", topic="to-do lists")
-    factory.db.execute("UPDATE reels SET plan = ? WHERE id = ?", ('{"hook": "taxes"}', old))
+    factory.db.execute(
+        "UPDATE reels SET plan = ?, status = 'needs_look', recipe = ? WHERE id = ?",
+        ('{"hook": "taxes"}', '{"narration": {"on": true}}', old),
+    )
     factory.db.log_event(old, "narration_failed", {"error": "no free slot"})
+    # It got its voice at the second go: nothing is wrong with that one.
+    assert not only_the_voice_failed(factory.db, factory.line.get(old))
+    factory.db.execute(
+        "UPDATE reels SET recipe = ? WHERE id = ?", ('{"narration": {"on": false}}', old)
+    )
     board = {"scenes": [{"beat": 0, "words": [], "figures": []}]}
     folder = factory.config.files_dir / "reels" / old
     folder.mkdir(parents=True, exist_ok=True)
@@ -227,7 +239,7 @@ def test_a_reel_whose_voice_failed_keeps_its_script_and_drawings(factory, client
 
     # The narrator failing again is no reason to pay for a new script.
     factory.db.execute("UPDATE reels SET status = 'failed', plan = ? WHERE id = ?", ('{"hook": "taxes"}', new))
-    factory.db.log_event(new, "narration_failed", {"error": "no free slot"})
+    factory.db.log_event(new, "voice_lost", {"error": "no free slot"})
     [third] = client.post("/reels/redo", json={"reel_ids": [new]}).json()["made"]
     assert factory.line._script_to_draw_again(third["id"]) == {"hook": "taxes"}
     assert factory.line._drawings_kept(third["id"]) == board
