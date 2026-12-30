@@ -373,7 +373,7 @@ def _untitled(node: Any) -> Any:
 def answer_schema(output: type[BaseModel], purpose: str) -> dict[str, Any]:
     """Keep the scene structure but describe sparse drawing options in plain text."""
     schema: dict[str, Any] = _untitled(output.model_json_schema())
-    if purpose != "design_reel":
+    if purpose not in ("design_reel", "design_more"):
         return schema
     definitions = schema["$defs"]
     mentioned: dict[str, set[str]] = {}

@@ -30,7 +30,7 @@ STAGES = {
     "Narration": ("narration",),
     "Editing": ("frame_shots",),
     "Sound": ("hear_scenes",),
-    "Design": ("design_reel", "draw_props"),
+    "Design": ("design_reel", "design_more", "draw_props"),
     "Preview": ("watch_reel", "intention_check"),
     "Filming": ("film_reel",),
     "Drawing in 3D": (),

@@ -30,7 +30,7 @@ _LONGEST = 300  # px beside a person of 820, for what has no known size
 _THOUGHTS = 1500
 #: Says in the drawing itself that it came off a sheet.
 MARK = "data-by='sheet'"
-_CHARS = 45_000  # of one traced drawing
+_CHARS = 60_000  # of one traced drawing
 
 PROMPT = """A sheet of {n} separate cartoon illustrations for a short video, in an even grid of {cols} \
 columns and {rows} rows, on a plain, pure white background (#ffffff).
@@ -247,6 +247,10 @@ def cells(png: bytes, names: list[str], cols: int, rows: int) -> dict[str, dict[
     return out
 
 
+#: Colours looked for, how near two may be and stay two, and the smallest speck: finest first.
+PASSES = ((48, 16, 2), (40, 24, 3), (24, 30, 5), (14, 40, 9))
+
+
 def _flat(img: Image.Image, colours: int, apart: int) -> Image.Image:
     """The few flat colours it was meant to have. An image model's flat red is a hundred reds that
     differ by a hair, and every patch of them was traced: eleven of REEL_0078's twelve drawings came
@@ -285,10 +289,10 @@ def traced(img: Image.Image) -> str | None:
     up = max(1, min(3, round(1000 / max(img.size))))
     size = (img.width * up, img.height * up)
     # What was see-through is black underneath, which would bleed in at the edges.
-    solid = img.convert("RGB").filter(ImageFilter.MedianFilter(3)).resize(size, Image.LANCZOS)
-    alpha = img.getchannel("A").resize(size, Image.LANCZOS).point(lambda a: 255 if a > 127 else 0)
+    solid = img.convert("RGB").resize(size, Image.LANCZOS)
+    alpha = img.getchannel("A").resize(size, Image.LANCZOS).filter(ImageFilter.GaussianBlur(1.2 * up)).point(lambda a: 255 if a > 127 else 0)
     svg = None
-    for colours, apart, speckle in ((24, 18, 3), (20, 26, 4), (14, 34, 7), (8, 48, 14)):
+    for colours, apart, speckle in PASSES:
         done = _flat(solid, colours, apart).convert("RGBA")
         done.putalpha(alpha)
         how = vtracer.Config(

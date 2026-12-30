@@ -8,7 +8,10 @@ and when they come in is worked out: by this module from the voice, and by Expla
 
 from __future__ import annotations
 
+import copy
+import json
 import re
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from itertools import groupby
 from typing import Any, ClassVar
@@ -186,6 +189,7 @@ is an item of their own beside it, `together`. Never the empty place they would 
 - A thing moves (`does`) only when that is what is being said. A person is always doing something plain.
 - Numbers on screen are the ones the narrator says, written as people read them: '£2.92', '3,000 years'.
 - Something that surprises us is not on screen before its words. Two things compared keep their sides and looks.
+- The place or thing the reel is about is seen in it, as itself, however much is said about something in it.
 - The first picture is the subject itself, recognisable in half a second. The last leads back to it if it can.
 - Variety: don't use the same `how` for three pictures running if another fits as well.
 - `title` is what a viewer would want to know, as somebody would ask it. It never gives the answer away.
@@ -460,6 +464,7 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
         _same_things(document)
         _worn(document)
     states: dict[str, list[str]] = {}
+    latest: dict[str, str] = {}
     people = {staging.key(m["name"]): str(m.get("look") or "") for m in document.get("cast") or []}
     items = [it for sc in document.get("scenes") or [] for p in sc.get("pictures") or [] for it in p.get("items") or []]  # fmt: skip
     if all("key" in it for it in items):
@@ -486,6 +491,8 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
                 base = staging.key(it["name"])[:36].strip("-")
                 it["key"] = base
                 if it["kind"] not in ("thing", "animal"):
+                    # In the hand it is as we last saw it, not as it was at the start.
+                    it["holding"] = latest.get(staging.key(it["holding"])[:36].strip("-"), it["holding"])
                     continue
                 known = states.setdefault(base, [])
                 n = next((i for i, k in enumerate(known) if looks == k or (looks and k and _alike(looks, k, 0.7))), None)
@@ -495,6 +502,8 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
                 it["looks"] = known[n]
                 if n:
                     it["key"] = f"{base}-{n + 1}"
+                if len(known) > 1:
+                    latest[base] = it["key"]
     return document
 
 
@@ -594,6 +603,8 @@ def to_document(
             items = []
             step = last
             for it in p["items"][:MOST_ITEMS]:
+                if staging.key(it["name"]) == "question-mark" and len(p["items"]) > 1:
+                    continue  # a sign for wondering, beside what we wonder about
                 own = moment(it["from_words"], timed, step) if it["from_words"] else None
                 if own:
                     step = own[1]
@@ -616,6 +627,12 @@ def to_document(
                 items[0]["others"] = _others(items[0]["who"], p["items"][0]["name"])
             if p["how"] == "together" and len(items) > 1:
                 _facing(items)
+            coming = min((it["at"] for it in items[1:]), default=at)
+            if p["how"] == "together" and items and not line and items[0]["at"] <= at and coming - at >= ALONE:
+                # Until the other one is there it is a picture of one, not somebody reaching at nothing.
+                pictures.append({"at": round(at, 2), "how": "one", "items": [copy.deepcopy(items[0])]})
+                at = coming
+                items = [it | {"at": max(it["at"], at)} for it in items]
             picture = {"at": round(at, 2), "how": p["how"], "items": items}
             pictures.append(picture | ({"line": line} if line else {}))
         pictures = _go_closer(_sound_pictures(pictures, seconds, bool(place), spec), seconds, timed)
@@ -680,6 +697,69 @@ def _facing(items: list[dict[str, Any]]) -> None:
 
 #: A picture up for longer than this has been seen. REEL_0071 ended on one for seven seconds.
 LONGEST = 5.0
+
+
+#: Somebody alone in a picture of two for this long gets a picture of their own first.
+ALONE = 1.2
+
+#: What is looked at for longer gets another picture from the planner. The good reels stay under it.
+MOST_HELD = 4.0
+
+
+def _holds(scene: dict[str, Any]) -> list[tuple[float, float]]:
+    """Every stretch of a scene in which nothing new comes on screen."""
+
+    pictures = [p for la in scene["layers"] for p in la.get("pictures") or []]
+    news = {0.0} | {float(t) for p in pictures for t in (p["at"], (p.get("line") or {}).get("at", 0), *(it["at"] for it in p["items"]))}
+    marks = sorted(news)
+    return list(zip(marks, [*marks[1:], max(float(scene.get("seconds") or 0), marks[-1])], strict=True))  # fmt: skip
+
+
+def livelier(document: dict[str, Any], scenes: list[dict[str, Any]], ask: Callable[[str], Any]) -> dict[str, Any]:  # fmt: skip
+    """The plan with more pictures where one stays up too long.
+
+    REEL_0081 showed the same two tubs through three things said, for seven seconds. ``ask`` puts
+    the question to the planner; whatever it can't better stays as it was."""
+
+    def longest(plan: dict[str, Any]) -> list[list[tuple[float, float]]]:
+        drawn = to_document(settle_looks(copy.deepcopy(plan)), scenes)["scenes"]
+        return [_holds(sc | {"seconds": float(spec["seconds"])}) for sc, spec in zip(drawn, scenes, strict=True)]  # fmt: skip
+
+    was = longest(document)
+    slow = {i: [h for h in held if h[1] - h[0] > MOST_HELD] for i, held in enumerate(was)}
+    slow = {i: held for i, held in slow.items() if held}
+    if not slow:
+        return document
+    told = []
+    for i, held in slow.items():
+        for a, b in held:
+            said = " ".join(str(w) for w, t in scenes[i].get("timed") or [] if a - 0.2 <= float(t) < b)
+            told.append(f'- beat {i}: nothing changes for {b - a:.1f} seconds, while we hear "{said}"')
+    old = [sc for sc in document["scenes"] if int(sc["beat"]) in slow]
+    more = ask(
+        "\n\nYou filled in the form already, and these scenes stand still:\n"
+        + "\n".join(told)
+        + "\n\nThose scenes as you had them:\n"
+        + json.dumps(old, ensure_ascii=False)
+        + "\n\nFill in the form again with only those scenes, whole. Keep what works, and give each separate thing "
+        "that is said there a picture of its own, coming in at its own words: who does it, what it does, what comes of "
+        "it. Things you had already keep their very same name and `looks`."
+    )
+    if more is None:
+        return document
+    fresh = more.model_dump(by_alias=True, exclude_none=True)
+    known = {staging.key(m["name"]) for m in document.get("cast") or []}
+    better = document | {
+        "cast": [*(document.get("cast") or []), *(m for m in fresh.get("cast") or [] if staging.key(m["name"]) not in known)]
+    }
+    for sc in fresh.get("scenes") or []:
+        i = int(sc["beat"])
+        if i not in slow or not sc.get("pictures"):
+            continue
+        trial = better | {"scenes": [sc if int(o["beat"]) == i else o for o in better["scenes"]]}
+        if max(b - a for a, b in longest(trial)[i]) < max(b - a for a, b in was[i]) - 0.5:
+            better = trial
+    return better
 
 
 def _go_closer(pictures: list[dict[str, Any]], seconds: float, timed: list[tuple[str, float]]) -> list[dict[str, Any]]:  # fmt: skip
