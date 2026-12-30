@@ -21,7 +21,7 @@ from typing import Any
 
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.pilot.pages import KITCHEN_DNA, MIX, PageError, PageStore
-from content_lab_factory.reels import looks
+from content_lab_factory.reels import copied, looks
 from content_lab_factory.reels.history import film_extra, typical_cost
 from content_lab_factory.reels.quality import FILMED
 from content_lab_factory.reels.telling import settled
@@ -569,6 +569,7 @@ class NpcStore:
         style: str = "",
         quality: str = "",
         telling: str = "",
+        reel_style: str = "",
         npc_id: str | None = None,
         dry_run: bool = False,
         planned: dict[str, Any] | None = None,
@@ -582,6 +583,9 @@ class NpcStore:
             raise NpcError("approve the page's Page DNA first")
         if self.spend.paused:
             raise NpcError("everything is paused: resume on the control panel first")
+        copy = copied.get(self.db, reel_style) if reel_style else None
+        if reel_style and (copy is None or copy.get("status") != copied.READY):
+            raise NpcError("That style isn't there any more, or isn't finished yet. Pick another one.")
         count = max(1, min(int(count), 100))
         topic = topic.strip()[:200]
         themes = [t.strip()[:120] for t in (themes or []) if t.strip()][:12]
@@ -680,7 +684,10 @@ class NpcStore:
                     brief["style"] = style
                 if quality and not template_id:
                     brief["quality"] = quality
-                brief = settled(brief, telling)
+                if copy and not template_id:
+                    brief = settled(brief | copied.for_brief(copy))
+                else:
+                    brief = settled(brief, telling)
                 if supports_brief:
                     reel_ids = self.line.queue(template_id=template_id, page_id=page_id, count=chunk, brief=brief)
                 else:
