@@ -674,6 +674,9 @@ class ToldPlan(BaseModel):
             | {
                 "subject_visuals": [v for v in self.subject_visuals if v.strip()],
                 "concept": self.intention,
+                # Notes nobody sees: left out, they are said by what is there instead of bought again.
+                "story": self.story.strip() or self.intention,
+                "first_frame": self.first_frame.strip() or self.scenes[0].action,
                 "hook": opening,
                 "beats": [beat(n, s) for n, s in enumerate(self.scenes)],
             }
@@ -1166,6 +1169,11 @@ def _review(
 ) -> tuple[writing.ScriptReview, bool]:
     # Review the same cleaned cut text the viewer gets. Keep the original plan
     # so the caller's normal police pass still reports every repair and warning.
+    if telling.informs(ctx.brief):
+        # Its own doubts are looked up by the facts check that follows. Sent back for them, REEL_0071
+        # and REEL_0072 paid for a second script before anybody had read the first.
+        plan.fact_checks = [*plan.fact_checks, *(f"Look up: {d}" for d in plan.unsure_facts)]
+        plan.unsure_facts = []
     clean, findings = police(plan, template, ctx)
     problems = [f.message for f in findings if f.severity == "blocker"]
     # Meaning first, any form: the script must say what it IS. A payoff and a reason per
@@ -1176,7 +1184,7 @@ def _review(
         problems.append("Say in the story what this reel is and what the viewer is left with")
     if template.freeform and not plan.intention.strip():
         problems.append("Say in `intention`, in one plain sentence, what a viewer gets out of this")
-    if template.freeform and not plan.reaction.strip():
+    if template.freeform and not plan.reaction.strip() and not telling.informs(ctx.brief):
         problems.append("Say in `reaction` who sends this to whom, or why they watch it twice")
     if template.freeform and not plan.first_frame.strip():
         problems.append("Describe in `first_frame` the picture on screen at 0 seconds")

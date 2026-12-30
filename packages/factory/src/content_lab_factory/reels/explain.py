@@ -15,7 +15,7 @@ from typing import Any, ClassVar
 
 from pydantic import ConfigDict, Field
 
-from content_lab_factory.reels import casting, colour, form, places, propmaker, staging
+from content_lab_factory.reels import casting, colour, fandom, form, places, propmaker, staging
 from content_lab_factory.reels.form import Text, _Box, _one_of
 
 HOWS = ["one", "together", "side-by-side", "leads-to", "inside", "parts", "steps", "bars", "many"]
@@ -177,9 +177,12 @@ person or people `together`, never the empty place they would be in.
 - The first picture is the subject itself, recognisable in half a second. The last leads back to it if it can.
 - Variety: don't use the same `how` for three pictures running if another fits as well.
 - `title` is what a viewer would want to know, as somebody would ask it. It never gives the answer away.
-- Original drawings only: no brands, logos, real people. A famous character is \
+- No logos and no real people's faces. A character the script names keeps that name in `cast`, exactly, and is \
 one a fan knows at a glance: the hair, the build, the clothes and colours everybody knows, and their thing in hand, \
-whatever the script says about a plain figure."""
+whatever the script says about a plain figure. Never rename them or invent a look-alike.
+- A web line, rope, lead, chain or string between two people is an item of its own, named just that, between the two in \
+`together`: it is drawn from one to the other. Never paint people, wrists or ankles into its `looks`.
+- `close` shows a face, so whoever is `close` isn't falling, lying or collapsing: a dead or hurt person is seen whole."""
 
 EXAMPLE = """One scene filled in (from another reel; never copy it). The narrator says: "The Eiffel Tower was \
 only meant to stay for 20 years. Then somebody stuck a radio aerial on top, and the army wouldn't let it go."
@@ -256,7 +259,9 @@ def ready(scenes: list[dict[str, Any]], *also: str) -> str:
     words = {w for w in re.findall(r"[a-z]{3,}", said)}
     words |= {w[:-1] for w in words if w.endswith("s")}
     fits = [t for t in staging.THINGS if words & {p for p in t.split("-") if len(p) > 2}]
-    return "READY DRAWN and close to this script (leave `looks` empty for them): " + (", ".join(sorted(fits)[:70]) or "none") + f". There are {len(staging.THINGS)} in all, most objects found in a home, a street, an office or a kitchen among them."  # fmt: skip
+    stars = fandom.told_of(said)
+    dressed = f"READY DRESSED in their own costume, use exactly these names in `cast`: {', '.join(stars)}.\n" if stars else ""  # fmt: skip
+    return dressed + "READY DRAWN and close to this script (leave `looks` empty for them): " + (", ".join(sorted(fits)[:70]) or "none") + f". There are {len(staging.THINGS)} in all, most objects found in a home, a street, an office or a kitchen among them."  # fmt: skip
 
 
 def _colours(looks: str) -> list[str]:
@@ -266,8 +271,14 @@ def _colours(looks: str) -> list[str]:
 
 def _person(name: str, cast: dict[str, dict[str, Any]], reel_id: str) -> dict[str, Any]:
     who = cast.get(staging.key(name)) or casting.dress({"id": staging.key(name)}, name, reel_id=reel_id)
-    keep = ("skin", "hair", "hair_color", "top_color", "bottom_color", "outfit", "accessory", "accent", "beard", "age", "build", "eye_color", "lashes", "shoe_color", "glove", "cape")  # fmt: skip
+    keep = ("skin", "hair", "hair_color", "top_color", "bottom_color", "outfit", "accessory", "accent", "beard", "age", "build", "eye_color", "lashes", "shoe_color", "glove", "gloves", "cape", "tights")  # fmt: skip
     return {k: who[k] for k in keep if who.get(k) is not None}
+
+
+#: Asleep or gone they lie down: REEL_0072 mourned somebody who stood there snoring.
+_FLAT_OUT = {"sleep", "lie", "collapse", "faint"}
+#: Whoever does this is seen whole: a face alone does not show it.
+_DOWN = {"collapse", "fall", "faint", "lie", "sleep", "slip", "trip", "crawl", "push-up", "swim", "fly", "float", "backflip", "bow", "climb", "sit", "kneel", "squat", "roll", "work-out", "meditate"}  # fmt: skip
 
 
 def _written(thing: str) -> tuple[str, str]:
@@ -312,12 +323,15 @@ def _an_item(
     broken = kind == "thing" and _BROKEN.search(it["looks"].lower())  # a wreck, not its owner
     if kind == "person" or (known in cast and not broken and not staging.creature_name(name)):
         act = it["act"] if it["act"] not in ("", "talk", "shout", "whisper") else "idle"
-        acts = [{"at": 0, "action": act, "expression": it["feeling"]}]
+        flat = act in _FLAT_OUT
+        acts = [{"at": 0, "action": "lie" if flat else act, "expression": "asleep" if flat and act != "lie" else it["feeling"]}]  # fmt: skip
         if out["size"] == "normal":
             out["size"] = cast.get(known, {}).get("size", "normal")
         out |= {"is": "person", "who": {**_person(name, cast, reel_id), "actions": acts, "facing": "right"}}
-        if it.get("close"):
-            out["close"] = True
+        if flat:
+            out["who"]["perch"] = {"ground": True}
+        if it.get("close") and act not in _DOWN:
+            out["close"] = True  # what they do is lost on a face (REEL_0072: an empty circle for 5 s)
         if it["holding"] and staging.key(it["holding"]) not in ("none", "nothing"):
             thing, says = _written(it["holding"])
             out["holds"] = {"is": "thing", "at": 0, "thing": staging.key(thing), "name": staging.key(thing)}  # fmt: skip
@@ -416,6 +430,7 @@ def _bodies(who: dict[str, Any], look: str) -> None:
             who["top_color"] = casting.COLOURS.get(hero[1]) or who["top_color"]
         who["bottom_color"] = who["top_color"]
     if re.search(r"\bcowl\b|mask (?:with|and) pointed ears", look):
+        who["hair"] = "bald"  # under the hood, or it sticks out round it
         hood = re.search(r"(\w+) (?:pointed |bat |leather )?(?:cowl|mask)\b", look)
         who |= {"accessory": "cowl", "accent": casting.COLOURS.get(hood[1] if hood else "") or who.get("accent") or who["top_color"]}
         who["glove"] = who["accent"]
@@ -502,6 +517,9 @@ def to_document(
 
     settle_looks(filled)
     cast: dict[str, dict[str, Any]] = {}
+    holds: dict[str, str] = {}
+    told = " ".join([*(m["name"] for m in filled.get("cast") or []), *(str(s.get("said") or "") for s in scenes)])
+    heroes = bool(fandom.told_of(told))
     for m in filled.get("cast") or []:
         person = {k: v for k, v in m.items() if v and k not in ("name", "back", "animal", "thing")}
         for field in ("hair_color", "top_color"):  # "dark red" isn't a colour the renderer knows
@@ -528,6 +546,9 @@ def to_document(
                 cast[staging.key(m["name"])]["top_color"] = casting.COLOURS[two[1]]
         if size := _size(m["look"]):
             cast[staging.key(m["name"])]["size"] = size
+        if known := fandom.costume(m["name"], m["look"], heroes=heroes):
+            holds.update({staging.key(m["name"]): known.pop("holds")} if "holds" in known else {})
+            cast[staging.key(m["name"])] |= known
     palette = list((filled.get("direction") or {}).get("palette") or [])
     tones = _tones(palette)
     by_beat = {}
@@ -565,6 +586,9 @@ def to_document(
                 if own:
                     step = own[1]
                 when = max(at, own[0] - EARLY) if own else at
+                theirs = holds.get(staging.key(it["name"])) if it["kind"] == "person" and not it["holding"] else ""
+                if theirs and not any(theirs in q["name"].lower() for q in p["items"]):
+                    it = {**it, "holding": theirs}
                 item = _an_item(it, when, cast, reel_id)
                 if item and it["kind"] == "person" and it["name"] not in met:
                     # Somebody the narrator names has their name up the first time we see them.
@@ -574,10 +598,14 @@ def to_document(
                 if item:
                     items.append(item)
             _sizes(items)
+            items, line = _tied(items, p["items"], at) if p["how"] == "together" else (items, None)
+            if p["how"] == "many" and items and items[0]["is"] == "person" and not fandom.costume(p["items"][0]["name"], heroes=True):  # fmt: skip
+                items[0]["others"] = _others(items[0]["who"], p["items"][0]["name"])
             if p["how"] == "together" and len(items) > 1:
                 _facing(items)
-            pictures.append({"at": round(at, 2), "how": p["how"], "items": items})
-        pictures = _sound_pictures(pictures, seconds, bool(place), spec)
+            picture = {"at": round(at, 2), "how": p["how"], "items": items}
+            pictures.append(picture | ({"line": line} if line else {}))
+        pictures = _go_closer(_sound_pictures(pictures, seconds, bool(place), spec), seconds, timed)
         for was, p in zip([None, *pictures], pictures, strict=False):
             if place:
                 continue
@@ -592,7 +620,7 @@ def to_document(
         if not out:
             layer["opening"] = True
             if filled.get("title"):
-                layer["title"] = " ".join(filled["title"].split()[:8]).upper()
+                layer["title"] = " ".join(filled["title"].split()[:12]).upper()
         bg: dict[str, Any] = {"kind": "solid", "colors": [tones[(turn - 1) % len(tones)]]}
         if place:
             bg = {"kind": "world", "world": place, "time": sc["time"]}
@@ -603,6 +631,30 @@ def to_document(
     return {"direction": dict(filled.get("direction") or {}), "scenes": out, "explain": True}
 
 
+_LINE = re.compile(r"\b(?:web(?:bing)?(?: line| strand)?|rope|lead|leash|chain|string|cord|cable|tether|thread|ribbon)s?$")
+
+
+def _tied(items: list[dict[str, Any]], asked: list[dict[str, Any]], at: float) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:  # fmt: skip
+    """The web line or rope between two people goes from one to the other. Painted as a thing beside
+    them, REEL_0072's was a third person holding a string."""
+
+    lines = [it for it in items if it["is"] == "thing" and _LINE.search(it["name"].replace("-", " "))]
+    people = [n for n, it in enumerate(q for q in items if q not in lines) if it["is"] in ("person", "animal")]
+    if not lines or not people:
+        return items, None
+    rest = [q for q in items if q not in lines]
+    if len(people) < 2:
+        return rest, None
+    looks = " ".join(f"{q['name']} {q['looks']}" for q in asked if _LINE.search(q["name"].strip().lower())).lower()
+    held = [q for q in rest if q["is"] in ("person", "animal")][1]
+    # Somebody falling is caught, not handed the end of it.
+    caught = held["is"] == "person" and held["who"]["actions"][0]["action"] in ("fall", "float", "fly", "lie")
+    on = "feet" if re.search(r"ankle|leg|foot|feet", looks) else "waist" if caught or re.search(r"waist|neck|round|around|tied", looks) else "hand"  # fmt: skip
+    what = "web" if "web" in looks else "chain" if "chain" in looks else "rope"
+    line = {"at": round(max(at, lines[0]["at"]), 2), "from": people[0], "to": people[1], "on": on, "what": what}
+    return rest, line | ({"color": c[0]} if what != "web" and (c := _colours(looks)) else {})
+
+
 def _facing(items: list[dict[str, Any]]) -> None:
     """Whoever is in one scene looks at the others."""
 
@@ -611,6 +663,46 @@ def _facing(items: list[dict[str, Any]]) -> None:
         way = "left" if n and n >= len(items) / 2 else "right"
         if it["is"] == "person":
             it["who"]["facing"] = way
+
+
+#: A picture up for longer than this has been seen. REEL_0071 ended on one for seven seconds.
+LONGEST = 5.0
+
+
+def _go_closer(pictures: list[dict[str, Any]], seconds: float, timed: list[tuple[str, float]]) -> list[dict[str, Any]]:  # fmt: skip
+    """Halfway through a picture that stays too long we see the face of whoever is in it."""
+
+    out = []
+    for p, end in zip(pictures, [*(q["at"] for q in pictures[1:]), seconds], strict=True):
+        out.append(p)
+        whole = [it for it in p["items"] if it["is"] == "person" and not it.get("close") and not it["who"].get("perch")
+                 and it["who"]["actions"][0]["action"] not in _DOWN]  # fmt: skip
+        if end - p["at"] <= LONGEST or p["how"] not in ("one", "together") or not whole:
+            continue
+        middle = (p["at"] + end) / 2
+        # Whatever comes in later has been seen by then too.
+        since = max([p["at"], (p.get("line") or {}).get("at", 0), *(it["at"] for it in p["items"])])
+        word = min((t for _, t in timed if since + 1.5 < t < end - 1.5), key=lambda t: abs(t - middle), default=None)
+        if word is None:
+            continue
+        # Whoever feels something, not the one who only stands there.
+        it = max(whole, key=lambda q: q["who"]["actions"][0]["expression"] != "neutral")
+        face = {k: v for k, v in it.items() if k in ("is", "who")} | {"at": round(word - EARLY, 2), "close": True}
+        out.append({"at": round(word - EARLY, 2), "how": "one", "items": [face]})
+    return out
+
+
+def _others(who: dict[str, Any], name: str) -> list[dict[str, Any]]:
+    """The rest of a crowd. REEL_0071's plane was full of the same man."""
+
+    same = {"uniform", "armour", "spacesuit", "football-kit", "superhero", "scrubs", "chef", "suit", "robe", "hi-vis"}
+    out = []
+    for n in range(1, 7):
+        sex = "woman" if n % 2 else "man"
+        p = casting.dress({"id": f"{staging.key(name)}-{n}"}, sex, reel_id=str(n))
+        keep = ("skin", "hair", "hair_color") + (() if who.get("outfit") in same else ("top_color", "bottom_color", "outfit"))  # fmt: skip
+        out.append({k: p[k] for k in keep if p.get(k)} | {"lashes": sex == "woman"})
+    return out
 
 
 def _sizes(items: list[dict[str, Any]]) -> None:
@@ -643,7 +735,7 @@ def _sound_pictures(
     ends = [p["at"] for p in pictures[1:]] + [seconds]
     out = []
     for p, end in zip(pictures, ends, strict=False):
-        for it in p["items"]:
+        for it in [*p["items"], *([p["line"]] if p.get("line") else [])]:
             it["at"] = round(max(p["at"], min(it["at"], end - 0.45)), 2)
             for m in it.get("does") or []:
                 m["at"] = round(max(p["at"], min(m["at"], end - 0.4)), 2)
@@ -741,6 +833,107 @@ def furnish(document: dict[str, Any], *, looks: dict[str, str], shelf: Any, writ
         it["thing"] = it["name"] if it.get("markup") else staging.thing_name(it["name"]) or it["name"]  # fmt: skip
     _without_blanks(document)
     return drawn
+
+
+def _things(design: dict[str, Any]) -> list[tuple[float, float, dict[str, Any]]]:
+    """Every drawn thing with the seconds of the reel its picture is up."""
+
+    out = []
+    start = 0.0
+    for sc in design.get("scenes") or []:
+        seconds = float(sc.get("seconds") or 0)
+        for la in sc.get("layers") or []:
+            pictures = la.get("pictures") or []
+            for p, end in zip(pictures, [*(q["at"] for q in pictures[1:]), seconds], strict=True):
+                out += [(start + p["at"], start + end, q) for it in p["items"] for q in (it, it.get("holds")) if q and q.get("markup")]  # fmt: skip
+        start += seconds
+    return out
+
+
+def painted_at(design: dict[str, Any], painted: dict[str, str], times: list[float]) -> dict[int, list[str]]:
+    """Which painted things each checked picture (from 1) shows."""
+
+    out: dict[int, list[str]] = {}
+    for n, t in enumerate(times, start=1):
+        shown = [q["thing"] for a, b, q in _things(design) if a <= t < b and q.get("thing") in painted]
+        if shown:
+            out[n] = list(dict.fromkeys(shown))
+    return out
+
+
+#: The strong painter's share of what is left: this much stays for the last checks and the caption.
+KEPT_GBP = 0.003
+MOST_REPAINTED = 4
+
+
+def repaint(
+    design: dict[str, Any],
+    painted: dict[str, str],
+    wrong: dict[str, str],
+    *,
+    shelf: Any,
+    writer: Any,
+    model: str,
+    budget: float,
+    reel_id: str,
+    look: str,
+    cheap: str = "",
+) -> list[str]:
+    """What a first-time viewer took for something else, drawn again by the stronger model.
+
+    REEL_0070's drawer of rubber bands was a fried egg on a tray, and stayed that. ``wrong``: name to
+    what it was taken for, worst first. As many as the reel can still pay for; ``cheap`` has another go
+    at the others for next to nothing, told what went wrong."""
+
+    def room(n: int) -> int:
+        return 400 + 800 * n
+
+    left = [n for n in wrong if painted.get(n)]
+    names = left[:MOST_REPAINTED]
+    while names and writer.estimate_gbp(input_tokens=1300, output_tokens=room(len(names)), model=model) > budget - KEPT_GBP:  # fmt: skip
+        names.pop()
+    done: list[str] = []
+    for who, ask in ((model, names), (cheap, [n for n in left if n not in names][:MOST_REPAINTED])):
+        if not who or not ask:
+            continue
+        orders = "\n".join(f"- {n}: {painted[n]} (the last painter's was taken for: {wrong[n][:140]})" for n in ask)  # fmt: skip
+        got = writer.structured(
+            purpose="draw_props",
+            system=PAINTER,
+            prompt=f"Draw these, using each name exactly as written:\n{orders}\n\nWhoever sees one alone must be"
+            " able to say what it is. Start from the outline everybody knows it by, and show enough of what it"
+            f" belongs to.\n\n{f'The cartoon they are for looks like this: {look}' if look else ''}",
+            output=propmaker.Drawings,
+            subject=reel_id,
+            model=who,
+            max_tokens=room(len(ask)),
+            effort="low",
+            estimate_input_tokens=1300,
+        )
+        done += _swap(design, painted, got.drawings, ask, shelf)
+    return done
+
+
+def _swap(design: dict[str, Any], painted: dict[str, str], drawings: list[Any], names: list[str], shelf: Any) -> list[str]:  # fmt: skip
+    """The new drawing wherever the old one was, unless it is no drawing."""
+
+    from content_lab_factory.reels.design import sanitize_svg
+
+    done = []
+    for art in drawings:
+        name = next((n for n in names if staging.key(art.name) == n), None)
+        art.svg = propmaker.mended(art.svg)
+        if not name or not propmaker.sound(art) or not sanitize_svg(art.svg):
+            continue
+        shelf.put(propmaker._shelf_name(name, painted), art.model_dump(exclude={"name"}))
+        fresh = propmaker._drawn(art.model_dump(), name)
+        for _, _, q in _things(design):
+            if q.get("thing") == name:
+                for k in ("words_at", "sits"):
+                    q.pop(k, None)
+                q |= fresh | {"markup": sanitize_svg(fresh["markup"]) or q["markup"]}
+        done.append(name)
+    return done
 
 
 def _without_blanks(document: dict[str, Any]) -> None:

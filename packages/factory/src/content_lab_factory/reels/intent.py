@@ -111,6 +111,22 @@ class Match(BaseModel):
     )
 
 
+class DrawnMatch(Match):
+    misdrawn: list[int] = Field(
+        default_factory=list,
+        description="numbers of the pictures in `painted` whose thing the stranger didn't recognise:"
+        " what they describe there is something else, or they couldn't tell. [] if all were known",
+    )
+
+
+#: Added when something in the pictures was painted for this reel.
+PAINTED = """
+
+`painted` says what was painted for some of the pictures, by number. Compare each with what the
+stranger saw in the picture of that number, and list in `misdrawn` the ones they took for something
+else ("a fried egg on a tray" for a drawer of rubber bands, "a stick figure" for a rope) or could only
+call shapes. The right thing in other words, or without a detail, was recognised."""
+
 MATCH = """Compare what a reel is MEANT to give a viewer (`intention`, and `scenes`: what each should
 show) with what a stranger who watched the drawn reel once saw and took from it (`stranger`). People
 in a reel talk, and what they say to each other is part of what happens: a joke heard in the
@@ -136,6 +152,7 @@ def check(
     budget: float = float("inf"),
     audience: str = "",
     narrated: bool = False,
+    painted: dict[int, str] | None = None,
 ) -> dict[str, Any] | None:
     """{"stranger": Watched dict, "lands": int, "missing": str}. None when there is nothing
     to check with; {"lands": None, "why": str} when the check was tried and failed."""
@@ -175,15 +192,16 @@ def check(
             return {"lands": None, "why": "no usable first-time viewer's read"}
         match = writer.structured(
             purpose="intention_check",
-            system=MATCH + (TOLD if narrated else ""),
+            system=MATCH + (TOLD if narrated else "") + (PAINTED if painted else ""),
             prompt=dumps(
                 {
                     "intention": plan.intention,
                     "scenes": [b.shot.action for b in plan.beats],
                     "stranger": read.model_dump(),
                 }
+                | ({"painted": painted} if painted else {})
             ),
-            output=Match,
+            output=DrawnMatch if painted else Match,
             subject=subject,
             max_tokens=1500,
             effort="low",
@@ -194,7 +212,8 @@ def check(
             return {"lands": None, "why": "no usable answer"}
     except Exception as exc:  # noqa: BLE001 - a failed check never loses the reel
         return {"lands": None, "why": str(exc)[:200]}
-    return {"stranger": read.model_dump(), "lands": match.lands, "missing": match.missing}
+    wrong = [n for n in getattr(match, "misdrawn", []) if n in (painted or {})]
+    return {"stranger": read.model_dump(), "lands": match.lands, "missing": match.missing} | ({"misdrawn": wrong} if painted else {})  # fmt: skip
 
 
 def lost(result: dict[str, Any] | None, *, cheap: bool) -> bool:
@@ -217,6 +236,9 @@ def last(design_record: dict[str, Any]) -> dict[str, Any] | None:
     """The check of the design that shipped: the redrawn one when there was a redraw."""
 
     first = design_record.get("intention_check")
+    repainted = design_record.get("repaint_check")
+    if isinstance(repainted, dict) and repainted.get("lands") is not None:
+        return repainted
     again = design_record.get("intention_redesign")
     if isinstance(again, dict):
         return again

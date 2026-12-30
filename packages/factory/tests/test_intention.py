@@ -208,3 +208,13 @@ def test_a_narrated_reel_is_never_thrown_away_for_its_pictures() -> None:
     w = Writer(1)
     intent.check(w, PLAN, PICTURES, [1.0, 4.0], subject="r", seconds=[3, 3], narrated=True)
     assert w.calls[1]["system"] == intent.MATCH + intent.TOLD
+
+
+def test_a_painted_thing_nobody_recognises_is_named() -> None:
+    w = Writer(1)
+    asked = w.structured
+    w.structured = lambda **kw: (
+        intent.DrawnMatch(lands=1, misdrawn=[2, 9]) if kw["output"] is intent.DrawnMatch else asked(**kw)
+    )
+    seen = intent.check(w, PLAN, PICTURES, [1.0, 4.0], subject="r", seconds=[3, 3], painted={2: "rubber bands"})
+    assert seen["misdrawn"] == [2]  # and never a picture that nothing was painted for

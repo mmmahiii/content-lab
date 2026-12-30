@@ -1,8 +1,8 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { accentOn, counting, ExplainView, layout, outOf, roomFor, toScale, type Box } from './Explain';
-import type { ExplainLayer } from './schema';
+import { accentOn, counting, ExplainView, layout, outOf, partAt, roomFor, toScale, type Box } from './Explain';
+import type { CharacterLayer, ExplainLayer } from './schema';
 
 const HOWS = ['one', 'side-by-side', 'leads-to', 'inside', 'parts', 'steps', 'bars', 'many'];
 const apart = (a: Box, b: Box) => a.x + a.w <= b.x + 1 || b.x + b.w <= a.x + 1 || a.y + a.h <= b.y + 1 || b.y + b.h <= a.y + 1;
@@ -96,5 +96,38 @@ describe('sizes', () => {
       expect(x.x).toBeGreaterThanOrEqual(r.x - 1);
       expect(x.x + x.w).toBeLessThanOrEqual(r.x + r.w + 1);
     }
+  });
+});
+
+describe('what somebody is doing', () => {
+  const layerOf = (action: string, more: object = {}): ExplainLayer =>
+    ({ kind: 'explain', pictures: [{ at: 0, how: 'one', items: [{ is: 'person', at: 0, who: { id: 'sam', outfit: 'tee', actions: [{ at: 0, action }] }, ...more }] }] }) as unknown as ExplainLayer;
+  const drawn = (layer: ExplainLayer, t: number) => renderToStaticMarkup(<ExplainView layer={layer} t={t} drawnAt={t} seconds={3} palette={['#ffd166', '#ffffff', '#1b1b2b', '#ef476f']} index={0} />);
+
+  it('never takes them out of the picture', () => {
+    const left = (action: string, t: number) => Number(/position:absolute;left:(-?[\d.]+)px;top:[^>]*width:(?!1080px)[\d.]+px;height:[\d.]+px[^>]*><svg/.exec(drawn(layerOf(action), t))![1]);
+    for (const t of [0.5, 1.5, 2.8]) expect(left('run', t)).toBeCloseTo(left('idle', t), 0);
+    // And they are still running.
+    expect(drawn(layerOf('run'), 2.6)).not.toBe(drawn(layerOf('run'), 2.7));
+  });
+
+  it('keeps the face in its frame', () => {
+    for (const action of ['run', 'push', 'jump', 'sigh', 'sit', 'sleep']) {
+      for (const t of [0.4, 1.3, 2.5]) {
+        const layer = { kind: 'character', id: 'sam', x: 0, y: 0, w: 420, h: 820, facing: 'right', actions: [{ at: 0, action, still: action === 'run' || undefined }] } as unknown as CharacterLayer;
+        const [x, y] = partAt(layer, undefined, t, 3, 0, 'head');
+        const out = /position:absolute;left:(-?[\d.]+)px;top:(-?[\d.]+)px"><div style="position:absolute;left:0(?:px)?;top:0(?:px)?;width:([\d.]+)px/.exec(drawn(layerOf(action, { close: true }), t))!;
+        const k = Number(out[3]) / 420;
+        const d = Number(/border-radius:50%/.test(drawn(layerOf(action, { close: true }), t)) && /width:([\d.]+)px;height:\1px;border-radius:50%/.exec(drawn(layerOf(action, { close: true }), t))![1]);
+        expect(Math.abs((Number(out[1]) + x * k) / d - 0.5)).toBeLessThan(0.12);
+        expect(Math.abs((Number(out[2]) + y * k) / d - 0.47)).toBeLessThan(0.2);
+      }
+    }
+  });
+
+  it('ties one to the other', () => {
+    const who = (id: string, action: string) => ({ is: 'person', at: 0, who: { id, actions: [{ at: 0, action }] } });
+    const layer = { kind: 'explain', pictures: [{ at: 0, how: 'together', items: [who('a', 'pull'), who('b', 'float')], line: { at: 0, from: 0, to: 1, on: 'feet', what: 'web' } }] } as unknown as ExplainLayer;
+    expect(drawn(layer, 1.5).split('<ellipse').length).toBeGreaterThan(drawn({ ...layer, pictures: [{ ...layer.pictures[0]!, line: undefined }] }, 1.5).split('<ellipse').length + 5);
   });
 });

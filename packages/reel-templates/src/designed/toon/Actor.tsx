@@ -240,7 +240,7 @@ const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
   const c = useMemo(() => {
     const at = (v: string) => lit(v, L);
     const whole = wholeSuit(layer.outfit, layer.top_color ?? '#3d5afe');
-    const bottom = whole ?? layer.bottom_color ?? '#263238';
+    const bottom = (whole && layer.tights) || (whole ?? layer.bottom_color ?? '#263238');
     return {
       skin: at(layer.skin ?? '#f1c27d'),
       hair: at(layer.age === 'old' && !layer.hair_color ? '#dcdcdc' : layer.hair_color ?? '#2b1d14'),
@@ -300,7 +300,7 @@ const Body: React.FC<{ layer: CharacterLayer; f: Frame; b: Bones; m: Shape; L: L
     // The palm, where a held thing sits.
     const palm = turn([wristAt[0], wristAt[1] + 20], wristAt, handAngle);
     const glove = key === 'r' && layer.glove ? lit(layer.glove, L) : undefined;
-    const palmed = glove ?? c.skin;
+    const palmed = glove ?? (layer.gloves ? lit(layer.gloves, L) : c.skin);
     const hand = <Hand at={wristAt} angle={handAngle} kind={kind} mirror={key === 'l' && raised} skin={palmed} dark={shade(palmed)} line={inks.edge(palmed)} lw={inks.w} up={180 - handAngle} size={(0.9 + 0.14 * g) * (glove ? 1.16 : 1)} />;
     return (
       <g key={key}>
@@ -438,6 +438,7 @@ const Torso: React.FC<{ /** Sitting in something: nothing below the hips. */ cut
   const fold = { stroke: dark, strokeWidth: 5, strokeLinecap: 'round' as const, fill: 'none', opacity: 0.9 };
   const hips = `M${-hip} 176 L${hip} 176 L${hip + x(2) + belly * 0.4} 226 Q0 252 ${-hip - x(2) - belly * 0.4} 226Z`;
   void side;
+  const neck = ['full-mask', 'web-mask'].includes(layer.accessory ?? '') ? c.top : c.skin;
   return (
     <g transform={fit}>
       {outfit === 'dress' || floor ? null : outfit === 'skirt' && !cut ? (
@@ -448,9 +449,9 @@ const Torso: React.FC<{ /** Sitting in something: nothing below the hips. */ cut
           <path d={hips} fill={c.bottom} />
         </g>
       )}
-      {/* neck, under the collar */}
-      <path d={`M-22 -66 L-24 -22 Q0 0 24 -22 L22 -66Z`} fill={c.skin} />
-      <path d="M-22 -58 L-23 -34 Q8 -18 22 -46 L22 -66 L-22 -66Z" fill={shade(c.skin)} opacity={0.8} />
+      {/* neck, under the collar: a mask goes down to the suit */}
+      <path d={`M-22 -66 L-24 -22 Q0 0 24 -22 L22 -66Z`} fill={neck} />
+      <path d="M-22 -58 L-23 -34 Q8 -18 22 -46 L22 -66 L-22 -66Z" fill={shade(neck)} opacity={0.8} />
       <clipPath id={id}>
         <path d={d} />
       </clipPath>

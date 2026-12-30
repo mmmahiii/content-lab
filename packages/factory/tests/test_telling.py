@@ -64,10 +64,14 @@ def test_a_doubt_from_memory_is_looked_up_instead_of_stopping_the_reel() -> None
         plan.subject, plan.hook = "jar of honey", "This jar of honey is older than you"
         plan.beats[0].say = "This jar of honey is older than you."
         plan.beats[0].shot.action = "a jar of honey"
+        if not stops:
+            # Nor are the writer's own doubt or a note nobody sees worth a second script.
+            plan.unsure_facts, plan.reaction = ["most of it never spoils"], ""
         reviewer = _Reviewer()
         review, _ = _review(plan, canvas.fit(template, plan), ctx, reviewer, "m", None)  # type: ignore[arg-type]
         assert reviewer.asked and "beekeepers" in reviewer.asked[0], review.problem
         assert bool(review.unsure_facts) is stops
+        assert any("never spoils" in ref for ref in plan.fact_checks) is not stops
         assert any("3,000 years" in ref for ref in plan.fact_checks) is not stops
 
 

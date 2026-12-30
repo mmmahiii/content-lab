@@ -294,6 +294,8 @@ export interface CharacterLayer extends Motion {
   aboard?: { on: string; part?: string };
   /** The colour of the glove or gauntlet on the hand they do things with. */
   glove?: string;
+  /** Of the gloves on both hands. */
+  gloves?: string;
   /** Set by code: how far from their own spot what they are on has them, px, at this second of the scene. */
   carried?: (t: number) => [number, number];
   /** kid | adult | old */
@@ -317,6 +319,8 @@ export interface CharacterLayer extends Motion {
   accessory?: string;
   /** false: a hero without a cape and a badge on the chest. */
   cape?: boolean;
+  /** The legs of a hero's suit, where they aren't the colour of its top. */
+  tights?: string;
   /** Held in the front hand: any drawn object (toon/Things.tsx). */
   prop?: string;
   /** tee | hoodie | dress | suit | apron | jacket | stripes */
@@ -531,6 +535,8 @@ export interface ExplainItem {
   says?: string;
   species?: string;
   who?: Partial<CharacterLayer>;
+  /** many: what the others of them look like, so that a crowd isn't one person ten times. */
+  others?: Array<Partial<CharacterLayer>>;
   /** Only their head and shoulders, big: a face, or a helmet. */
   close?: boolean;
   holds?: ExplainItem;
@@ -549,6 +555,8 @@ export interface ExplainItem {
 
 export interface ExplainPicture {
   at: number;
+  /** A web line, rope or lead from one of its people to another: from whose hand (item number) to whom, and where on them. */
+  line?: { at: number; from: number; to: number; on: 'hand' | 'feet' | 'waist'; what: 'web' | 'rope' | 'chain'; color?: string };
   /** one | together | side-by-side | leads-to | inside | parts | steps | bars | many */
   how: string;
   /** The thing that was already there, in its next state: it changes on the spot. */

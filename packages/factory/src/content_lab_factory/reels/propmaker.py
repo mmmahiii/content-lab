@@ -84,10 +84,43 @@ class Shelf:
             return None
         return {**found, "svg": svg}
 
+    def like(self, name: str, what: str) -> dict[str, Any] | None:
+        """A drawing somebody recognised, of the same thing in nearly the same words."""
+
+        if not hasattr(self.db, "all"):
+            return None
+        kind, want = staging.key(name).split("-")[-1], _telling_words(what)
+        rows = self.db.all("SELECT key FROM settings WHERE key LIKE ?", (f"{_KEY}%{kind}%:%",))
+        for row in rows:
+            called, _, looks = str(row["key"]).removeprefix(_KEY).partition(":")
+            have = _telling_words(looks.replace("-", " "))
+            if re.sub(r"-\d+$", "", called).split("-")[-1] != kind or not want or not have:
+                continue
+            if len(want & have) / len(want | have) >= 0.8:
+                art = self.get(f"{called}:{looks}")
+                if art and art.get("known"):
+                    return art
+        return None
+
+    def judged(self, name: str, known: bool) -> None:
+        """Whether a first-time viewer saw what it is. What nobody recognised isn't used again."""
+
+        art = self.get(name)
+        if art and known:
+            self.put(name, {**art, "known": True})
+        elif art and not art.get("known"):
+            self.new.pop(name, None)
+            if self.db is not None:
+                self.db.set_setting(_KEY + name, None)
+
     def put(self, name: str, art: dict[str, Any]) -> None:
         self.new[name] = art
         if self.db is not None:
             self.db.set_setting(_KEY + name, art)
+
+
+def _telling_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]+", text.lower()) if len(w) > 2 and w not in ("the", "with", "and")}
 
 
 def described(lines: list[Any]) -> dict[str, str]:
@@ -238,6 +271,10 @@ def furnish(
         return []
     # "The trophy" of one reel is not the trophy of another when the director described it.
     kept = {n: _shelf_name(n, special) for n in names}
+    for n in names:
+        # Drawn well once, in other words: it is that one again, for nothing.
+        if n in special and shelf.get(kept[n]) is None and (art := shelf.like(n, special[n])):
+            shelf.put(kept[n], art)
     missing = [n for n in names if shelf.get(kept[n]) is None][:most]
     drawn: list[str] = []
     if missing and writer is not None:
