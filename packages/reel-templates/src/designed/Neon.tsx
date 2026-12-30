@@ -337,7 +337,7 @@ const Page: React.FC<{ page: NeonPage; t: number }> = ({ page, t }) => {
       style={{
         position: 'absolute',
         inset: 0,
-        transformOrigin: `${LEFT}px ${page.y}px`,
+        transformOrigin: `${look.align === 'center' ? LEFT + WIDE / 2 : LEFT}px ${page.y}px`,
         transform:
           gone && look.leave === 'blur'
             ? `translateX(${-150 * gone}px)`
@@ -773,6 +773,11 @@ const Chart: React.FC<Drawing> = ({ fig, t, h }) => {
       return `${i ? 'L' : 'M'}${(box.x + (i / 60) * box.w).toFixed(1)} ${(box.y + (1 - high) * box.h).toFixed(1)}`;
     }).join('');
   };
+  // A point low at the end has its name where the name of the way along usually is.
+  const low = fig.items.some((it) => {
+    const x = clamp01((it.amount ?? 50) / 100);
+    return x > 0.6 && at(fig.shape, x)[1] > box.y + box.h - 150;
+  });
   const start = fig.held ? -9 : fig.at;
   const axes = easeInOut(since(t, start, 0.35));
   const line = easeInOut(since(t, start + 0.15, 1));
@@ -814,10 +819,10 @@ const Chart: React.FC<Drawing> = ({ fig, t, h }) => {
       ))}
       {fig.along && !zones.length ? (
         <Label
-          x={box.x + box.w}
+          x={low ? box.x : box.x + box.w}
           y={box.y + box.h + 50}
           text={`${fig.along} →`}
-          anchor="end"
+          anchor={low ? 'start' : 'end'}
           p={axes}
           size={30}
           most={box.w}

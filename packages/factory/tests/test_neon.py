@@ -224,8 +224,23 @@ def test_a_quick_take_loses_its_silences():
     tone = (np.sin(np.arange(rate) * 0.06) * 9000).astype("<i2")
     wav = voice._wav(np.concatenate([tone, np.zeros(rate, "<i2"), tone]).tobytes(), rate)
     said = "one two three four five six seven eight nine ten"
-    assert voice.wav_seconds(voice.tighten(wav, said, quick=True)) < 2.4
+    assert voice.wav_seconds(voice.tighten(wav, said, quick=True)) < 3.2
     assert voice.wav_seconds(voice.tighten(wav, said)) > 2.8
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("words", [7, 13])  # too slow, too fast
+def test_a_quick_take_is_brought_to_one_speed(words):
+    import numpy as np
+
+    from content_lab_factory.providers import voice
+
+    rate = voice.SAMPLE_RATE
+    wav = voice._wav((np.sin(np.arange(rate * 3) * 0.06) * 9000).astype("<i2").tobytes(), rate)
+    said = " ".join(["word"] * words)
+    assert words / voice.wav_seconds(voice.tighten(wav, said, quick=True)) == pytest.approx(voice.QUICK_WPS, rel=0.06)
+    # A style copied from a reel keeps its own pace.
+    assert words / voice.wav_seconds(voice.tighten(wav, said, quick=True, pace=words / 3)) == pytest.approx(words / 3, rel=0.06)
 
 
 def test_something_is_drawn_until_a_late_thing_comes():
@@ -251,3 +266,34 @@ def test_two_that_are_compared_do_not_fall_alike():
     )
     [chart] = layer["figures"]
     assert chart["other"] == "flat" and chart["other_at"] > 1
+
+
+def test_a_copied_style_is_not_told_to_hurry():
+    brief = {"kind": "animation", "telling": "neon", "reel_style": "copy-1"}
+    story, guide = telling.words(telling.STORY, brief), telling.words(telling.GUIDE, brief)
+    assert "THE OPENING" in story and "Pick a voice_style" in story and "Never calm" not in story
+    assert "two and a half words a second" in guide
+
+
+def test_no_nearly_empty_boxes():
+    said = ["A reel has one second.", "Most people spend it on a slow logo.", "Open on the best part."]
+    layers = _made(
+        [
+            {"beat": 0, "figures": [{"from_words": "", "kind": "icons", "items": [{"icon": "phone"}]}]},
+            {"beat": 1, "figures": [{"from_words": "", "kind": "card", "title": "1 second", "items": [{"text": "Logo", "from_words": "slow logo"}]}]},
+            {"beat": 2, "figures": [{"from_words": "", "kind": "timeline", "items": [{"icon": "star", "label": "best part", "text": "0s"}]}]},
+        ],
+        said,
+    )
+    waiting, card = layers[1]["figures"]
+    assert waiting["held"] and card["kind"] == "card" and card["items"][0]["at"] - card["at"] < 0.2
+    [alone] = layers[2]["figures"]
+    assert alone["kind"] == "icons" and alone["items"][0]["label"] == "best part" and "text" not in alone["items"][0]
+
+
+def test_the_reviewer_turns_down_a_riddle_for_an_opening():
+    from content_lab_factory.reels import writing
+
+    critic = telling.critic(writing.CRITIC)
+    assert neon.OPENS in telling.words(critic, {"kind": "animation", "telling": "neon"})
+    assert neon.OPENS not in telling.words(critic, {"kind": "animation", "telling": "informative"})
