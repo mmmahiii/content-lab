@@ -40,7 +40,7 @@ export const hostTall = (p: ExplainPicture | undefined): number => (!p || p.item
 
 /** The room left for a picture when a figure stands there and a heading hangs above it. */
 export function besideHost(p: ExplainPicture, around: Around, top: number): Box {
-  if (hostTall(p) > 400) return { x: around.left ? 470 : 60, y: top, w: 550, h: Math.min(800, FEET - 20 - top) };
+  if (hostTall(p) > 400) return { x: around.left ? 470 : 90, y: top, w: 520, h: Math.min(800, FEET - 20 - top) };
   return { x: 70, y: top, w: 940, h: FEET - 400 - top };
 }
 
