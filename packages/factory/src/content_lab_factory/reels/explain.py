@@ -166,6 +166,8 @@ Everything with `looks` is illustrated for this reel by a good artist who gets o
 does it, and show them doing it (`act`, `feeling`, `close`), or which thing it is about, and show that thing as it is \
 at that moment. At most 10 different illustrations in a reel; one that comes back unchanged has the very same name and \
 `looks` and costs nothing.
+- A small part blown up is a riddle: a split hair as big as the screen was a tree branch. Show the part on what it \
+belongs to, with enough of that around it to know it by.
 - `looks` when the point turns on how it looks (burnt, cut open, twice as big, empty): everything there is to \
 see in the picture, whole and concrete, since a painter draws exactly those words. Keep it to one thing in one \
 state. What it does or what is done to it is a state too: 'pan with its lid lifted, steam pouring out'.
@@ -631,9 +633,10 @@ def to_document(
             # Its words may only be said once the next picture is up; that one still comes in on time.
             nexts = [m[0] - EARLY for q in sc["pictures"][n + 1 : 6] if q["from_words"] and (m := moment(q["from_words"], timed, last))]
             room = min(nexts, default=seconds) - coming >= SHORTEST
-            if p["how"] == "together" and items and not line and items[0]["at"] <= at and coming - at >= ALONE and room:
-                # Until the other one is there it is a picture of one, not somebody reaching at nothing.
-                pictures.append({"at": round(at, 2), "how": "one", "items": [copy.deepcopy(items[0])]})
+            if p["how"] in ("together", "side-by-side") and items and not line and items[0]["at"] < at + 0.5 and coming - at >= ALONE and room:  # fmt: skip
+                # Until the other one is there it is a picture of one, not somebody reaching at nothing
+                # or half a screen with nothing on it (REEL_0086, five seconds).
+                pictures.append({"at": round(at, 2), "how": "one", "items": [copy.deepcopy(items[0]) | {"at": round(at, 2)}]})  # fmt: skip
                 at = coming
                 items = [it | {"at": max(it["at"], at)} for it in items]
             picture = {"at": round(at, 2), "how": p["how"], "items": items}
@@ -863,8 +866,11 @@ def _sound_pictures(
         if p["how"] == "bars":
             if sum(1 for it in p["items"] if it.get("amount")) < 2:
                 p["how"] = "side-by-side"
+            _one_measure(p["items"])
             for it in p["items"]:
-                if it.get("amount"):
+                if it.pop("told", False):
+                    it.pop("text", None)  # its label says how much it is
+                elif it.get("amount"):
                     it.setdefault("text", _read(it["amount"], str(spec.get("said") or "")))
         if p["how"] in ("inside", "parts", "steps", "leads-to", "side-by-side", "together") and len(p["items"]) < 2:
             p["how"] = "one"
@@ -884,6 +890,29 @@ def _sound_pictures(
         out = [{"at": 0.0, "how": "one", "items": [{"is": "words", "at": 0.0, "text": words}] if words else []}]  # fmt: skip
     out[0]["at"] = 0.0
     return out
+
+
+_MEASURES = (
+    {"second": 1, "sec": 1, "minute": 60, "min": 60, "hour": 3600, "hr": 3600, "day": 86400, "night": 86400, "week": 604800, "month": 2629800, "year": 31557600, "decade": 315576000, "century": 3155760000, "centurie": 3155760000},
+    {"mm": 0.1, "cm": 1, "inch": 2.54, "inche": 2.54, "feet": 30.48, "foot": 30.48, "ft": 30.48, "m": 100, "metre": 100, "meter": 100, "km": 100000, "mile": 160934},
+    {"mg": 0.001, "g": 1, "gram": 1, "oz": 28.35, "ounce": 28.35, "lb": 453.6, "pound": 453.6, "kg": 1000, "kilo": 1000, "tonne": 1000000, "ton": 1000000},
+    {"ml": 1, "cl": 10, "l": 1000, "litre": 1000, "liter": 1000},
+)  # fmt: skip
+
+
+def _one_measure(items: list[dict[str, Any]]) -> None:
+    """Bars of six weeks and eight months stood nearly as high as each other (REEL_0086: 6 and 8)."""
+
+    found = []
+    for it in items:
+        m = re.fullmatch(r"(?:about |around |over |under )?(\d[\d,]*(?:\.\d+)?) ?([a-z]+?)s?", str(it.get("label") or "").strip().lower())  # fmt: skip
+        if not m or not it.get("amount") or float(m[1].replace(",", "")) != it["amount"]:
+            return
+        found.append((it, m[2]))
+    sizes = next((q for q in _MEASURES if all(unit in q for _, unit in found)), None)
+    for it, unit in found if sizes else ():
+        it["amount"] = it["amount"] * sizes[unit] / min(sizes[u] for _, u in found)
+        it["told"] = True
 
 
 def _read(amount: float, said: str) -> str:

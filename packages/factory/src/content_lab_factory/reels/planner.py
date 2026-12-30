@@ -1258,12 +1258,15 @@ def _review(
         problems.append("Say in `reaction` who sends this to whom, or why they watch it twice")
     if template.freeform and not plan.first_frame.strip():
         problems.append("Describe in `first_frame` the picture on screen at 0 seconds")
-    if template.freeform and writing.abstract_subject(plan.subject):
+    # Whether a narrated reel opens on what it is about is for whoever reads it to say, and they are
+    # asked next. Looking for the subject's own words sent REEL_0086 back twice over a good opening.
+    by_words = template.freeform and not telling.informs(ctx.brief)
+    if by_words and writing.abstract_subject(plan.subject):
         problems.append(
             f"“{plan.subject}” is an idea, not something a viewer can see. Make the subject the"
             " object, person-doing-something or scene that stands for it"
         )
-    elif template.freeform and plan.first_frame.strip() and not writing.opens_on_subject(plan):
+    elif by_words and plan.first_frame.strip() and not writing.opens_on_subject(plan):
         problems.append(
             f"Frame one doesn't show what this is about. Put {plan.subject} itself in the first"
             " scene, big, and name it in the first words"
@@ -1281,7 +1284,7 @@ def _review(
         problems.append("Name the primary work for each fact")
     if problems:
         return writing.rejection(". ".join(problems)), any(f.check == "voice" for f in findings)
-    if not writing.has_subject_cue(clean):
+    if not telling.informs(ctx.brief) and not writing.has_subject_cue(clean):
         return writing.rejection(
             f"subject not shown: show {clean.subject} in the first two seconds"
         ), False
@@ -1549,7 +1552,9 @@ def police(
     hook_words = len(data["hook"].split())
     if hook_words == 0 and not template.freeform:
         findings.append(Finding("hook", "blocker", "the hook is empty"))
-    elif hook_words > template.text.max_words_hook + 4:
+    elif hook_words > template.text.max_words_hook + 4 and not telling.informs(ctx.brief):
+        # Narrated, the hook is said and never printed. Its length bought REEL_0077 and REEL_0078
+        # a second script each, with the money that would have planned their pictures.
         findings.append(
             Finding(
                 "hook",
