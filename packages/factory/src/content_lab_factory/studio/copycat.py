@@ -399,7 +399,7 @@ class Studied(_Strict):
     name: str = Field(description="2-4 plain words naming the style by how it looks. No brand or handle")
     sees: str = Field(description="Two plain sentences for somebody who isn't technical: what makes this style recognisable")  # fmt: skip
     match: Literal["close", "partly", "far"] = Field(description="How near the app can get with these choices. Be strict")  # fmt: skip
-    cannot: list[str] = Field(description="0 to 3 short plain sentences: what the viewer would miss")
+    cannot: list[str] = Field(description="0 to 3 short plain sentences: what the viewer would miss. Only what THE APP can't do, never handles, logos or adverts")  # fmt: skip
     pictures: str = Field(description="Under 50 words, for whoever plans the pictures of a video about ANOTHER subject: what kinds of picture, how many, how they carry on. No subject, no words from this video")  # fmt: skip
     manner: str = Field(description="Under 40 words, for whoever writes the script of a video about ANOTHER subject: how it talks (sentence length, to whom, how direct, humour). No subject, no fixed order of parts")  # fmt: skip
     readable_words: str = Field(description="Up to 60 of the words readable in the pictures, so that nothing of them ends up in the style")  # fmt: skip
@@ -478,7 +478,11 @@ def _choices(kind: str) -> str:
     if kind == "pictures":
         return "New still pictures are made for every reel, with slow camera moves and a narrator who reads the words."  # fmt: skip
     if kind == "lines":
-        return f"FONTS: {', '.join(linelook.WIDTHS)}"
+        return (
+            "Words land as the narrator says them. Icons, charts, boxes, cards and rows of people draw themselves"
+            " line by line, glow in the ink or accent colour and carry on from scene to scene. It has no pages or"
+            f" photos, and nothing turns in 3D.\nFONTS: {', '.join(linelook.WIDTHS)}"
+        )
     return "Every scene is drawn new, people and places too, in the look you choose."
 
 
