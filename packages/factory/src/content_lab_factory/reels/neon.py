@@ -546,6 +546,13 @@ def _item(it: dict[str, Any], kind: str, at: float, icons: dict[str, dict[str, A
     return out
 
 
+def _done(it: dict[str, Any]) -> dict[str, Any]:
+    """The thing as it is once the change it waits for has come."""
+
+    then = it.get("then") or {}
+    return {k: v for k, v in it.items() if k != "then"} | {k: v for k, v in then.items() if k != "at"}
+
+
 def _same(a: dict[str, Any], b: dict[str, Any]) -> bool:
     if a["name"] and a["name"] == b["name"]:
         return True
@@ -586,7 +593,7 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
         stays = bool(f["stays"] and prev and (prev["kind"] == kind or not f["items"]))
         if stays:
             kind = prev["kind"]
-        items: list[dict[str, Any]] = [{**it, "at": _BEFORE} | {k: _BEFORE for k in ("crossed", "quiets") if k in it} for it in prev["items"]] if stays else []  # fmt: skip
+        items: list[dict[str, Any]] = [{**it, "at": _BEFORE} | {k: _BEFORE for k in ("crossed", "quiets") if k in it} for it in map(_done, prev["items"])] if stays else []  # fmt: skip
         late, look = at, after
         for n, it in enumerate(f["items"]):
             heard = moment(it["from_words"], timed, look) if it["from_words"] else None
@@ -596,9 +603,16 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
             new = _item(it, kind, when, icons)
             if new is None:
                 continue
+            if kind == "chart" and n == 0 and not stays:
+                new.setdefault("amount", 0.0)  # the start of the curve
             old = next((q for q in items if _same(q, new)), None) if stays else None
             if old:
-                old |= {k: new[k] for k in ("red", "label", "amount") if k in new}
+                change = {k: new[k] for k in ("red", "label", "amount") if k in new and new[k] != old.get(k)}
+                if change and when > at + 0.3:
+                    # At its word, not before it is said.
+                    old["then"] = {"at": round(when, 2), **change}
+                else:
+                    old |= change
                 if it["crossed"]:
                     old["crossed"] = round(when, 2)
                 continue
@@ -650,7 +664,7 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
             fig["kind"] = "card" if kind in ("timeline", "steps") else "icons"
             if fig["kind"] == "icons" and not all("icon" in it for it in items):
                 continue
-        if not _known(fig, said):
+        if not _known({**fig, "items": [_done(q) for q in items]}, said):
             continue
         if out:
             out[-1]["out"] = fig["at"]
@@ -755,7 +769,7 @@ def _waits(before: dict[str, Any], until: float) -> dict[str, Any]:
     fig |= {k: _BEFORE for k in ("reds", "other_at", "away") if k in fig}
     if "stamp" in fig:
         fig["stamp"] = {**fig["stamp"], "at": _BEFORE}
-    fig["items"] = [{**it, "at": _BEFORE} | {k: _BEFORE for k in ("crossed", "quiets") if k in it} for it in before["items"]]  # fmt: skip
+    fig["items"] = [{**it, "at": _BEFORE} | {k: _BEFORE for k in ("crossed", "quiets") if k in it} for it in map(_done, before["items"])]  # fmt: skip
     return fig | {"at": 0.0, "out": until, "held": True, "age": round(before.get("age", 0.0) + before["out"] - before["at"], 2)}  # fmt: skip
 
 

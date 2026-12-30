@@ -626,6 +626,8 @@ export interface NeonItem {
   red?: boolean;
   crossed?: number;
   quiets?: number;
+  /** What is different about it from `at` on, once that is said. */
+  then?: { at: number; red?: boolean; label?: string; amount?: number };
 }
 
 export interface NeonFigure {

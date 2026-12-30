@@ -41,6 +41,12 @@ describe('glowing lines', () => {
     expect(seen(l, 1.2)).not.toContain('FIRST');
   });
 
+  it('changes a thing at its word, not before', () => {
+    const l = layer([{ kind: 'icons', held: true, items: [{ ...item, at: -9, then: { at: 1.5, label: 'shut' } }] } as Partial<NeonFigure>]);
+    expect(seen(l, 1.2)).toContain('AN EYE');
+    expect(seen(l, 2)).toContain('SHUT');
+  });
+
   it('counts up to the number as it was written', () => {
     expect(counted('£3,000', 1)).toBe('£3,000');
     expect(counted('no number', 0.3)).toBe('no number');

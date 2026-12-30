@@ -566,7 +566,8 @@ const DRAWN: Record<string, React.FC<Drawing>> = { icons: Row, flow: Row, versus
 /** Panels and curves hang in space and turn a little; a row of things or a number faces us. */
 const DEEP = new Set(['chart', 'card', 'bars', 'timeline', 'steps']);
 
-const Figure: React.FC<{ fig: NeonFigure; t: number; index: number }> = ({ fig, t, index }) => {
+const Figure: React.FC<{ fig: NeonFigure; t: number; index: number }> = ({ fig: given, t, index }) => {
+  const fig = { ...given, items: given.items.map((it) => (it.then && t >= it.then.at ? { ...it, ...it.then, at: it.at } : it)) };
   const Draw = DRAWN[fig.kind];
   if (!Draw || t < fig.at || t >= fig.out) return null;
   const gone = fig.holds ? 0 : easeInOut(since(t, fig.out - LEAVE, LEAVE));

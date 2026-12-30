@@ -68,6 +68,18 @@ def test_a_drawing_waits_until_the_next_one_instead_of_an_empty_screen() -> None
     assert kept["held"]
 
 
+def test_a_kept_drawing_changes_at_its_word() -> None:
+    again = {"beat": 1, "figures": [{"from_words": "", "kind": "icons", "stays": True, "items": [{"icon": "coffee cup", "red": True, "from_words": "gives you energy"}]}]}  # fmt: skip
+    [fig] = _made([COFFEE, again])[1]["figures"]
+    [cup] = fig["items"]
+    assert not cup.get("red") and cup["then"]["red"] and cup["then"]["at"] > 1
+
+
+def test_a_point_at_the_start_of_a_curve_stays_there() -> None:
+    curve = {"beat": 0, "figures": [{"from_words": "", "kind": "chart", "shape": "falls", "items": [{"label": "now", "amount": 0}]}]}  # fmt: skip
+    assert _made([curve])[0]["figures"][0]["items"][0]["amount"] == 0
+
+
 def test_a_number_nobody_says_is_not_drawn() -> None:
     made_up = {"beat": 1, "figures": [{"from_words": "", "kind": "number", "items": [{"text": "87%"}]}]}
     assert not any(f["kind"] == "number" for f in _made([COFFEE, made_up])[1]["figures"])
