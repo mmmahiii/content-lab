@@ -224,8 +224,23 @@ def test_a_quick_take_loses_its_silences():
     tone = (np.sin(np.arange(rate) * 0.06) * 9000).astype("<i2")
     wav = voice._wav(np.concatenate([tone, np.zeros(rate, "<i2"), tone]).tobytes(), rate)
     said = "one two three four five six seven eight nine ten"
-    assert voice.wav_seconds(voice.tighten(wav, said, quick=True)) < 2.4
+    assert voice.wav_seconds(voice.tighten(wav, said, quick=True)) < 3.2
     assert voice.wav_seconds(voice.tighten(wav, said)) > 2.8
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("words", [7, 13])  # too slow, too fast
+def test_a_quick_take_is_brought_to_one_speed(words):
+    import numpy as np
+
+    from content_lab_factory.providers import voice
+
+    rate = voice.SAMPLE_RATE
+    wav = voice._wav((np.sin(np.arange(rate * 3) * 0.06) * 9000).astype("<i2").tobytes(), rate)
+    said = " ".join(["word"] * words)
+    assert words / voice.wav_seconds(voice.tighten(wav, said, quick=True)) == pytest.approx(voice.QUICK_WPS, rel=0.06)
+    # A style copied from a reel keeps its own pace.
+    assert words / voice.wav_seconds(voice.tighten(wav, said, quick=True, pace=words / 3)) == pytest.approx(words / 3, rel=0.06)
 
 
 def test_something_is_drawn_until_a_late_thing_comes():

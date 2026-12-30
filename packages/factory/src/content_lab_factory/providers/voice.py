@@ -39,10 +39,14 @@ PACE = "brisk, energetic social-video pace, about 3 words a second, no long paus
 # The same pace for a quiet, low-key look: quick, without being told to sound excited.
 CALM_PACE = "brisk pace, about 3 words a second, no long pauses"
 # Words that land on screen as they are said drag at that pace: Mahi called REEL_0082 (2.9 words a
-# second, a fifth of it silence) too slow and liked REEL_0079 (3.4). Their own example hardly pauses.
-QUICK_PACE = "fast and sure, about 4 words a second, each sentence running straight into the next, no pauses"
-QUICK_WPS = 3.6
-QUICK_PAUSE = 0.16
+# second, a fifth of it silence) too slow, REEL_0085 (4.2) "a bit too fast", and liked REEL_0079 (3.2).
+# Their own example is 3.2 as well. Listeners take in most at about 150 to 190 words a minute and trust
+# a voice less once it is much faster (doi 10.1007/s10919-024-00477-6); 3.3 is 198.
+QUICK_PACE = "quick and sure, about 3.3 words a second, only a short breath between sentences, never rushed"
+QUICK_WPS = 3.3
+QUICK_BAND = 0.05  # how far a take may be from it, either way
+QUICK_PAUSE = 0.25
+MAX_SLOWDOWN = 0.8
 SLOWEST_WPS = 2.7
 TARGET_WPS = 3.0
 MAX_SPEEDUP = 1.35
@@ -252,7 +256,7 @@ def tighten(
 
     ``hurry`` off only trims: "no." takes as long as it takes. ``pace``: the words a second of the
     reel's own style, instead of the usual ones. ``quick`` also shortens the silences inside the
-    take, and without a pace of its own brings it up to QUICK_WPS.
+    take, and without a pace of its own brings it to about QUICK_WPS, whether it was slower or faster.
 
     Returns the take unchanged when it is already brisk or ffmpeg isn't there.
     """
@@ -290,9 +294,11 @@ def tighten(
     if pace:
         slowest, target = pace * 0.92, pace
     elif quick:
-        slowest = target = QUICK_WPS
+        slowest, target = QUICK_WPS * (1 - QUICK_BAND), QUICK_WPS
     factor = 1.0 if wps >= slowest or not hurry else min(MAX_SPEEDUP, target / wps)
-    if factor <= 1.001:
+    if quick and not pace and hurry and wps > QUICK_WPS * (1 + QUICK_BAND):
+        factor = max(MAX_SLOWDOWN, target / wps)
+    if abs(factor - 1) <= 0.001:
         return trimmed
     try:
         out = subprocess.run(

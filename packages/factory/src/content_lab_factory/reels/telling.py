@@ -267,7 +267,7 @@ def words(text: str, brief: dict[str, Any] | None) -> str:
         voice = "" if (brief or {}).get("reel_style") else neon.VOICE + text[text.index("amazed.", end) + 7 :]
         text = text[:start] + neon.OPENING + "\n\n" + neon.PICTURES + "\n" + (voice or text[end:])
     if not (brief or {}).get("reel_style"):
-        text = text.replace("about two and a half words a second", "about three and a half words a second")
+        text = text.replace("about two and a half words a second", "a little over three words a second")
     if text.endswith(SHOWN.replace(CAN_SHOW, neon.CAN_SHOW)):
         text += neon.OPENS
     return text.replace("over simple bold drawings that change with the words", "over glowing line drawings on black, with every word on screen as it is said").replace("simple drawings show it", "line drawings show it")
