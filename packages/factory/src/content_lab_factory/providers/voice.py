@@ -245,12 +245,14 @@ def _input_tokens(result: Any) -> int:
 
 
 def tighten(
-    wav: bytes, text: str, *, ffmpeg: str = "ffmpeg", hurry: bool = True, quick: bool = False
-) -> bytes:
+    wav: bytes, text: str, *, ffmpeg: str = "ffmpeg", hurry: bool = True, pace: float | None = None,
+    quick: bool = False,
+) -> bytes:  # fmt: skip
     """Trim dead air at both ends and speed up a slow take (pitch unchanged).
 
-    ``hurry`` off only trims: "no." takes as long as it takes. ``quick`` also shortens the
-    silences inside the take, and brings it up to QUICK_WPS.
+    ``hurry`` off only trims: "no." takes as long as it takes. ``pace``: the words a second of the
+    reel's own style, instead of the usual ones. ``quick`` also shortens the silences inside the
+    take, and without a pace of its own brings it up to QUICK_WPS.
 
     Returns the take unchanged when it is already brisk or ffmpeg isn't there.
     """
@@ -284,7 +286,11 @@ def tighten(
     if speech <= 0.3:
         return wav
     wps = words / speech
-    slowest, target = (QUICK_WPS, QUICK_WPS) if quick else (SLOWEST_WPS, TARGET_WPS)
+    slowest, target = (SLOWEST_WPS, TARGET_WPS)
+    if pace:
+        slowest, target = pace * 0.92, pace
+    elif quick:
+        slowest = target = QUICK_WPS
     factor = 1.0 if wps >= slowest or not hurry else min(MAX_SPEEDUP, target / wps)
     if factor <= 1.001:
         return trimmed

@@ -183,7 +183,7 @@ def test_the_opening_claim_is_large_and_there_from_the_first_frame():
     timed = [(w, 0.15 + n * 0.28) for n, w in enumerate(said.split())]
     form = neon.Neon.model_validate(
         {"direction": {"name": "x"}, "scenes": [{"beat": 0, "marks": [{"words": "booby trap", "look": "serif", "red": True}],
-         "figures": [{"kind": "icons", "items": [{"icon": "onion"}, {"icon": "knife", "from_words": "chop one"}]}]}]}
+         "figures": [{"from_words": "", "kind": "icons", "items": [{"icon": "onion"}, {"icon": "knife", "from_words": "chop one"}]}]}]}
     ).model_dump()  # fmt: skip
     spec = {"said": said, "timed": timed, "seconds": 4.6}
     layer = neon.to_document(form, [spec], {k: neon._bare(k) for k in ("onion", "knife") if k in neon._lines()})["scenes"][0]["layers"][0]
@@ -194,7 +194,7 @@ def test_the_opening_claim_is_large_and_there_from_the_first_frame():
 
 
 def test_an_opening_with_nothing_marked_gets_a_word_that_stands_out():
-    timed = [(w, 0.15 + n * 0.28) for n, w in enumerate("your sleep tracker is lying to you.".split())]
+    timed = [(w, 0.15 + n * 0.28) for n, w in enumerate(["your", "sleep", "tracker", "is", "lying", "to", "you."])]
     marks = neon._hook_marks(timed, [])
     page = neon.pages(timed, marks, 3, last=True)[0]
     assert any(w["look"] == "big" for line in page["lines"] for w in line["words"])
@@ -209,9 +209,9 @@ def test_the_narrator_hardly_pauses_and_the_rules_say_so():
     plan = SimpleNamespace(beats=[SimpleNamespace(say=s, shot=None) for s in ("One. [1.5s]", "Two.", "Three. [2s]")], voices=[])
     assert talk.rests(plan, quick=True) == [0.0, 0.0, 0.45]
     assert voice.QUICK_PACE in delivery.direct("dry", ["One."], {"sound": "hushed"}, quick=True)[0]
-    story = telling.words(telling.STORY, {"telling": "neon"})
+    story = telling.words(telling.STORY, {"kind": "animation", "telling": "neon"})
     assert "THE OPENING" in story and "Never calm" in story and "Pick a voice_style" not in story
-    assert "THE OPENING" not in telling.words(telling.STORY, {"telling": "informative"})
+    assert "THE OPENING" not in telling.words(telling.STORY, {"kind": "animation", "telling": "informative"})
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")

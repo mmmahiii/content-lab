@@ -239,6 +239,7 @@ class MakeIn(BaseModel):
     style: str = Field(default="", max_length=60)  # a saved visual style; empty = automatic
     quality: str = Field(default="", max_length=20)  # how finely animation is drawn
     telling: str = Field(default="", max_length=20)  # informative (the default) | neon | acted
+    reel_style: str = Field(default="", max_length=60)  # a style copied from an uploaded reel
     message_id: int | None = None
 
 
@@ -256,6 +257,7 @@ def _make(body: MakeIn, npc_id: str | None) -> dict[str, Any]:
             style=body.style,
             quality=body.quality if body.quality in quality.LEVELS else "",
             telling=body.telling,
+            reel_style=body.reel_style,
             npc_id=npc_id,
         )
     except KeyError as exc:
@@ -316,6 +318,7 @@ def studio_preview(body: MakeIn) -> dict[str, Any]:
             template_ids=body.template_ids or None,
             angles=body.angles or None,
             style=body.style,
+            reel_style=body.reel_style,
             npc_id=owner["id"] if owner else None,
             dry_run=True,
         )
