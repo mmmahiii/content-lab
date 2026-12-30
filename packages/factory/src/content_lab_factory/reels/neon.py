@@ -45,8 +45,19 @@ crossed out or stamped; what somebody says or thinks in a bubble; dates on a lin
 that feeds itself. No scenes, faces, acting, colours or photographs. A character or a famous person can only be
 the thing they are known by (a shield, a crown) and their name in words."""
 
-PICTURES = """THE PICTURES change with the words, about every two to four seconds. A scene is one step of the
-telling, usually 3 to 7 seconds, and its `action` says what is drawn in it, as line drawings, in order, and at
+OPENING = """THE OPENING decides whether anyone stays. The first sentence of `say` is 3 to 8 words, and with the sound off, read
+off a black screen in half a second, it makes a stranger need the next one: an order that goes against what
+everybody does ("Forget hooks for a second."), a flat claim that sounds wrong and is true, what it costs them, a
+number that can't be right. The strongest word is among its first five, the subject is in it by name, and
+nothing comes before it: no setting up, no "your first draft has eight lines in it", no riddle that only makes sense
+later. The second sentence says what is at stake or turns it round, inside three seconds. `first_frame` is one
+big drawing of exactly that claim, already changing: the curve dropping, the thing being crossed out."""
+
+VOICE = """The voice_style is always quick and sure, somebody who can't wait to tell you, plus what suits this one: cheeky, dry,
+amazed, blunt. Never calm, slow, soft or hushed, and never a written pause."""
+
+PICTURES = """THE PICTURES change with the words, about every one to three seconds. A scene is one step of the
+telling, usually 3 to 5 seconds, and its `action` says what is drawn in it, as line drawings, in order, and at
 which words: "a curve that starts high and falls away; then, on 'three days', a point on it lights up red". Show
 what the sentence means: how it changes, how much, what leads to what, which one of two. One drawing that
 carries on over two or three scenes and changes with what is said (a point is added, one is crossed out, some
@@ -95,7 +106,8 @@ class Figure(_Box):
     title: Text = Field(default="", description="card: 1-3 words at its top")
     items: list[Item] = Field(default_factory=list)
     shape: _one_of(["", *SHAPES], "") = Field(default="", description="chart: how the curve goes")  # type: ignore[valid-type]  # fmt: skip
-    other: _one_of(["", *SHAPES], "") = Field(default="", description="chart: a second, dashed curve to compare it with")  # type: ignore[valid-type]  # fmt: skip
+    other: _one_of(["", *SHAPES], "") = Field(default="", description="chart: a second, dashed curve to compare it with. flat: it hardly moves")  # type: ignore[valid-type]  # fmt: skip
+    other_words: Text = Field(default="", description="chart: the words at which the dashed curve comes in")
     up: Text = Field(default="", description="chart: what goes up, 1-3 words")
     along: Text = Field(default="", description="chart: what goes along, 1-2 words: 'time'")
     zones: list[Text] = Field(default_factory=list, description="chart: 2-4 parts of the way along, 1-2 words each, instead of `along`")  # fmt: skip
@@ -147,7 +159,8 @@ The kinds:
 (`amount`, `label`): one in five, 7 of 10. `leave_words`: the rest walk off.
 - chart: a curve for anything that goes up, down or away over time, also what nobody measured (interest, trust, pain). \
 `shape`, `up` and `along` or `zones`. Items are named points on it, each `amount` percent of the way along, with a \
-`label` and perhaps an `icon`. `other`: what would have happened instead.
+`label` and perhaps an `icon`. `other`: the second thing when two are compared, going the way it is told (`flat` when it hardly changes), or what would have \
+happened instead; it comes in at `other_words`.
 - bars: two to four amounts the script gives. number: one number the script gives, huge, `label` says of what. ring: \
 a share of a whole.
 - card: a sheet with one to four short written lines (`text`): a list, a rule, a message, a receipt. When the narrator counts them \
@@ -173,7 +186,12 @@ for an idea take the everyday thing it is about. Those under READY are drawn alr
 ten" is a crowd of 10 with 7 picked out. If that can't be drawn, draw something that isn't counted.
 - Numbers are the ones the narrator says, never made up. A curve without numbers is fine.
 - Labels are 1 to 3 words and never repeat the sentence. Leave out every box that has nothing in it.
-- The first drawing is the subject itself and is there from the first word."""
+- Every sentence brings something new into the drawing at its own words (a next item, a point, a cross, `turns_red`, a stamp), so \
+nothing stands still for more than about two seconds.
+- The opening stops people or nobody sees the rest. Scene 0: the first mark is the word that stings and comes in the first five \
+words of the narration, `big` or `serif`, red if it hurts. The first drawing is there from the first word and is one large thing (icons with one \
+item, or a chart, number, versus or card) that shows the claim itself, not a small object that only names the topic. Something happens to it \
+before the first two sentences are over: it is crossed out, turns red, falls, or a second thing comes against it."""
 
 EXAMPLE = """Two scenes filled in (from another reel; never copy it). The narrator says: "Your coffee is lying to \
 you. It never gives you energy." and then "It just hides how tired you are, for about 5 hours. Then all of it \
@@ -532,6 +550,9 @@ def pages(timed: list[tuple[str, float]], marks: list[dict[str, Any]], seconds: 
 _HOLDS = {"icons": (1, 6), "flow": (2, 4), "versus": (2, 2), "many": (1, 2), "chart": (0, 4), "bars": (2, 4), "number": (1, 1), "card": (0, 8), "bubble": (1, 1), "ring": (1, 1), "timeline": (2, 4), "steps": (2, 4), "cycle": (3, 4)}  # fmt: skip
 _WRITTEN = {"card", "bubble", "timeline", "steps", "number"}
 _BEFORE = -9.0
+#: These show nothing at all before their first thing comes.
+_BARE = {"icons", "flow", "versus", "many", "bars", "number", "ring", "timeline", "steps", "cycle"}
+_STILL = re.compile(r"\b(?:hardly|barely|scarcely) (?:\w+ )?(?:moved?|changed?|dropped|fell|budged?)\b|\b(?:stayed|stays|held|holds) (?:flat|steady|the same|level)\b|\bdidn't (?:move|change|drop|budge)\b", re.IGNORECASE)  # fmt: skip
 
 
 def _item(it: dict[str, Any], kind: str, at: float, icons: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
@@ -720,8 +741,10 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
             fig.setdefault("shape", "rises")
             if zones := [" ".join(z.split()[:3]) for z in f["zones"] if z][:4]:
                 fig["zones"] = zones
-            if f["other"] and f["other"] != fig["shape"]:
-                fig |= {"other": f["other"], "other_at": round(at + (0.2 if stays else 1.0), 2)}
+            other = "flat" if f["other"] and _STILL.search(str(spec.get("said") or "")) and fig["shape"] != "flat" else f["other"]
+            if other and other != fig["shape"]:
+                hit = moment(f["other_words"], timed) if f["other_words"] else None
+                fig |= {"other": other, "other_at": round(max(at + 0.2, min(hit[0], seconds - 0.8)) if hit else at + (0.2 if stays else 1.0), 2)}  # fmt: skip
                 fig.setdefault("reds", fig["other_at"])
             if f["turns_red"] and (red := moment(f["turns_red"], timed)):
                 fig["reds"] = round(max(at + 0.3, red[0]), 2)
@@ -748,6 +771,13 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
                 continue
         if not _known({**fig, "items": [_done(q) for q in items]}, said):
             continue
+        first = min((it["at"] for it in items), default=at)
+        if kind in _BARE and not stays and first > at + 0.4:
+            # Nothing of it is there yet: REEL_0084 showed a few small words on black for four seconds.
+            if out or before:
+                fig["at"] = round(first - 0.1, 2)  # what was drawn last stays until then
+            else:
+                items[0]["at"] = round(at + 0.1, 2)
         if out:
             out[-1]["out"] = fig["at"]
             if stays:
@@ -776,9 +806,12 @@ def _nearest(spec: dict[str, Any]) -> list[dict[str, Any]]:
 TOP, LOW = 215, 1490
 
 
-def _place(pages_: list[dict[str, Any]], figs: list[dict[str, Any]], *, under: bool, keep: float | None) -> None:
+def _place(pages_: list[dict[str, Any]], figs: list[dict[str, Any]], *, under: bool, keep: float | None, hook: bool = False) -> None:  # fmt: skip
     """Words over the drawing, or under it; and alone in the middle where nothing is drawn."""
 
+    if hook and pages_:
+        grow = max(1.0, min(HOOK, 560 / pages_[0]["high"]))
+        pages_[0]["high"] *= grow
     seen = [p for p in pages_ if any(f["at"] < p["out"] - 0.3 and f["out"] > p["at"] + 0.3 for f in figs)]
     tall = max((p["high"] for p in seen), default=0)
     if under and tall:
@@ -799,6 +832,8 @@ def _place(pages_: list[dict[str, Any]], figs: list[dict[str, Any]], *, under: b
             p |= {"y": round(words), "scale": round(min(1.0, room / max(1, high)), 3)}
         else:
             p |= {"y": 800, "mid": True, "scale": 1.0 if high > 520 else 1.22}
+        if hook and p is pages_[0]:
+            p["scale"] = round(p["scale"] * grow, 3)
 
 
 def to_document(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[str, dict[str, Any]], look: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
@@ -838,6 +873,8 @@ def _laid_out(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[
             # Never an empty screen while somebody talks: the last drawing waits for the next one.
             figs.insert(0, _waits(before, figs[0]["at"] if figs else float(spec["seconds"])))
         marks = sc.get("marks") or _own_marks(timed)
+        if i == 0:
+            marks = _hook_marks(timed, marks)
         written = pages(timed, marks, float(spec["seconds"]), last=i == len(scenes) - 1)
         goes_on = bool(figs and figs[0].get("held") and before is not None)
         if goes_on:
@@ -848,7 +885,7 @@ def _laid_out(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[
             under = bool(figs) and words_at == "bottom"
         if goes_on and before["y"] < 400:
             under = True
-        _place(written, figs, under=under, keep=before["y"] if goes_on and not under else None)
+        _place(written, figs, under=under, keep=before["y"] if goes_on and not under else None, hook=i == 0)
         drawn += bool(figs)
         if i == len(scenes) - 1 and figs:
             figs[-1]["holds"] = True  # it ends on its picture, not on black
@@ -870,18 +907,41 @@ def _waits(before: dict[str, Any], until: float) -> dict[str, Any]:
     return fig | {"at": 0.0, "out": until, "held": True, "age": round(before.get("age", 0.0) + before["out"] - before["at"], 2)}  # fmt: skip
 
 
+#: The first page of words, against the size words have later on.
+HOOK = 1.42
+
+
+def _hook_marks(timed: list[tuple[str, float]], marks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The first few words have one that stands out, whatever the planner left small."""
+
+    first = _phrases(_marked(timed, marks))[:1]
+    if not first or any(w["look"] != "plain" for w in first[0][:7]):
+        return marks
+    own = _own_marks([(w["t"], w["at"]) for w in first[0][:7]])
+    return [{**m, "look": "big"} for m in own[:1]] + marks
+
+
 def _open(written: list[dict[str, Any]], figs: list[dict[str, Any]]) -> None:
-    """Frame one is what people see in the feed: the first words stand and the drawing is under way."""
+    """Frame one is what people see in the feed: the claim stands there, large, and the drawing is under way."""
 
     if written:
         first = written[0]
-        first["at"] = -1.0
-        for n, w in enumerate(w for line in first["lines"] for w in line["words"]):
-            if n < 2 or w["at"] < 0.3:
-                w["at"] = round(min(w["at"], -0.4 + 0.12 * n), 2)
+        first["at"], first["hook"] = -1.0, True
+        words = [w for line in first["lines"] for w in line["words"]]
+        words[0]["t"] = words[0]["t"][:1].upper() + words[0]["t"][1:]
+        # Up to and with the first word that stands out, if that comes soon. It is the one that stops people.
+        strong = next((n for n, w in enumerate(words) if w["look"] != "plain"), len(words))
+        while strong + 1 < len(words) and words[strong + 1]["look"] != "plain":
+            strong += 1
+        there = strong + 1 if strong < 8 else 2
+        for n, w in enumerate(words):
+            if n < there or w["at"] < 0.3:
+                w["at"] = round(min(w["at"], -0.6), 2)
     if figs and figs[0]["at"] <= 0.3:
         first = figs[0]
-        shift = first["at"] + 0.6
+        first["hook"] = True
+        # Half drawn at the first frame, so that it is seen being drawn.
+        shift = first["at"] + 0.45
         for it in first["items"]:
             if it["at"] <= 0.45:
                 it["at"] = round(it["at"] - shift, 2)

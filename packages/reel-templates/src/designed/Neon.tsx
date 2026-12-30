@@ -330,12 +330,20 @@ const Page: React.FC<{ page: NeonPage; t: number }> = ({ page, t }) => {
   );
   const total = heights.reduce((sum, h, i) => sum + h * fits[i]!, 0) * page.scale;
   let y = page.mid ? page.y - total / 2 : page.y;
+  // Up to its full size, never past it: a line can be as wide as the screen has room for.
+  const slam = page.hook ? lerp(0.88, 1, easeOut(since(t, 0, 0.4))) : 1;
   return (
     <div
       style={{
         position: 'absolute',
         inset: 0,
-        transform: gone && look.leave === 'blur' ? `translateX(${-150 * gone}px)` : undefined,
+        transformOrigin: `${LEFT}px ${page.y}px`,
+        transform:
+          gone && look.leave === 'blur'
+            ? `translateX(${-150 * gone}px)`
+            : slam < 1
+              ? `scale(${slam})`
+              : undefined,
         ...leaving(look, gone),
       }}
     >
@@ -545,7 +553,7 @@ const Row: React.FC<Drawing> = ({ fig, t, h }) => {
   const labelled = fig.items.some((it) => it.label);
   if (n === 1) {
     const it = fig.items[0]!;
-    const size = Math.min(h - (it.label ? 110 : 30), 460);
+    const size = Math.min(h - (it.label ? 110 : 30), fig.hook ? 680 : 460);
     const cy = (h - (it.label ? 90 : 0)) / 2;
     return (
       <>
@@ -571,9 +579,11 @@ const Row: React.FC<Drawing> = ({ fig, t, h }) => {
   const cell = WIDE / across;
   const high = Math.min(h / downs, 440);
   const top = (h - high * downs) / 2;
-  const size = Math.min(cell * (joined ? 0.62 : 0.72), high - (labelled ? 120 : 40));
+  const small = Math.min(cell * (joined ? 0.62 : 0.72), high - (labelled ? 120 : 40));
   // What is here so far stands in the middle, and moves over as the next one comes.
   const here = fig.items.map((it) => easeInOut(since(t, it.at - 0.3, 0.4)));
+  // The one thing a reel opens on is large until the next one needs the room.
+  const size = fig.hook && downs === 1 ? lerp(small, Math.max(small, Math.min(600, h - 140)), 1 - here[1]!) : small;
   const slide =
     downs === 1
       ? -cell *
@@ -754,6 +764,15 @@ const Chart: React.FC<Drawing> = ({ fig, t, h }) => {
     Array.from({ length: 61 }, (_, i) => at(name, from + ((1 - from) * i) / 60))
       .map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`)
       .join('');
+  /** The one it is compared with sets off from the same place, or nobody sees which did better. */
+  const against = () => {
+    const from = (name?: string) => CURVES[name ?? ''] ?? CURVES.rises!;
+    const lift = from(fig.shape)(0) - from(fig.other)(0);
+    return Array.from({ length: 61 }, (_, i) => {
+      const high = Math.min(0.97, Math.max(0.03, from(fig.other)(i / 60) + lift));
+      return `${i ? 'L' : 'M'}${(box.x + (i / 60) * box.w).toFixed(1)} ${(box.y + (1 - high) * box.h).toFixed(1)}`;
+    }).join('');
+  };
   const start = fig.held ? -9 : fig.at;
   const axes = easeInOut(since(t, start, 0.35));
   const line = easeInOut(since(t, start + 0.15, 1));
@@ -805,7 +824,7 @@ const Chart: React.FC<Drawing> = ({ fig, t, h }) => {
         />
       ) : null}
       {other > 0 ? (
-        <Line d={curve(fig.other)} p={other} dash="16 16" color={GREY} w={5} glow={0} />
+        <Line d={against()} p={other} dash="22 18" color={WHITE} w={7} glow={0.5} />
       ) : null}
       <Line d={curve(fig.shape)} p={line} w={9} />
       {reds > 0 ? <Line d={curve(fig.shape, 0)} p={reds} w={10} color={RED} /> : null}
@@ -1407,7 +1426,8 @@ const Figure: React.FC<{ fig: NeonFigure; t: number; index: number }> = ({
     DEEP.has(fig.kind) && look.tilt
       ? way * (9 * Math.exp(-life * 1.1) - Math.min(5, life * 0.9))
       : 0;
-  let zoom = 1 + Math.min(0.05, life * 0.009);
+  let zoom =
+    1 + (fig.hook ? Math.min(0.1, life * 0.035) : Math.min(0.06, life * 0.016));
   let [ox, oy] = [50, 50];
   if (fig.close) {
     // In on the point that was just named.
