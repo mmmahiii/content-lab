@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +49,8 @@ one second can say what it is.
 its description has them.
 - Where hands or people are described they are simple cartoon ones doing exactly that.
 - Names that differ only by -2 or -3 are the same thing in another state: same shape, size and colours.
-- No writing, letters, numbers, labels, logos or brands unless a description asks for that very word or number, and then exactly that.
+- No writing, letters, numbers, labels, logos or brands unless a description asks for that very word or number, and then exactly that. \
+A price, rate, total or date that its description doesn't give in figures is plain grey lines, never a made-up one.
 
 The cells, left to right and top to bottom:
 {cells}{spare}"""
@@ -245,7 +247,7 @@ def cells(png: bytes, names: list[str], cols: int, rows: int) -> dict[str, dict[
             raise ValueError("the drawings ran into each other")
         for spot in spots:
             masks[cell].putpixel(spot, 255)
-    out = {}
+    lone_by: dict[str, Image.Image] = {}
     for name, mask in zip(names, masks, strict=True):
         box = mask.getbbox()
         if not box or (box[2] - box[0]) * (box[3] - box[1]) < 60:
@@ -254,8 +256,11 @@ def cells(png: bytes, names: list[str], cols: int, rows: int) -> dict[str, dict[
         whole = mask.filter(ImageFilter.MaxFilter(3)).resize(sheet.size, Image.NEAREST)
         lone = Image.new("RGBA", sheet.size, (0, 0, 0, 0))
         lone.paste(sheet, (0, 0), whole)
-        lone = lone.crop(lone.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox())
-        svg = traced(lone)
+        lone_by[name] = lone.crop(lone.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox())
+    out = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        drawn = list(pool.map(traced, lone_by.values()))
+    for (name, lone), svg in zip(lone_by.items(), drawn, strict=True):
         if svg:
             by = _LONGEST / max(lone.size)
             out[name] = {"svg": svg, "w": round(lone.width * by), "h": round(lone.height * by), "by": "sheet", "sits": "stand"}  # fmt: skip
@@ -263,7 +268,9 @@ def cells(png: bytes, names: list[str], cols: int, rows: int) -> dict[str, dict[
 
 
 #: Colours looked for, how near two may be and stay two, and the smallest speck: finest first.
-PASSES = ((48, 16, 2), (40, 24, 3), (24, 30, 5), (14, 40, 9))
+#: Fewer colours go before bigger specks: a letter on a button is a speck too, and REEL_0096's card machine
+#: offered "LOCA" and its receipts "$18 50".
+PASSES = ((48, 16, 1), (40, 24, 3), (24, 30, 3), (24, 30, 5), (14, 40, 4), (14, 40, 9))
 
 
 def _flat(img: Image.Image, colours: int, apart: int) -> Image.Image:
@@ -310,6 +317,11 @@ def traced(img: Image.Image) -> str | None:
     for colours, apart, speckle in PASSES:
         done = _flat(solid, colours, apart).convert("RGBA")
         done.putalpha(alpha)
+        # The tracer only leaves out what is see-through when it meets enough of it on a few sample rows.
+        # A drawing that fills its cell had black corners (REEL_0096), so the first and last are empty.
+        framed = Image.new("RGBA", (done.width, done.height + 2), (0, 0, 0, 0))
+        framed.paste(done, (0, 1))
+        done = framed
         how = vtracer.Config(
             hierarchical="stacked", mode="spline", filter_speckle=speckle * up, color_precision=8,
             layer_difference=0, corner_threshold=60, length_threshold=5.0, splice_threshold=45,

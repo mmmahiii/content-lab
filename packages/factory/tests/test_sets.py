@@ -96,3 +96,17 @@ def test_a_reel_in_the_style_is_planned_with_its_figure() -> None:
     assert made["direction"]["style"]["set"]["host"]["shape"] == "block"
     around = made["scenes"][0]["layers"][0]["around"]
     assert [a["act"] for a in around["acts"]] == ["point", "shocked"]
+
+
+def test_a_fast_cartoon_style_hardly_pauses(factory, monkeypatch) -> None:
+    """REEL_0096 was silent for 11 of its 44 seconds beside an original that never stops."""
+
+    from content_lab_factory.reels import telling
+    from content_lab_factory.reels.line import hardly_pauses
+
+    told = telling.settled({"kind": "animation"})
+    assert hardly_pauses(told, 3.4) and not hardly_pauses(told, 2.4) and not hardly_pauses(told, None)
+    glowing = telling.settled({"kind": "animation", "telling": "neon"})
+    assert hardly_pauses(glowing, None) and not hardly_pauses(glowing, 2.4)
+    assert not hardly_pauses(telling.settled({"kind": "animation", "telling": "acted"}), 3.4)
+    assert not hardly_pauses({"kind": "text"}, 3.4)
