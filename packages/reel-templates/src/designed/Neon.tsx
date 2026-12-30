@@ -1011,7 +1011,9 @@ const Card: React.FC<Drawing> = ({ fig, t, h }) => {
         const size = Math.min(54, row * 0.5);
         const x = it.icon ? 160 : 56;
         const type = { fontFamily: SANS, fontWeight: 600, letterSpacing: '-0.02em' };
-        const wide = measureText({ text: said, fontSize: size, ...type }).width;
+        const wide = it.blank
+          ? [470, 620, 390, 540][i % 4]
+          : measureText({ text: said, fontSize: size, ...type }).width;
         const k = Math.min(1, (WIDE - x - 60) / Math.max(1, wide));
         return (
           <g key={i} opacity={q} transform={`translate(0 ${(1 - q) * 26})`}>
@@ -1026,15 +1028,19 @@ const Card: React.FC<Drawing> = ({ fig, t, h }) => {
                 red={it.red}
               />
             ) : null}
-            <text
-              x={x}
-              y={y + size * 0.35}
-              fill={it.red ? RED : WHITE}
-              fontSize={size * k}
-              {...type}
-            >
-              {said}
-            </text>
+            {it.blank ? (
+              <Line d={`M${x + 6} ${y}h${wide - 12}`} color={GREY} w={size * 0.3} glow={0} />
+            ) : (
+              <text
+                x={x}
+                y={y + size * 0.35}
+                fill={it.red ? RED : WHITE}
+                fontSize={size * k}
+                {...type}
+              >
+                {said}
+              </text>
+            )}
             {it.crossed !== undefined ? (
               <Line
                 d={`M${x - 8} ${y}h${wide * k + 16}`}
