@@ -246,16 +246,16 @@ export const Creature: React.FC<{ host: NonNullable<StyleSet['host']>; act: stri
     const long = act === 'point' && side === 1 ? 78 : host.limbs === 'sticks' ? 70 : 34;
     const at = `translate(${side * (half - 6)} 14) rotate(${-side * a})`;
     return host.limbs === 'none' ? null : px || host.limbs === 'stubs'
-      ? <g key={side} transform={at}><rect x={side > 0 ? 0 : -long} y={-15} width={long} height={30} rx={px ? 0 : 14} fill={dark(c, side > 0 ? 0.2 : 0.06)} /></g>
-      : <g key={side} transform={at}><path d={`M0 0H${side * long}`} stroke={line} strokeWidth={13} strokeLinecap="round" /><circle cx={side * long} r={15} fill={c} stroke={line} strokeWidth={5} /></g>;
+      ? <g key={`arm${side}`} transform={at}><rect x={side > 0 ? 0 : -long} y={-15} width={long} height={30} rx={px ? 0 : 14} fill={dark(c, side > 0 ? 0.2 : 0.06)} /></g>
+      : <g key={`arm${side}`} transform={at}><path d={`M0 0H${side * long}`} stroke={line} strokeWidth={13} strokeLinecap="round" /><circle cx={side * long} r={15} fill={c} stroke={line} strokeWidth={5} /></g>;
   };
   const eye = (side: 1 | -1) => {
     const x = side * half * 0.4;
-    if (f.eyes === 'happy' || blink) return <path key={side} d={f.eyes === 'happy' ? `M${x - 15} -8L${x} -24L${x + 15} -8` : `M${x - 14} -14H${x + 14}`} stroke={line} strokeWidth={9} fill="none" strokeLinecap={px ? 'butt' : 'round'} strokeLinejoin={px ? 'miter' : 'round'} />;
+    if (f.eyes === 'happy' || blink) return <path key={`eye${side}`} d={f.eyes === 'happy' ? `M${x - 15} -8L${x} -24L${x + 15} -8` : `M${x - 14} -14H${x + 14}`} stroke={line} strokeWidth={9} fill="none" strokeLinecap={px ? 'butt' : 'round'} strokeLinejoin={px ? 'miter' : 'round'} />;
     const wide = f.eyes === 'wide' ? 1.35 : 1;
-    if (host.eyes === 'bars') return <g key={side}><rect x={x - 10 * wide} y={-36 * wide + 2} width={20 * wide} height={44 * wide} fill={line} /><rect x={x - 6} y={-28 * wide} width={8} height={10} fill={mix(line, c, 0.02) === line ? '#ffffff' : pale(c, 0.8)} /></g>;
-    if (host.eyes === 'round') return <g key={side}><circle cx={x} cy={-16} r={24 * wide} fill="#ffffff" stroke={line} strokeWidth={5} /><circle cx={x + (act === 'think' ? 7 : 3)} cy={-16 + (act === 'think' ? -8 : 2)} r={11} fill="#1b1820" /></g>;
-    return <ellipse key={side} cx={x} cy={-14} rx={10 * wide} ry={14 * wide} fill={line} />;
+    if (host.eyes === 'bars') return <g key={`eye${side}`}><rect x={x - 10 * wide} y={-36 * wide + 2} width={20 * wide} height={44 * wide} fill={line} /><rect x={x - 6} y={-28 * wide} width={8} height={10} fill={mix(line, c, 0.02) === line ? '#ffffff' : pale(c, 0.8)} /></g>;
+    if (host.eyes === 'round') return <g key={`eye${side}`}><circle cx={x} cy={-16} r={24 * wide} fill="#ffffff" stroke={line} strokeWidth={5} /><circle cx={x + (act === 'think' ? 7 : 3)} cy={-16 + (act === 'think' ? -8 : 2)} r={11} fill="#1b1820" /></g>;
+    return <ellipse key={`eye${side}`} cx={x} cy={-14} rx={10 * wide} ry={14 * wide} fill={line} />;
   };
   const top = -high;
   const tops: Record<string, React.ReactNode> = {

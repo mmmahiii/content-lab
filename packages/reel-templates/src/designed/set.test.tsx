@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { besideHost, hostTall } from './Explain';
+import { besideHost, hostTall, moved } from './Explain';
 import type { ExplainPicture } from './schema';
 import { Creature, doing, FEET } from './Set';
 
@@ -31,4 +31,24 @@ describe("a style's set", () => {
       expect(svg).not.toMatch(/NaN|undefined/);
     }
   });
+});
+
+it('never gives two parts of the figure one name, or a blink stays on the open eye', () => {
+  const names: string[] = [];
+  const look = (n: React.ReactNode): void => {
+    if (Array.isArray(n)) return n.forEach(look);
+    if (!React.isValidElement(n)) return;
+    const kids = (n.props as { children?: React.ReactNode }).children;
+    const own = (Array.isArray(kids) ? kids : [kids]).filter((k) => React.isValidElement(k) && k.key !== null).map((k) => String((k as React.ReactElement).key));
+    if (new Set(own).size !== own.length) names.push(own.join());
+    look(kids);
+  };
+  look(Creature({ host: { kind: 'creature', color: '#f5834a', shape: 'block', eyes: 'dots', limbs: 'stubs', top: 'none', pixels: true, hats: true }, act: 'talk', since: 1, t: 1 } as Parameters<typeof Creature>[0]) as React.ReactNode);
+  expect(names).toEqual([]);
+});
+
+it('tosses a coin without turning it over, and still topples a tree', () => {
+  const fall = [{ do: 'fall', at: 0 }] as Parameters<typeof moved>[0];
+  expect(Math.abs(moved(fall, 3, 0, true).r)).toBeLessThan(2);
+  expect(moved(fall, 3, 0).r).toBeGreaterThan(75);
 });

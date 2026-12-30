@@ -116,7 +116,7 @@ class Item(_Box):
     )
     kind: Kind = "thing"  # type: ignore[valid-type]
     name: Text = Field(description="thing, animal: its plain name, 'clay pot'. person: their name in `cast`. number, words: exactly what to read, '6,000 years'")  # fmt: skip
-    looks: Text = Field(default="", description="what a painter must know if it is not an ordinary one: 'cut in half, white pips showing'. '' = ordinary")  # fmt: skip
+    looks: Text = Field(default="", description="what a painter must know if it is not an ordinary one: 'cut in half, white pips showing'. Words or figures on it are given exactly ('reads TOTAL £18.50'), true to the script, never as 'a poor rate' or 'a big total'. '' = ordinary")  # fmt: skip
     size: _one_of(list(SIZES), "normal", _size) = Field(default="normal", description="how big it really is beside the others in this picture: a grape beside a melon is tiny, a bus beside a man is giant")  # type: ignore[valid-type]  # fmt: skip
     label: Text = Field(default="", description="1-3 words under it, when its name or meaning isn't plain to see. '' = none")  # fmt: skip
     from_words: Text = Field(default="", description="only if it comes in later than its picture: the first 2-4 words of the line said then, copied exactly")  # fmt: skip
