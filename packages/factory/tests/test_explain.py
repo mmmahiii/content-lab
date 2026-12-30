@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from content_lab_factory.reels import captions, design, explain, frame_check, propmaker
 
 PALETTE = ["#fff3cf", "#ffffff", "#101010", "#d8262c", "#1f5fbf", "#f2c230"]
@@ -320,7 +322,9 @@ def test_the_tin_is_the_one_already_described() -> None:
     form = filled([picture("one", item("thing", "biscuit tin", looks="round open biscuit tin with one crumb")),
                    picture("together", item("person", "sam", holding="tin"), item("thing", "tin"), words="it stays")],
                   cast=[member("sam", "man, red shirt")])  # fmt: skip
-    first, second = pictures(explain.to_document(form, specs("there is a crumb and it stays there")))
+    first, second = pictures(
+        explain.to_document(form, specs("there is a crumb and it stays there"))
+    )
     assert second["items"][1]["thing"] == first["items"][0]["thing"] == "biscuit-tin"
     assert second["items"][0]["holds"]["thing"] == "biscuit-tin"
     assert set(explain.special(form)) == {"biscuit-tin"}
@@ -373,13 +377,18 @@ def test_a_famous_character_wears_their_own_costume() -> None:
 
 
 def test_a_robin_next_door_is_not_a_sidekick() -> None:
-    form = filled([picture("one", item("person", "Robin"))], cast=[member("Robin", "woman, red jumper")])
+    form = filled(
+        [picture("one", item("person", "Robin"))], cast=[member("Robin", "woman, red jumper")]
+    )
     who = pictures(explain.to_document(form, specs("robin never washes up")))[0]["items"][0]["who"]
     assert who["outfit"] != "superhero"
 
 
 def test_nobody_lying_down_is_shown_as_an_empty_close_up() -> None:
-    form = filled([picture("one", item("person", "sam", act="collapse", close=True))], cast=[member("sam", "man")])
+    form = filled(
+        [picture("one", item("person", "sam", act="collapse", close=True))],
+        cast=[member("sam", "man")],
+    )
     it = pictures(explain.to_document(form, specs("and he is gone")))[0]["items"][0]
     assert "close" not in it and it["who"]["perch"] == {"ground": True}
 
@@ -401,12 +410,20 @@ def _svg(colour: str) -> str:
 
 
 def test_what_nobody_recognised_is_painted_again_by_the_better_painter() -> None:
-    form = filled([picture("one", item("thing", "rubber bands", looks="drawer with a tangle of rubber bands"))])
+    form = filled(
+        [
+            picture(
+                "one", item("thing", "rubber bands", looks="drawer with a tangle of rubber bands")
+            )
+        ]
+    )
     script = specs("that tangle in your drawer")
     doc = explain.to_document(explain.settle_looks(form), script)
     painted = explain.special(form)
     shelf = propmaker.Shelf()
-    shelf.put(propmaker._shelf_name("rubber-bands", painted), {"svg": _svg("#ffffff"), "w": 400, "h": 400})
+    shelf.put(
+        propmaker._shelf_name("rubber-bands", painted), {"svg": _svg("#ffffff"), "w": 400, "h": 400}
+    )
     explain.furnish(doc, looks=painted, shelf=shelf, writer=None, reel_id="r", look="")
     done, _ = design.police_design(doc, script, media_count=0, kind="animation", looks={})
     # The words on screen are a layer without pictures: they stopped the whole check on 73 to 75.
@@ -426,7 +443,9 @@ def test_what_nobody_recognised_is_painted_again_by_the_better_painter() -> None
     wrong = {"rubber-bands": "a fried egg on a tray"}
     assert explain.repaint(done, painted, wrong, budget=0.005, **rest) == [] and not asked
     assert explain.repaint(done, painted, wrong, budget=0.03, **rest) == ["rubber-bands"]
-    assert explain.repaint(done, painted, wrong, budget=0.005, cheap="cheap", **rest) == ["rubber-bands"]
+    assert explain.repaint(done, painted, wrong, budget=0.005, cheap="cheap", **rest) == [
+        "rubber-bands"
+    ]
     assert [kw["model"] for kw in asked] == ["strong", "cheap"]
     assert "fried egg" in asked[0]["prompt"] and asked[0]["model"] == "strong"
     assert "#123456" in pictures(done)[0]["items"][0]["markup"]
@@ -448,7 +467,9 @@ def test_a_drawing_that_was_recognised_is_used_again(tmp_path: Any) -> None:
     assert shelf.get(key)  # once known, one tired viewer doesn't bin it
 
 
-def test_a_repaint_is_looked_at_again_and_never_costs_the_reel(monkeypatch: Any, tmp_path: Any) -> None:
+def test_a_repaint_is_looked_at_again_and_never_costs_the_reel(
+    monkeypatch: Any, tmp_path: Any
+) -> None:
     from types import SimpleNamespace
 
     from content_lab_factory.db import Database
@@ -463,7 +484,9 @@ def test_a_repaint_is_looked_at_again_and_never_costs_the_reel(monkeypatch: Any,
         _shelf=lambda _r: propmaker.Shelf(db),
     )
     timer = SimpleNamespace(run=lambda _step, do, *a, **kw: do(*a, **kw))
-    monkeypatch.setattr(explain, "repaint", lambda design, *_a, **_kw: design.update(new=True) or ["band"])
+    monkeypatch.setattr(
+        explain, "repaint", lambda design, *_a, **_kw: design.update(new=True) or ["band"]
+    )
 
     def go(lands: int) -> tuple[dict[str, Any], Any]:
         made = {"design": {"direction": {}}, "painted": {"band": "a band"}, "misdrawn": {"band": "an egg"},
@@ -477,7 +500,9 @@ def test_a_repaint_is_looked_at_again_and_never_costs_the_reel(monkeypatch: Any,
 
     better, seen = go(2)
     assert better["design"]["new"] and seen == "seen again"
-    assert better["record"]["repaint_check"]["lands"] == 2 and better["record"]["repainted"] == ["band"]
+    assert better["record"]["repaint_check"]["lands"] == 2 and better["record"]["repainted"] == [
+        "band"
+    ]
     worse, seen = go(0)
     assert "new" not in worse["design"] and seen == "seen" and "repainted" not in worse["record"]
     monkeypatch.setattr(explain, "repaint", lambda *_a, **_kw: 1 / 0)
@@ -485,11 +510,14 @@ def test_a_repaint_is_looked_at_again_and_never_costs_the_reel(monkeypatch: Any,
 
 
 def test_going_closer_never_hides_what_is_still_to_come() -> None:
-    said = specs("we clap for somebody we never see behind the big heavy door and we do it anyway", seconds=9)
+    said = specs(
+        "we clap for somebody we never see behind the big heavy door and we do it anyway", seconds=9
+    )
     door = {**item("thing", "door"), "from_words": "door"}
     form = filled([picture("together", item("person", "sam", act="clap", feeling="happy"), door)], cast=[member("sam", "man")])  # fmt: skip
     shown = pictures(explain.to_document(form, said))
-    assert all(p["at"] > shown[0]["items"][1]["at"] + 1 for p in shown[1:])
+    both = next(i for i, p in enumerate(shown) if len(p["items"]) == 2)
+    assert all(p["at"] > shown[both]["items"][1]["at"] + 1 for p in shown[both + 1 :])
     form = filled([picture("one", item("person", "sam", act="swim"))], cast=[member("sam", "man")])
     assert len(pictures(explain.to_document(form, said))) == 1
 
@@ -497,12 +525,19 @@ def test_going_closer_never_hides_what_is_still_to_come() -> None:
 def test_two_queues_are_as_long_as_the_plan_says() -> None:
     two = {**item("person", "shopper"), "amount": 2, "label": "short line"}
     six = {**item("person", "shopper"), "amount": 6, "label": "long line"}
-    form = filled([picture("side-by-side", two, six)], cast=[member("shopper", "woman, purple hoodie")])
-    short, long = pictures(explain.to_document(form, specs("the short line isn't short")))[0]["items"]
+    form = filled(
+        [picture("side-by-side", two, six)], cast=[member("shopper", "woman, purple hoodie")]
+    )
+    short, long = pictures(explain.to_document(form, specs("the short line isn't short")))[0][
+        "items"
+    ]
     assert (short["row"], long["row"]) == (2, 6)
     assert len({(p["skin"], p["hair"]) for p in long["others"]}) > 3
     # A bar's amount is how tall it is, not how many of it there are.
-    bars = [{**item("thing", "door"), "amount": 5, "label": "a"}, {**item("thing", "door"), "amount": 9, "label": "b"}]
+    bars = [
+        {**item("thing", "door"), "amount": 5, "label": "a"},
+        {**item("thing", "door"), "amount": 9, "label": "b"},
+    ]
     assert not any("row" in it for it in pictures(explain.to_document(filled([picture("bars", *bars)]), specs("five and nine")))[0]["items"])  # fmt: skip
 
 
@@ -511,13 +546,76 @@ def test_the_only_thing_in_a_picture_leaves_as_the_picture_does() -> None:
     form = filled([picture("one", gone)])
     said = specs("he has the biggest grudge of all and he never holds it", seconds=6)
     assert pictures(explain.to_document(form, said))[0]["items"][0]["does"][0]["at"] >= 5.2
-    kept = pictures(explain.to_document(filled([picture("together", gone, item("person", "sam"))]), said))
+    kept = pictures(
+        explain.to_document(filled([picture("together", gone, item("person", "sam"))]), said)
+    )
     assert kept[0]["items"][0]["does"][0]["at"] < 2
 
 
 def test_a_hero_without_a_badge_keeps_it_that_way() -> None:
-    form = filled([picture("one", item("person", "Loki"))], cast=[member("Loki", "man, green and gold")])
+    form = filled(
+        [picture("one", item("person", "Loki"))], cast=[member("Loki", "man, green and gold")]
+    )
     script = specs("we always forgive loki")
     done, _ = design.police_design(explain.to_document(form, script), script, media_count=0, kind="animation", looks={})  # fmt: skip
-    who = next(la for la in done["scenes"][0]["layers"] if la.get("pictures"))["pictures"][0]["items"][0]["who"]
+    who = next(la for la in done["scenes"][0]["layers"] if la.get("pictures"))["pictures"][0][
+        "items"
+    ][0]["who"]
     assert who["accessory"] == "horned-helmet" and who["badge"] is False
+
+
+def test_a_picture_that_would_stay_too_long_gets_company() -> None:
+    script = specs(
+        "it says this is mine and I am coming back for it and I know its age", seconds=8.0
+    )
+    tubs = [item("thing", "door", label="dated"), item("thing", "chair", label="undated")]
+    plan = filled([picture("side-by-side", *tubs, item("thing", "question-mark"))])
+    asked: list[str] = []
+
+    def again(more: str) -> Any:
+        asked.append(more)
+        better = [
+            picture("one", tubs[0]),
+            picture("one", item("thing", "clock"), words="I am coming back"),
+            picture("one", tubs[1], words="I know its"),
+        ]
+        return explain.Explained.model_validate(filled(better))
+
+    out = explain.livelier(plan, script, again)
+    assert "nothing changes for" in asked[0] and "coming back" in asked[0]
+    assert len(out["scenes"][0]["pictures"]) == 3
+    # What it can't better, or can't pay for, stays; a reel that moves on isn't asked about.
+    assert explain.livelier(plan, script, lambda _: None) == plan
+    assert explain.livelier(plan, script, lambda _: explain.Explained.model_validate(plan)) == plan
+    assert explain.livelier(out, script, lambda _: pytest.fail("asked for nothing")) == out
+    # And no question mark beside the things we are asked about.
+    assert len(pictures(explain.to_document(explain.settle_looks(plan), script))[0]["items"]) == 2
+
+
+def test_somebody_waits_alone_and_carries_off_what_it_has_become() -> None:
+    tub = "clear tub of curry with a red note"
+    dated = "the lid is yellow now, wrapped in blue ribbon and stamped"
+    plan = filled(
+        [
+            picture("one", item("thing", "lunch tub", looks=tub)),
+            picture("one", item("thing", "lunch tub", looks=dated), words="then a date"),
+        ],
+        [
+            picture(
+                "together",
+                item("person", "worker"),
+                item("thing", "door", from_words="walk out the"),
+            ),
+            picture("one", item("person", "worker", holding="lunch tub"), words="and take it"),
+        ],
+        cast=[{"name": "worker", "look": "woman"}],
+    )
+    script = specs(
+        "here is your lunch and then a date goes on it",
+        "you wait a little longer here before you walk out the door and take it home",
+    )
+    doc = explain.to_document(explain.settle_looks(plan), script)
+    alone, both, last = pictures(doc, 1)
+    assert [len(p["items"]) for p in (alone, both)] == [1, 2]
+    assert alone["how"] == "one" and both["at"] >= alone["at"] + explain.ALONE
+    assert last["items"][0]["holds"]["thing"] == "lunch-tub-2"
