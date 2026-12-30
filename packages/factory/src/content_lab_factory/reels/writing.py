@@ -390,7 +390,7 @@ def writing_notes(template: TemplateSpec, ctx: PlanContext) -> str:
         "real": "Real footage. Give each step a filmable action and name what the viewer sees.",
     }.get(kind, "")
     if telling.informs(ctx.brief):
-        medium = telling.MEDIUM
+        medium = telling.words(telling.MEDIUM, ctx.brief)
     notes = NOTES.get(niche(template, ctx), "")
     if template.freeform:
         notes = {

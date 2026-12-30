@@ -45,7 +45,7 @@ def _volume_mean_db(path: Path, ffmpeg: str) -> float | None:
     return float(match.group(1)) if match else None
 
 
-def _black_seconds(path: Path, ffmpeg: str) -> float:
+def _black_seconds(path: Path, ffmpeg: str, dark: bool = False) -> float:
     try:
         out = subprocess.run(
             [
@@ -56,7 +56,8 @@ def _black_seconds(path: Path, ffmpeg: str) -> float:
                 str(path),
                 "-an",
                 "-vf",
-                "blackdetect=d=0.3:pix_th=0.08",
+                # `dark`: white lines on black, where only a frame with nothing on it is a fault.
+                "blackdetect=d=0.5:pix_th=0.12:pic_th=0.9995" if dark else "blackdetect=d=0.3:pix_th=0.08",
                 "-f",
                 "null",
                 "-",
@@ -78,6 +79,7 @@ def check_media(
     ffmpeg: str = "ffmpeg",
     ffprobe: str = "ffprobe",
     quiet_ok: bool = False,
+    dark: bool = False,
 ) -> tuple[list[Finding], dict[str, Any]]:
     findings: list[Finding] = []
     info = probe_av(video, ffprobe)
@@ -119,7 +121,7 @@ def check_media(
                 findings.append(
                     Finding("sound", "blocker", f"sound is near silent ({mean:.0f} dB)")
                 )
-    black = _black_seconds(video, ffmpeg)
+    black = _black_seconds(video, ffmpeg, dark)
     info["black_seconds"] = round(black, 2)
     if black > 0.5:
         findings.append(Finding("picture", "blocker", f"{black:.1f}s of black frames"))

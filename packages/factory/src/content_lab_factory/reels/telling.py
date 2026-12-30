@@ -9,6 +9,7 @@ And on 29 December, about samples that had turned every topic into a science les
 fine if stuff contains science. Do not restrict that or anything for that matter from the system. But I
 didn't mean make every real science based ... it just needs to be a narrator telling us stuff."
 
+NEON: the same narrator, over glowing words and line drawings on black (neon.py).
 INFORMATIVE: one narrator tells us stuff, any stuff, and the pictures show what is being said
 (explain.py draws them). ACTED: people in the reel talk to each other (writing.FREE_STORY, form.py).
 It is a mode, not a template: what the reel says, in which order and how long is the topic's.
@@ -22,10 +23,10 @@ from typing import Any
 
 from pydantic import Field
 
-from content_lab_factory.reels import ideas
+from content_lab_factory.reels import ideas, neon
 
-INFORMATIVE, ACTED = "informative", "acted"
-WAYS = (INFORMATIVE, ACTED)
+INFORMATIVE, ACTED, NEON = "informative", "acted", "neon"
+WAYS = (INFORMATIVE, ACTED, NEON)
 
 
 def settled(brief: dict[str, Any], asked: str = "") -> dict[str, Any]:
@@ -34,12 +35,22 @@ def settled(brief: dict[str, Any], asked: str = "") -> dict[str, Any]:
     if brief.get("kind") != "animation":
         return brief
     way = next((w for w in (asked, brief.get("telling")) if w in WAYS), INFORMATIVE)
+    if way == NEON:  # it has a look of its own
+        brief = {k: v for k, v in brief.items() if k not in ("style", "quality")}
     return {**brief, "telling": way}
 
 
 def informs(brief: dict[str, Any] | None) -> bool:
+    """One narrator tells it, however it is drawn."""
+
     brief = brief or {}
-    return brief.get("kind") == "animation" and brief.get("telling") == INFORMATIVE
+    return brief.get("kind") == "animation" and brief.get("telling") in (INFORMATIVE, NEON)
+
+
+def glows(brief: dict[str, Any] | None) -> bool:
+    """It is drawn as glowing words and lines on black."""
+
+    return informs(brief) and (brief or {}).get("telling") == NEON
 
 
 CAN_SHOW = """The pictures can show: any one thing, animal, place, landmark or person, big and clear;
@@ -239,6 +250,26 @@ _VOICE = """- voice: one narrator tells us something. Would a person who enjoys 
   and never tells. Score 1 when a line or two do. Short spoken sentences are fine, and so are
   explaining, retelling and having an opinion: that is what it is for. "[0.6s]" is a silence that long. Quote the lines. The post can hold more detail.
 """
+
+
+def words(text: str, brief: dict[str, Any] | None) -> str:
+    """One of the texts above for this reel: what can be drawn is another matter in glowing lines."""
+
+    if not glows(brief):
+        return text
+    text = text.replace(CAN_SHOW, neon.CAN_SHOW)
+    if "THE PICTURES change" in text:
+        start, end = text.index("THE PICTURES change"), text.index("Pick a voice_style")
+        text = text[:start] + neon.PICTURES + "\n" + text[end:]
+    return text.replace("over simple bold drawings that change with the words", "over glowing line drawings on black, with every word on screen as it is said").replace("simple drawings show it", "line drawings show it")
+
+
+class NeonWays(Ways):
+    think, pick = (t.replace(CAN_SHOW, neon.CAN_SHOW) for t in (THINK, PICK))
+
+
+def ways(brief: dict[str, Any] | None) -> type[Ways] | None:
+    return None if not informs(brief) else NeonWays if glows(brief) else Ways
 
 
 def critic(standard: str) -> str:

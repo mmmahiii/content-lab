@@ -227,6 +227,17 @@ it('has a narrator explain it unless you pick characters who act it out', () => 
   expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
 });
 
+it('has glowing lines as a third way, with its own look instead of a style or quality', () => {
+  setup();
+  fireEvent.click(screen.getByRole('radio', { name: '3D look' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Glowing lines' }));
+  expect(screen.queryByRole('radio', { name: '3D look' })).toBeNull();
+  expect(screen.queryByText('Animation style')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  const body = { ...base, kinds: ['text', 'animation'], telling: 'neon' };
+  expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
+});
+
 it('sends no animation quality for text reels', () => {
   setup();
   fireEvent.click(screen.getByRole('radio', { name: '3D look' }));

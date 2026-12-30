@@ -1457,7 +1457,7 @@ function zoneOf(scene: Scene, from: number, to: number): Zone {
       }
       continue;
     }
-    if (l.kind === 'character' || l.kind === 'animal' || l.kind === 'object' || l.kind === 'svg' || l.kind === 'media' || l.kind === 'explain') continue;
+    if (l.kind === 'character' || l.kind === 'animal' || l.kind === 'object' || l.kind === 'svg' || l.kind === 'media' || l.kind === 'explain' || l.kind === 'neon') continue;
     const at = l.delay ?? 0;
     const until = 'until' in l && l.until !== undefined ? l.until : scene.seconds;
     if (at > to - 0.1 || until < from + 0.1) continue;

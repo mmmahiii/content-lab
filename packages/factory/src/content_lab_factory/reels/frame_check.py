@@ -162,7 +162,8 @@ def _pictures(paths: list[Path], recent: list[list[int]]) -> tuple[list[Finding]
     for i, path in enumerate(paths, 1):
         with Image.open(path) as img:
             stats = ImageStat.Stat(img.convert("L"))
-            if stats.mean[0] < 6 or stats.stddev[0] < 2:
+            # White words on black are dark on average and anything but blank.
+            if stats.stddev[0] < 2 or (stats.mean[0] < 6 and stats.stddev[0] < 7):
                 problems.append(Finding("blank", "blocker", f"Frame {i} is blank or black"))
             # Preserve rough placement and colour, ignoring small changes and compression.
             signature.extend(img.convert("RGB").resize((8, 12)).tobytes())
@@ -178,8 +179,9 @@ def _pictures(paths: list[Path], recent: list[list[int]]) -> tuple[list[Finding]
     return problems, signature
 
 
-def _sample_marks(count: int, duration: float, track: CaptionTrack) -> list[int]:
-    """Keep six spread-out samples, avoiding the outgoing text during a reveal."""
+def _sample_marks(count: int, duration: float, track: CaptionTrack, calm: Sequence[float] = ()) -> list[int]:  # fmt: skip
+    """Keep six spread-out samples, avoiding the outgoing text during a reveal. ``calm``: the seconds
+    at which the words of a reel made of words all stand still, to look then."""
     marks = [int(count * (i + 0.65) / 6) for i in range(6)]
     if count < 6 or duration <= 0:
         return marks
@@ -195,6 +197,12 @@ def _sample_marks(count: int, duration: float, track: CaptionTrack) -> list[int]
                 break
     # Keep a settled opening sample even for long reels.
     marks[0] = min(marks[0], int(count / duration))
+    for i in range(1, 6):
+        ahead = [m for t in calm if marks[i - 1] < (m := round(t * count / duration)) < count - 6 + i]
+        near = min(ahead, key=lambda m: abs(m - marks[i]), default=None)
+        if near is not None and abs(near - marks[i]) < count // 8:
+            marks[i] = near
+        marks[i] = max(marks[i], marks[i - 1] + 1)
     return marks
 
 
@@ -262,11 +270,11 @@ def _thumbnail(path: Path) -> Image.Image:
         return image.convert("RGB").resize((36, 64), Image.Resampling.BOX)
 
 
-def preview_marks(props: dict[str, Any], track: CaptionTrack) -> list[int]:
+def preview_marks(props: dict[str, Any], track: CaptionTrack, calm: Sequence[float] = ()) -> list[int]:  # fmt: skip
     """The frames :func:`inspect` will sample once this design is a movie."""
 
     count = int(props["durationInFrames"])
-    return _sample_marks(count, count / props["fps"], track)
+    return _sample_marks(count, count / props["fps"], track, calm)
 
 
 def drawn_words(design: dict[str, Any]) -> list[str]:
@@ -355,12 +363,13 @@ def inspect(
     vision_cache: VisionCache | None = None,
     preview: Preview | None = None,
     drawn: Sequence[str] = (),
+    calm: Sequence[float] = (),
 ) -> tuple[list[Finding], dict[str, Any]]:
     findings = _layout(track, plan)
     report: dict[str, Any] = {"vision": False}
     # Designed scenes round independently and the audio can outlast the picture.
     count = video_frames or round(duration * FPS)
-    marks = _sample_marks(count, duration, track)
+    marks = _sample_marks(count, duration, track, calm)
     try:
         work.mkdir(exist_ok=True)
         if count < 6:

@@ -40,6 +40,7 @@ from content_lab_factory.reels import (
     ensemble,
     explain,
     form,
+    neon,
     places,
     propmaker,
     shorthand,
@@ -1051,6 +1052,12 @@ def _explains(script: dict[str, Any]) -> bool:
     return bool(script.get("explains"))
 
 
+def _glows(script: dict[str, Any]) -> bool:
+    """Drawn as glowing words and lines on black (neon.py)."""
+
+    return bool(script.get("glows"))
+
+
 def _who_talks(script: dict[str, Any], scenes: list[dict[str, Any]]) -> str:
     names = list(dict.fromkeys(t["who"] for s in scenes for t in s.get("talk") or [] if t["who"]))
     if not names:
@@ -1075,6 +1082,22 @@ def board_prompt(
 ) -> str:
     """What the director of an animation reel is given: the script, and what can be drawn."""
 
+    if _glows(script):
+        return "\n\n".join(
+            p
+            for p in (
+                neon.EXAMPLE,
+                neon.ready(scenes, script.get("subject", "")),
+                script.get("ideas", ""),
+                f"What it tells: {script.get('story', '')}",
+                _point(script),
+                str(script.get("drawing_feedback") or ""),
+                f"The subject is {script.get('subject', '')}. Opening: {script.get('first_frame', '')}",
+                "Scenes, one per beat, same order:\n" + _beat_rows(scenes, "animation"),
+                "Fill in the form: direction, and for every beat its marks and figures in the order of the words.",
+            )
+            if p
+        )
     explains = _explains(script)
     dna = (page or {}).get("dna") or {}
     about = {k: dna.get(k) for k in ("niche", "tone", "audience") if dna.get(k)}
@@ -1280,7 +1303,7 @@ def design_reel(
             page=page,
             looks=looks,
         )
-        plan, answer = (explain, explain.Explained) if _explains(script) else (form, form.Form)
+        plan, answer = (neon, neon.Neon) if _glows(script) else (explain, explain.Explained) if _explains(script) else (form, form.Form)  # fmt: skip
         room = DESIGN_OUTPUT_TOKENS
         if kind == "animation":
             # An allowance of its own needn't leave anything over for props and checks.
@@ -1311,6 +1334,10 @@ def design_reel(
                 if not any(0 <= scene.beat < len(scenes) for scene in design.scenes):
                     raise WriterUnavailable("no usable scenes")
                 document = design.model_dump(by_alias=True, exclude_none=True)
+                if kind == "animation" and _glows(script):
+                    icons = neon.draw_icons(neon.names(document), db=getattr(props, "db", None), writer=writer, model=model, reel_id=reel_id)  # fmt: skip
+                    seed["model"] = model or str(getattr(writer, "model", ""))
+                    return neon.to_document(document, scenes, icons) | {"board": document}, provider, seed  # fmt: skip
                 if kind == "animation" and _explains(script):
                     filled = copy.deepcopy(document)
                     look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
@@ -1349,6 +1376,8 @@ def design_reel(
     logging.getLogger(__name__).warning(
         "Reel %s using built-in procedural_design fallback: %s", reel_id, reason
     )
+    if kind == "animation" and _glows(script):
+        return neon.plain(scenes), "built-in", seed
     fallback_design = _themed(
         procedural_design(
             scenes,
@@ -1863,6 +1892,8 @@ def police_design(
     """Repair a design so it always renders and always shows the script. Returns notes."""
 
     notes: list[str] = []
+    if design.get("neon"):
+        return neon.police(design, scenes), notes
     explained = kind == "animation" and bool(design.get("explain"))
     if kind == "animation" and not explained:
         design = draw_the_stills(design, scenes, notes, subject=subject)
@@ -2145,7 +2176,7 @@ def draw_the_stills(
 
 
 def _acts(layer: dict[str, Any]) -> bool:
-    return layer.get("kind") in ("character", "animal", "svg", "object", "explain")
+    return layer.get("kind") in ("character", "animal", "svg", "object", "explain", "neon")
 
 
 def still_scenes(design: dict[str, Any]) -> list[int]:
