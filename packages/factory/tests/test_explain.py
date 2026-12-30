@@ -775,3 +775,16 @@ def test_a_famous_place_we_cannot_draw_is_left_plain() -> None:
         form = filled([picture("one", item("person", "Ben"))], place=place)
         doc = explain.to_document(form, specs(line))
         assert (doc["scenes"][0]["background"]["kind"] == "world") is there
+
+
+def test_the_two_from_before_are_not_brought_back_once_somebody_else_is_there() -> None:
+    line = "Ana looks at Ben and then here comes Cara and then slams him right into the floor"
+    form = filled(
+        [
+            _pair(),
+            picture("one", item("person", "Cara"), words="here comes Cara"),
+            picture("one", item("thing", "cracked floor"), words="and then slams"),
+        ]
+    )
+    last = pictures(explain.to_document(form, specs(line)))[-1]
+    assert "contact" not in last and [i["is"] for i in last["items"]] == ["thing"]
