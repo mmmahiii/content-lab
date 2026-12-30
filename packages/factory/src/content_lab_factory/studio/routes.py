@@ -238,7 +238,7 @@ class MakeIn(BaseModel):
     angles: list[str] = Field(default_factory=list, max_length=60)
     style: str = Field(default="", max_length=60)  # a saved visual style; empty = automatic
     quality: str = Field(default="", max_length=20)  # how finely animation is drawn
-    telling: str = Field(default="", max_length=20)  # informative (the default) | acted
+    telling: str = Field(default="", max_length=20)  # informative (the default) | neon | acted
     message_id: int | None = None
 
 

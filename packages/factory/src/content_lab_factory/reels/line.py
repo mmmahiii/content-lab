@@ -55,6 +55,7 @@ from content_lab_factory.reels import (
     intent,
     looks,
     modelled,
+    neon,
     patterns,
     propmaker,
     qa,
@@ -728,11 +729,13 @@ class ReelLine:
                     video, template, ffmpeg=self.config.ffmpeg_bin, ffprobe=self.config.ffprobe_bin,
                     # Nobody speaks and nothing on screen makes a sound: silence, not a fault.
                     quiet_ok=not any(self._voices.get(reel_id) or []) and not (music_record or {}).get("sounds"),
+                    dark=bool(design_record.get("neon")),
                 )
                 # Compare with the latest completed sibling, even when both
                 # workers started before either reel had a frame signature.
                 with self._checking:
-                    recent = self._recent_frames(reel["page_id"], reel_id)
+                    # Every reel of white lines on black looks like the last one to a comparison of colours.
+                    recent = [] if design_record.get("neon") else self._recent_frames(reel["page_id"], reel_id)
                     checks, frame_report = timer.run(
                         "Video checks", frame_check.inspect,
                         video,
@@ -751,6 +754,7 @@ class ReelLine:
                         budget=self.maker.spend.reel_left_gbp(reel_id),
                         preview=previews[0] if previews else None,
                         drawn=design_record.get("words_drawn") or (),
+                        calm=design_record.get("calm") or (),
                     )
                     media_findings.extend(checks)
                     problems = [f for f in media_findings if f.severity == "blocker"]
@@ -780,7 +784,10 @@ class ReelLine:
                 self.db.log_event(reel_id, "auto_redo", {"problems": attempts[0], "retry": retry})
             if not (
                 design_record.get("rendered")
-                and first_frame_jpeg(video, folder / "cover.jpg", ffmpeg=self.config.ffmpeg_bin)
+                and first_frame_jpeg(
+                    video, folder / "cover.jpg", ffmpeg=self.config.ffmpeg_bin,
+                    at=design_record.get("cover_at") or 0.05,
+                )
             ):
                 self._cover(cuts[0], plan.cover_text, template, folder / "cover.jpg")
         for visual, records in zip(visuals, cut_records, strict=True):
@@ -2707,7 +2714,8 @@ class ReelLine:
             )
         # The 3D and filmed levels are made of a stage with people and things on it.
         asked = (self.db.get_setting(f"reel_brief:{reel_id}") or {}).get("quality")
-        explains = telling.informs(ctx.brief) and quality.known(asked) not in quality.CLIPS
+        glows = telling.glows(ctx.brief)
+        explains = telling.informs(ctx.brief) and (glows or quality.known(asked) not in quality.CLIPS)
         if explains:
             for i, scene in enumerate(scenes):
                 scene["timed"] = self._word_times(
@@ -2730,7 +2738,7 @@ class ReelLine:
             if isinstance(r.get("recipe"), dict)
         ]
         looks: dict[str, Any] | None = None
-        if kind == "animation":
+        if kind == "animation" and not glows:  # lines on black are a look already
             home = styles.home(self.db, page)
             chosen = styles.get(self.db, ctx.brief.get("style"))
             known = {(home or {}).get("id"), (chosen or {}).get("id")}
@@ -2748,8 +2756,8 @@ class ReelLine:
             }
         timer = StepTimer(self.db, reel_id)
         # Only the final drawing hears about this, so the same reel comes out at every level.
-        level = quality.known(asked) if kind == "animation" else quality.STANDARD
-        record: dict[str, Any] = {"rendered": False, "kind": kind}
+        level = quality.known(asked) if kind == "animation" and not glows else quality.STANDARD
+        record: dict[str, Any] = {"rendered": False, "kind": kind} | ({"neon": True} if glows else {})
         seconds = [s["seconds"] for s in scenes]
 
         def draft(feedback: str = "", *, force_subject: bool = False) -> dict[str, Any]:
@@ -2764,7 +2772,8 @@ class ReelLine:
                     "ideas": ctx.ideas(),
                     "returning": self._returning(ctx, reel_id),
                     "known_cast": {} if explains else self._known_cast(ctx, page, reel_id, kind),
-                    "explains": explains,
+                    "explains": explains and not glows,
+                    "glows": glows,
                 }
                 | ({"drawing_feedback": feedback} if feedback else {}),
                 scenes=scenes,
@@ -2824,7 +2833,8 @@ class ReelLine:
                 handle=str((page or {}).get("handle") or ""),
             )
             self._lip_sync(props, reel_id)
-            self._spoken_captions(props, reel_id, plan)
+            if not neon.is_one(design):  # there the words are the picture
+                self._spoken_captions(props, reel_id, plan)
             # The same mix future serves both attempts. Compare everything the browser
             # actually sees, including the bytes behind each referenced filename.
             digest = hashlib.sha256(dumps(props).encode())
@@ -2842,7 +2852,7 @@ class ReelLine:
                 return None
             try:
                 props = made["props"]
-                marks = frame_check.preview_marks(props, track)
+                marks = frame_check.preview_marks(props, track, neon.calm(made["design"]))
                 fps = props["fps"]
                 asks = kind == "animation" and bool(plan.intention.strip())
                 look_at = (
@@ -2869,7 +2879,7 @@ class ReelLine:
                     self._judge_drawings(made, shows)
                 return timer.run(
                     "Preview", frame_check.preview,
-                    paths[: len(marks)], made["times"], track, plan, self._recent_frames(page_id, reel_id),
+                    paths[: len(marks)], made["times"], track, plan, [] if glows else self._recent_frames(page_id, reel_id),
                     self.writer, reel_id, budget=self.maker.spend.reel_left_gbp(reel_id),
                     drawn=frame_check.drawn_words(made["design"]),
                 )
@@ -2963,7 +2973,7 @@ class ReelLine:
                 record["style"] = self._keep_style(
                     design["direction"]["style"], made["asked"], looks, page, record["designer"]
                 )
-            if kind == "animation" and page and record["designer"] != "built-in":
+            if kind == "animation" and page and record["designer"] != "built-in" and not glows:
                 ensemble.remember(self.db, page["id"], reel_id, design)
             if made.get("board"):
                 # What the designer wrote, before code read it: without it nobody can tell whose
@@ -2975,7 +2985,7 @@ class ReelLine:
                 json.dumps(design, indent=1, ensure_ascii=False), encoding="utf-8"
             )
             base_sound, _ = mix.result()
-            cues = stage_cues(props, folder) if kind == "animation" else []
+            cues = neon.cues(design) if neon.is_one(design) else stage_cues(props, folder) if kind == "animation" else []  # fmt: skip
             sound = self._score_sound(reel_id, design, base_sound, cues)
             # One heavy drawing job at a time. Other reels can plan, fetch, mix
             # and check their finished movies meanwhile.
@@ -3005,6 +3015,7 @@ class ReelLine:
                 shutil.rmtree(folder / used, ignore_errors=True)
             self._keep_scored_sound(reel_id, base_sound)
             record.update(
+                **({"cover_at": neon.cover_at(design), "calm": neon.calm(design)} if neon.is_one(design) else {}),
                 rendered=True,
                 words_drawn=frame_check.drawn_words(design),
                 render_ms=timing.get("ms"),

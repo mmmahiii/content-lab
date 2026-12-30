@@ -478,7 +478,7 @@ def _choose_idea(
         model=model,
         subject=subject,
         seed=ctx.seed,
-        ways=telling.Ways if telling.informs(ctx.brief) else None,
+        ways=telling.ways(ctx.brief),
     )
 
 
@@ -487,13 +487,13 @@ def _off_limits(ctx: PlanContext) -> list[str]:
 
 
 def _story(ctx: PlanContext) -> str:
-    return telling.STORY if telling.informs(ctx.brief) else writing.FREE_STORY
+    return telling.words(telling.STORY, ctx.brief) if telling.informs(ctx.brief) else writing.FREE_STORY
 
 
 def _rules(template: TemplateSpec, ctx: PlanContext) -> str:
     if not template.freeform:
         return SYSTEM
-    return telling.RULES if telling.informs(ctx.brief) else writing.FREE_RULES
+    return telling.words(telling.RULES, ctx.brief) if telling.informs(ctx.brief) else writing.FREE_RULES
 
 
 def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
@@ -1175,7 +1175,7 @@ def _sharpen(
 
 def _critic(ctx: PlanContext) -> str:
     if telling.informs(ctx.brief):
-        return telling.critic(writing.CRITIC)
+        return telling.words(telling.critic(writing.CRITIC), ctx.brief)
     return writing.CRITIC + (writing.DRAWN if ctx.brief.get("kind") == "animation" else "")
 
 

@@ -97,7 +97,11 @@ export function BatchBuilder() {
   const look = looks.data?.styles.find((s) => s.id === lookId);
   const [qualityId, setQualityId] = useState('standard');
   const [telling, setTelling] = useState<Telling>('informative');
-  const quality = kindsData.data?.qualities?.find((q) => q.id === qualityId);
+  // Glowing lines has one look of its own, so there is no style or quality to pick.
+  const ownLook = telling === 'neon';
+  const quality = kindsData.data?.qualities?.find(
+    (q) => q.id === (ownLook ? 'standard' : qualityId),
+  );
   const [angles, setAngles] = useState<string[]>([]);
   // Suggestions only. A video gets an angle when the user picks one; otherwise the writer
   // finds its own.
@@ -257,10 +261,10 @@ export function BatchBuilder() {
       ...(chosen ? { template_ids: [chosen.id] } : {}),
       ...(textOnly && angles.length ? { angles } : {}),
       ...(!textOnly && telling !== 'informative' ? { telling } : {}),
-      ...(!textOnly && look ? { style: look.id } : {}),
-      ...(!textOnly && qualityId !== 'standard' ? { quality: qualityId } : {}),
+      ...(!textOnly && !ownLook && look ? { style: look.id } : {}),
+      ...(!textOnly && !ownLook && qualityId !== 'standard' ? { quality: qualityId } : {}),
     }),
-    [pageId, count, topic, themes, kinds, chosen, textOnly, angles, telling, look, qualityId],
+    [pageId, count, topic, themes, kinds, chosen, textOnly, angles, telling, ownLook, look, qualityId],
   );
 
   useEffect(() => {
@@ -453,7 +457,7 @@ export function BatchBuilder() {
                 </label>
               )}
               {!textOnly && <TellingPicker value={telling} onPick={setTelling} />}
-              {!textOnly && (
+              {!textOnly && !ownLook && (
                 <label className="mt-4 block text-sm font-medium">
                   Animation style
                   <select
@@ -478,7 +482,7 @@ export function BatchBuilder() {
                   </span>
                 </label>
               )}
-              {!textOnly && kindsData.data?.qualities ? (
+              {!textOnly && !ownLook && kindsData.data?.qualities ? (
                 <QualityPicker
                   levels={kindsData.data.qualities}
                   value={qualityId}
@@ -777,7 +781,7 @@ export function BatchBuilder() {
                   <span className="text-fg-muted">Typical cost</span>
                   <b className="tabular-nums">{pence(typical)}</b>
                 </div>
-                {!textOnly && quality ? (
+                {!textOnly && !ownLook && quality ? (
                   <div className="flex justify-between gap-3 text-xs text-fg-subtle">
                     <span>Animation quality: {quality.name}</span>
                     <span className="shrink-0 tabular-nums">
@@ -897,12 +901,17 @@ function Chip({
   );
 }
 
-type Telling = 'informative' | 'acted';
+type Telling = 'informative' | 'neon' | 'acted';
 const TELLINGS: { id: Telling; name: string; what: string }[] = [
   {
     id: 'informative',
     name: 'Informative',
     what: 'A narrator tells you something, about anything, while the screen shows it.',
+  },
+  {
+    id: 'neon',
+    name: 'Glowing lines',
+    what: 'A narrator tells you something while each word lands on black, over glowing line drawings.',
   },
   {
     id: 'acted',
@@ -916,7 +925,7 @@ function TellingPicker({ value, onPick }: { value: Telling; onPick: (id: Telling
   return (
     <fieldset className="mt-4">
       <legend className="mb-2 text-sm font-medium">How the animation tells it</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2 sm:grid-cols-3">
         {TELLINGS.map((t) => (
           <label
             key={t.id}

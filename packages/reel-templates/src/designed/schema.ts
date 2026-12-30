@@ -579,7 +579,96 @@ export interface ExplainLayer {
   pictures: ExplainPicture[];
 }
 
-export type Layer = ExplainLayer | ObjectLayer | CaptionsLayer | WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
+/** A line icon in a 24 by 24 box: its strokes in order, and the one that is red. */
+export interface NeonIcon {
+  d: string[];
+  a?: number;
+}
+
+export interface NeonWord {
+  t: string;
+  /** When it is said, seconds into the scene. */
+  at: number;
+  look: 'plain' | 'big' | 'serif';
+  red?: boolean;
+  /** Struck through from then on. */
+  struck?: number;
+}
+
+export interface NeonLine {
+  words: NeonWord[];
+  /** It has been said and the next one is being said: from then on it is grey. */
+  dims?: number;
+}
+
+/** A few lines of words that are on screen together. */
+export interface NeonPage {
+  at: number;
+  out: number;
+  /** Its top, or its middle when `mid`. */
+  y: number;
+  mid?: boolean;
+  scale: number;
+  /** The reel ends on it. */
+  stays?: boolean;
+  lines: NeonLine[];
+}
+
+export interface NeonItem {
+  at: number;
+  icon?: NeonIcon;
+  /** Small capitals beside or under it. */
+  label?: string;
+  /** What is written: a row of a card, what somebody says, a number as it is read. */
+  text?: string;
+  /** How much (bars, ring), how many (many), or how far along the curve in percent (chart). */
+  amount?: number;
+  red?: boolean;
+  crossed?: number;
+  quiets?: number;
+  /** What is different about it from `at` on, once that is said. */
+  then?: { at: number; red?: boolean; label?: string; amount?: number };
+}
+
+export interface NeonFigure {
+  /** icons | flow | versus | many | chart | bars | number | card | bubble | ring | timeline | steps | cycle */
+  kind: string;
+  at: number;
+  out: number;
+  y: number;
+  h: number;
+  /** It was already there in the scene before, for `age` seconds; or goes on in the next one. */
+  held?: boolean;
+  age?: number;
+  holds?: boolean;
+  title?: string;
+  items: NeonItem[];
+  /** chart: the curve (Neon.tsx CURVES), a dashed one to compare, what goes up and along, parts of the way. */
+  shape?: string;
+  other?: string;
+  other_at?: number;
+  up?: string;
+  along?: string;
+  zones?: string[];
+  /** The curve turns red. */
+  reds?: number;
+  /** many: when they leave. */
+  away?: number;
+  thinks?: boolean;
+  stamp?: { text: string; at: number };
+  /** chart: the camera goes in on this item's point. */
+  close?: { at: number; item: number };
+}
+
+/** Glowing words and line drawings on black (Neon.tsx, reels/neon.py). */
+export interface NeonLayer {
+  kind: 'neon';
+  index?: number;
+  pages: NeonPage[];
+  figures: NeonFigure[];
+}
+
+export type Layer = NeonLayer | ExplainLayer | ObjectLayer | CaptionsLayer | WordWallLayer | TextLayer | ShapeLayer | SvgLayer | ChatLayer | NoteLayer | ListLayer | CounterLayer | MediaLayer | CharacterLayer | CardLayer | ChartLayer | StickerLayer | AnimalLayer;
 
 /** A place put together from what the script says it is made of. */
 export interface MadePlace {
