@@ -159,6 +159,7 @@ export function BatchBuilder() {
     : textCopy
       ? { id: textCopy.template_id!, name: textCopy.name }
       : templates.find((t) => t.id === templateId);
+  const chosenId = chosen?.id;
   const textOnly = !kinds.has('animation');
   useEffect(() => {
     setTemplateId('');
@@ -285,7 +286,7 @@ export function BatchBuilder() {
       topic: topic.trim(),
       themes,
       kinds: Array.from(kinds),
-      ...(chosen ? { template_ids: [chosen.id] } : {}),
+      ...(chosenId ? { template_ids: [chosenId] } : {}),
       ...(textOnly && angles.length ? { angles } : {}),
       ...(!textOnly && copy ? { reel_style: copy.id } : {}),
       ...(!textOnly && !copy && telling !== 'informative' ? { telling } : {}),
@@ -300,7 +301,7 @@ export function BatchBuilder() {
       topic,
       themes,
       kinds,
-      chosen,
+      chosenId,
       textOnly,
       angles,
       telling,
