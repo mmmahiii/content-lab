@@ -199,9 +199,13 @@ class PictureOrder:
 
 
 def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
-    """Stopped because its drawings weren't understood, with a script that has been drawn once."""
+    """Its script is paid for and fine: the drawings weren't understood, or were never planned."""
 
-    if reel["status"] != "failed" or not reel["plan"]:
+    if not reel["plan"]:
+        return False
+    if ((reel.get("recipe") or {}).get("design") or {}).get("designer") == "built-in":
+        return reel["status"] in ("needs_look", "failed")  # nobody could be asked: REEL_0080
+    if reel["status"] != "failed":
         return False
     kinds = {e["kind"] for e in db.events_for(reel["id"])}
     return "not_understood" in kinds and "drawn_again" not in kinds

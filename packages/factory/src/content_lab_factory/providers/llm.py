@@ -9,7 +9,9 @@ from __future__ import annotations
 import base64
 import functools
 import json
+import logging
 import mimetypes
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, TypeVar
@@ -60,6 +62,9 @@ KEPT_CHARS = 20_000
 # with this much more room; bigger calls (a whole script or design) are not bought twice.
 CUT_OFF_ROOM = 3
 CUT_OFF_RETRY_LIMIT = 3000
+# Home internet drops for a minute now and then. REEL_0080 lost its drawings to 30 seconds of it, so
+# a call that never reached Claude (and cost nothing) waits this long, in seconds, between new goes.
+LINE_DOWN_WAITS = (5, 15, 30, 60)
 
 
 class ClaudeWriter:
@@ -77,6 +82,7 @@ class ClaudeWriter:
         self.enabled = enabled or client is not None
         self._client = client
         self._api_key = api_key
+        self._gave_up_at: float | None = None
 
     def use_key(self, api_key: str | None, *, enabled: bool) -> None:
         """Switch to a newly saved key (or back to the environment's) without a restart."""
@@ -101,6 +107,27 @@ class ClaudeWriter:
                 kwargs["api_key"] = self._api_key
             self._client = anthropic.Anthropic(**kwargs)
         return self._client
+
+    def _reach(self, call: Any, **request: Any) -> Any:
+        """Make the call, and wait for the internet to come back when it is gone."""
+
+        import anthropic
+
+        # When it was just found to be down for good, the next call doesn't wait all over again.
+        recent = self._gave_up_at is not None and time.monotonic() - self._gave_up_at < 120
+        for wait in () if recent else LINE_DOWN_WAITS:
+            try:
+                return call(**request)
+            except anthropic.APITimeoutError:
+                raise  # it may have reached Claude, and been paid for
+            except anthropic.APIConnectionError:
+                logging.getLogger(__name__).warning("No connection to Claude, trying again in %s s", wait)  # fmt: skip
+                time.sleep(wait)
+        try:
+            return call(**request)
+        except anthropic.APIConnectionError:
+            self._gave_up_at = time.monotonic()
+            raise
 
     def estimate_gbp(
         self, *, input_tokens: int, output_tokens: int, model: str | None = None
@@ -207,7 +234,8 @@ class ClaudeWriter:
         by_tool = purpose in SCRIPTS or too_complex(output)
         try:
             if by_tool:
-                response = self.client.beta.messages.create(
+                response = self._reach(
+                    self.client.beta.messages.create,
                     **{**common, "system": system + ANSWER_RULE},
                     tools=[
                         {
@@ -219,7 +247,9 @@ class ClaudeWriter:
                     tool_choice={"type": "auto"},
                 )
             else:
-                response = self.client.beta.messages.parse(**common, output_format=output)
+                response = self._reach(
+                    self.client.beta.messages.parse, **common, output_format=output
+                )
         except ValidationError:
             # The SDK can fail parsing a truncated response before returning usage.
             # It still ran the model. Keep the reserved amount against the reel.
