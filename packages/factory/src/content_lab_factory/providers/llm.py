@@ -67,6 +67,13 @@ CUT_OFF_RETRY_LIMIT = 3000
 LINE_DOWN_WAITS = (5, 15, 30, 60)
 
 
+def _never_left(exc: BaseException) -> bool:
+    """No connection was made at all, so the request was not sent and can't have cost anything."""
+
+    # By name: the SDK moved from httpx to httpx2, whose errors are other classes.
+    return type(exc.__cause__).__name__ in ("ConnectError", "ConnectTimeout")
+
+
 class ClaudeWriter:
     def __init__(
         self,
@@ -118,15 +125,16 @@ class ClaudeWriter:
         for wait in () if recent else LINE_DOWN_WAITS:
             try:
                 return call(**request)
-            except anthropic.APITimeoutError:
-                raise  # it may have reached Claude, and been paid for
-            except anthropic.APIConnectionError:
+            except anthropic.APIConnectionError as exc:
+                if not _never_left(exc):
+                    raise  # it may have reached Claude, and been paid for
                 logging.getLogger(__name__).warning("No connection to Claude, trying again in %s s", wait)  # fmt: skip
                 time.sleep(wait)
         try:
             return call(**request)
-        except anthropic.APIConnectionError:
-            self._gave_up_at = time.monotonic()
+        except anthropic.APIConnectionError as exc:
+            if _never_left(exc):
+                self._gave_up_at = time.monotonic()
             raise
 
     def estimate_gbp(
