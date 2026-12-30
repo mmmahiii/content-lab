@@ -162,6 +162,7 @@ export interface SpendStatus {
   blocked_calls: number;
   used_pct: number;
   reel_cap_gbp: number;
+  informative_cap_gbp?: number;
   reels_made: number;
   avg_reel_gbp: number;
   top_reel_gbp: number;

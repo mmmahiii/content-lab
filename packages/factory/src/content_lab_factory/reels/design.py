@@ -1233,44 +1233,6 @@ AFTER_DESIGN_GBP = 0.005
 AFTER_PLAN_GBP = 0.0025
 
 
-#: The most that asking the cheap planner once more can cost.
-_ASK_AGAIN_TOKENS = 4000
-
-
-def _asks_again(writer: Any, plan: Any, prompt: str, answer: Any, reel_id: str, painter: Any) -> Any:
-    """One more question to the planner, if the drawings can still be paid for after it."""
-
-    def ask(more: str) -> Any:
-        asked = round(
-            getattr(plan, "COUNTED", 1.5)
-            * input_allowance(DESIGN_INPUT_TOKENS, plan.SYSTEM, prompt + more, answer)
-        )
-        if painter is not None and hasattr(painter, "spend"):
-            most = writer.estimate_gbp(input_tokens=asked, output_tokens=_ASK_AGAIN_TOKENS, model=CHEAP_DESIGNER)
-            if painter.spend.reel_left_gbp(reel_id) - most < painter.price_gbp() + AFTER_DESIGN_GBP:
-                return None
-        try:
-            return writer.structured(
-                purpose="design_more",
-                system=plan.SYSTEM,
-                prompt=prompt + more,
-                output=answer,
-                subject=reel_id,
-                max_tokens=_ASK_AGAIN_TOKENS,
-                effort="low",
-                estimate_input_tokens=asked,
-                model=CHEAP_DESIGNER,
-            )
-        except WriterUnavailable:
-            return None
-        except SpendBlocked as exc:
-            if exc.reason != "reel_cap":
-                raise
-            return None
-
-    return ask
-
-
 def board_designer(
     writer: Any, budget: float, prompt: str, plan: Any = form, answer: Any = form.Form, drawings: float = 0.0
 ) -> tuple[str | None, int]:
@@ -1403,7 +1365,6 @@ def design_reel(
                     seed["model"] = model or str(getattr(writer, "model", ""))
                     return neon.to_document(document, scenes, icons, script.get("line_look")) | {"board": document}, provider, seed  # fmt: skip
                 if kind == "animation" and _explains(script):
-                    document = explain.livelier(document, scenes, _asks_again(writer, plan, prompt, answer, reel_id, painter))
                     filled = copy.deepcopy(document)
                     look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
                     settled = explain.settle_looks(document)

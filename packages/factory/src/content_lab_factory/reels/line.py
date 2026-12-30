@@ -1084,7 +1084,7 @@ class ReelLine:
             any(d.get("reason") == SHARED_FOR_BUDGET for d in v.decisions) for v in visuals
         )
         if sharing:
-            cap = self.maker.spend.reel_cap_gbp * 100
+            cap = self.maker.spend.reel_cap_of(reel_id) * 100
             findings.append(
                 Finding(
                     "pictures",

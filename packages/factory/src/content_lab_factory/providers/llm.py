@@ -377,7 +377,7 @@ def answer_schema(output: type[BaseModel], purpose: str) -> dict[str, Any]:
     schema: dict[str, Any] = _untitled(output.model_json_schema())
     if getattr(output, "BRIEFLY", False):
         schema = _briefly(schema)
-    if purpose not in ("design_reel", "design_more"):
+    if purpose != "design_reel":
         return schema
     definitions = schema["$defs"]
     mentioned: dict[str, set[str]] = {}

@@ -9,9 +9,7 @@ and when they come in is worked out: by this module from the voice, and by Expla
 from __future__ import annotations
 
 import copy
-import json
 import re
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from itertools import groupby
 from typing import Any, ClassVar
@@ -866,68 +864,8 @@ def _facing(items: list[dict[str, Any]]) -> None:
 #: A picture up for longer than this has been seen. REEL_0071 ended on one for seven seconds.
 LONGEST = 5.0
 
-
 #: Somebody alone in a picture of two for this long gets a picture of their own first.
 ALONE = 1.2
-
-#: What is looked at for longer gets another picture from the planner. The good reels stay under it.
-MOST_HELD = 4.0
-
-
-def _holds(scene: dict[str, Any]) -> list[tuple[float, float]]:
-    """Every stretch of a scene in which nothing new comes on screen."""
-
-    pictures = [p for la in scene["layers"] for p in la.get("pictures") or []]
-    news = {0.0} | {float(t) for p in pictures for t in (p["at"], (p.get("line") or {}).get("at", 0), *(it["at"] for it in p["items"]))}
-    marks = sorted(news)
-    return list(zip(marks, [*marks[1:], max(float(scene.get("seconds") or 0), marks[-1])], strict=True))  # fmt: skip
-
-
-def livelier(document: dict[str, Any], scenes: list[dict[str, Any]], ask: Callable[[str], Any]) -> dict[str, Any]:  # fmt: skip
-    """The plan with more pictures where one stays up too long.
-
-    REEL_0081 showed the same two tubs through three things said, for seven seconds. ``ask`` puts
-    the question to the planner; whatever it can't better stays as it was."""
-
-    def longest(plan: dict[str, Any]) -> list[list[tuple[float, float]]]:
-        drawn = to_document(settle_looks(copy.deepcopy(plan)), scenes)["scenes"]
-        return [_holds(sc | {"seconds": float(spec["seconds"])}) for sc, spec in zip(drawn, scenes, strict=True)]  # fmt: skip
-
-    was = longest(document)
-    slow = {i: [h for h in held if h[1] - h[0] > MOST_HELD] for i, held in enumerate(was)}
-    slow = {i: held for i, held in slow.items() if held}
-    if not slow:
-        return document
-    told = []
-    for i, held in slow.items():
-        for a, b in held:
-            said = " ".join(str(w) for w, t in scenes[i].get("timed") or [] if a - 0.2 <= float(t) < b)
-            told.append(f'- beat {i}: nothing changes for {b - a:.1f} seconds, while we hear "{said}"')
-    old = [sc for sc in document["scenes"] if int(sc["beat"]) in slow]
-    more = ask(
-        "\n\nYou filled in the form already, and these scenes stand still:\n"
-        + "\n".join(told)
-        + "\n\nThose scenes as you had them:\n"
-        + json.dumps(old, ensure_ascii=False)
-        + "\n\nFill in the form again with only those scenes, whole. Keep what works, and give each separate thing "
-        "that is said there a picture of its own, coming in at its own words: who does it, what it does, what comes of "
-        "it. Things you had already keep their very same name and `looks`."
-    )
-    if more is None:
-        return document
-    fresh = more.model_dump(by_alias=True, exclude_none=True)
-    known = {staging.key(m["name"]) for m in document.get("cast") or []}
-    better = document | {
-        "cast": [*(document.get("cast") or []), *(m for m in fresh.get("cast") or [] if staging.key(m["name"]) not in known)]
-    }
-    for sc in fresh.get("scenes") or []:
-        i = int(sc["beat"])
-        if i not in slow or not sc.get("pictures"):
-            continue
-        trial = better | {"scenes": [sc if int(o["beat"]) == i else o for o in better["scenes"]]}
-        if max(b - a for a, b in longest(trial)[i]) < max(b - a for a, b in was[i]) - 0.5:
-            better = trial
-    return better
 
 
 def _go_closer(pictures: list[dict[str, Any]], seconds: float, timed: list[tuple[str, float]]) -> list[dict[str, Any]]:  # fmt: skip

@@ -65,6 +65,24 @@ SCENES_PURPOSE = "design_reel"
 SCENES_MODEL = "claude-sonnet-5-5"
 SCENES_CAP_GBP = 0.08
 
+# Mahi, 30 December 2026: a narrated Informative reel may cost up to 16p, every other kind stays at the
+# usual limit ("thats not sustainable long term", so it is a ceiling to bring down, not a target).
+INFORMATIVE_CAP_GBP = 0.16
+
+
+def is_informative(brief: dict[str, Any] | None) -> bool:
+    """The usual narrated reel: not glowing lines, a style copied from a reel, or a 3D level."""
+
+    from content_lab_factory.reels import quality
+
+    brief = brief or {}
+    return (
+        brief.get("kind") == "animation"
+        and brief.get("telling") == "informative"
+        and not brief.get("reel_style")
+        and quality.known(brief.get("quality")) not in quality.CLIPS
+    )
+
 
 class SpendBlocked(RuntimeError):
     """A paid call was refused: paused, or over the monthly cap."""
@@ -83,6 +101,7 @@ class SpendStatus:
     calls: int
     blocked_calls: int
     reel_cap_gbp: float = 0.10
+    informative_cap_gbp: float = INFORMATIVE_CAP_GBP
     reels_made: int = 0
     avg_reel_gbp: float = 0.0
     top_reel_gbp: float = 0.0
@@ -104,6 +123,7 @@ class SpendStatus:
             "blocked_calls": self.blocked_calls,
             "used_pct": round(100 * self.spent_gbp / self.cap_gbp, 1) if self.cap_gbp else 100.0,
             "reel_cap_gbp": round(self.reel_cap_gbp, 4),
+            "informative_cap_gbp": round(self.informative_cap_gbp, 4),
             "reels_made": self.reels_made,
             "avg_reel_gbp": round(self.avg_reel_gbp, 4),
             "top_reel_gbp": round(self.top_reel_gbp, 4),
@@ -229,6 +249,24 @@ class SpendGuard:
         self.db.set_setting("per_reel_cap_gbp", round(float(cap_gbp), 4))
         self.db.log_event("network", "reel_cap_changed", {"reel_cap_gbp": cap_gbp})
 
+    @property
+    def informative_cap_gbp(self) -> float:
+        return float(self.db.get_setting("informative_cap_gbp", INFORMATIVE_CAP_GBP))
+
+    def set_informative_cap(self, cap_gbp: float) -> None:
+        if cap_gbp < 0:
+            raise ValueError("limit must be zero or more")
+        self.db.set_setting("informative_cap_gbp", round(float(cap_gbp), 4))
+        self.db.log_event("network", "informative_cap_changed", {"informative_cap_gbp": cap_gbp})
+
+    def cap_for(self, brief: dict[str, Any] | None) -> float:
+        """The most one reel made from this brief may cost."""
+
+        return self.informative_cap_gbp if is_informative(brief) else self.reel_cap_gbp
+
+    def reel_cap_of(self, reel_id: str) -> float:
+        return self.cap_for(self.db.get_setting(f"reel_brief:{reel_id}"))
+
     @staticmethod
     def is_reel(subject: str | None) -> bool:
         return bool(subject) and str(subject).startswith("REEL_")
@@ -243,7 +281,7 @@ class SpendGuard:
         spent = self.spent_on(subject) - self.spent_on(subject, FILM_PURPOSE)
         held = self.reserved_gbp(subject) - self.reserved_gbp(subject, FILM_PURPOSE)
         apart = min(self._scenes_used(subject), SCENES_CAP_GBP) if self._scenes_on(subject) else 0.0
-        return self.reel_cap_gbp - spent - held + apart
+        return self.reel_cap_of(subject) - spent - held + apart
 
     @property
     def strong_scenes(self) -> bool:
@@ -455,6 +493,7 @@ class SpendGuard:
             calls=int(row["calls"] or 0),
             blocked_calls=int(row["blocked"] or 0),
             reel_cap_gbp=self.reel_cap_gbp,
+            informative_cap_gbp=self.informative_cap_gbp,
             reels_made=int(reels["n"] or 0) if reels else 0,
             avg_reel_gbp=float(reels["avg"] or 0) if reels else 0.0,
             top_reel_gbp=float(reels["top"] or 0) if reels else 0.0,
@@ -511,7 +550,7 @@ class SpendGuard:
                 reason = "reel_cap"
                 left = max(self._reel_left(subject), 0.0)
                 message = (
-                    f"{subject} would go over the {_pence(self.reel_cap_gbp)} per-reel limit"
+                    f"{subject} would go over the {_pence(self.reel_cap_of(str(subject)))} per-reel limit"
                     f" ({_pence(left)} left, this call could cost up to {_pence(estimate_gbp)})."
                 )
             elif (
