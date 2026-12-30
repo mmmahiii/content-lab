@@ -10,7 +10,12 @@ from __future__ import annotations
 from typing import Any
 
 from content_lab_factory.db import Database
-from content_lab_factory.reels.line import ReelError, ReelLine, only_the_pictures_failed
+from content_lab_factory.reels.line import (
+    ReelError,
+    ReelLine,
+    only_the_pictures_failed,
+    only_the_voice_failed,
+)
 from content_lab_factory.studio.formats import template_kind
 
 BUSY = ("queued", "planning", "rendering")
@@ -96,12 +101,12 @@ DRAW_AGAIN_GBP = 0.07
 
 
 def drawn_again(line: ReelLine, reels: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The ones whose script and voices are kept, because only their pictures failed."""
+    """The ones whose script and voices are kept, because only their pictures or their voice failed."""
 
     return [
         r for r in reels
         if (line.db.get_setting(f"reel_brief:{r['id']}") or {}).get("kind") == "animation"
-        and only_the_pictures_failed(line.db, r)
+        and (only_the_pictures_failed(line.db, r) or only_the_voice_failed(line.db, r))
     ]  # fmt: skip
 
 
