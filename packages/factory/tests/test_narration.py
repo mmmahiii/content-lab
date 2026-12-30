@@ -364,3 +364,35 @@ def test_takes_are_reused_after_a_model_fallback(factory, monkeypatch, tmp_path)
     paid = len(client.calls)
     factory.line._narrate(plan, None, "REEL_f", "animation", tmp_path / "b", "claude")
     assert len(client.calls) == paid
+
+
+def test_only_the_lost_line_is_asked_for_again(factory, monkeypatch):
+    """The others may still be recording when it fails: they are waited for, never bought twice."""
+
+    import time
+
+    from content_lab_factory.reels.planner import PlanContext, draft_plan
+
+    plan = draft_plan(FAST, PlanContext())
+    for i, beat in enumerate(plan.beats):
+        beat.say = f"line number {i} of this reel"
+    asked: list[str] = []
+    lost = [plan.beats[0].say]
+
+    class Flaky:
+        models = tuple(voice_provider.MODELS)
+
+        def speak(self, text, **k):
+            asked.append(text)
+            if text in lost:
+                lost.remove(text)
+                raise voice_provider.VoiceError("busy")
+            time.sleep(0.2)
+            return voice_provider.Spoken(_tone(1.0), 1.0, self.models[0], 0.001)
+
+    monkeypatch.setattr(voice_provider, "build_voice", lambda config: Flaky())
+    folder = factory.config.files_dir / "reels" / "R1"
+    folder.mkdir(parents=True)
+    assert not any(factory.line._narrate(plan, None, "R1", "animation", folder))
+    assert all(factory.line._narrate(plan, None, "R1", "animation", folder))
+    assert sorted(asked) == sorted([b.say for b in plan.beats] + [plan.beats[0].say])

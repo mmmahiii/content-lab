@@ -20,7 +20,7 @@ import traceback
 import wave
 import zipfile
 from collections.abc import Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextvars import copy_context
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -476,7 +476,8 @@ class ReelLine:
         if (takes / row["id"]).is_dir():
             shutil.copytree(takes / row["id"], takes / reel_id, dirs_exist_ok=True)
         # Who speaks in which voice is drawn by lot from the reel's number: the same lot again.
-        self.db.set_setting(f"voices_of:{reel_id}", row["id"])
+        lot = self.db.get_setting(f"voices_of:{row['id']}") or row["id"]
+        self.db.set_setting(f"voices_of:{reel_id}", lot)
         self.db.log_event(reel_id, "drawn_again", {"from": row["id"]})
         return dict(row["plan"])
 
@@ -606,17 +607,16 @@ class ReelLine:
         )
         if _still_pictures(template):
             narration.result()  # what the narrator cost decides how many pictures still fit
-        visuals, chosen = timer.run(
-            "Pictures and clips", self._pictures,
-            plan, template, ctx, page, reel_id, beat_counts, beat, stock
-        )
-        voices = narration.result()
+        if kind == "animation":
+            narration.result()  # before anything that can cost: some fallbacks buy pictures
         if kind == "animation" and reel_id in self._voice_failed:
             # Its lines that did record are kept, so this only asks for the lost ones.
-            voices = timer.run(
+            narration = self._voice_pool.submit(
+                timer.run,
                 "Narration", self._narrate, plan, page, reel_id, kind, folder, source,
                 None if quick else self._known_look(ctx, page), quick,
             )
+            narration.result()
         if kind == "animation" and (lost := self._voice_failed.pop(reel_id, None)):
             # Nobody can follow a told reel without its voice: stop before its pictures are paid for.
             why = (
@@ -630,6 +630,11 @@ class ReelLine:
             )
             self.db.log_event(reel_id, "voice_lost", {"error": lost})
             return self.require(reel_id)
+        visuals, chosen = timer.run(
+            "Pictures and clips", self._pictures,
+            plan, template, ctx, page, reel_id, beat_counts, beat, stock
+        )
+        voices = narration.result()
         self._voices[reel_id] = voices
         spoken = [v["seconds"] if v else 0.0 for v in voices]
         if any(spoken):
@@ -2113,6 +2118,7 @@ class ReelLine:
                 [self._line_pool.submit(one, i, n, t) for n, t in enumerate(ts)]
                 for i, ts in enumerate(told)
             ]
+            wait([j for js in jobs for j in js])  # the good ones are kept even when one is lost
             takes_of = [[j.result() for j in js] for js in jobs]
         except (voice_provider.VoiceError, SpendBlocked) as exc:
             self.db.log_event(reel_id, "narration_failed", {"error": str(exc)[:400]})
