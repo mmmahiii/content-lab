@@ -258,3 +258,27 @@ def test_a_copied_style_is_not_told_to_hurry():
     story, guide = telling.words(telling.STORY, brief), telling.words(telling.GUIDE, brief)
     assert "THE OPENING" in story and "Pick a voice_style" in story and "Never calm" not in story
     assert "two and a half words a second" in guide
+
+
+def test_no_nearly_empty_boxes():
+    said = ["A reel has one second.", "Most people spend it on a slow logo.", "Open on the best part."]
+    layers = _made(
+        [
+            {"beat": 0, "figures": [{"from_words": "", "kind": "icons", "items": [{"icon": "phone"}]}]},
+            {"beat": 1, "figures": [{"from_words": "", "kind": "card", "title": "1 second", "items": [{"text": "Logo", "from_words": "slow logo"}]}]},
+            {"beat": 2, "figures": [{"from_words": "", "kind": "timeline", "items": [{"icon": "star", "label": "best part", "text": "0s"}]}]},
+        ],
+        said,
+    )
+    waiting, card = layers[1]["figures"]
+    assert waiting["held"] and card["kind"] == "card" and card["items"][0]["at"] - card["at"] < 0.2
+    [alone] = layers[2]["figures"]
+    assert alone["kind"] == "icons" and alone["items"][0]["label"] == "best part" and "text" not in alone["items"][0]
+
+
+def test_the_reviewer_turns_down_a_riddle_for_an_opening():
+    from content_lab_factory.reels import writing
+
+    critic = telling.critic(writing.CRITIC)
+    assert neon.OPENS in telling.words(critic, {"kind": "animation", "telling": "neon"})
+    assert neon.OPENS not in telling.words(critic, {"kind": "animation", "telling": "informative"})

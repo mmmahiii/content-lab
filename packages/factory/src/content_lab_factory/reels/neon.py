@@ -49,9 +49,16 @@ OPENING = """THE OPENING decides whether anyone stays. The first sentence of `sa
 off a black screen in half a second, it makes a stranger need the next one: an order that goes against what
 everybody does ("Forget hooks for a second."), a flat claim that sounds wrong and is true, what it costs them, a
 number that can't be right. The strongest word is among its first five, the subject is in it by name, and
-nothing comes before it: no setting up, no "your first draft has eight lines in it", no riddle that only makes sense
-later. The second sentence says what is at stake or turns it round, inside three seconds. `first_frame` is one
+nothing comes before it: no setting up, no "your first draft has eight lines in it".
+It is literal. Somebody who sees only that sentence can say what the reel is about and what it claims. No comparison, image or riddle
+that has to be explained afterwards: "Your reel gets one flash", with a fishing lure, told nobody it was about Instagram;
+"People leave your reel in one second" does. Nor is the rest hung on a comparison: say the thing itself. The second sentence says what is at stake or turns it round, inside three seconds. `first_frame` is one
 big drawing of exactly that claim, already changing: the curve dropping, the thing being crossed out."""
+
+OPENS = """
+
+Read the first sentence alone, as somebody scrolling does. If they couldn't say from it what the reel is about, or it is a comparison or a
+riddle explained later, score scroll_stop 0 and glance 0, and write a literal first sentence of 3 to 8 words in problem."""
 
 VOICE = """The voice_style is always quick and sure, somebody who can't wait to tell you, plus what suits this one: cheeky, dry,
 amazed, blunt. Never calm, slow, soft or hushed, and never a written pause."""
@@ -190,7 +197,8 @@ ten" is a crowd of 10 with 7 picked out. If that can't be drawn, draw something 
 nothing stands still for more than about two seconds.
 - The opening stops people or nobody sees the rest. Scene 0: the first mark is the word that stings and comes in the first five \
 words of the narration, `big` or `serif`, red if it hurts. The first drawing is there from the first word and is one large thing (icons with one \
-item, or a chart, number, versus or card) that shows the claim itself, not a small object that only names the topic. Something happens to it \
+item, or a chart, number, versus or card) that shows the claim itself, not a small object that only names the topic. It is the real subject as people know it (a phone for a reel, a battery for a battery), \
+never something it is compared with. Something happens to it \
 before the first two sentences are over: it is crossed out, turns red, falls, or a second thing comes against it."""
 
 EXAMPLE = """Two scenes filled in (from another reel; never copy it). The narrator says: "Your coffee is lying to \
@@ -766,13 +774,19 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
         if len(items) < few:
             if not items or kind in ("bars", "cycle") and not all("icon" in it for it in items):
                 continue
-            fig["kind"] = "card" if kind in ("timeline", "steps") else "icons"
+            fig["kind"] = "card" if kind in ("timeline", "steps") and not all("icon" in it for it in items) else "icons"
+            for it in items if fig["kind"] == "icons" and kind in ("timeline", "steps") else []:
+                # One moment on its own is the thing, by its name: a sheet that says "0s" says nothing.
+                text = it.pop("text", "")
+                it.setdefault("label", text)
             if fig["kind"] == "icons" and not all("icon" in it for it in items):
                 continue
         if not _known({**fig, "items": [_done(q) for q in items]}, said):
             continue
         first = min((it["at"] for it in items), default=at)
-        if kind in _BARE and not stays and first > at + 0.4:
+        # A sheet with nothing on it yet is as empty.
+        empty = kind == "card" and bool(items) and first > at + 0.9
+        if (kind in _BARE or empty) and not stays and first > at + 0.4:
             # Nothing of it is there yet: REEL_0084 showed a few small words on black for four seconds.
             if out or before:
                 fig["at"] = round(first - 0.1, 2)  # what was drawn last stays until then
