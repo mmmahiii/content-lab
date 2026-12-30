@@ -330,7 +330,8 @@ const Page: React.FC<{ page: NeonPage; t: number }> = ({ page, t }) => {
   );
   const total = heights.reduce((sum, h, i) => sum + h * fits[i]!, 0) * page.scale;
   let y = page.mid ? page.y - total / 2 : page.y;
-  const slam = page.hook ? 1 + 0.16 * (1 - easeOut(since(t, 0, 0.4))) : 1;
+  // Up to its full size, never past it: a line can be as wide as the screen has room for.
+  const slam = page.hook ? lerp(0.88, 1, easeOut(since(t, 0, 0.4))) : 1;
   return (
     <div
       style={{
@@ -340,7 +341,7 @@ const Page: React.FC<{ page: NeonPage; t: number }> = ({ page, t }) => {
         transform:
           gone && look.leave === 'blur'
             ? `translateX(${-150 * gone}px)`
-            : slam > 1
+            : slam < 1
               ? `scale(${slam})`
               : undefined,
         ...leaving(look, gone),
