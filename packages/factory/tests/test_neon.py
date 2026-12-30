@@ -251,3 +251,10 @@ def test_two_that_are_compared_do_not_fall_alike():
     )
     [chart] = layer["figures"]
     assert chart["other"] == "flat" and chart["other_at"] > 1
+
+
+def test_a_copied_style_is_not_told_to_hurry():
+    brief = {"kind": "animation", "telling": "neon", "reel_style": "copy-1"}
+    story, guide = telling.words(telling.STORY, brief), telling.words(telling.GUIDE, brief)
+    assert "THE OPENING" in story and "Pick a voice_style" in story and "Never calm" not in story
+    assert "two and a half words a second" in guide
