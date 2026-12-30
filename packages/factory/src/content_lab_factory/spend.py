@@ -39,6 +39,7 @@ IMAGE_PRICES_USD: dict[str, float] = {
 # USD per million tokens for what image models read and think: (input, thinking/text out).
 IMAGE_TOKEN_PRICES_USD: dict[str, tuple[float, float]] = {
     "gemini-nano-banana-2.1": (1.50, 7.50),
+    "gemini-nano-banana-3": (1.50, 7.50),
     "gemini-3.1-flash-lite-image": (0.25, 1.50),
     "gemini-3.1-flash-image": (0.50, 3.00),
 }

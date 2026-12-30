@@ -1284,9 +1284,13 @@ def design_reel(
         room = DESIGN_OUTPUT_TOKENS
         if kind == "animation":
             # An allowance of its own needn't leave anything over for props and checks.
+            painter = props.painter if props and _explains(script) else None
             model, room = board_designer(
-                writer, max(budget, scenes_budget + AFTER_DESIGN_GBP), prompt, plan, answer
-            )
+                writer,
+                # The drawings are where the cheap model fails (REEL_0076), so their money goes first.
+                max(budget - (painter.price_gbp() if painter else 0), scenes_budget + AFTER_DESIGN_GBP),
+                prompt, plan, answer,
+            )  # fmt: skip
         # An unusable answer gets one more go before settling for the weaker layout.
         for attempt in range(2):
             if attempt and kind == "animation" and model == BOARD_DESIGNER:

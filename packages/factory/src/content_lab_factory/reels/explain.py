@@ -15,7 +15,16 @@ from typing import Any, ClassVar
 
 from pydantic import ConfigDict, Field
 
-from content_lab_factory.reels import casting, colour, fandom, form, places, propmaker, staging
+from content_lab_factory.reels import (
+    casting,
+    colour,
+    fandom,
+    form,
+    places,
+    propmaker,
+    sheet,
+    staging,
+)
 from content_lab_factory.reels.form import Text, _Box, _one_of
 
 HOWS = ["one", "together", "side-by-side", "leads-to", "inside", "parts", "steps", "bars", "many"]
@@ -149,15 +158,17 @@ Rules:
 - An item always has kind, name, looks and size. Leave out every other box that has nothing in it.
 - `from_words` is copied from that scene's narration, word for word, in the order they are said.
 - A thing keeps its name and its `looks` all through the reel, unless it changes; then the later one has the new look.
-- People, animals and the everyday objects under READY DRAWN are drawn by hand, move and look best. Everything with \
-`looks` is painted from scratch, plainly, by somebody quick. So first ask who does it, and show them doing it \
-(`act`, `feeling`, `close`); then whether a ready drawn thing says it; and only then paint, one plain thing \
-at a time. In most reels at least two pictures in three have no `looks` at all.
+- People, animals and the everyday objects under READY DRAWN are drawn already, and people and animals move. \
+Everything with `looks` is illustrated for this reel by a good artist who gets only those words. Ask of every phrase who \
+does it, and show them doing it (`act`, `feeling`, `close`), or which thing it is about, and show that thing as it is \
+at that moment. At most 10 different illustrations in a reel; one that comes back unchanged has the very same name and \
+`looks` and costs nothing.
 - `looks` when the point turns on how it looks (burnt, cut open, twice as big, empty): everything there is to \
 see in the picture, whole and concrete, since a painter draws exactly those words. Keep it to one thing in one \
 state. What it does or what is done to it is a state too: 'pan with its lid lifted, steam pouring out'.
-- Somebody acting on somebody is two people `together`, never a painting of a fist or a hand. Only objects that \
-touch ('wooden spoon scraping the crust in a pan') are one painted thing.
+- Somebody acting on somebody is two people `together`, never a painting of a fist or a hand. What \
+hands do to a thing is one illustration of the thing, seen close: 'two hands wiping a black frying pan with a sheet of \
+kitchen roll'. So are objects that touch: 'wooden spoon scraping the crust in a pan'.
 - What happens to a body or a head is shown on the person it happens to: thrown back is `fall`, dazed is `close` with a \
 `feeling`, pain is `hands-on-head`.
 - Who a person is goes in `cast`, once, their `look` starting with man, woman, boy or girl: what the script says they are, or for a known \
@@ -831,6 +842,8 @@ def furnish(document: dict[str, Any], *, looks: dict[str, str], shelf: Any, writ
     order = list(dict.fromkeys(base[n] for n in names))
     names.sort(key=lambda n: order.index(base[n]))
     drawn: list[str] = []
+    new = [n for n in names if shelf.get(propmaker._shelf_name(n, looks)) is None and not (n in looks and shelf.like(n, looks[n]))]  # fmt: skip
+    drawn += propmaker.paint_sheet(new, looks, shelf)
     for again in (False, True):
         names = names if not again else [n for n in undrawn() if n in names]
         parts: list[list[str]] = []
@@ -918,6 +931,13 @@ def repaint(
         return 400 + 800 * n
 
     left = [n for n in wrong if painted.get(n)]
+    if again := propmaker.paint_sheet(left, painted, shelf, wrong):
+        for n in again:
+            _put_in(design, n, shelf.get(propmaker._shelf_name(n, painted)))
+        return again
+    # Shapes typed out by a text model would be a step down from what the image model drew.
+    sheet_drawn = {q["thing"] for _, _, q in _things(design) if sheet.MARK in q["markup"]}
+    left = [n for n in left if n not in sheet_drawn]
     names = left[:MOST_REPAINTED]
     while names and writer.estimate_gbp(input_tokens=1300, output_tokens=room(len(names)), model=model) > budget - KEPT_GBP:  # fmt: skip
         names.pop()
@@ -955,14 +975,20 @@ def _swap(design: dict[str, Any], painted: dict[str, str], drawings: list[Any], 
         if not name or not propmaker.sound(art) or not sanitize_svg(art.svg):
             continue
         shelf.put(propmaker._shelf_name(name, painted), art.model_dump(exclude={"name"}))
-        fresh = propmaker._drawn(art.model_dump(), name)
-        for _, _, q in _things(design):
-            if q.get("thing") == name:
-                for k in ("words_at", "sits"):
-                    q.pop(k, None)
-                q |= fresh | {"markup": sanitize_svg(fresh["markup"]) or q["markup"]}
+        _put_in(design, name, art.model_dump())
         done.append(name)
     return done
+
+
+def _put_in(design: dict[str, Any], name: str, art: dict[str, Any]) -> None:
+    from content_lab_factory.reels.design import sanitize_svg
+
+    fresh = propmaker._drawn(art, name)
+    for _, _, q in _things(design):
+        if q.get("thing") == name:
+            for k in ("words_at", "sits"):
+                q.pop(k, None)
+            q |= fresh | {"markup": sanitize_svg(fresh["markup"]) or q["markup"]}
 
 
 def _without_blanks(document: dict[str, Any]) -> None:

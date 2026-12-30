@@ -59,6 +59,7 @@ from content_lab_factory.reels import (
     propmaker,
     qa,
     quality,
+    sheet,
     storyline,
     styles,
     talk,
@@ -2774,7 +2775,7 @@ class ReelLine:
                 budget=self.maker.spend.reel_left_gbp(reel_id),
                 scenes_budget=self.maker.spend.scenes_left_gbp(reel_id),
                 looks=looks,
-                props=propmaker.Shelf(self.db),
+                props=self._shelf(reel_id if explains else None),
             )
             weaker = seed.pop("fallback", None)
             design, notes = timer.run(
@@ -2899,8 +2900,13 @@ class ReelLine:
                 made["record"]["intention_check"] = first
             lost = intent.lost(
                 first,
-                cheap=made["record"]["seed"].get("model") == art.CHEAP_DESIGNER
-                or art.strong_again(self.writer, self.maker.spend.reel_left_gbp(reel_id)),
+                # A near miss drawn by the image model stays: what a second plan adds would have to
+                # be typed out by the text model, once the sheet's money is spent.
+                cheap=(sheet.MARK not in json.dumps(made["design"]) or self._painter(reel_id).affordable())
+                and (
+                    made["record"]["seed"].get("model") == art.CHEAP_DESIGNER
+                    or art.strong_again(self.writer, self.maker.spend.reel_left_gbp(reel_id))
+                ),
             )
             if seen is not None and (seen.problems or lost):
                 wrong = [f.as_dict() for f in seen.problems]
@@ -3015,6 +3021,15 @@ class ReelLine:
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
         return record
 
+    def _painter(self, reel_id: str) -> sheet.SheetPainter:
+        return sheet.SheetPainter(self.maker.provider, self.maker.spend, reel_id)
+
+    def _shelf(self, reel_id: str | None) -> propmaker.Shelf:
+        """The drawings kept so far, and for a narrated reel the painter of new ones."""
+
+        painter = self._painter(reel_id) if reel_id else None
+        return propmaker.Shelf(self.db, painter if painter and painter.enabled else None)
+
     def _judge_drawings(self, made: dict[str, Any], shows: dict[int, list[str]]) -> None:
         """What the first-time viewer didn't recognise, and what is good enough to use again."""
 
@@ -3054,7 +3069,7 @@ class ReelLine:
             done = timer.run(
                 "Design", explain.repaint,
                 again["design"], made["painted"], made["misdrawn"],
-                shelf=propmaker.Shelf(self.db), writer=writer, model=art.BOARD_DESIGNER,
+                shelf=self._shelf(reel_id), writer=writer, model=art.BOARD_DESIGNER,
                 budget=self.maker.spend.reel_left_gbp(reel_id), reel_id=reel_id,
                 look=str(style.get("look") or ""), cheap=art.CHEAP_DESIGNER,
             )
