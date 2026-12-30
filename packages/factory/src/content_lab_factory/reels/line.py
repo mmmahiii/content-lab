@@ -38,11 +38,11 @@ from content_lab_factory.config import FactoryConfig
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.eyes import EyesStore
 from content_lab_factory.pilot.pages import MIX, page_niche
-from content_lab_factory.providers import gemini
+from content_lab_factory.providers import connection, gemini
 from content_lab_factory.providers import voice as voice_provider
 from content_lab_factory.providers.film import Filmer, build_filmer
 from content_lab_factory.providers.images import ImageBusy, ImageProviderError
-from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable, reread
+from content_lab_factory.providers.llm import ClaudeWriter, NoConnection, WriterUnavailable, reread
 from content_lab_factory.reels import (
     builder,
     canvas,
@@ -199,12 +199,20 @@ class PictureOrder:
 
 
 def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
-    """Stopped because its drawings weren't understood, with a script that has been drawn once."""
+    """Its script is paid for and fine: the drawings weren't understood, or were never planned."""
 
-    if reel["status"] != "failed" or not reel["plan"]:
+    if not reel["plan"]:
+        return False
+    if ((reel.get("recipe") or {}).get("design") or {}).get("designer") == "built-in":
+        return reel["status"] in ("needs_look", "failed")  # nobody could be asked: REEL_0080
+    if reel["status"] != "failed":
         return False
     kinds = {e["kind"] for e in db.events_for(reel["id"])}
     return "not_understood" in kinds and "drawn_again" not in kinds
+
+
+#: What a reel in the queue says when it will carry on by itself with what it has paid for.
+WAITING = (gemini.RETRY_MESSAGE, connection.MESSAGE)
 
 
 class ReelLine:
@@ -382,7 +390,7 @@ class ReelLine:
 
     def _retry_if_waiting(self, reel_id: str) -> None:
         row = self.get(reel_id)
-        if row and row["status"] == "queued" and row["error"] == gemini.RETRY_MESSAGE:
+        if row and row["status"] == "queued" and row["error"] in WAITING:
             self._run_safely(reel_id)
 
     def _run_safely(self, reel_id: str) -> None:
@@ -390,12 +398,11 @@ class ReelLine:
         requeued = False
         try:
             self.make(reel_id)
-        except ImageBusy:
+        except (ImageBusy, NoConnection) as exc:
             requeued = True
-            self._set(
-                reel_id, status="queued", error=gemini.RETRY_MESSAGE, cost_gbp=self._spent(reel_id)
-            )
-            self.db.log_event(reel_id, "queued", {"reason": gemini.RETRY_MESSAGE})
+            why = connection.MESSAGE if isinstance(exc, NoConnection) else gemini.RETRY_MESSAGE
+            self._set(reel_id, status="queued", error=why, cost_gbp=self._spent(reel_id))
+            self.db.log_event(reel_id, "queued", {"reason": why})
             self._retry_later(reel_id)
         except SpendBlocked as exc:
             self._set(reel_id, status="failed", error=str(exc), cost_gbp=self._spent(reel_id))
@@ -509,7 +516,7 @@ class ReelLine:
                 template = canvas.open_canvas(template)
             ctx = self._context(template, page, reel_id)
             ctx.learned = [item["guide"] for item in patterns.get_patterns(page, "all", 4)]
-            retrying = reel["error"] == gemini.RETRY_MESSAGE and reel["plan"]
+            retrying = reel["error"] in WAITING and reel["plan"]
             again = self._script_to_draw_again(reel_id) if template.freeform and not retrying else None  # fmt: skip
             if retrying or again:
                 # A picture retry should not buy a second script.
@@ -523,6 +530,8 @@ class ReelLine:
                         "Script and review", plan_reel, template, ctx,
                         writer=self.writer, subject=reel_id, draft=draft,
                     )
+                except NoConnection:
+                    raise  # back in the queue until there is internet
                 except (WriterUnavailable, SpendBlocked) as exc:
                     reason = str(exc)
                     blocker = Finding("script", "blocker", reason)

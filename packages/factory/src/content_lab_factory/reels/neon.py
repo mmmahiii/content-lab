@@ -164,6 +164,8 @@ in a reel, and come back to the main drawing at the end if it fits.
 for an idea take the everyday thing it is about. Those under READY are drawn already; at most \
 4 others in a reel. A person is 'user', people are 'users'. A known character is the thing they are known by, with their name as the \
 `label`.
+- Something too small or strange to see (a gas, a germ, a chemical) is shown by what it is kept in, comes out of or does: 'flask', \
+'cloud', 'droplet'. Never a dot, star, circle or square that only stands for it.
 - `from_words` is copied from that scene's narration, word for word, in order. A surprise is not drawn before it is said.
 - Numbers are the ones the narrator says, never made up. A curve without numbers is fine.
 - Labels are 1 to 3 words and never repeat the sentence. Leave out every box that has nothing in it.
@@ -197,9 +199,12 @@ _CALLED = {
     "lift": "elevator", "lorry": "truck", "van": "truck-delivery", "button": "circle-dot", "lift-button": "circle-dot", "push-button": "circle-dot", "finger": "hand-finger", "pointing-finger": "hand-finger",
     "crate": "package", "parcel": "package", "supermarket": "building-store", "open-door": "door-open", "firefighter": "firetruck", "fire-engine": "firetruck", "fireman": "firetruck", "frying-pan": "pan",
     "word": "typography", "words": "typography", "boat": "sailboat", "sweets": "candy", "seed": "seedling", "plant": "plant", "wind": "wind", "cold": "snowflake", "ice": "snowflake", "heat": "temperature", "thermometer": "temperature",
+    "dot": "circle-dot", "point": "circle-dot", "drop": "droplet", "tear": "droplet", "tears": "droplet", "chemical": "flask", "gas": "cloud", "wall": "wall",
 }  # fmt: skip
 # Words that name signs on a screen in icon sets, not things.
 _VAGUE = {"one", "two", "three", "four", "five", "six", "ten", "out", "off", "back", "full", "look", "step", "log", "ease", "zoom", "tab", "file", "text", "code", "logic", "math", "equal", "real", "work", "drag", "shut", "press", "wash", "line", "card", "user", "circle", "square", "all", "get", "always", "check", "plus", "minus", "copy", "arrow", "alert", "update", "app", "api"}  # fmt: skip
+# Drawn as a speck in a corner of their box: signs for a screen, lost as a picture.
+_SPECKS = {"point", "dot", "xmark", "ai", "direction", "wifi-0", "wifi-1", "wifi-low", "wifi-zero", "alert-small", "help-small", "info-small", "loader-quarter"}  # fmt: skip
 _FILLER = {"a", "an", "the", "of", "with", "and", "big", "small", "old", "new", "open", "single", "one", "little", "simple", "red", "white"}  # fmt: skip
 
 
@@ -246,10 +251,10 @@ def find(name: str, *, loose: bool = False) -> str | None:
     for q in (k, "-".join(parts), "-".join(ones)):
         if q in _CALLED:
             return _CALLED[q]
-        if q in have:
+        if q in have and q not in _SPECKS:
             return q
     # "guitar" is "guitar-pick" to nobody: the whole of the thing's own name, or nearly.
-    fits = [n for n in _by_word().get(ones[-1], []) if set(ones) <= {_single(p) for p in n.split("-")}]
+    fits = [n for n in _by_word().get(ones[-1], []) if n not in _SPECKS and set(ones) <= {_single(p) for p in n.split("-")}]
     fits = [n for n in fits if len(n.split("-")) <= len(ones) + 1 and not n.startswith("case-") and _single(n.split("-")[-1]) in (*ones, "simple", "outline", "alt")]  # fmt: skip
     if fits:
         return min(fits, key=lambda n: (len(n), n))
@@ -257,7 +262,7 @@ def find(name: str, *, loose: bool = False) -> str | None:
         for w in (ones[-1], *ones[:-1]):
             if w in _CALLED:
                 return _CALLED[w]
-            if w in have:
+            if w in have and w not in _SPECKS:
                 return w
             if tagged := (_by_tag().get(w) or _by_word().get(w)):
                 return min(tagged, key=lambda n: (len(n.split("-")), len(n), n))
@@ -526,7 +531,10 @@ def _item(it: dict[str, Any], kind: str, at: float, icons: dict[str, dict[str, A
     if icon := icons.get(staging.key(it["icon"])):
         out["icon"] = icon
     if it["label"] and staging.key(it["label"]) not in ("none", "n-a"):
-        out["label"] = " ".join(it["label"].split()[:4])
+        # Cut off in the middle ("onions cry for a") it reads as a fault: a whole sentence is left out instead.
+        words = it["label"].split()
+        if len(words) <= 4 or "icon" not in out:
+            out["label"] = " ".join(words[:4])
     if it["text"] and kind in {*_WRITTEN, "bars", "ring"}:
         out["text"] = " ".join(it["text"].split()[: 12 if kind == "bubble" else 7])
     if it["amount"]:
@@ -676,15 +684,14 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
 
 
 def _nearest(spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """A drawing for a scene that came without: the plainest things its line names."""
+    """A drawing for a scene that came without: the plain things its own line names, or none.
+
+    Only everyday names known to be a thing: a keyboard key for "show up" is worse than words alone."""
 
     found: list[str] = []
-    for text in (str(spec.get("said") or ""), str(spec.get("action") or "")):
-        for w in re.findall(r"[a-z]{4,}", text.lower()):
-            if w not in _WEAK and (name := find(w)) and name not in found and len(name.split("-")) <= 2:
-                found.append(name)
-        if found:
-            break
+    for w in re.findall(r"[a-z]{3,}", str(spec.get("said") or "").lower()):
+        if (name := _CALLED.get(w) or _CALLED.get(_single(w))) and name not in found:
+            found.append(name)
     if not found:
         return []
     return [Figure(from_words="", kind="icons", items=[Item(icon=n) for n in found[:2]]).model_dump()]

@@ -16,6 +16,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from content_lab_factory.providers import connection
 from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.spend import SpendBlocked, SpendGuard, llm_cost_usd
 
@@ -39,6 +40,10 @@ ANSWER_RULE = (
 
 class WriterUnavailable(RuntimeError):
     """No Claude credentials, or the provider failed; callers fall back to drafts."""
+
+
+class NoConnection(WriterUnavailable):
+    """The internet is gone: nothing was asked or paid, and it can be asked when it is back."""
 
 
 class AnswerCutOff(WriterUnavailable):
@@ -207,19 +212,23 @@ class ClaudeWriter:
         by_tool = purpose in SCRIPTS or too_complex(output)
         try:
             if by_tool:
-                response = self.client.beta.messages.create(
-                    **{**common, "system": system + ANSWER_RULE},
-                    tools=[
-                        {
-                            "name": ANSWER_TOOL,
-                            "description": "Give the whole answer in this one call.",
-                            "input_schema": answer_schema(output, purpose),
-                        }
-                    ],
-                    tool_choice={"type": "auto"},
+                response = connection.reach(
+                    lambda: self.client.beta.messages.create(
+                        **{**common, "system": system + ANSWER_RULE},
+                        tools=[
+                            {
+                                "name": ANSWER_TOOL,
+                                "description": "Give the whole answer in this one call.",
+                                "input_schema": answer_schema(output, purpose),
+                            }
+                        ],
+                        tool_choice={"type": "auto"},
+                    )
                 )
             else:
-                response = self.client.beta.messages.parse(**common, output_format=output)
+                response = connection.reach(
+                    lambda: self.client.beta.messages.parse(**common, output_format=output)
+                )
         except ValidationError:
             # The SDK can fail parsing a truncated response before returning usage.
             # It still ran the model. Keep the reserved amount against the reel.
@@ -246,6 +255,8 @@ class ClaudeWriter:
                 status="failed",
                 reservation=reservation,
             )
+            if connection.never_left(exc):
+                raise NoConnection(connection.MESSAGE) from None
             raise WriterUnavailable(provider_message("Claude", exc)) from None
         usage = getattr(response, "usage", None)
         tokens = {

@@ -17,7 +17,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
-from content_lab_factory.providers.llm import AnswerUnreadable, ClaudeWriter, WriterUnavailable
+from content_lab_factory.providers.llm import (
+    AnswerUnreadable,
+    ClaudeWriter,
+    NoConnection,
+    WriterUnavailable,
+)
 from content_lab_factory.reels import canvas, facts, ideas, storyline, talk, telling, writing
 from content_lab_factory.reels.facts import FactCheck
 from content_lab_factory.reels.spec import TemplateSpec
@@ -998,6 +1003,8 @@ def plan_reel(
         if template.freeform and not repaired and plan.review and plan.review.passed:
             plan = _sharpen(plan, template, ctx, writer, script_model, editor, subject)
         return plan, "claude"
+    except NoConnection:
+        raise  # the reel waits for the internet
     except (WriterUnavailable, SpendBlocked) as exc:
         name = "Claude" if model.startswith("claude") else "ChatGPT"
         reason = str(exc)
