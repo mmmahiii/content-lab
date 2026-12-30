@@ -1083,7 +1083,36 @@ def check_facts(
         subject=subject,
         fetch=fetch,
     )
+    checked, result = _without_doubtful_posts(checked, result)
     return checked.model_copy(update={"facts": result})
+
+
+def _without_doubtful_posts(plan: ReelPlan, found: facts.FactCheck) -> tuple[ReelPlan, facts.FactCheck]:
+    """What is still wrong only in the words around the video is left out, and the video is made.
+
+    REEL_0083's script had been put right, and was then thrown away for one of its captions."""
+
+    seen = {q.text.strip() for q in fact_lines(plan) if q.where in ("said", "note")}
+    seen |= {t.strip() for t in (plan.hook, *(q for b in plan.beats for q in (b.text, *(x for c in b.cuts for x in (c.kicker, c.text)))))}
+    around = {t.strip() for t in (plan.cover_text, plan.pinned_comment, *plan.captions)} - seen
+    stops = {
+        f.line.strip()
+        for f in found.facts
+        if not f.own_words and (f.status == "wrong" or (f.status == "unsure" and f.serious))
+    }
+    out = stops & around
+    # With something wrong in the video itself there is nothing to save.
+    if not out or stops - out:
+        return plan, found
+    plan = plan.model_copy(
+        update={
+            "captions": [c for c in plan.captions if c.strip() not in out] or [plan.hook],
+            "cover_text": plan.hook if plan.cover_text.strip() in out else plan.cover_text,
+            "pinned_comment": "" if plan.pinned_comment.strip() in out else plan.pinned_comment,
+        }
+    )
+    kept = [f.model_copy(update={"status": "fixed"}) if f.line.strip() in out else f for f in found.facts]
+    return plan, found.model_copy(update={"facts": kept})
 
 
 def fact_findings(plan: ReelPlan) -> list[Finding]:

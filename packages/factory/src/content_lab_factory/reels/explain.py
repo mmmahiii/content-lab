@@ -628,7 +628,10 @@ def to_document(
             if p["how"] == "together" and len(items) > 1:
                 _facing(items)
             coming = min((it["at"] for it in items[1:]), default=at)
-            if p["how"] == "together" and items and not line and items[0]["at"] <= at and coming - at >= ALONE:
+            # Its words may only be said once the next picture is up; that one still comes in on time.
+            nexts = [m[0] - EARLY for q in sc["pictures"][n + 1 : 6] if q["from_words"] and (m := moment(q["from_words"], timed, last))]
+            room = min(nexts, default=seconds) - coming >= SHORTEST
+            if p["how"] == "together" and items and not line and items[0]["at"] <= at and coming - at >= ALONE and room:
                 # Until the other one is there it is a picture of one, not somebody reaching at nothing.
                 pictures.append({"at": round(at, 2), "how": "one", "items": [copy.deepcopy(items[0])]})
                 at = coming

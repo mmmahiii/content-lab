@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from test_text_looks import answer, deck_for
 
+from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import builder, facts
 from content_lab_factory.reels.facts import Claim, Claims, Rewrite, Rewrites, Verdict, Verdicts
 from content_lab_factory.reels.planner import PlanContext, check_facts, draft_plan, fact_findings
@@ -356,3 +357,24 @@ def test_a_safety_mistake_is_fixed_by_the_strong_model_even_when_money_is_short(
     )  # fmt: skip
     run(writer, ["issue 14"])
     assert writer.calls[-1]["model"] == "claude-sonnet-5-5"
+
+
+def test_a_wrong_caption_is_left_out_and_never_stops_the_video():
+    ctx = PlanContext()
+    plan = draft_plan(SOFT_LUXURY_POV, ctx)
+    wrong = "issue 14, where it all began"
+    plan = plan.model_copy(update={"captions": ["a good one", wrong], "cover_text": wrong})
+
+    def at(p, text):
+        return [x.text for x in facts._distinct(planner_lines(p))].index(text) + 1
+
+    def writer(text):
+        n = at(plan, text)
+        return Writer(Claims(claims=[spidey(line=n)]), Verdicts(verdicts=[verdict("false")]), WriterUnavailable("no fix"))
+
+    kept = check_facts(plan, SOFT_LUXURY_POV, ctx, writer=writer(wrong), fetch=shelf)
+    assert kept.captions == ["a good one"] and kept.cover_text == plan.hook
+    assert not fact_findings(kept) and kept.facts.facts[0].status == "fixed"
+    # Wrong in the video itself still stops it.
+    said = check_facts(plan, SOFT_LUXURY_POV, ctx, writer=writer(plan.hook.strip()), fetch=shelf)
+    assert [f.severity for f in fact_findings(said)] == ["blocker"]
