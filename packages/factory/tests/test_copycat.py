@@ -260,3 +260,10 @@ def test_no_effects_means_none_on_the_cuts_either(factory, monkeypatch, tmp_path
     factory.line._sound_state["REEL_1"] = {"design": design, "total": 4.0, "story": [], "music": None, "work": tmp_path, "page_id": None, "niche": ""}  # fmt: skip
     factory.line._score_sound("REEL_1", {"scenes": [{"seconds": 4.0, "layers": [], "cuts": [2.0]}]}, base, [[]])
     assert bool(mixed[0]) == (much != "none")
+
+
+def test_a_reel_is_studied_by_the_stronger_claude(factory):
+    """With the app's own writer, which calls Claude "anthropic"."""
+
+    assert factory.writer.active_name == "anthropic"
+    assert copycat._model(factory) == copycat.MODEL

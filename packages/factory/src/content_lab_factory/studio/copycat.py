@@ -466,7 +466,7 @@ def _folder(f: Any, ident: str) -> Path:
 
 
 def _model(f: Any) -> str | None:
-    return MODEL if getattr(f.writer, "active_name", "claude") == "claude" else None
+    return None if getattr(f.writer, "active_name", "") == "openai" else MODEL
 
 
 def _listener(f: Any) -> listen.Listener | None:
