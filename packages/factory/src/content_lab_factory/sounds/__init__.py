@@ -80,7 +80,7 @@ WORDS: dict[str, Word] = {
         Word(
             "simmer",
             "bed",
-            ("simmer", "sauce", "stew", "curry", "soup", "reduc", "gravy", "bubbling", "chilli"),
+            ("simmer", "sauce", "saucepan", "stew", "curry", "soup", "gravy", "bubbling", "chilli"),
             "a pot simmering",
         ),
         Word(
@@ -93,7 +93,12 @@ WORDS: dict[str, Word] = {
             ("rins", "tap", "sink", "running water", "wash", "drain"),
             "a tap running",
         ),
-        Word("fire", "bed", ("fireplace", "campfire", "bonfire", "candle", "log fire"), "a fire"),
+        Word(
+            "fire",
+            "bed",
+            ("fireplace", "campfire", "bonfire", "candle", "candlelit", "log fire"),
+            "a fire",
+        ),
         Word("rain", "bed", ("rain", "storm", "drizzly", "wet window"), "rain"),
         Word(
             "wind",
@@ -203,13 +208,17 @@ WORDS: dict[str, Word] = {
 }
 
 
+# What may follow a hint: "chop" is also chopped, but "batter" isn't batteries or "sear" search.
+_ENDING = r"(?:e|es|ed|s|d|y|ied|ying|[a-z]?ing|[a-z]ed)?"
+
+
 def hear_text(*texts: str) -> list[str]:
     """Sound words suggested by a scene's written description (the free fallback)."""
 
     blob = " ".join(t.lower() for t in texts if t)
     found: list[str] = []
     for word in WORDS.values():
-        if any(re.search(rf"\b{re.escape(h)}", blob) for h in word.hints):
+        if any(re.search(rf"\b{re.escape(h)}{_ENDING}\b", blob) for h in word.hints):
             found.append(word.name)
     # A bed per scene at most from text (the loudest-sounding first), plus any hits.
     beds = [w for w in found if WORDS[w].kind == "bed"]

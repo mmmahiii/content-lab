@@ -7,6 +7,7 @@ import { BatchBuilder } from './batch-builder';
 const { send, data } = vi.hoisted(() => ({
   send: vi.fn(),
   data: {
+    from: '',
     kinds: [
       { id: 'text', label: 'Text', status: 'built', typical_gbp: 0.01, minutes_each: 1 },
       {
@@ -40,7 +41,7 @@ const { send, data } = vi.hoisted(() => ({
 }));
 
 vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams('topic=Space&count=5&themes=stars'),
+  useSearchParams: () => new URLSearchParams(`topic=Space&count=5&themes=stars${data.from}`),
 }));
 vi.mock('@/components/ui/toast', () => ({ useToast: () => vi.fn() }));
 vi.mock('@/components/npc/avatar', () => ({ NpcAvatar: () => null }));
@@ -71,6 +72,20 @@ vi.mock('@/lib/factory', () => ({
                     made: 'neon',
                     sees: 'Big.',
                   },
+                  {
+                    id: 'copy-3',
+                    name: 'Toy town',
+                    status: 'ready',
+                    made: 'informative',
+                    quality: '3d',
+                  },
+                  {
+                    id: 'copy-4',
+                    name: 'Family chat',
+                    status: 'ready',
+                    made: 'text',
+                    template_id: 'tpl-4',
+                  },
                   { id: 'copy-2', name: 'Half done', status: 'studying', made: 'neon' },
                 ],
               }
@@ -83,6 +98,7 @@ vi.mock('@/lib/factory', () => ({
 
 afterEach(() => {
   cleanup();
+  data.from = '';
   send.mockReset();
 });
 
@@ -258,6 +274,25 @@ it('offers finished styles from uploaded reels as a way to tell it', () => {
   expect(screen.queryByText('Animation style')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
   const body = { ...base, kinds: ['text', 'animation'], reel_style: 'copy-1' };
+  expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
+});
+
+it('starts a 3D style at its own quality, and sends another one you pick', () => {
+  data.from = '&style=copy-3';
+  setup();
+  expect((screen.getByRole('radio', { name: '3D look' }) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole('radio', { name: 'Standard' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  const body = { ...base, kinds: ['animation'], reel_style: 'copy-3', quality: 'standard' };
+  expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
+});
+
+it('makes a text style with its own template, never as an animation', () => {
+  data.from = '&template=tpl-4';
+  setup();
+  expect(screen.queryByRole('radio', { name: 'Family chat' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  const body = { ...base, kinds: ['text'], template_ids: ['tpl-4'] };
   expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
 });
 

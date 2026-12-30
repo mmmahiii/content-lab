@@ -80,8 +80,14 @@ export function BatchBuilder() {
     pageId ? `/studio/kinds?page_id=${pageId}` : '/studio/kinds',
   );
   const [kinds, setKinds] = useState<Set<CreationKind>>(
-    // Arriving from a style: only animation can be made in one.
-    new Set(params.get('style') ? ['animation'] : ['text', 'animation']),
+    // Arriving from a style: it is made as one kind or the other.
+    new Set(
+      params.get('style')
+        ? ['animation']
+        : params.get('template')
+          ? ['text']
+          : ['text', 'animation'],
+    ),
   );
   const toggleKind = (k: CreationKind) => {
     const next = new Set(kinds);
@@ -104,9 +110,15 @@ export function BatchBuilder() {
   const [telling, setTelling] = useState<Telling>('informative');
   // Styles made from an uploaded reel say themselves how it is told and drawn.
   const copies = useFactory<CopiedStylesResponse>('/copied-styles').data?.styles;
-  const ready = copies?.filter((s) => s.status === 'ready') ?? [];
+  const finished = copies?.filter((s) => s.status === 'ready') ?? [];
+  const ready = finished.filter((s) => !s.template_id);
+  // Uploaded text and picture reels became a text template, whatever the page.
+  const textCopies = finished.filter((s) => s.template_id);
+  const [textCopyId, setTextCopyId] = useState(params.get('template') ?? '');
   const [copyId, setCopyId] = useState(params.get('style') ?? '');
   const copy = ready.find((s) => s.id === copyId);
+  // A 3D reel comes with the quality that is closest to it. You can still pick another.
+  useEffect(() => setQualityId(copy?.quality ?? 'standard'), [copy?.id, copy?.quality]);
   // Lines have one look of their own, so there is no style or quality to pick.
   const ownLook = (copy?.made ?? telling) === 'neon';
   const quality = kindsData.data?.qualities?.find(
@@ -141,7 +153,13 @@ export function BatchBuilder() {
   }, [npc?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const templates = kindsData.data?.templates.filter((t) => t.kind === 'text') ?? [];
-  const chosen = kinds.has('text') ? templates.find((t) => t.id === templateId) : undefined;
+  const textCopy = textCopies.find((s) => s.template_id === textCopyId);
+  const chosen = !kinds.has('text')
+    ? undefined
+    : textCopy
+      ? { id: textCopy.template_id!, name: textCopy.name }
+      : templates.find((t) => t.id === templateId);
+  const chosenId = chosen?.id;
   const textOnly = !kinds.has('animation');
   useEffect(() => {
     setTemplateId('');
@@ -268,12 +286,14 @@ export function BatchBuilder() {
       topic: topic.trim(),
       themes,
       kinds: Array.from(kinds),
-      ...(chosen ? { template_ids: [chosen.id] } : {}),
+      ...(chosenId ? { template_ids: [chosenId] } : {}),
       ...(textOnly && angles.length ? { angles } : {}),
       ...(!textOnly && copy ? { reel_style: copy.id } : {}),
       ...(!textOnly && !copy && telling !== 'informative' ? { telling } : {}),
       ...(!textOnly && !ownLook && !copy && look ? { style: look.id } : {}),
-      ...(!textOnly && !ownLook && qualityId !== 'standard' ? { quality: qualityId } : {}),
+      ...(!textOnly && !ownLook && (qualityId !== 'standard' || copy?.quality)
+        ? { quality: qualityId }
+        : {}),
     }),
     [
       pageId,
@@ -281,7 +301,7 @@ export function BatchBuilder() {
       topic,
       themes,
       kinds,
-      chosen,
+      chosenId,
       textOnly,
       angles,
       telling,
@@ -470,7 +490,11 @@ export function BatchBuilder() {
                   <select
                     className={cn(inputClass, 'mt-1')}
                     value={chosen?.id ?? ''}
-                    onChange={(e) => setTemplateId(e.target.value)}
+                    onChange={(e) => {
+                      const own = textCopies.some((s) => s.template_id === e.target.value);
+                      setTextCopyId(own ? e.target.value : '');
+                      setTemplateId(own ? '' : e.target.value);
+                    }}
                   >
                     <option value="">Let the system choose</option>
                     {templates.map((t) => (
@@ -478,6 +502,15 @@ export function BatchBuilder() {
                         {t.name} · {t.beats === 1 ? 'Single-scene' : 'Multi-scene'}
                       </option>
                     ))}
+                    {textCopies.length ? (
+                      <optgroup label="Your styles from reels">
+                        {textCopies.map((s) => (
+                          <option key={s.id} value={s.template_id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
                   </select>
                 </label>
               )}

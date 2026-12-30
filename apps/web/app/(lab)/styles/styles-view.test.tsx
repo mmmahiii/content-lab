@@ -96,3 +96,24 @@ it('offers to try again only when that can work', () => {
   show([style({ status: 'failed', error: 'Not a video.', again: false })]);
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
 });
+
+it('says before you pay which reels it can make and which it cannot', () => {
+  show();
+  expect(screen.getByText(/Filmed reels, even with words on top/)).toBeTruthy();
+});
+
+it('offers nothing to make from a reel the app cannot copy', () => {
+  show([style({ status: 'cannot', match: undefined, error: 'This reel is filmed.' })]);
+  expect(screen.getByText('This reel is filmed.')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Make reels in this style' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
+it('sends a text style to its template, without a narrator to change', () => {
+  show([style({ made: 'text', template_id: 'tpl-4', look: { accent: '#ff0000', paper: '#fff' } })]);
+  expect(screen.getByRole('link', { name: 'Make reels in this style' }).getAttribute('href')).toBe(
+    '/create?template=tpl-4',
+  );
+  expect(screen.queryByLabelText('Narrator')).toBeNull();
+  expect(screen.getByLabelText('Accent colour')).toBeTruthy();
+});
