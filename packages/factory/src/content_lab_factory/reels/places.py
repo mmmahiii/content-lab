@@ -90,7 +90,7 @@ MADE_OF: dict[str, str] = {
     "tube station": "indoors, tiled #f2efe6 walls, concrete floor, train far, bench @right, sign on wall @left, clock on wall",
     "council estate": "outdoors, concrete, city beyond, fence, bench @left, lamp post @right, bin @far-right",
     "power station": "outdoors, concrete, clouds beyond, factory @right, barrel @left, traffic cone",
-    "inside a fridge": "indoors, ice #dcebf2 walls, ice floor, milk @left, cheese, tomato, egg, jar @right, lettuce",
+    "inside a fridge": "indoors, plain #dcebf2 walls, tiled floor, milk @left, cheese, tomato, egg, jar @right, lettuce",
     "inside a phone": "indoors, metal #1f2a4a walls, metal floor, server rack @left, server rack @right, control panel @centre, battery @far-right",
     "lighthouse room": "indoors, glass walls, sea beyond, metal floor, lantern @centre, telescope @right",
     "ship cabin": "indoors, wooden walls, round windows, sea beyond, wooden floor, bed @right, map on wall, lantern",

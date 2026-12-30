@@ -619,3 +619,18 @@ def test_somebody_waits_alone_and_carries_off_what_it_has_become() -> None:
     assert [len(p["items"]) for p in (alone, both)] == [1, 2]
     assert alone["how"] == "one" and both["at"] >= alone["at"] + explain.ALONE
     assert last["items"][0]["holds"]["thing"] == "lunch-tub-2"
+
+
+def test_what_comes_in_late_never_holds_up_the_next_picture() -> None:
+    late = picture(
+        "together", item("person", "worker"), item("thing", "door", from_words="walk out the")
+    )
+    clock = picture("one", item("thing", "clock"), words="a little longer")
+    script = specs(
+        "you wait a little longer here before you walk out the door and take it home", seconds=8.0
+    )
+    plan = filled([late, clock], cast=[{"name": "worker", "look": "woman"}])
+    shown = pictures(explain.to_document(explain.settle_looks(plan), script))
+    clocks = [p["at"] for p in shown if p["items"][0].get("thing") == "clock"]
+    said = explain.moment("a little longer", script[0]["timed"])
+    assert said and clocks and clocks[0] <= said[0] + explain.SHORTEST
