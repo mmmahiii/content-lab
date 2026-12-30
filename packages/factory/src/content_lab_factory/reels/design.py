@@ -43,6 +43,7 @@ from content_lab_factory.reels import (
     neon,
     places,
     propmaker,
+    sets,
     shorthand,
     staging,
     storyboard,
@@ -1362,6 +1363,10 @@ def design_reel(
             looks=looks,
         )
         plan, answer = (neon, neon.Neon) if _glows(script) else (explain, explain.Explained) if _explains(script) else (form, form.Form)  # fmt: skip
+        around = sets.of(looks) if _explains(script) else None
+        if around:
+            answer = sets.HostExplained
+            prompt += sets.told(around)
         room = DESIGN_OUTPUT_TOKENS
         if kind == "animation":
             # An allowance of its own needn't leave anything over for props and checks.
@@ -1403,6 +1408,7 @@ def design_reel(
                     look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
                     settled = explain.settle_looks(document)
                     document = explain.to_document(settled, scenes, reel_id=reel_id)
+                    sets.dress(document, settled, around, reel_id)
                     explain.furnish(document, looks=explain.special(settled), shelf=props or propmaker.Shelf(), writer=writer, reel_id=reel_id, look=look)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
                     return _themed(document, seed) | {"board": filled, "painted": explain.special(settled)}, provider, seed

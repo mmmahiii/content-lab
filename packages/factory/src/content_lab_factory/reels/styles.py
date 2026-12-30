@@ -174,7 +174,16 @@ def clean(raw: dict[str, Any] | None, base: dict[str, Any] | None = None) -> dic
     palette = [c for c in raw.get("palette") or base.get("palette") or [] if _HEX.match(str(c))]
     if palette:
         out["palette"] = palette[:6]
+    if found := _set(raw.get("set") or base.get("set")):
+        out["set"] = found
     return out
+
+
+def _set(raw: Any) -> dict[str, Any] | None:
+    # Not at the top: it uses the planner's forms, which know this module.
+    from content_lab_factory.reels import sets
+
+    return sets.clean(raw) if raw else None
 
 
 def starter(page: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -224,7 +233,7 @@ def save(db: Any, style: dict[str, Any], *, page_id: str | None = None) -> dict[
     known = {s["id"]: s for s in saved(db)}
     ident = slug
     n = 2
-    while ident in known and any(known[ident].get(k) != style[k] for k in CHOICES):
+    while ident in known and any(known[ident].get(k) != style.get(k) for k in (*CHOICES, "set")):
         ident = f"{slug}-{n}"
         n += 1
     if ident in known:
@@ -333,6 +342,7 @@ def settle(
                 **(asked or {}),
                 **{k: chosen[k] for k in (*CHOICES, "name", "look", "ink")},
                 "sound": chosen.get("sound"),
+                "set": chosen.get("set"),
             }
         )
     leaving = bool((asked or {}).get("leaves_home"))

@@ -690,10 +690,10 @@ def to_document(
             if p["how"] in ("together", "side-by-side") and items and not line and items[0]["at"] < at + 0.5 and coming - at >= ALONE and room:  # fmt: skip
                 # Until the other one is there it is a picture of one, not somebody reaching at nothing
                 # or half a screen with nothing on it (REEL_0086, five seconds).
-                pictures.append({"at": round(at, 2), "how": "one", "items": [copy.deepcopy(items[0]) | {"at": round(at, 2)}]})  # fmt: skip
+                pictures.append({"at": round(at, 2), "how": "one", "items": [copy.deepcopy(items[0]) | {"at": round(at, 2)}]} | ({"host": p["host"]} if p.get("host") else {}))  # fmt: skip
                 at = coming
                 items = [it | {"at": max(it["at"], at)} for it in items]
-            picture = {"at": round(at, 2), "how": p["how"], "items": items}
+            picture = {"at": round(at, 2), "how": p["how"], "items": items} | ({"host": p["host"]} if p.get("host") else {})  # fmt: skip
             pictures.append(picture | ({"line": line} if line else {}) | ({"contact": touch} if touch else {}))
         pictures = _go_closer(_sound_pictures(pictures, seconds, bool(place), spec), seconds, timed)
         for was, p in zip([None, *pictures], pictures, strict=False):

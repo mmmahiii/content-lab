@@ -9,7 +9,8 @@ import React, { useMemo } from 'react';
 import { AbsoluteFill } from 'remotion';
 import { CONTACTS, holdAt, onFloor, roomOf, type ContactKind } from './contact';
 import { backOut, clamp01, easeInOut, easeOut } from './motion';
-import type { AnimalLayer, CharacterLayer, ExplainItem, ExplainLayer, ExplainPicture } from './schema';
+import type { AnimalLayer, Around, CharacterLayer, ExplainItem, ExplainLayer, ExplainPicture, StyleSet } from './schema';
+import { Creature, doing, FEET, Heading, PaperCard, RoomView } from './Set';
 import { Drawn, lineWeight, useVisualStyle } from './Style';
 import { ActorView, shapeOf } from './toon/Actor';
 import { bonesOf, frameAt, momentOf, onScreen, palmOf, paceOf, type Aim } from './toon/acting';
@@ -33,6 +34,15 @@ const LIBRARY_HOWS = new Set(['one', 'together', 'side-by-side', 'leads-to', 'in
 
 /** Everything but the words being said, which have the band from 1370 down (captions.py EXPLAINED_Y). */
 export const roomFor = (titled: boolean): Box => ({ x: 70, y: titled ? 400 : 230, w: 940, h: titled ? 925 : 1095 });
+
+/** How high the style's own figure stands: big beside a single picture, small under a full one. */
+export const hostTall = (p: ExplainPicture | undefined): number => (!p || p.items.length < 2 ? 560 : 380);
+
+/** The room left for a picture when a figure stands there and a heading hangs above it. */
+export function besideHost(p: ExplainPicture, around: Around, top: number): Box {
+  if (hostTall(p) > 400) return { x: around.left ? 470 : 90, y: top, w: 520, h: Math.min(800, FEET - 20 - top) };
+  return { x: 70, y: top, w: 940, h: FEET - 400 - top };
+}
 
 /** Where each item of a picture goes. */
 export function layout(how: string, n: number, r: Box, shapes: number[] = [], downs: Array<number | undefined> = []): Box[] {
@@ -311,6 +321,9 @@ const One: React.FC<Shown> = ({ item, box, t, seconds, index, tone, inK, tight }
   if (item.is === 'number' || item.is === 'words') {
     const text = item.is === 'number' ? counting(item.text ?? '', easeOut(clamp01((t - item.at) / 0.8))) : item.text ?? '';
     const fill = inkOn(tone);
+    if (style.set && style.set.words !== 'outlined') {
+      return <g transform={around} opacity={m.a}><PaperCard text={text} box={box} set={style.set} loud={item.is === 'number'} seed={index} lines={item.is === 'number' ? 2 : 4} /></g>;
+    }
     return <g transform={around} opacity={m.a}><Words text={text} box={box} fill={item.is === 'number' ? '#ffd84a' : fill} edge={item.is === 'number' ? '#17141f' : tone ? undefined : '#17141f'} max={item.is === 'number' ? 330 : 210} lines={item.is === 'number' ? 2 : 4} /></g>;
   }
   if (item.is === 'person' && item.who && item.close) {
@@ -574,7 +587,8 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
   const label = (i: number, box: Box) => (shown(i) && items[i]!.label ? <Label key={`l${i}`} text={items[i]!.label!} cx={box.x + box.w / 2} y={box.y + box.h - LABEL} w={Math.max(box.w, 330)} k={items[i]!.at <= still ? 1 : backOut(clamp01((t - items[i]!.at - 0.12) / 0.24))} /> : null);
   const halo = (box: Box, i: number) => {
     const it = items[i]!;
-    if (!shown(i) || it.is === 'number' || it.is === 'words' || it.close) return null;
+    // Cut out with a border of its own, it reads on anything.
+    if (!shown(i) || it.is === 'number' || it.is === 'words' || it.close || (style.set?.edge ?? 'none') !== 'none') return null;
     const b = trim(box, !!it.label);
     return <ellipse key={`h${i}`} cx={b.x + b.w / 2} cy={b.y + b.h / 2} rx={(b.w / 2) * 1.02 * k(i)} ry={Math.min(b.h / 2, b.w / 2) * 1.02 * k(i)} fill={disc} opacity={p.tone ? 1 : 0.93} />;
   };
@@ -707,7 +721,7 @@ const Picture: React.FC<{ p: ExplainPicture; t: number; until: number; r: Box; a
   }
   return (
     <>
-      {how === 'together' && shown(0) ? <ellipse cx={540} cy={boxes[0]!.y + boxes[0]!.h / 2} rx={r.w / 2 + 40} ry={boxes[0]!.h / 2 + 60} fill={disc} opacity={p.tone ? 1 : 0} /> : boxes.map((b, i) => halo(b.tall ? { ...stand(b), h: b.tall + (items[i]!.label ? LABEL + 8 : 0) } : b, i))}
+      {how === 'together' && shown(0) ? <ellipse cx={540} cy={boxes[0]!.y + boxes[0]!.h / 2} rx={r.w / 2 + 40} ry={boxes[0]!.h / 2 + 60} fill={disc} opacity={p.tone && (style.set?.edge ?? 'none') === 'none' ? 1 : 0} /> : boxes.map((b, i) => halo(b.tall ? { ...stand(b), h: b.tall + (items[i]!.label ? LABEL + 8 : 0) } : b, i))}
       {how === 'leads-to' ? items.slice(1).map((it, i) => {
         const [a, b] = [trim(boxes[i]!, !!items[i]!.label), trim(boxes[i + 1]!, !!it.label)];
         const right = b.x > a.x;
@@ -745,12 +759,44 @@ export function accentOn(tone: string | undefined, asked: string | undefined, pa
   return own.find((c, i) => i === 0 && far(c) > 130) ?? own.slice().sort((a, b) => far(b) - far(a))[0]!;
 }
 
+/** A paper label has its shadow and nothing else, whatever the style. */
+const HUNG = { fill: 'paper', set: { edge: 'none' } as StyleSet };
+
+/** The style's own figure, on the floor beside the pictures, in every scene. */
+const Host: React.FC<{ set: StyleSet; around: Around; pics: ExplainPicture[]; t: number; seconds: number; index: number }> = ({ set, around, pics, t, seconds, index }) => {
+  const style = useVisualStyle();
+  const n = Math.max(0, pics.reduce((last, p, i) => (t >= p.at ? i : last), 0));
+  const u = n ? easeInOut(clamp01((t - pics[n]!.at) / 0.3)) : 1;
+  const tall = lerp(hostTall(pics[Math.max(0, n - 1)]), hostTall(pics[n]), u);
+  // Beside a single picture it keeps to its side; under a full one it stands in the middle.
+  const spot = (p: ExplainPicture | undefined) => (hostTall(p) > 400 ? (around.left ? 262 : 818) : 540);
+  const x = lerp(spot(pics[Math.max(0, n - 1)]), spot(pics[n]), u);
+  const { act, since } = doing(around.acts, t);
+  const host = set.host!;
+  return (
+    <>
+    {host.kind === 'creature' ? <div style={{ position: 'absolute', left: x - tall * 0.36, top: FEET - tall * 0.04, width: tall * 0.72, height: tall * 0.09, borderRadius: '50%', background: '#120c14', opacity: 0.55 }} /> : null}
+    <Drawn style={style} t={t} part="piece">
+      <svg width={1080} height={1920} viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
+        {host.kind === 'creature'
+          ? <g transform={`translate(${x.toFixed(1)} ${FEET}) scale(${((around.left ? 1 : -1) * tall) / 270} ${tall / 270})`}><Creature host={host} act={act} since={since} hat={around.hat} t={t} /></g>
+          : around.figure ? <Item item={around.figure} box={{ x: x - tall * 0.42, y: FEET - tall * 1.28, w: tall * 0.84, h: tall * 1.28 }} t={t} seconds={seconds} index={900 + index} inK={1} /> : null}
+      </svg>
+    </Drawn>
+    </>
+  );
+};
+
 export const ExplainView: React.FC<{ layer: ExplainLayer; t: number; drawnAt: number; seconds: number; palette: string[]; index: number }> = ({ layer, t, drawnAt, seconds, palette, index }) => {
   const style = useVisualStyle();
   const pics = layer.pictures;
   const opening = !!layer.opening;
+  const { set } = style;
+  const around = layer.around ?? {};
+  const room = !!(set && around.wall && around.tone);
   return (
     <AbsoluteFill>
+      {room ? <RoomView around={around} set={set!} t={t} index={index} /> : null}
       {pics.map((p, i) => {
           const until = pics[i + 1]?.at ?? seconds;
           const over = i + 1 < pics.length ? SWAP : 0;
@@ -759,10 +805,11 @@ export const ExplainView: React.FC<{ layer: ExplainLayer; t: number; drawnAt: nu
           const u = clamp01((t - p.at) / SWAP);
           const come = i === 0 || p.same ? 1 : easeOut(u);
           const titled = opening && i === 0 && !!layer.title;
-          const r = roomFor(titled);
+          const top = titled ? 420 : around.heading ? 290 : 230;
+          const r = set?.host ? besideHost(p, around, top) : { ...roomFor(titled), ...(around.heading ? { y: 290, h: 1035 } : {}) };
           // Always moving in a little, so a picture that stays never stands still.
           const z = 1 + 0.05 * clamp01((t - p.at) / Math.max(1.5, until - p.at));
-          const [dx, dy] = !p.tone ? [0, 0] : (index + i) % 2 ? [1080 * (1 - come), 0] : [0, 1920 * (1 - come)];
+          const [dx, dy] = !p.tone || (set && set.swap !== 'slide') ? [0, 0] : (index + i) % 2 ? [1080 * (1 - come), 0] : [0, 1920 * (1 - come)];
           return (
             <div key={i} style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: p.tone, opacity: p.same ? u : 1, transform: dx || dy ? `translate(${dx}px, ${dy}px)` : undefined }}>
               {p.how === 'side-by-side' && p.items.length === 2 && p.tone && !p.items[0]!.scale && !p.items.some(inRow) ? <div style={{ position: 'absolute', ...(stacks(2, r, p.items.map(shapeOfItem)) ? { left: 0, top: r.y + r.h / 2 - 12, width: 1080, height: 1920 } : { left: 540, top: 0, width: 540, height: 1920 }), background: mix(p.tone, lum(p.tone) > 0.5 ? '#17141f' : '#ffffff', 0.16) }} /> : null}
@@ -776,9 +823,15 @@ export const ExplainView: React.FC<{ layer: ExplainLayer; t: number; drawnAt: nu
             </div>
           );
       })}
+      {set?.host ? <Host set={set} around={around} pics={pics} t={drawnAt} seconds={seconds} index={index} /> : null}
+      {set && around.heading ? (
+        <Drawn style={HUNG} t={t} part="piece">
+          <svg width={1080} height={1920} viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0 }}><Heading around={around} set={set} t={t} index={index} /></svg>
+        </Drawn>
+      ) : null}
       {opening && layer.title && t < (pics[1]?.at ?? seconds) ? (
         <svg width={1080} height={1920} viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0 }}>
-          <Words text={layer.title} box={{ x: 70, y: 150, w: 940, h: 230 }} fill={pics[0]?.tone ? inkOn(pics[0].tone) : '#ffffff'} edge={pics[0]?.tone ? undefined : '#17141f'} max={124} lines={2} />
+          {set && set.words !== 'outlined' ? <PaperCard text={layer.title} box={{ x: 90, y: 130, w: 900, h: 270 }} set={set} loud={false} seed={index + 2} lines={2} /> : <Words text={layer.title} box={{ x: 70, y: 150, w: 940, h: 230 }} fill={pics[0]?.tone ? inkOn(pics[0].tone) : '#ffffff'} edge={pics[0]?.tone ? undefined : '#17141f'} max={124} lines={2} />}
         </svg>
       ) : null}
     </AbsoluteFill>
