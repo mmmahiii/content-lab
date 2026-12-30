@@ -43,6 +43,15 @@ def is_busy(exc: Exception) -> bool:
     )
 
 
+def is_used_up(exc: Exception) -> bool:
+    """A limit that won't come back within minutes, such as today's."""
+
+    return bool(
+        _LASTING_LIMIT.search(str(exc))
+        and re.search(r"\b429\b|quota|exhausted|rate[ _-]?limit", str(exc), re.IGNORECASE)
+    )
+
+
 class SlotsBusy(RuntimeError):
     """Gave up waiting for a free slot before the request was sent (nothing billed)."""
 
