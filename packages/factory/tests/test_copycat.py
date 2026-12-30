@@ -64,7 +64,7 @@ def app(factory, tmp_path, monkeypatch):
 
     def structured(**kw):
         if kw["output"] is copycat.FirstLook:
-            return copycat.FirstLook(shows="Things.", kind=calls.kind, sure=True)
+            return copycat.FirstLook(shows="Things.", depth="Flat.", kind=calls.kind, sure=True)
         calls.looked += 1
         calls.images = [p.name for p in kw["images"]]
         assert kw["subject"].startswith("COPYSTYLE-")
@@ -391,3 +391,51 @@ def test_drawn_and_3d_samples_show_the_look(acted) -> None:
     look = copycat.clean_look("acted" if acted else "informative", DRAWN)
     props = copycat.stage(look)
     assert len(props["scenes"]) == 2 and props["durationInFrames"] > 60
+
+
+def test_the_person_can_say_what_kind_it_is(app) -> None:
+    app.kind = "drawn"  # the form the stand-in is asked for; a first look would say something else
+    token = app.client.post("/scroll").json()["id"]
+    app.client.post(f"/scroll/{token}/chunk?offset=0", files={"file": ("part", app.movie.read_bytes())})
+    sorts = []
+    whole = copycat._sorted
+    copycat._sorted = lambda *a: sorts.append(a) or whole(*a)
+    try:
+        ident = app.client.post("/copied-styles", json={"upload": token, "kind": "drawn"}).json()["id"]
+    finally:
+        copycat._sorted = whole
+    style = app.client.get(f"/copied-styles/{ident}").json()
+    assert (style["status"], style["kind"], sorts) == ("ready", "drawn", [])
+    assert app.client.post("/copied-styles", json={"upload": "x", "kind": "filmed"}).status_code == 422
+
+
+def test_a_wrong_kind_can_be_put_right_when_trying_again(app, factory) -> None:
+    app.kind, app.listen_fails = "modelled", True
+    style = _upload(app)
+    assert (style["status"], style["kind"]) == ("failed", "modelled")
+    # As if it had been cut off while drawing its 3D sample.
+    copied.keep(factory.db, copied.get(factory.db, style["id"]) | {"quality": "modelled-good", "compared": True})
+    app.kind, app.listen_fails = "drawn", False
+    app.client.post(f"/copied-styles/{style['id']}/again", json={"kind": "drawn"})
+    done = app.client.get(f"/copied-styles/{style['id']}").json()
+    assert (done["status"], done["kind"], done["made"]) == ("ready", "drawn", "acted")
+    assert "quality" not in done and "quality" not in copied.for_brief(done)
+
+
+def test_stuck_voice_calls_never_keep_it_from_listening(monkeypatch) -> None:
+    import threading
+
+    from content_lab_factory.providers import gemini
+
+    stuck = threading.Event()
+    pool = gemini.ThreadPoolExecutor(max_workers=1)
+    monkeypatch.setattr(gemini, "_pool", pool)
+    pool.submit(stuck.wait, 20)
+    said = SimpleNamespace(output_text=_heard().model_dump_json(), outputs=[], usage=None)
+    client = SimpleNamespace(interactions=SimpleNamespace(create=lambda **kw: said))
+    monkeypatch.setattr("content_lab_factory.feed._text", lambda r: r.output_text)
+    try:
+        heard, _ = listen.Listener("k", client).hear(b"RIFF", "listen", copycat.Heard)
+    finally:
+        stuck.set()
+    assert heard is not None and heard.transcript == SAID

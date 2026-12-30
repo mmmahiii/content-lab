@@ -117,3 +117,15 @@ it('sends a text style to its template, without a narrator to change', () => {
   expect(screen.queryByLabelText('Narrator')).toBeNull();
   expect(screen.getByLabelText('Accent colour')).toBeTruthy();
 });
+
+it('lets you put right what the app took a reel for before trying again', async () => {
+  show([style({ status: 'failed', error: 'No answer.', again: true, kind: 'modelled' })]);
+  send.mockResolvedValue({});
+  fireEvent.change(screen.getByLabelText('The app took this reel for'), {
+    target: { value: 'drawn' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith('/copied-styles/copy-1/again', 'POST', { kind: 'drawn' }),
+  );
+});
