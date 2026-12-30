@@ -330,3 +330,14 @@ def test_a_bare_shape_becomes_the_thing_it_stands_for():
     crowd = neon.Figure.model_validate({"from_words": "", "kind": "many", "items": [{"icon": "circle", "amount": 14}]})
     assert crowd.items[0].icon == "circle"
     assert neon.find("wave") == "big-wave" and neon.find("pin") == "map-pin"
+
+
+def test_everything_in_a_drawing_comes_before_the_next_one():
+    said = ["Your coffee is lying.", "There are far more things in one kitchen than anybody could ever count in a single long and busy day of cooking."]
+    icons = [{"icon": n} for n in ("clock", "bed", "car", "key", "book", "lock")]
+    layers = _made(
+        [COFFEE, {"beat": 1, "figures": [{"from_words": "", "kind": "icons", "items": icons}, {"from_words": "", "kind": "icons", "items": [{"icon": "star"}]}]}],
+        said,
+    )
+    many, star = layers[1]["figures"]
+    assert len(many["items"]) == 6 and max(it["at"] for it in many["items"]) < star["at"] - 0.4

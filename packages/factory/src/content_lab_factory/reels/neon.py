@@ -756,12 +756,15 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
         late, look = at, after
         own = [_named(it, timed, look) if n and not it["from_words"] and kind in _ONE_BY_ONE else None for n, it in enumerate(f["items"])]  # fmt: skip
         # Everything at once, and then nothing for seconds: one after the other instead.
-        ends = next((m[0] for g in filled[k + 1 :] if g["from_words"] and (m := moment(g["from_words"], timed, after))), seconds)  # fmt: skip
+        ends = seconds
+        if k + 1 < len(filled):
+            following = moment(filled[k + 1]["from_words"], timed, after) if filled[k + 1]["from_words"] else None
+            ends = max(at + 1.1, following[0] - 0.15) if following else at + max(1.4, (seconds - at) / 2)
         alone = kind in _ONE_BY_ONE and before is not None and not f.get("total") and not stays and not any(own) and not any(it["from_words"] for it in f["items"])
         step = min(1.4, max(0.16, (ends - at - 1.2) / max(1, len(f["items"])))) if alone else 0.16
         for n, it in enumerate(f["items"]):
             heard = moment(it["from_words"], timed, look) if it["from_words"] else own[n]
-            if heard and not it["from_words"] and heard[0] < late:
+            if heard and not it["from_words"] and not late <= heard[0] < ends - 0.4:
                 heard = None
             when = max(at, heard[0] - 0.12) if heard else (late + (step if n else 0.1))
             when = min(when, seconds - 0.5)
