@@ -482,3 +482,9 @@ def test_a_token_that_cannot_publish_is_told_apart(factory, monkeypatch):
     own_results.connect(factory, page, TOKEN)
     assert not publish.connected(factory, page)
     assert own_results.overview(factory)["pages"][-1]["connected"]
+
+
+def test_a_long_caption_keeps_its_sources():
+    end = "\nSources: Quran 94:5-6"
+    text = publish.caption({"captions": ["word " * 600 + end], "hashtags": ["faith"]})
+    assert len(text) <= 2200 and text.endswith(end + "\n\n#faith")

@@ -100,9 +100,13 @@ def caption(plan):
     raw = re.findall(r"#(\w+)", body) + list(plan.get("hashtags") or [])
     tags = list(dict.fromkeys("".join(re.findall(r"\w+", t)) for t in raw))
     suffix = " ".join("#" + t for t in list(filter(None, tags))[:5])[:2200]
-    return (
-        re.sub(r"#\w+", "", body).strip()[: max(0, 2198 - len(suffix))] + "\n\n" + suffix
-    ).strip()
+    text = re.sub(r"#\w+", "", body).strip()
+    room = max(0, 2198 - len(suffix))
+    if len(text) > room:  # shorten the story, never the sources it ends with
+        at = text.rfind("\nSources:")
+        sources = text[at:] if at >= 0 and len(text) - at < room else ""
+        text = text[: room - len(sources)].rstrip() + sources
+    return (text + "\n\n" + suffix).strip()
 
 
 def row(db, rid):
