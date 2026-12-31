@@ -155,6 +155,6 @@ class KeyStore:
                 "label": label,
                 "set": bool(value),
                 "source": source,
-                "hint": f"…{value[-4:]}" if value else None,
+                "hint": f"…{value[-4:]}" if value and name != "instagram" else None,
             }
         return out

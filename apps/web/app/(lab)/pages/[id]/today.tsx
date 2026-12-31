@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { PostingToday } from '@/components/lab/posting';
 import { ReelCard } from '@/app/(lab)/reels/reel-list';
 import { PostedDialog, ResultsDialog } from '@/components/lab/pilot-dialogs';
+import { ConnectReading } from '@/components/lab/connect-reading';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle, Notice, Skeleton } from '@/components/lab/ui';
 import { useToast } from '@/components/ui/toast';
@@ -73,6 +74,7 @@ export function TodayTab({ page, onChange }: { page: PageDetail; onChange: () =>
 
   return (
     <div className="space-y-4">
+      {!page.test_page && <ConnectReading place="today" />}
       {reminders.data?.credits ? (
         <Link
           className="block rounded-card border border-accent/40 bg-accent/10 p-4 text-sm font-semibold"

@@ -30,6 +30,8 @@ it('adds a page, shows missing views and lets the owner stop watching', async ()
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (options.method === 'POST' && path.endsWith('/pages')) watching = true;
     if (options.method === 'DELETE') watching = false;
+    if (path.endsWith('/reading/login'))
+      return Response.json({ ready: true, connected: true, warning: false, expires_at: null });
     return Response.json({
       account_id: '1234',
       token_set: true,
@@ -39,7 +41,7 @@ it('adds a page, shows missing views and lets the owner stop watching', async ()
   });
   vi.stubGlobal('fetch', fetch);
   render(<InstagramWatchlist />);
-  await screen.findByDisplayValue('1234');
+  await screen.findByText(/Reading other pages is connected/);
   fireEvent.change(screen.getByLabelText('Page to watch'), { target: { value: '@pan' } });
   fireEvent.change(screen.getByLabelText('Topic for learning'), { target: { value: 'cooking' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add page' }));

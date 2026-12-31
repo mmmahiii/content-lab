@@ -36,6 +36,7 @@ from content_lab_factory import (
     instagram_login,
     own_results,
     publish,
+    reading_login,
     reposts,
     scrollers,
     standouts,
@@ -1534,21 +1535,75 @@ def connect_instagram(body: InstagramConnection) -> dict[str, Any]:
     account = body.account_id.strip()
     if account and not instagram.ACCOUNT.fullmatch(account):
         raise HTTPException(status_code=422, detail="Use the numeric Instagram account ID.")
-    if body.token is not None:
-        try:
-            f.keys.save({"instagram": body.token.get_secret_value()})
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        f.apply_keys()
-        if not account and body.token.get_secret_value().strip():
-            try:
-                account = instagram.find_account(f.config.env["INSTAGRAM_ACCESS_TOKEN"])
-            except instagram.DiscoveryError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-    f.db.set_setting(instagram.ACCOUNT_SETTING, account)
-    # Corrected credentials can retry failed pages straight away.
-    f.db.execute("UPDATE instagram_pages SET last_day=NULL WHERE error IS NOT NULL")
+    token = body.token.get_secret_value().strip() if body.token is not None else None
+    try:
+        if token and not account:
+            account = instagram.find_account(token)
+        reading_login.install(f, account, token)
+    except (ValueError, instagram.DiscoveryError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     return watchlist()
+
+
+@app.get("/reading/login")
+def reading_status():
+    return reading_login.overview(factory())
+
+
+@app.put("/reading/login")
+async def reading_credentials(request: Request):
+    # FastAPI's automatic validation errors can echo a malformed input or its parent.
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+        reading_login.save_app(factory(), body.get("app_id"), body.get("secret"))
+    except reading_login.ReadingError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except ValueError:
+        raise HTTPException(422, reading_login.SECRET) from None
+    except OSError:
+        raise HTTPException(503, "Could not save the app details. Check the data folder.") from None
+    return reading_status()
+
+
+@app.post("/reading/login/address")
+def reading_address():
+    try:
+        return {"address": reading_login.address()}
+    except reading_login.ReadingError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.post("/reading/login/start")
+def reading_start():
+    try:
+        return reading_login.start(factory())
+    except reading_login.ReadingError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.get("/reading/login/back", include_in_schema=False)
+@app.get("/reading/login/back/", include_in_schema=False)
+def reading_callback(request: Request):
+    # Uvicorn builds the access log from this scope when the response starts.
+    query = request.scope["query_string"]
+    request.scope["query_string"] = b""
+    try:
+        reading_login.finish(factory(), query.decode("ascii"))
+        title, message = "Connected", "Close this page and return to Content Lab."
+    except reading_login.ReadingError as exc:
+        title, message = "Not connected", str(exc)
+    except Exception:  # noqa: BLE001 - never log callback data
+        title, message = "Not connected", reading_login.RETRY
+    return HTMLResponse(
+        "<!doctype html><meta name=viewport content='width=device-width'>"
+        "<script>history.replaceState(null,'',location.pathname)</script>"
+        "<title>Content Lab</title><body style='font:18px system-ui;max-width:32rem;"
+        "margin:20vh auto;padding:0 1rem;background:#0b0b10;color:#fff'>"
+        f"<h1>{title}</h1><p>{html.escape(message)}</p>",
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
 
 
 @app.post("/eyes/watchlist/pages", status_code=201)
@@ -2107,14 +2162,4 @@ def repost_change(page: str, body: reposts.Change):
         raise HTTPException(422, str(exc)) from None
     except Exception:
         raise HTTPException(503, "Could not check Instagram. Try again later.") from None
-    return repost_list(page)
-
-
-@app.post("/reposts/{page}/{item}/file")
-def repost_upload(page: str, item: str, file: Annotated[UploadFile, File()]):
-    _page_or_404(page)
-    try:
-        reposts.ingest(factory(), page, item, upload=file.file)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from None
     return repost_list(page)

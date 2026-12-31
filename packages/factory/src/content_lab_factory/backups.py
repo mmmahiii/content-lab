@@ -225,6 +225,13 @@ class Backups:
                         f" VALUES ({', '.join('?' * len(columns))})",
                         [tuple(row) for row in rows],
                     )
+            # The reading token lives outside snapshots. Keep its account and expiry together.
+            reading = ("instagram_account_id", "instagram_reading_expires")
+            conn.execute("DELETE FROM settings WHERE key IN (?,?)", reading)
+            conn.executemany(
+                "INSERT INTO settings(key,value) VALUES (?,?)",
+                live.execute("SELECT key,value FROM settings WHERE key IN (?,?)", reading),
+            )
             # A restored package may differ from the one approved for posting.
             conn.execute("DELETE FROM auto_candidates")
             conn.execute(
