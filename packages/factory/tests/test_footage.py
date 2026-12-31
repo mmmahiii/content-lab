@@ -241,7 +241,7 @@ def test_what_a_clip_is_filed_under_can_keep_it_off_an_islam_page() -> None:
     def clip(tags: str) -> dict:
         return {"tags": tags, "url": "https://pixabay.com/videos/x-1/"}
 
-    assert all(faith.clip_fits(clip(t)) for t in ("rain, window, water", "man, walking, street", "mosque, minaret, sky", "woman, hijab, reading"))
+    assert all(faith.clip_fits(clip(t)) for t in ("rain, window, water", "man, walking, street", "mosque, minaret, sky", "mosque, window, light, temple", "salat, mosque, meditation", "woman, hijab, reading"))
     assert not any(faith.clip_fits(clip(t)) for t in ("church, sky", "buddhist, temple", "wine, glass", "woman, beach", "dancing, people", "cross-necklace, christian"))  # fmt: skip
     assert not faith.clip_fits({"tags": "sky", "url": "https://pixabay.com/videos/church-tower-clouds-12/"})
 
@@ -511,3 +511,34 @@ def test_other_openings_that_cannot_be_paid_for_keep_the_strongest(tmp_path):
 
     editor.ask = ask
     assert editor._other_openings({"says": "x"}, "y", {"missing": "", "saw": "", "took_it_as": ""}) == []
+
+
+def test_when_no_stranger_can_place_an_opening_others_are_looked_for(tmp_path: Path) -> None:
+    """The cheetah of REEL_0104 had the best marks, and nobody could tell that the video was about Islam."""
+
+    films = _library(tmp_path)
+    found = {"cheetah": [films["pancake"]], "mosque": [films["pan"]], "rest": [films["batter"]]}
+    writer = _Writer(
+        footage.Shots(shots=[footage.Shot(line=1, from_words="Your first", seen="cheetah", searches=["cheetah"]), footage.Shot(line=2, from_words="The pan", seen="rest", searches=["rest"])]),
+        footage.Fits(shots=[footage.Fit(shot=n, clips=[n], searches=[]) for n in (1, 2)]),
+        footage.Moments(shots=[_moment(1, 1), _moment(2, 2)]),
+        _open((9, 9)),
+        footage.Shots(shots=[], openings=_ideas("mosque")),
+        footage.Fits(shots=[footage.Fit(shot=301, clips=[3], searches=[])]),
+        footage.Moments(shots=[_moment(301, 1)]),
+        _open((9, 9), (7, 9)),
+    )  # fmt: skip
+    looked = []
+
+    def stranger(paths: list[Path]) -> dict:
+        looked.append([Image.open(p).size for p in paths])
+        clear = len(looked) > 1
+        return {"clear": clear, "words_clear": True, "took_it_as": "animals", "saw": "a cheetah", "missing": "a mosque", "picture_helps": clear}
+
+    editor = _editor(tmp_path, writer, found, stranger=stranger)
+    timed, seconds = _timed()
+    shots = editor.choose(LINES, timed, seconds, "faith")
+    assert shots[0]["clip"]["url"] == "pan" and editor.opening["read"]["clear"]
+    # The start and a second in, upright, and nothing is asked about twice.
+    assert looked == [[(360, 640)] * 2] * 2
+    assert "a mosque" in writer.asked[4]["prompt"] and not writer.answers

@@ -213,6 +213,8 @@ def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
         return reel["status"] in ("needs_look", "failed")  # nobody could be asked: REEL_0080
     kinds = {e["kind"] for e in db.events_for(reel["id"])}
     if reel["status"] == "needs_look":
+        if (((reel.get("recipe") or {}).get("design") or {}).get("opening_check") or {}).get("words_clear") is False:
+            return False  # another picture can't cure a first line that says nothing
         return "pictures_poor" in kinds and "drawn_again" not in kinds
     if reel["status"] != "failed":
         return False
