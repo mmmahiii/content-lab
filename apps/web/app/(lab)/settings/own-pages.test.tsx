@@ -15,7 +15,7 @@ it('shows what is measured and opens the connect steps', async () => {
     'fetch',
     vi.fn(async (url: string) =>
       url.endsWith('/instagram/login')
-        ? Response.json({ ready: false, app_id: '', address: '', meta_app: '', result: null })
+        ? Response.json({ ready: false, app_id: '', address: '', meta_app: '', results: {} })
         : Response.json({ paused: false, pages: [{ ...own, connected: false }] }),
     ),
   );

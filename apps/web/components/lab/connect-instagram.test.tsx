@@ -6,7 +6,13 @@ import { ConnectInstagram, stepsFor } from './connect-instagram';
 
 const APP = '793602970054724';
 const page = { page_id: 'PAGE_007', handle: '@pan', connected: false, can_post: false };
-const bare = { ready: false, app_id: '', address: '', meta_app: '', result: null as unknown };
+const bare = {
+  ready: false,
+  app_id: '',
+  address: '',
+  meta_app: '',
+  results: {} as Record<string, unknown>,
+};
 let login = { ...bare };
 let sent: [string, string, unknown][] = [];
 
@@ -23,10 +29,13 @@ function serve(own = page) {
       if (path === '/instagram/login' && options?.method === 'PUT')
         login = { ...login, ready: true, app_id: body.app_id };
       if (path.includes('/login/start/')) {
-        login = { ...login, result: null };
+        login = { ...login, results: {} };
         return Response.json({ url: 'https://www.instagram.com/oauth' });
       }
-      if (path === '/instagram/login/finish')
+      if (
+        path === '/instagram/login/finish' ||
+        (options?.method === 'PUT' && path.startsWith('/instagram/pages/'))
+      )
         return Response.json({ pages: [{ ...own, connected: true, can_post: true }] });
       if (path.startsWith('/instagram/login')) return Response.json(login);
       return Response.json({ pages: [own] });
@@ -57,8 +66,8 @@ afterEach(() => {
 });
 
 it('only asks for what is missing', () => {
-  const ready = { ...bare, ready: true, result: null };
-  expect(stepsFor({ ...bare, result: null }, false)).toHaveLength(6);
+  const ready = { ...bare, ready: true, results: {} };
+  expect(stepsFor({ ...bare, results: {} }, false)).toHaveLength(6);
   expect(stepsFor(ready, false)).toEqual(['invite', 'accept', 'login']);
   expect(stepsFor(ready, true)).toEqual(['login']);
 });
@@ -85,7 +94,7 @@ it('walks a new page from nothing to connected', async () => {
   press('I’ve added it');
   press('I’ve accepted it');
   fireEvent.click(await screen.findByRole('link', { name: 'Log in to Instagram' }));
-  login = { ...login, result: { page_id: 'PAGE_007', ok: true, can_post: true } };
+  login = { ...login, results: { PAGE_007: { ok: true, can_post: true } } };
   await screen.findByText(/@pan is connected/, {}, { timeout: 4000 });
   expect(sent).toContainEqual(['PUT', '/instagram/login', { app_id: '123456', secret: 's3' }]);
 });
@@ -95,7 +104,7 @@ it('says what went wrong, lets you try again and takes a pasted address', async 
   serve({ ...page, connected: true });
   render(<ConnectInstagram page="PAGE_007" onClose={() => {}} />);
   fireEvent.click(await screen.findByRole('link', { name: 'Log in to Instagram' }));
-  login = { ...login, result: { page_id: 'PAGE_007', ok: false, message: 'Not allowed.' } };
+  login = { ...login, results: { PAGE_007: { ok: false, message: 'Not allowed.' } } };
   await screen.findByText('Not allowed.', {}, { timeout: 4000 });
   fireEvent.click(await screen.findByRole('link', { name: 'Log in to Instagram' }));
   expect(screen.queryByText('Not allowed.')).toBeNull(); // the old answer isn't shown twice
@@ -104,4 +113,14 @@ it('says what went wrong, lets you try again and takes a pasted address', async 
   press('Use this');
   await screen.findByText(/@pan is connected/);
   expect(sent).toContainEqual(['POST', '/instagram/login/finish', { address }]);
+});
+
+it('takes a token without any of the setup', async () => {
+  serve();
+  render(<ConnectInstagram page="PAGE_007" onClose={() => {}} />);
+  await screen.findByText(/Step 1 of 6/);
+  fireEvent.change(screen.getByLabelText('Address or token'), { target: { value: 'tok' } });
+  press('Use this');
+  await screen.findByText(/@pan is connected/);
+  expect(sent).toEqual([['PUT', '/instagram/pages/PAGE_007', { token: 'tok' }]]);
 });

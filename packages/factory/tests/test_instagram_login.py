@@ -136,13 +136,12 @@ def test_the_app_can_follow_a_login_and_open_the_right_meta_page(api, page, worl
         "793602970054724"
     )
     first, second = begin(api, page), begin(api, page)  # a reload must not spoil the first tab
-    assert api.get("/instagram/login").json()["result"] is None
+    assert api.get("/instagram/login").json()["results"][page] is None
     back(api, error="access_denied", state=second["state"])
-    result = api.get("/instagram/login").json()["result"]
-    assert result["page_id"] == page and not result["ok"] and "not allowed" in result["message"]
+    result = api.get("/instagram/login").json()["results"][page]
+    assert not result["ok"] and "not allowed" in result["message"]
     back(api, code="CODE", state=first["state"])
-    assert api.get("/instagram/login").json()["result"] == {
-        "page_id": page,
+    assert api.get("/instagram/login").json()["results"][page] == {
         "ok": True,
         "can_post": True,
     }

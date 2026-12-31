@@ -26,7 +26,13 @@ interface Login {
   app_id: string;
   address: string;
   meta_app: string;
-  result: { page_id: string; ok: boolean; can_post?: boolean; message?: string } | null;
+  results: Record<string, Result | null>;
+}
+
+interface Result {
+  ok: boolean;
+  can_post?: boolean;
+  message?: string;
 }
 
 type Step = 'app' | 'address' | 'secret' | 'invite' | 'accept' | 'login';
@@ -136,14 +142,14 @@ function Steps({ page, login, onClose }: { page: OwnPage; login: Login; onClose:
   const [at, setAt] = useState(() =>
     Math.max(0, steps.indexOf(window.localStorage.getItem(saved) as Step)),
   );
-  const [done, setDone] = useState<Login['result']>(null);
+  const [done, setDone] = useState<Result | null>(null);
   const step = steps[at] ?? 'login';
 
   function go(to: number) {
     setAt(to);
     window.localStorage.setItem(saved, steps[to] ?? '');
   }
-  function finish(result: Login['result']) {
+  function finish(result: Result) {
     window.localStorage.removeItem(saved);
     setDone(result);
   }
@@ -213,6 +219,14 @@ function Steps({ page, login, onClose }: { page: OwnPage; login: Login; onClose:
             setAt(0);
           }}
         />
+      ) : null}
+      {ONCE.includes(step) ? (
+        <details className="text-sm text-fg-muted">
+          <summary className="cursor-pointer font-semibold">Already have a token?</summary>
+          <div className="mt-3 space-y-3">
+            <PasteBox page={page} onDone={finish} />
+          </div>
+        </details>
       ) : null}
       {at > 0 ? (
         <Button size="sm" variant="ghost" onClick={() => go(at - 1)}>
@@ -425,25 +439,63 @@ function AcceptStep({ page, next }: StepProps) {
   );
 }
 
+/** For when the last page can't open, or a token was made on Meta's site instead. */
+function PasteBox({ page, onDone }: { page: OwnPage; onDone: (result: Result) => void }) {
+  const [pasted, setPasted] = useState('');
+  const [offer, setOffer] = useState('');
+  const paste = useSend();
+  const finish = (value: { pages?: OwnPage[]; offer?: string }) => {
+    if (value.offer) return setOffer(value.offer);
+    const now = value.pages?.find((p) => p.page_id === page.page_id);
+    onDone({ ok: true, can_post: !!now?.can_post });
+  };
+  const submit = () =>
+    /^https?:/.test(pasted.trim())
+      ? paste.send('/instagram/login/finish', 'POST', { address: pasted }, finish)
+      : paste.send(
+          `/instagram/pages/${page.page_id}`,
+          'PUT',
+          offer ? { token: pasted, rename: offer } : { token: pasted },
+          finish,
+        );
+
+  return (
+    <>
+      <input
+        type="password"
+        autoComplete="off"
+        aria-label="Address or token"
+        className={inputClass}
+        value={pasted}
+        onChange={(e) => {
+          setOffer('');
+          setPasted(e.target.value);
+        }}
+      />
+      <Problem text={paste.problem} />
+      <Button size="sm" disabled={paste.busy || !pasted.trim()} onClick={submit}>
+        {offer ? `Use ${offer} for this page` : 'Use this'}
+      </Button>
+    </>
+  );
+}
+
 function LoginStep({
   page,
   onDone,
   onSetup,
 }: {
   page: OwnPage;
-  onDone: (result: Login['result']) => void;
+  onDone: (result: Result) => void;
   onSetup: () => void;
 }) {
   const [url, setUrl] = useState('');
   const [opened, setOpened] = useState(false);
   const [problem, setProblem] = useState('');
   const [round, setRound] = useState(0);
-  const [pasted, setPasted] = useState('');
-  const [offer, setOffer] = useState('');
-  const paste = useSend();
   const status = useFactory<Login>(opened ? '/instagram/login' : null, 2000);
-  const result = status.data?.result;
-  const seen = useRef<Login['result']>(null);
+  const result = status.data?.results[page.page_id];
+  const seen = useRef<Result | null>(null);
 
   useEffect(() => {
     let stale = false;
@@ -458,7 +510,7 @@ function LoginStep({
 
   useEffect(() => {
     // The last answer stays in memory until the next one is fetched.
-    if (!opened || result?.page_id !== page.page_id || seen.current === result) return;
+    if (!opened || !result || seen.current === result) return;
     seen.current = result;
     if (result.ok) onDone(result);
     else {
@@ -468,21 +520,6 @@ function LoginStep({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when an answer arrives
   }, [result, opened]);
-
-  const finish = (value: { pages?: OwnPage[]; offer?: string }) => {
-    if (value.offer) return setOffer(value.offer);
-    const now = value.pages?.find((p) => p.page_id === page.page_id);
-    onDone({ page_id: page.page_id, ok: true, can_post: !!now?.can_post });
-  };
-  const submit = () =>
-    /^https?:/.test(pasted.trim())
-      ? paste.send('/instagram/login/finish', 'POST', { address: pasted }, finish)
-      : paste.send(
-          `/instagram/pages/${page.page_id}`,
-          'PUT',
-          offer ? { token: pasted, rename: offer } : { token: pasted },
-          finish,
-        );
 
   return (
     <>
@@ -538,21 +575,7 @@ function LoginStep({
             <b>The last page wouldn’t open:</b> copy its whole address and paste it here. A token
             from Meta’s site works too.
           </p>
-          <input
-            type="password"
-            autoComplete="off"
-            aria-label="Address or token"
-            className={inputClass}
-            value={pasted}
-            onChange={(e) => {
-              setOffer('');
-              setPasted(e.target.value);
-            }}
-          />
-          <Problem text={paste.problem} />
-          <Button size="sm" disabled={paste.busy || !pasted.trim()} onClick={submit}>
-            {offer ? `Use ${offer} for this page` : 'Use this'}
-          </Button>
+          <PasteBox page={page} onDone={onDone} />
         </div>
       </details>
     </>

@@ -29,7 +29,7 @@ SCOPES = (
     "instagram_business_manage_insights",
 )
 PENDING = "instagram_logins"
-RESULT = "instagram_login_result"
+RESULTS = "instagram_login_results"
 ADDRESS = "instagram_login_address"
 META_APP = "instagram_meta_app"
 VALID_FOR = timedelta(hours=1)
@@ -55,7 +55,7 @@ def overview(f: Factory) -> dict[str, Any]:
         "app_id": app.get("id", ""),
         "address": f.db.get_setting(ADDRESS) or "",
         "meta_app": f.db.get_setting(META_APP) or "",
-        "result": f.db.get_setting(RESULT) or None,
+        "results": f.db.get_setting(RESULTS) or {},
     }
 
 
@@ -117,7 +117,7 @@ def start(f: Factory, page_id: str) -> str:
         waiting = [p for p in f.db.get_setting(PENDING) or [] if _fresh(p)][-4:]
         waiting.append({"state": state, "page_id": page_id, "back": back, "at": now_iso()})
         f.db.set_setting(PENDING, waiting)
-        f.db.set_setting(RESULT, None)
+        _record(f, page_id, None)
     query = {
         "client_id": app["id"],
         "redirect_uri": back,
@@ -185,6 +185,14 @@ def _token(app: dict[str, str], back: str, code: str) -> str:
     return PageTokens.clean(long)
 
 
+def _record(f: Factory, page_id: str, result: dict[str, Any] | None) -> None:
+    """Kept per page, so two pages being connected at once don't hide each other's answer."""
+
+    with f.db.tx():
+        results = f.db.get_setting(RESULTS) or {}
+        f.db.set_setting(RESULTS, {**results, page_id: result})
+
+
 def finish(f: Factory, query: str) -> str:
     """Handle Instagram's answer. Returns the handle that is now connected."""
 
@@ -205,10 +213,10 @@ def finish(f: Factory, query: str) -> str:
     except (DiscoveryError, ValueError, KeyError) as exc:
         known = isinstance(exc, DiscoveryError)
         text = str(exc) if known else "Something went wrong. Log in again."
-        f.db.set_setting(RESULT, {"page_id": page_id, "ok": False, "message": text})
+        _record(f, page_id, {"ok": False, "message": text})
         raise DiscoveryError(text) from None
     can_post = bool((f.db.get_setting(f"own_results:{page_id}") or {}).get("can_post"))
-    f.db.set_setting(RESULT, {"page_id": page_id, "ok": True, "can_post": can_post})
+    _record(f, page_id, {"ok": True, "can_post": can_post})
     return handle
 
 
