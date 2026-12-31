@@ -597,6 +597,8 @@ export interface ExplainPicture {
   how: string;
   /** The thing that was already there, in its next state: it changes on the spot. */
   same?: boolean;
+  /** Seen from nearer by: 1 is all of it. */
+  zoom?: number;
   /** The plain colour behind it. None: the scene's place shows. */
   tone?: string;
   items: ExplainItem[];
