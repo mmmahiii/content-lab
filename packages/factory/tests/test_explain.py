@@ -803,3 +803,22 @@ def test_a_first_name_is_the_hero_the_reel_was_asked_for() -> None:
     # Nobody famous was asked for: a Steve is just a Steve.
     plain = pictures(explain.to_document(form, specs("Tony hits Steve"), about="two flatmates"))
     assert plain[0]["items"][1]["who"].get("gloves") != "#d62828"
+
+
+def test_one_dog_all_through_that_does_what_is_said() -> None:
+    form = filled(
+        [picture("one", item("animal", "dog", looks="thin sandy stray dog, tongue out"))],
+        [picture("one", item("animal", "dog", looks="thin sandy stray dog, mouth open panting"))],
+    )
+    script = specs("he saw a dog licking mud", "this dog is so thirsty")
+    made = explain.to_document(form, script)
+    dogs = [pictures(made, n)[0]["items"][0] for n in (0, 1)]
+    assert [d["is"] for d in dogs] == ["animal", "animal"]
+    assert [d["acts"][0]["action"] for d in dogs] == ["drink", "idle"]
+    assert not [k for k in explain.special(explain.settle_looks(form)) if "2" in k]
+
+
+@pytest.mark.parametrize("said, does", [("the dog could not drink any water", "idle"), ("it hadn't eaten, so it ate mud", "eat"), ("a dog who never gets to drink", "idle")])
+def test_an_animal_does_not_do_what_it_is_said_not_to(said: str, does: str) -> None:
+    made = explain.to_document(filled([picture("one", item("animal", "dog"))]), specs(said))
+    assert pictures(made)[0]["items"][0]["acts"][0]["action"] == does

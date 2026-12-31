@@ -10,7 +10,7 @@ from test_facts import Writer, shelf
 
 from content_lab_factory import server
 from content_lab_factory.providers.llm import NoConnection, WriterUnavailable
-from content_lab_factory.reels import design, explain, facts, faith, redo
+from content_lab_factory.reels import design, explain, facts, faith, redo, staging
 from content_lab_factory.reels.facts import Claim, Claims, Rewrite, Rewrites, Verdict, Verdicts
 from content_lab_factory.reels.planner import PlanContext, draft_plan, plan_prompt, police
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
@@ -203,6 +203,42 @@ def test_the_planner_is_told_and_its_answer_is_covered():
     )  # fmt: skip
     assert faith.DRAW in asked[0]["prompt"] and seed["left_out"] == "Abu Bakr"
     assert "abu" not in json.dumps(made["scenes"]).lower()
+
+
+def test_what_allah_does_gets_no_prize_for_a_picture():
+    def shown(name, words="", kind="thing"):
+        return {"from_words": words, "how": "one", "items": [{"kind": kind, "name": name}]}
+
+    def left(said, *pictures):
+        document = {"cast": [], "scenes": [{"beat": 0, "pictures": list(pictures)}]}
+        gone = faith.cover(document, [said])
+        return gone, [[i["name"] for i in p["items"]] for p in document["scenes"][0]["pictures"]]
+
+    said = "The dog drank. And the hadith says Allah thanked him for it, and forgave him."
+    # The dog stays up; a scene that starts with one still starts with something: its place.
+    assert left(said, shown("dog", kind="animal"), shown("gold star", "Allah thanked him")) == (["gold star"], [["dog"]])
+    assert left("Allah forgave him. The dog slept.", shown("star"), shown("dog", "The dog slept", "animal")) == (["star"], [[], ["dog"]])
+    # What is talked about, or has nothing to do with Him, is only itself.
+    assert left("Allah made the stars to guide them.", shown("stars")) == ([], [["stars"]])
+    assert left("The king put on his crown. Allah knows best.", shown("crown"), shown("palace", "Allah knows")) == ([], [["crown"], ["palace"]])
+    assert left("They walked all night.", shown("stars")) == ([], [["stars"]])
+
+
+def test_the_desert_is_an_arabian_one():
+    made = {"set": [{"thing": "saguaro", "at": "right"}, {"thing": "skull"}, {"thing": "well"}]}
+    faith.set_right({"scenes": [{"background": {"kind": "world", "made": made}}, {"background": {"kind": "solid"}}]})
+    assert made["set"] == [{"thing": "palm", "at": "right"}, {"thing": "well"}] and staging.thing_name("palm")
+
+
+def test_whoever_answers_in_a_hadith_is_named():
+    line = "The people asked if there is reward even for serving animals. He said yes: any living being."
+    assert faith.nameless(["The dog drank.", line]) == line
+    assert not faith.nameless(["The Prophet, peace be upon him, told this story.", line])
+    assert not faith.nameless(["People asked Umar for bread. He said yes.", "He said to himself: this dog is thirsty."])
+    plan = draft_plan(SOFT_LUXURY_POV, PlanContext())
+    plan.beats[0].say = line
+    checks = lambda page: {f.check for f in police(plan, SOFT_LUXURY_POV, PlanContext(page=page))[1]}
+    assert "who_speaks" in checks(PAGE) and "who_speaks" not in checks({"niche": "cooking"})
 
 
 def test_a_script_that_asks_for_a_prophet_goes_back():

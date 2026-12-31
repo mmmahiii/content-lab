@@ -1637,6 +1637,10 @@ def police(
                 " thing we see instead, without naming them there",
             )
         )
+    if faith.applies(ctx.page) and (line := faith.nameless([str(b.get("say") or "") for b in data.get("beats") or []])):
+        findings.append(
+            Finding("who_speaks", "blocker", f"nobody can tell who “he” is in “{line}”: say it was the Prophet, peace be upon him")
+        )
     for phrase in FILLER:
         if phrase in all_text:
             findings.append(Finding("filler", "blocker", f"filler phrase: “{phrase}”"))

@@ -251,6 +251,7 @@ RULES = """THIS PAGE IS ABOUT ISLAM. These rules come before every other one, an
 - Ordinary people today can be shown, modestly dressed, called by what they are ("a student"), never by a name.
 - The narrator speaks English: no Arabic recitation, only everyday words like salah, dua, sabr. Say "peace be upon him"
   the first time the Prophet is named.
+- Whoever speaks or is asked in a hadith is named there, never only "he": "The Prophet, peace be upon him, said yes".
 - Warm and human, like a friend who finds this beautiful: no preaching at the viewer, and no jokes about any of it.
 A reel can be a reminder, a story from Islamic history, or what a verse or hadith means and why it matters today."""
 
@@ -303,7 +304,10 @@ Prophet's family and angels are never drawn: not as a person, a face, a shadow, 
 or a figure of light, whatever the script says. They are never in `cast`, `items` or `icon`. While they are talked about \
 show the place or the thing: desert at night, cave mouth, well, tent, boat, door, footprints, open book, stars. Ordinary \
 people are modestly dressed (women in a headscarf and long loose clothes) and called by what they are, "student", \
-never by a name. No Arabic lettering and no writing on a Quran's pages: letters come out wrong."""
+never by a name. Allah and what He does get no picture or symbol: no star, heart, light, hand, crown or medal for a \
+reward or for forgiveness; stay with the person, the animal or the place. A story from the past has only things of \
+its time, and `looks` says so: 'plain leather slipper, no laces', 'clay jug', 'oil lamp'. Never add a thing the story \
+doesn't have, least of all one that spoils it: no bucket on the well when he has to use his shoe. No Arabic lettering and no writing on a Quran's pages: letters come out wrong."""
 
 _HOLY = re.compile(
     r"\b(?:allah|god|lord|prophets?|messengers? of|rasul\w*|muhammad|mohammed|mohammad|companions?|sahab\w*|angels?|"
@@ -320,6 +324,38 @@ _THING = re.compile(
     r"book|mountain|sea|tree|fire|throne|ring|minaret|grave|tomb|road|desert|dome|cloak|footprints?|sandals?)\b",
     re.IGNORECASE,
 )
+#: Prizes and signs that stood for what Allah did: REEL_0100 showed "Allah thanked him" as a gold star.
+_SYMBOL = re.compile(
+    r"^(?:(?:big|gold(?:en)?|bright|shining|glowing|sparkling|red|a|the) )*(?:stars?|sparkles?|hearts?|medals?|trophy|"
+    r"trophies|crowns?|halos?|award|rosette|thumbs? up|light|light beam|beam of light|hands?)$",
+    re.IGNORECASE,
+)
+
+
+#: What only Allah does or gives, as a narrator says it.
+_HIS = re.compile(r"\b(?:allah|god|lord|forgiv\w+|forgave|merc(?:y|iful)|reward\w*|bless\w*|paradise)\b", re.IGNORECASE)
+
+
+def _symbols(shown: list[dict[str, Any]], said: str) -> list[dict[str, Any]]:
+    """The pictures with nothing but such a sign in them, up while it is about Allah. Stars that are talked
+    about are stars, and so is a king's crown."""
+
+    out = []
+    low = " ".join(said.casefold().split())
+    starts = [max(low.find(" ".join(str(p.get("from_words") or "").casefold().split())), 0) for p in shown]
+    for n, p in enumerate(shown):
+        items = p.get("items") or []
+        names = [str(i.get("name") or "").replace("-", " ").strip() for i in items]
+        if not items or not all(i.get("kind") == "thing" and _SYMBOL.match(name) for i, name in zip(items, names, strict=True)):
+            continue
+        end = next((s for s in starts[n + 1 :] if s > starts[n]), len(low))
+        # A phrase may start just after His name: "Allah / thanked him for it".
+        heard = low[max(starts[n] - 12, 0) : end]
+        if _HIS.search(heard) and not any(re.search(rf"\b{re.escape(name.split()[-1].rstrip('s').casefold())}", heard) for name in names):
+            out.append(p)
+    return out
+
+
 _FIGURE = re.compile(r"\b(?:man|woman|person|figure|silhouette|face|standing|holding|robed?|bearded|wings?|kneeling|praying)\b", re.IGNORECASE)
 
 
@@ -350,10 +386,40 @@ def shown_wrongly(plan: dict[str, Any]) -> str:
     return ""
 
 
-def cover(document: dict[str, Any]) -> list[str]:
+_HE = re.compile(r"\bhe (?:said|says|replied|answered|told|smiled and said)\b", re.IGNORECASE)
+_ASKED = re.compile(r"\b(?:people|they|companions?) (?:then )?asked\b(?!\s+(?-i:[A-Z]))", re.IGNORECASE)
+_THE_PROPHET = re.compile(r"\b(?:prophet|messenger|muhammad)\b", re.IGNORECASE)
+
+
+def nameless(lines: list[str]) -> str:
+    """The line where a question is answered by a "he" nobody has named. '' = none.
+
+    REEL_0100: "The people asked if there is reward even for serving animals. He said yes"."""
+
+    said = ""
+    for line in lines:
+        said += " " + line
+        if _ASKED.search(line) and _HE.search(line) and not _THE_PROPHET.search(said):
+            return line
+    return ""
+
+
+def set_right(document: dict[str, Any]) -> None:
+    """The drawn desert is the American one: its cactus and its skull have no place in Arabia (REEL_0100)."""
+
+    for scene in document.get("scenes") or []:
+        made = (scene.get("background") or {}).get("made") or {}
+        if made.get("set"):
+            made["set"] = [
+                {**t, "thing": "palm"} if t.get("thing") == "saguaro" else t for t in made["set"] if t.get("thing") != "skull"
+            ]
+
+
+def cover(document: dict[str, Any], said: list[str] | None = None) -> list[str]:
     """Take anybody who may not be drawn out of a planned reel, and say who that was.
 
-    Words on screen stay ("Allah"), and a picture left empty shows its place."""
+    Words on screen stay ("Allah"), and a picture left empty shows its place. ``said``: what the narrator says
+    in each beat, which tells a star for Allah's thanks from a star."""
 
     gone: list[str] = []
     # A planner may call somebody "the man" in the pictures and say who he is only in the cast.
@@ -367,6 +433,16 @@ def cover(document: dict[str, Any]) -> list[str]:
         document["cast"] = kept
     names = {g.casefold() for g in gone}
     for scene in document.get("scenes") or []:
+        # Without it the picture before it stays up, or a scene that starts with one shows its place.
+        shown = scene.get("pictures") or []
+        beat = scene.get("beat")
+        heard = said[beat] if said and isinstance(beat, int) and 0 <= beat < len(said) else ""
+        symbols = _symbols(shown, heard)
+        gone += [str(i["name"]) for p in symbols for i in p["items"]]
+        if symbols:
+            if shown[0] in symbols:
+                shown[0]["items"] = []
+            scene["pictures"] = [p for p in shown if p not in symbols or p is shown[0]]
         for picture in [*(scene.get("pictures") or []), *(scene.get("figures") or [])]:
             left = []
             for item in picture.get("items") or []:
