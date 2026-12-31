@@ -331,6 +331,21 @@ def test_the_strongest_of_several_openings_is_used_on_its_best_moment(tmp_path: 
     assert len(editor.opening["considered"]) == 3 and editor.opening["stops"] == 9
 
 
+def test_a_clip_the_opening_leaves_goes_to_the_shot_that_asked_for_it(tmp_path: Path) -> None:
+    """Nan's potatoes "already collapsing" were a cabbage: the opening had held on to the pot it didn't use."""
+
+    films = _library(tmp_path)
+    writer = _Writer(
+        footage.Shots(shots=[footage.Shot(line=1, from_words="Your first", seen="pot", searches=["pot"]), footage.Shot(line=2, from_words="The pan", seen="pot", searches=["pot"])], openings=_ideas("face")),
+        footage.Fits(shots=[footage.Fit(shot=n, clips=[c], searches=[]) for n, c in ((1, 1), (2, 1), (101, 2))]),
+        footage.Moments(shots=[_moment(1, 1), _moment(2, 1), _moment(101, 2)]),
+        _open((3, 9), (9, 8), best=2),
+    )  # fmt: skip
+    timed, seconds = _timed()
+    shots = _editor(tmp_path, writer, {"pot": [films["pan"]], "face": [films["bin"]]}).choose(LINES, timed, seconds, "pancakes")
+    assert [s["clip"]["url"] for s in shots[:2]] == ["bin", "pan"]
+
+
 def test_weak_openings_send_it_looking_for_others(tmp_path: Path) -> None:
     films = _library(tmp_path)
     found = {"legs": [films["pancake"]], "face": [films["bin"]]}

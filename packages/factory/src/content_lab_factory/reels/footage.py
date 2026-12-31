@@ -924,6 +924,14 @@ class Editor:
         for s in shots[1:]:
             if opened and s.get("clip") and s["clip"]["key"] == opened:
                 s.update(clip=None, wish=(opened, s["from"]))  # the opening has it now
+        # The first shot's old clip is free again, and may be just what another shot asked for.
+        held = {s["clip"]["key"] for s in shots if s.get("clip")}
+        for s in shots[1:]:
+            free = next((p for p in s.get("picks") or [] if p["key"] not in held and p["key"] not in self.refused), None)
+            if not s.get("clip") and free:
+                held.add(free["key"])
+                s.update(clip=self.clips[free["key"]] | {"key": free["key"]}, across=free["across"], people=guard.has_people(self.clips[free["key"]]))
+                s["from"] = free["from"]
         # What nothing fitted is asked for again in other words before it settles for the clip beside it.
         for _ in range(TRIES - 1):
             bare = [s for s in shots if not s.get("clip") and s.get("again")]
