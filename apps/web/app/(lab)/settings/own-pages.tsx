@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { StopPosting } from '@/components/lab/posting';
 import { Notice, inputClass } from '@/components/lab/ui';
 import { Button } from '@/components/ui/button';
 import { sendJson, useFactory } from '@/lib/factory';
 
+import { InstagramApp, type LoginState } from './instagram-app';
 import { Section } from './key-row';
 
 interface OwnPage {
@@ -27,6 +28,7 @@ const root = '/instagram/pages';
 /** Connect our own pages, so the numbers of posted reels arrive by themselves. */
 export function OwnPages() {
   const { data, error, reload } = useFactory<{ pages: OwnPage[]; paused: boolean }>(root);
+  const login = useFactory<LoginState>('/instagram/login');
   const [open, setOpen] = useState<string | null>(null);
   const [offer, setOffer] = useState('');
   const [token, setToken] = useState('');
@@ -37,7 +39,7 @@ export function OwnPages() {
     setBusy(true);
     setProblem('');
     try {
-      const result = await sendJson<{ offer?: string }>(root + path, method, body);
+      const result = await sendJson<{ offer?: string }>(path, method, body);
       if (result.offer) {
         setOffer(result.offer);
         return;
@@ -53,6 +55,33 @@ export function OwnPages() {
     }
   }
 
+  // Logging in happens in another tab: look again when the owner comes back to this one.
+  useEffect(() => {
+    window.addEventListener('focus', reload);
+    return () => window.removeEventListener('focus', reload);
+  }, [reload]);
+
+  async function logIn(page: OwnPage) {
+    setBusy(true);
+    setProblem('');
+    const tab = window.open('', '_blank'); // now, or the browser blocks it as a pop-up
+    try {
+      const { url } = await sendJson<{ url: string }>(
+        `/instagram/login/start/${page.page_id}`,
+        'POST',
+        {},
+      );
+      if (tab) tab.location.href = url;
+      else window.location.assign(url);
+      setOpen(page.page_id);
+    } catch (err) {
+      tab?.close();
+      setProblem(err instanceof Error ? err.message : 'Could not open Instagram.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const connected = data?.pages.filter((p) => p.connected).length ?? 0;
   return (
     <Section title="Your own pages" hint={connected ? `${connected} connected` : 'Optional'}>
@@ -63,27 +92,7 @@ export function OwnPages() {
           first 3 seconds are collected here for free. The scripts learn from them once a page has
           10 measured reels.
         </p>
-        <details>
-          <summary className="cursor-pointer font-semibold text-fg">How to get a token</summary>
-          <ol className="my-3 list-decimal space-y-2 pl-5">
-            <li>Make the Instagram page a creator or business account. No Facebook Page needed.</li>
-            <li>
-              In{' '}
-              <a
-                className="underline"
-                href="https://developers.facebook.com/apps/"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Meta for Developers
-              </a>
-              , open your business app and choose Instagram, then API setup with Instagram login.
-            </li>
-            <li>Allow profile access, publishing and insights.</li>
-            <li>Add the page’s account, press Generate token, log in and copy it.</li>
-            <li>Paste it below. The app renews it by itself while it keeps running.</li>
-          </ol>
-        </details>
+        <InstagramApp login={login.data} reload={login.reload} />
         {error ? <Notice tone="danger">{error}</Notice> : null}
         {problem ? <Notice tone="danger">{problem}</Notice> : null}
         {connected ? (
@@ -91,7 +100,7 @@ export function OwnPages() {
             size="sm"
             variant="glass"
             disabled={busy || data?.paused}
-            onClick={() => save('/check', 'POST', {})}
+            onClick={() => save(`${root}/check`, 'POST', {})}
           >
             Check pages due today
           </Button>
@@ -128,7 +137,8 @@ export function OwnPages() {
                 setOffer('');
                 setProblem('');
                 setToken('');
-                if (page.connected) void save(`/${page.page_id}`, 'PUT', { token: '' });
+                if (page.connected) void save(`${root}/${page.page_id}`, 'PUT', { token: '' });
+                else if (login.data?.ready && !page.test_page) void logIn(page);
                 else setOpen(open === page.page_id ? null : page.page_id);
               }}
             >
@@ -136,14 +146,20 @@ export function OwnPages() {
             </Button>
           </div>
           {page.error ? <Notice tone="danger">{page.error}</Notice> : null}
-          {open === page.page_id ? (
+          {open === page.page_id && !page.connected && login.data?.ready ? (
+            <p className="text-xs text-fg-muted">
+              Finish in the Instagram tab. If it ends on a page that won’t open, copy that page’s
+              whole address and paste it here.
+            </p>
+          ) : null}
+          {open === page.page_id && !page.connected ? (
             <div className="flex flex-wrap gap-2">
               <input
                 type="password"
                 autoComplete="off"
                 aria-label={`Token for ${page.handle}`}
                 className={inputClass}
-                placeholder="Paste token"
+                placeholder={login.data?.ready ? 'Paste address or token' : 'Paste token'}
                 value={token}
                 onChange={(e) => {
                   setOffer('');
@@ -154,7 +170,13 @@ export function OwnPages() {
                 size="sm"
                 disabled={busy || !token.trim()}
                 onClick={() =>
-                  save(`/${page.page_id}`, 'PUT', offer ? { token, rename: offer } : { token })
+                  token.trim().startsWith('https://')
+                    ? save('/instagram/login/finish', 'POST', { address: token })
+                    : save(
+                        `${root}/${page.page_id}`,
+                        'PUT',
+                        offer ? { token, rename: offer } : { token },
+                      )
                 }
               >
                 {offer ? `Use ${offer} for this page` : 'Save'}
