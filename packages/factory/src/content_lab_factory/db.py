@@ -368,6 +368,11 @@ class Database:
             columns = {r[1] for r in self._conn.execute("PRAGMA table_info(results)")}
             if "skip_pct" not in columns:
                 self._conn.execute("ALTER TABLE results ADD COLUMN skip_pct REAL")
+            # Added 2026-12-31: reposts asked for by a button press, and what each video looks like.
+            columns = {r[1] for r in self._conn.execute("PRAGMA table_info(repost_items)")}
+            for name, kind in (("demand", "INTEGER DEFAULT 0"), ("look", "TEXT DEFAULT ''")):
+                if name not in columns:
+                    self._conn.execute(f"ALTER TABLE repost_items ADD COLUMN {name} {kind}")
             self._conn.execute(
                 "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
                 (str(SCHEMA_VERSION),),

@@ -49,7 +49,9 @@ COLLAB = "A collaborator hasn’t given permission."
 BLOCKED = "A page you blocked shares it."
 LOOK = "It has a Quran verse or hadith, or the app couldn’t rule one out."
 SHARED = "Instagram wouldn’t say whether another page shares it."
+TWICE = "You’ve already reposted this video."
 NO_FILE = "Instagram didn’t give the app the video."
+NO_FETCH = "The app couldn’t download the video."
 UNCHECKED = "The Quran and hadith check couldn’t run."
 AGAIN = (
     COLLAB,
@@ -57,6 +59,7 @@ AGAIN = (
     LOOK,
     BLOCKED,
     NO_FILE,
+    NO_FETCH,
     UNCHECKED,
 )  # may come right by itself, so tried again each day
 REVIEW_BYTES = 14_000_000
@@ -83,6 +86,7 @@ class Change(BaseModel):
         "retry",
         "live",
         "now",
+        "one",
     ]
     handle: str = ""
     notes: dict[str, str] = Field(default_factory=dict, max_length=100)
@@ -123,6 +127,7 @@ def view(f, page):
             (page,),
         ),
         credits=sum(i["state"] == "posted" for i in items),
+        one=db.get_setting("repost_one:" + page) or {"looking": False, "message": ""},
         cost=db.scalar(
             "SELECT sum(cost_gbp) FROM spend WHERE purpose IN ('repost_review','repost_caption','repost_suggest') AND subject=? AND status!='blocked'",
             (page,),
@@ -183,9 +188,13 @@ def change(f, page, c):
             db.set_setting("reposts:" + page, dict(enabled=c.enabled, weekly=c.weekly))
             if not c.enabled:
                 db.execute(
-                    "DELETE FROM instagram_posts WHERE page_id=? AND kind='repost' AND state IN ('queued','retry')",
+                    """DELETE FROM instagram_posts WHERE page_id=? AND kind='repost' AND state IN ('queued','retry')
+                    AND reel_id NOT IN (SELECT id FROM repost_items WHERE demand=1)""",
                     (page,),
                 )
+            return
+        if c.action == "one":
+            one_now(f, page)
             return
         if c.action == "confirm" and not c.notes:
             raise ValueError("Tick the pages that gave permission.")
@@ -223,6 +232,8 @@ def change(f, page, c):
                 state == "failed" or (state == "check" and not job["media_id"])
             ):
                 db.execute("DELETE FROM instagram_posts WHERE reel_id=?", (c.item,))
+                if item["demand"]:
+                    post_now(f, page, c.item)
                 return
             if c.action == "live" and state == "check":
                 publish.update(db, c.item, state="posted", posted_at=now_iso(), error=None)
@@ -261,20 +272,19 @@ def change(f, page, c):
 
 
 def post_now(f, page, rid):
-    """Bring one waiting repost forward. Every check for a normal slot still applies."""
+    """Send one waiting repost now. The owner pressed a button, so the automatic switch, the
+    normal times and the weekly limit don't apply. Permission and every other check still do."""
     db = f.db
     item = db.one("SELECT * FROM repost_items WHERE page_id=? AND id=?", (page, rid))
     job = publish.row(db, rid)
     if not item or item["stage"] != "ready" or (job and job["state"] != "queued"):
         raise ValueError("This item is no longer waiting.")
-    if publish.settings(db, page)["mode"] == "off" or not publish.connected(f, page):
-        raise ValueError("Turn on scheduled posting in Today first.")
-    if not can_send(f, dict(page_id=page, reel_id=rid)):
-        raise ValueError(
-            "This can’t go out now. Check that reposts are on, the page’s permission is saved and this week’s limit isn’t used up."
-        )
+    ready_to_send(f, page)
+    if not permitted(db, item):
+        raise ValueError("This page’s permission isn’t saved.")
     if already_posted(db, item):
-        raise ValueError("Already in the posting history.")
+        raise ValueError(TWICE)
+    db.execute("UPDATE repost_items SET demand=1 WHERE id=?", (rid,))
     if not job:
         publish.insert(f.line, item, page, "repost", item["caption"])
     # "retry" means due now. A queued job that is a minute late would move to the next free time.
@@ -282,7 +292,135 @@ def post_now(f, page, rid):
     publish.update(db, rid, scheduled=now, state="retry", retry_at=now)
 
 
+def ready_to_send(f, page):
+    if not publish.connected(f, page):
+        raise ValueError("Connect this page for posting in Settings first.")
+    if not active(f, page, demand=True):
+        raise ValueError("Posting is paused. Turn it back on first.")
+    if f.db.scalar(
+        """SELECT 1 FROM instagram_posts WHERE page_id=? AND kind='repost'
+        AND state IN ('retry','fetching','sending')""",
+        (page,),
+    ):
+        raise ValueError("One is already on its way.")
+
+
+def best_waiting(f, page):
+    for item in f.db.all(
+        """SELECT i.* FROM repost_items i LEFT JOIN instagram_posts p ON p.reel_id=i.id
+        WHERE i.page_id=? AND i.stage='ready' AND (p.state IS NULL OR p.state='queued')
+        ORDER BY i.multiple DESC""",
+        (page,),
+    ):
+        if (
+            permitted(f.db, item)
+            and not already_posted(f.db, item)
+            and path(f, item["id"]).is_file()
+        ):
+            return item["id"]
+
+
+def one_now(f, page):
+    """The button: send the best one waiting, or have the next round look for one."""
+    db = f.db
+    ready_to_send(f, page)
+    if not db.scalar("SELECT 1 FROM repost_sources WHERE page_id=? AND state='confirmed'", (page,)):
+        raise ValueError("Save a page’s permission first.")
+    if rid := best_waiting(f, page):
+        post_now(f, page, rid)
+        db.set_setting("repost_one:" + page, None)
+        return
+    if not connected(f):
+        raise ValueError("Connect reading other pages first.")
+    if db.get_setting("repost_limit") == today(f):
+        raise ValueError("Instagram’s limit was reached. Try tomorrow.")
+    db.set_setting("repost_one:" + page, {"looking": True, "message": ""})
+
+
+def find_one(f, page):
+    db = f.db
+    found, message = [], ""
+    for row in db.all(
+        "SELECT handle FROM repost_sources WHERE page_id=? AND state='confirmed'", (page,)
+    ):
+        h = row["handle"]
+        try:
+            posts = instagram.discover(
+                instagram.account_id(f), f.config.env["INSTAGRAM_ACCESS_TOKEN"], h, ownership=True
+            )
+            found += [(m, h, post) for post, m in standouts(posts, datetime.now(UTC))]
+        except Exception as exc:
+            message = (
+                str(exc)
+                if isinstance(exc, instagram.DiscoveryError)
+                else "Could not check @" + h + ". Try again later."
+            )
+            if "limit" in message:
+                db.set_setting("repost_limit", today(f))
+                break
+    for multiple, h, post in sorted(found, key=lambda x: -x[0]):
+        intake(f, page, h, post, multiple, demand=True)
+        with db.tx():
+            if rid := best_waiting(f, page):
+                try:
+                    post_now(f, page, rid)
+                    message = ""
+                except ValueError as exc:
+                    message = str(exc)
+                db.set_setting("repost_one:" + page, {"looking": False, "message": message})
+                return
+    db.set_setting(
+        "repost_one:" + page,
+        {
+            "looking": False,
+            "message": message
+            or "Nothing left to repost right now. Your confirmed pages have no new standout posts the app can use.",
+        },
+    )
+
+
+def looks(f, video):
+    """A small picture hash for each second, which survives Instagram's re-encoding."""
+    with suppress(OSError, subprocess.SubprocessError):
+        raw = subprocess.run(
+            [f.config.ffmpeg_bin, "-v", "error", "-nostdin", "-i", str(video), "-t", "120"]
+            + ["-vf", "fps=1,scale=9:8:flags=area,format=gray", "-f", "rawvideo", "-"],
+            capture_output=True,
+            timeout=120,
+            check=True,
+        ).stdout
+        frames = [raw[i : i + 72] for i in range(0, len(raw) - 71, 72)]
+        return "".join(
+            f"{sum((p[r * 9 + c] > p[r * 9 + c + 1]) << (r * 8 + c) for r in range(8) for c in range(8)):016x}"
+            for p in frames
+        )
+    return ""
+
+
+def same_video(a, b):
+    """True for one video uploaded twice. Two clips filmed in one set must not match, so a
+    video that hardly moves needs a closer match."""
+    x, y = ([int(s[i : i + 16], 16) for i in range(0, len(s), 16)] for s in (a or "", b or ""))
+    n = min(len(x), len(y))
+    if n < 3 or abs(len(x) - len(y)) > 1:
+        return False
+    apart = sum((p ^ q).bit_count() for p, q in zip(x, y, strict=False)) / n
+    moves = sum((p ^ x[n // 2]).bit_count() for p in x) / len(x)
+    return apart <= min(5, moves / 2)
+
+
 def already_posted(db, item):
+    """By Instagram's own ID, the exact file, or the same video uploaded again. The record
+    outlives the video file."""
+    if item["look"] and any(
+        same_video(item["look"], r["look"])
+        for r in db.all(
+            """SELECT i.look FROM repost_items i JOIN instagram_posts p ON p.reel_id=i.id
+            WHERE i.id!=? AND i.look!=''""",
+            (item["id"],),
+        )
+    ):
+        return True
     return db.scalar(
         """SELECT 1 FROM repost_items i JOIN instagram_posts p ON p.reel_id=i.id
         WHERE i.id!=? AND (i.original=? OR i.digest=?)""",
@@ -415,7 +553,7 @@ def path(f, rid):
     return Path(f.config.files_dir) / "reposts" / (rid + ".mp4")
 
 
-def intake(f, page, h, post, multiple):
+def intake(f, page, h, post, multiple, demand=False, ai=True):
     db = f.db
     rid = "RP_" + uuid.uuid4().hex
     reason = ownership(post, h)
@@ -438,14 +576,14 @@ def intake(f, page, h, post, multiple):
         # Nothing with a post is touched.
         for old in db.all(
             """SELECT id FROM repost_items WHERE page_id=? AND original=? AND (stage IN ('cancelled','file')
-            OR (stage='skipped' AND reason IN (?,?,?,?,?,?))) AND id NOT IN (SELECT reel_id FROM instagram_posts)""",
+            OR (stage='skipped' AND reason IN (?,?,?,?,?,?,?))) AND id NOT IN (SELECT reel_id FROM instagram_posts)""",
             (page, str(post["id"]), *AGAIN),
         ):
             db.execute("DELETE FROM repost_owners WHERE item=?", (old["id"],))
             db.execute("DELETE FROM repost_items WHERE id=?", (old["id"],))
         if not db.execute(
-            """INSERT OR IGNORE INTO repost_items(id,page_id,handle,original,link,multiple,stage,reason)
-            VALUES(?,?,?,?,?,?,?,?)""",
+            """INSERT OR IGNORE INTO repost_items(id,page_id,handle,original,link,multiple,stage,reason,demand)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
             (
                 rid,
                 page,
@@ -455,6 +593,7 @@ def intake(f, page, h, post, multiple):
                 multiple,
                 "skipped" if reason else "file",
                 reason,
+                demand,
             ),
         ).rowcount:
             return
@@ -462,17 +601,17 @@ def intake(f, page, h, post, multiple):
             db.execute("INSERT INTO repost_owners VALUES(?,?)", (rid, n))
     if not reason:
         try:
-            ingest(f, page, rid, post["media_url"], post.get("caption") or "")
+            ingest(f, page, rid, post["media_url"], post.get("caption") or "", ai)
         except (ValueError, OSError, http.client.HTTPException):
             db.execute(
                 "UPDATE repost_items SET stage='skipped',reason=? WHERE id=? AND stage='file'",
-                (NO_FILE, rid),
+                (NO_FETCH, rid),
             )
 
 
-def active(f, page):
+def active(f, page, demand=False):
     return (
-        options(f.db, page)["enabled"]
+        (demand or options(f.db, page)["enabled"])
         and not f.spend.paused
         and f.pages.require(page)["status"] == "active"
         and not f.db.get_setting("stop_posting")
@@ -530,12 +669,13 @@ def review(f, page, video):
         )
 
 
-def ingest(f, page, rid, url, text=""):
+def ingest(f, page, rid, url, text="", ai=True):
     db = f.db
     item = db.one(
         "SELECT * FROM repost_items WHERE page_id=? AND id=? AND stage='file'", (page, rid)
     )
-    if not item or not active(f, page) or not permitted(db, item):
+    demand = bool(item and item["demand"])
+    if not item or not active(f, page, demand) or not permitted(db, item):
         raise ValueError("Turn on reposts and check permission first.")
     dest = path(f, rid)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -544,16 +684,23 @@ def ingest(f, page, rid, url, text=""):
         if not permitted(db, item):
             raise ValueError("Permission was removed.")
         if not instagram._download(url, video, instagram.MAX_VIDEO_BYTES):
-            raise ValueError(NO_FILE)
+            raise ValueError(NO_FETCH)
         with video.open("rb") as src:
             if src.read(8)[4:] != b"ftyp":
-                raise ValueError(NO_FILE)
+                raise ValueError(NO_FETCH)
         digest = sha256_file(video)
-        if not active(f, page) or not permitted(db, item):
+        if not active(f, page, demand) or not permitted(db, item):
+            return
+        look = looks(f, video)
+        if already_posted(db, {**item, "digest": digest, "look": look}):
+            db.execute(
+                "UPDATE repost_items SET stage='skipped',reason=?,digest=?,look=? WHERE id=? AND stage='file'",
+                (TWICE, digest, look, rid),
+            )
             return
         islam = faith.applies(f.pages.require(page))
         result = None
-        if islam:
+        if islam and ai:
             # Only for a caption that fits. Without one, a plain line is used instead.
             with suppress(Exception):
                 result = review(f, page, video)
@@ -563,7 +710,7 @@ def ingest(f, page, rid, url, text=""):
             and (SCRIPTURE.search(result.caption) or re.search(r"\ballah\b", result.caption, re.I))
         ):
             result = None  # nothing religious is said in the page's name without a source
-        if not islam and text and f.writer.enabled:
+        if not islam and ai and text and f.writer.enabled:
             with suppress(Exception):
                 result = f.writer.structured(
                     purpose="repost_caption",
@@ -576,16 +723,17 @@ def ingest(f, page, rid, url, text=""):
         caption = fresh_caption(item, text, result, islam)
         with db.tx():
             if (
-                not active(f, page)
+                not active(f, page, demand)
                 or not permitted(db, item)
                 or not db.scalar("SELECT 1 FROM repost_items WHERE id=? AND stage='file'", (rid,))
             ):
                 return
             video.replace(dest)
             db.execute(
-                "UPDATE repost_items SET stage='ready',reason='',digest=?,caption=? WHERE id=?",
+                "UPDATE repost_items SET stage='ready',reason='',digest=?,look=?,caption=? WHERE id=?",
                 (
                     digest,
+                    look,
                     caption,
                     rid,
                 ),
@@ -639,10 +787,13 @@ def can_send(f, job):
     if (
         not item
         or not permitted(db, item)
-        or not active(f, page)
-        or publish.settings(db, page)["mode"] == "off"
+        or not active(f, page, item["demand"])
         or not publish.connected(f, page)
     ):
+        return False
+    if item["demand"]:
+        return True
+    if publish.settings(db, page)["mode"] == "off":
         return False
     cutoff = (datetime.now(UTC) - timedelta(days=7)).isoformat()
     used = db.scalar(
@@ -657,6 +808,11 @@ def can_send(f, job):
 def enqueue(f, page):
     db = f.db
     with db.tx():
+        # Only a button press may skip the weekly limit, and only for the post it sent.
+        db.execute(
+            "UPDATE repost_items SET demand=0 WHERE page_id=? AND id NOT IN (SELECT reel_id FROM instagram_posts)",
+            (page,),
+        )
         if db.scalar(
             """SELECT 1 FROM instagram_posts WHERE page_id=? AND kind='repost'
             AND state IN ('queued','fetching','retry','sending')""",
@@ -672,12 +828,41 @@ def enqueue(f, page):
                 continue
             if already_posted(db, item):
                 db.execute(
-                    "UPDATE repost_items SET stage='skipped',reason='Already in the posting history.' WHERE id=?",
-                    (item["id"],),
+                    "UPDATE repost_items SET stage='skipped',reason=? WHERE id=?",
+                    (TWICE, item["id"]),
                 )
                 continue
             publish.insert(f.line, item, page, "repost", item["caption"])
             return
+
+
+def old_rules(f, page, day):
+    """Bring back what the dropped Quran, hadith and sharing checks left out, even with automatic
+    reposts off. Nothing is sent, and no AI is used: the captions are the app's own lines."""
+    db = f.db
+    rules = (COLLAB, SHARED, LOOK, UNCHECKED)
+    old = db.all(
+        """SELECT handle,original,multiple FROM repost_items WHERE page_id=? AND stage='skipped'
+        AND reason IN (?,?,?,?)""",
+        (page, *rules),
+    )
+    if not old or db.get_setting("repost_old:" + page) == day or not active(f, page, demand=True):
+        return
+    db.set_setting("repost_old:" + page, day)
+    for h in {r["handle"] for r in old if allowed(db, page, r["handle"])}:
+        try:
+            posts = instagram.discover(
+                instagram.account_id(f), f.config.env["INSTAGRAM_ACCESS_TOKEN"], h, ownership=True
+            )
+        except Exception as exc:
+            if "limit" in str(exc):
+                db.set_setting("repost_limit", day)
+                return
+            continue
+        multiples = {r["original"]: r["multiple"] for r in old if r["handle"] == h}
+        for post in posts:
+            if str(post["id"]) in multiples:
+                intake(f, page, h, post, multiples[str(post["id"])], demand=True, ai=False)
 
 
 def today(f):
@@ -702,6 +887,11 @@ def tidy(f):
             if file.suffix == ".mp4" and (live or unused):
                 with suppress(OSError):  # Windows may still have it open: the next round gets it
                     file.unlink()
+    # Videos checked before the app compared pictures. None means it was tried.
+    for item in db.all("SELECT id FROM repost_items WHERE stage='ready' AND look=''"):
+        if path(f, item["id"]).is_file():
+            look = looks(f, path(f, item["id"])) or None
+            db.execute("UPDATE repost_items SET look=? WHERE id=?", (look, item["id"]))
     # A restored backup has no repost videos, so what was waiting is fetched again.
     for item in db.all(
         """SELECT i.id FROM repost_items i LEFT JOIN instagram_posts p ON p.reel_id=i.id
@@ -725,6 +915,16 @@ def check_due(f):
     day = today(f)
     for p in f.pages.list():
         page = p["id"]
+        if (db.get_setting("repost_one:" + page) or {}).get("looking"):
+            if active(f, page, demand=True):
+                find_one(f, page)
+            else:  # never surprise the owner with a post hours later, when the pause ends
+                message = (
+                    "Posting was paused, so nothing was reposted. Press again when it’s back on."
+                )
+                db.set_setting("repost_one:" + page, {"looking": False, "message": message})
+        if connected(f) and db.get_setting("repost_limit") != day:
+            old_rules(f, page, day)
         if not active(f, page):
             continue
         enqueue(f, page)

@@ -1,3 +1,4 @@
+import subprocess
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
@@ -350,7 +351,7 @@ def test_a_failed_download_moves_on_and_comes_back(board, monkeypatch):
     post = media(1, media_url="file")
     monkeypatch.setattr(instagram, "_download", Mock(side_effect=OSError))
     reposts.intake(f, page, "owner", post, 3)
-    assert reposts.view(f, page)["items"][0]["reason"] == reposts.NO_FILE
+    assert reposts.view(f, page)["items"][0]["reason"] == reposts.NO_FETCH
     monkeypatch.setattr(instagram, "_download", lambda url, path, limit: path.write_bytes(VIDEO))
     reposts.intake(f, page, "owner", post, 3)
     reposts.enqueue(f, page)
@@ -368,20 +369,24 @@ def test_post_now_keeps_every_check(board, monkeypatch):
         return api.post("/reposts/" + page, json=body).status_code == 422
 
     assert refused("other")
-    change(board, "settings", enabled=False)
+    f.db.set_setting("stop_posting", True)
     assert refused()
-    change(board, "settings", enabled=True, weekly=1)
-    publish.configure(f, page, "off", publish.DEFAULT, False)
+    f.db.set_setting("stop_posting", None)
+    monkeypatch.setattr(publish, "connected", lambda *a: False)
     assert refused() and not publish.row(f.db, rid)
-    publish.configure(f, page, "approve", publish.DEFAULT, False)
-    for queued in (False, True):
-        f.db.execute("DELETE FROM instagram_posts")
-        if queued:
-            reposts.enqueue(f, page)
-        change(board, "now", item=rid)
-        job = publish.row(f.db, rid)
-        assert job["kind"] == "repost" and job["scheduled"] <= datetime.now(UTC).isoformat()
+    monkeypatch.setattr(publish, "connected", lambda *a: True)
+    # Works with automatic reposts and scheduled posting off, and stays when they are switched off.
+    publish.configure(f, page, "off", publish.DEFAULT, False)
+    change(board, "settings", enabled=False)
+    change(board, "now", item=rid)
+    change(board, "settings", enabled=False)
+    job = publish.row(f.db, rid)
+    assert job["kind"] == "repost" and job["scheduled"] <= datetime.now(UTC).isoformat()
+    assert reposts.can_send(f, job)
+    assert refused()
     # An older late post and a busy worker don't push it back to a normal time.
+    publish.configure(f, page, "approve", publish.DEFAULT, False)
+    change(board, "settings", enabled=True, weekly=1)
     late = (datetime.now(UTC) - timedelta(minutes=5)).isoformat(timespec="seconds")
     publish.update(f.db, rid, scheduled=late, retry_at=late)
     f.db.execute(
@@ -401,15 +406,112 @@ def test_post_now_keeps_every_check(board, monkeypatch):
     assert sent.call_args.args[1]["reel_id"] == rid
     publish.update(f.db, rid, state="posted", posted_at=datetime.now(UTC).isoformat())
     assert refused()
-    f.db.execute(
-        """INSERT INTO repost_items(id,page_id,handle,original,link,multiple,stage)
-        VALUES('next',?,'owner','5','',3,'ready')""",
-        (page,),
-    )
-    assert refused("next")  # this week's one is used
-    change(board, "settings", enabled=True, weekly=2)
+    # The weekly limit still holds the automatic ones, and permission holds both.
+    assert not reposts.can_send(f, {"page_id": page, "reel_id": "older"})
     change(board, "revoke", handle="owner")
-    assert refused("next") and not publish.row(f.db, "next")
+    assert refused("older") and not publish.row(f.db, "older")
+
+
+def test_repost_one_now(board, monkeypatch):
+    f, page, api = board
+    press = lambda: api.post("/reposts/" + page, json={"action": "one"})  # noqa: E731
+    assert press().status_code == 422  # no page has said yes
+    change(board, "add", handle="owner")
+    change(board, "confirm", notes={"owner": "Yes"})
+    monkeypatch.setattr(reposts, "connected", lambda f: True)
+    monkeypatch.setattr(instagram, "account_id", lambda f: "1")
+    f.config.env["INSTAGRAM_ACCESS_TOKEN"] = "x"
+    posts = [media(n, media_url="file") for n in range(1, 13)]
+    posts[2].update(view_count=5000, like_count=900, comments_count=90)
+    find = Mock(return_value=posts)
+    monkeypatch.setattr(instagram, "discover", find)
+    # Paused after the press: nothing is looked up, and nothing goes out later by surprise.
+    assert press().json()["one"]["looking"]
+    f.db.set_setting("stop_posting", True)
+    reposts.check_due(f)
+    f.db.set_setting("stop_posting", None)
+    reposts.check_due(f)
+    find.assert_not_called()
+    assert "paused" in reposts.view(f, page)["one"]["message"]
+    # Nothing waiting: it looks, then sends the standout, with automatic reposts off.
+    assert press().json()["one"]["looking"]
+    reposts.check_due(f)
+    job = f.db.one("SELECT * FROM instagram_posts")
+    assert job["state"] == "retry" and reposts.can_send(f, job)
+    assert f.db.scalar("SELECT original FROM repost_items") == "3"
+    assert press().status_code == 422  # one is already on its way
+    # Posted, video deleted: the same reel is never picked again.
+    now = datetime.now(UTC).isoformat()
+    publish.update(f.db, job["reel_id"], state="posted", posted_at=now, permalink="x")
+    press()
+    reposts.check_due(f)
+    assert not reposts.path(f, job["reel_id"]).exists()
+    assert f.db.scalar("SELECT count(*) FROM instagram_posts") == 1
+    one = reposts.view(f, page)["one"]
+    assert not one["looking"] and one["message"].startswith("Nothing left")
+    # One already waiting goes straight out, without looking.
+    find.reset_mock()
+    instagram._download.side_effect = lambda url, p, limit: p.write_bytes(VIDEO + b"2")
+    reposts.intake(f, page, "owner", media(50, media_url="file"), 4, demand=True)
+    assert not press().json()["one"]["looking"]
+    find.assert_not_called()
+    assert f.db.scalar("SELECT count(*) FROM instagram_posts WHERE state='retry'") == 1
+
+
+def test_old_rule_leftovers_come_back_without_posting(board, monkeypatch):
+    f, page, _ = board
+    setup(board)
+    for n, reason in ((1, reposts.LOOK), (2, reposts.SHARED), (3, "You chose not to post this.")):
+        reposts.intake(f, page, "owner", media(n), n + 3)
+        f.db.execute("UPDATE repost_items SET reason=? WHERE original=?", (reason, str(n)))
+    change(board, "settings", enabled=False)
+    monkeypatch.setattr(reposts, "connected", lambda f: True)
+    monkeypatch.setattr(instagram, "account_id", lambda f: "1")
+    monkeypatch.setattr(reposts, "review", Mock(side_effect=AssertionError))
+    f.config.env["INSTAGRAM_ACCESS_TOKEN"] = "x"
+    find = Mock(return_value=[media(n, media_url="file") for n in (1, 2, 3)])
+    monkeypatch.setattr(instagram, "discover", find)
+    reposts.check_due(f)
+    reposts.check_due(f)
+    rows = f.db.all("SELECT stage,multiple,caption FROM repost_items ORDER BY original")
+    assert [(r["stage"], r["multiple"]) for r in rows] == [
+        ("ready", 4),
+        ("ready", 5),
+        ("skipped", 6),
+    ]
+    assert rows[0]["caption"] and find.call_count == 1
+    assert not f.db.scalar("SELECT count(*) FROM instagram_posts")
+
+
+def test_same_video_uploaded_again(board, tmp_path):
+    f, page, _ = board
+    ffmpeg = [f.config.ffmpeg_bin, "-v", "error", "-y"]
+
+    def clip(name, source, *extra):
+        out = tmp_path / name
+        subprocess.run([*ffmpeg, "-f", "lavfi", "-i", source, *extra, str(out)], check=True)
+        return out
+
+    first = clip("a.mp4", "mandelbrot=s=360x640:r=10", "-t", "8")
+    other = clip("b.mp4", "life=s=360x640:r=10:seed=3:mold=10", "-t", "8")
+    again = tmp_path / "c.mp4"  # smaller, rougher, as another upload would be
+    subprocess.run(
+        [*ffmpeg, "-i", str(first), "-vf", "scale=240:-2", "-crf", "36", str(again)], check=True
+    )
+    a, b, c = (reposts.looks(f, v) for v in (first, other, again))
+    assert reposts.same_video(a, c) and not reposts.same_video(a, b)
+    assert not reposts.same_video("", "")
+    setup(board)
+    for n, video in ((1, first), (2, again), (3, other)):
+        instagram._download.side_effect = lambda url, p, limit, v=video: p.write_bytes(
+            v.read_bytes()
+        )
+        reposts.intake(f, page, "owner", media(n, media_url="file"), 5)
+        if n == 1:
+            reposts.enqueue(f, page)
+    rows = f.db.all("SELECT stage,reason FROM repost_items ORDER BY original")
+    assert [r["stage"] for r in rows] == ["ready", "skipped", "ready"]
+    assert rows[1]["reason"] == reposts.TWICE
 
 
 def test_turning_reposts_on_looks_straight_away(board):
