@@ -119,8 +119,12 @@ export function BatchBuilder() {
   const copy = ready.find((s) => s.id === copyId);
   // A 3D reel comes with the quality that is closest to it. You can still pick another.
   useEffect(() => setQualityId(copy?.quality ?? 'standard'), [copy?.id, copy?.quality]);
-  // Lines have one look of their own, so there is no style or quality to pick.
-  const ownLook = (copy?.made ?? telling) === 'neon';
+  // Real clips have a price and time of their own: nothing is drawn.
+  const overClips = !copy && telling === 'clips';
+  const clips = kindsData.data?.tellings?.clips;
+  const needsKey = overClips && clips?.ready === false;
+  // Lines have one look of their own, and clips aren't drawn, so there is no style or quality to pick.
+  const ownLook = overClips || (copy?.made ?? telling) === 'neon';
   const quality = kindsData.data?.qualities?.find(
     (q) => q.id === (ownLook ? 'standard' : qualityId),
   );
@@ -258,16 +262,20 @@ export function BatchBuilder() {
   const textCount = count - animationCount;
   const typicalCost = (id: CreationKind) => kindInfo.find((k) => k.id === id)?.typical_gbp ?? 0.06;
   const qualityCost = animationCount * (quality?.extra_gbp ?? 0);
-  const typicalDrawn = animationCount * typicalCost('animation') + textCount * typicalCost('text');
+  const typicalDrawn =
+    animationCount * (overClips && clips ? clips.typical_gbp : typicalCost('animation')) +
+    textCount * typicalCost('text');
   // Null until every kind in this batch has a finished reel to go by.
   const minutesFor = (id: CreationKind, n: number) => {
     const each = kindInfo.find((k) => k.id === id)?.minutes_each;
     return n === 0 ? 0 : each ? each * n : null;
   };
   const animationMinutes =
-    quality && animationCount
-      ? quality.minutes_each && quality.minutes_each * animationCount
-      : minutesFor('animation', animationCount);
+    overClips && clips && animationCount
+      ? clips.minutes_each && clips.minutes_each * animationCount
+      : quality && animationCount
+        ? quality.minutes_each && quality.minutes_each * animationCount
+        : minutesFor('animation', animationCount);
   const textMinutes = minutesFor('text', textCount);
   const minutes =
     animationMinutes === null || textMinutes === null ? null : animationMinutes + textMinutes;
@@ -531,6 +539,27 @@ export function BatchBuilder() {
                   }}
                 />
               )}
+              {!textOnly && overClips && clips ? (
+                <p className="mt-3 rounded-xl border border-line p-3 text-sm text-fg-muted">
+                  {clips.ready ? (
+                    <>
+                      About <b className="text-fg">{pence(clips.typical_gbp)}</b> a reel
+                      {clips.minutes_each
+                        ? ` and ${duration(clips.minutes_each)}`
+                        : ', an estimate until the first ones are made'}
+                      . The clips are free ones from Pixabay. Film characters and made-up stories
+                      suit the drawn styles better.
+                    </>
+                  ) : (
+                    <>
+                      Real clips needs your free Pixabay key first.{' '}
+                      <Link href="/settings" className="text-accent hover:underline">
+                        Add it in Settings
+                      </Link>
+                    </>
+                  )}
+                </p>
+              ) : null}
               {!textOnly && !ownLook && !copy && (
                 <label className="mt-4 block text-sm font-medium">
                   Animation style
@@ -885,7 +914,13 @@ export function BatchBuilder() {
                 className="w-full"
                 onClick={make}
                 disabled={
-                  busy || choosing || !pageId || !topic.trim() || !kindsData.data || spend?.paused
+                  busy ||
+                  choosing ||
+                  !pageId ||
+                  !topic.trim() ||
+                  !kindsData.data ||
+                  spend?.paused ||
+                  (!textOnly && needsKey)
                 }
               >
                 {busy ? (
@@ -977,12 +1012,17 @@ function Chip({
   );
 }
 
-type Telling = 'informative' | 'neon' | 'acted';
+type Telling = 'informative' | 'clips' | 'neon' | 'acted';
 const TELLINGS: { id: Telling; name: string; what: string }[] = [
   {
     id: 'informative',
     name: 'Informative',
     what: 'A narrator tells you something, about anything, while the screen shows it.',
+  },
+  {
+    id: 'clips',
+    name: 'Real clips',
+    what: 'A narrator over real video clips that change every couple of seconds. Best for everyday topics.',
   },
   {
     id: 'neon',

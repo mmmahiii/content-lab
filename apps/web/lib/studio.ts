@@ -273,6 +273,8 @@ export interface QualityLevel {
 export interface KindsResponse {
   kinds: KindInfo[];
   qualities?: QualityLevel[];
+  /** What an animation told this way costs and takes, and whether it can be made yet. */
+  tellings?: { clips?: { typical_gbp: number; minutes_each: number | null; ready: boolean } };
   templates: StudioTemplate[];
   page_kind: CreationKind | null;
   spend: { spent_gbp: number; cap_gbp: number; paused: boolean; reel_cap_gbp: number };

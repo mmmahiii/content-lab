@@ -32,6 +32,7 @@ const { send, data } = vi.hoisted(() => ({
       most_extra_gbp: q.id === 'filmed' ? 2 : 0,
       status: 'built',
     })),
+    tellings: { clips: { typical_gbp: 0.085, minutes_each: 4 as number | null, ready: true } },
     templates: [
       { id: 'quote', name: 'Quote', kind: 'text', beats: 1 },
       { id: 'quiz', name: 'Quiz', kind: 'text', beats: 3 },
@@ -265,6 +266,26 @@ it('has glowing lines as a third way, with its own look instead of a style or qu
   fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
   const body = { ...base, kinds: ['text', 'animation'], telling: 'neon' };
   expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
+});
+
+it('has real clips as a way of its own, with its own price and time', () => {
+  setup();
+  fireEvent.click(screen.getByRole('radio', { name: 'Real clips' }));
+  expect(screen.queryByRole('radio', { name: '3D look' })).toBeNull();
+  expect(screen.getByText('0.085')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  const body = { ...base, kinds: ['text', 'animation'], telling: 'clips' };
+  expect(send).toHaveBeenCalledWith('/studio/batch', 'POST', body);
+});
+
+it('says what real clips needs before anything can be made', () => {
+  data.tellings.clips.ready = false;
+  setup();
+  fireEvent.click(screen.getByRole('radio', { name: 'Real clips' }));
+  expect(screen.getByRole('link', { name: 'Add it in Settings' })).toBeTruthy();
+  const make = screen.getByRole('button', { name: 'Make 5 videos' }) as HTMLButtonElement;
+  expect(make.disabled).toBe(true);
+  data.tellings.clips.ready = true;
 });
 
 it('offers finished styles from uploaded reels as a way to tell it', () => {

@@ -22,9 +22,10 @@ from typing import Any
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.pilot.pages import KITCHEN_DNA, MIX, PageError, PageStore
 from content_lab_factory.reels import copied, faith, looks
+from content_lab_factory.reels.history import CLIPS as OVER_CLIPS
 from content_lab_factory.reels.history import film_extra, typical_cost
 from content_lab_factory.reels.quality import CLIPS, FILMED
-from content_lab_factory.reels.telling import ACTED, settled
+from content_lab_factory.reels.telling import ACTED, films, settled
 from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.spend import FILM_CAP_GBP, SCENES_CAP_GBP
 from content_lab_factory.studio.formats import KINDS, template_kind
@@ -559,6 +560,12 @@ class NpcStore:
             for k in KINDS
         }
 
+    def has_clips(self) -> bool:
+        """Whether there is a free stock library to look for real clips in."""
+
+        clips = getattr(self.line, "_clips", None)
+        return bool(clips and clips().stock_sources())
+
     def make(
         self,
         *,
@@ -627,6 +634,11 @@ class NpcStore:
                 "This page's animation reels are told by a narrator over drawings. Characters talking and the 3D"
                 " levels are off here, so that nobody is ever shown as a prophet or a companion."
             )
+        over_clips = not copy and films(settled(drawn, telling))
+        if animations and over_clips and not self.has_clips():
+            raise NpcError("Real clips needs the free Pixabay key first. Add it in Settings.")
+        if over_clips:
+            quality = ""  # nothing is drawn
         drawn_cap = self.spend.reel_cap_gbp if copy else self.spend.cap_for(settled(drawn, telling))
         used = [{"id": t, "count": n} for t, n in plan if t]
         all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()]
@@ -669,10 +681,10 @@ class NpcStore:
                 "count": len(mixed),
                 "templates": used,
                 "themes": themes,
-                "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality, drawn_cap),
+                "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality, drawn_cap, over_clips),
             }
         if quality == FILMED and animations:
-            price = estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality, drawn_cap)
+            price = estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality, drawn_cap, over_clips)
             left = self.spend.status().remaining_gbp - self.spend.reserved_gbp()
             if price["typical_gbp"] > left:
                 raise NpcError(
@@ -721,7 +733,7 @@ class NpcStore:
             "templates": used,
             "themes": themes,
             "angles": all_angles[: min(len(all_angles), 20)],
-            "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality, drawn_cap),
+            "estimate_gbp": estimate(self.db, self.templates, plan, self.spend.reel_cap_gbp, quality, drawn_cap, over_clips),
             "brief_supported": supports_brief,
         }
 
@@ -978,13 +990,14 @@ def estimate(
     cap_gbp: float = 0.10,
     quality: str = "",
     drawn_cap_gbp: float | None = None,
+    over_clips: bool = False,
 ) -> dict[str, float]:
     typical, drawn = 0.0, 0
     each = {kind: typical_cost(db, kind) for kind in KINDS}
     for template_id, n in plan:
         row = templates.get(template_id) if template_id else None
         kind = template_kind(db, row) if row else "animation"
-        typical += each[kind] * n
+        typical += (typical_cost(db, OVER_CLIPS) if over_clips and not row else each[kind]) * n
         drawn += n if kind == "animation" else 0
     # The new animations of a batch may have a limit of their own.
     free = sum(n for template_id, n in plan if not template_id)

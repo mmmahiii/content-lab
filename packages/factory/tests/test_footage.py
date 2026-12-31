@@ -1,0 +1,285 @@
+"""Reels over real clips (reels/footage.py): which clip, which moment, and what happens when none fits."""
+
+from __future__ import annotations
+
+import subprocess
+from itertools import pairwise
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageDraw, ImageFilter
+from test_narration import _speaker
+
+from content_lab_factory.providers import voice
+from content_lab_factory.reels import footage, history, planner, telling
+from content_lab_factory.reels.clips import ClipSource, _other_sizes
+from content_lab_factory.reels.line import NotUnderstood, ReelError
+from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+
+LINES = ["Your first pancake is always rubbish.", "The pan is not hot yet, so the batter just sits there and soaks."]
+CLIPS = {"kind": "animation", "telling": "clips"}
+
+
+def _timed(lines: list[str] = LINES) -> tuple[list, list[float]]:
+    timed = [[(w, round(0.15 + n * 0.3, 2)) for n, w in enumerate(line.split())] for line in lines]
+    return timed, [round(t[-1][1] + 0.5, 2) for t in timed]
+
+
+def _shots(*rows: tuple[int, str]) -> footage.Shots:
+    return footage.Shots(shots=[footage.Shot(line=n, from_words=w, seen=w, searches=[w]) for n, w in rows])
+
+
+def _placed(seconds: list[float], clips: dict[int, float]) -> list[dict]:
+    """Shots of these lengths; those named have a clip this long, used from its start."""
+
+    out, at = [], 0.0
+    for n, s in enumerate(seconds):
+        clip = {"duration": clips[n], "key": str(n)} if n in clips else None
+        out.append({"n": n + 1, "at": at, "seconds": s, "clip": clip, "from": 0.0, "across": 0.5})
+        at += s
+    return out
+
+
+# ---- the choice -------------------------------------------------------------------------------------
+
+
+def test_it_is_narrated_and_nothing_about_it_is_drawn() -> None:
+    brief = telling.settled({"kind": "animation", "style": "noir", "quality": "filmed"}, "clips")
+    assert brief == CLIPS and telling.informs(brief) and telling.films(brief) and not telling.glows(brief)
+    for text in (telling.STORY, telling.MEDIUM, telling.THINK, telling.PICK, telling.critic(planner.writing.CRITIC)):
+        told = telling.words(text, brief)
+        assert telling.CAN_SHOW not in told and "simple drawings" not in told and "is drawn:" not in told
+    assert "real clips" in telling.words(telling.STORY, brief) and "voice_style" in telling.words(telling.STORY, brief)
+    assert telling.CAN_SHOW not in telling.ways(brief).think
+
+
+def test_other_reels_read_what_they_always_did() -> None:
+    assert telling.words(telling.STORY, {"kind": "animation", "telling": "informative"}) == telling.STORY
+
+
+# ---- the shots --------------------------------------------------------------------------------------
+
+
+def test_a_shot_comes_in_on_its_words_and_they_cover_the_reel() -> None:
+    timed, seconds = _timed()
+    shots = footage.plan_shots(_shots((1, "Your first pancake"), (1, "always rubbish"), (2, "The pan"), (2, "the batter just")), LINES, timed, seconds)  # fmt: skip
+    assert [round(s["at"], 2) for s in shots] == [0.0, 1.3, seconds[0], round(seconds[0] + 0.15 + 7 * 0.3 - 0.05, 2)]
+    assert sum(s["seconds"] for s in shots) == pytest.approx(sum(seconds))
+    assert shots[1]["says"] == "always rubbish."
+
+
+def test_words_nobody_says_and_shots_too_short_to_see_are_left_out() -> None:
+    timed, seconds = _timed()
+    shots = footage.plan_shots(_shots((1, "Your first"), (1, "first pancake"), (1, "a purple elephant"), (2, "The pan")), LINES, timed, seconds)  # fmt: skip
+    assert [s["seen"] for s in shots] == ["Your first", "The pan"]
+
+
+# ---- when nothing fits ------------------------------------------------------------------------------
+
+
+def test_a_shot_without_a_clip_carries_on_with_the_one_before_it() -> None:
+    shots = _placed([2, 2, 2], {0: 9, 2: 9})
+    footage.fill_gaps(shots)
+    assert shots[1]["clip"] is shots[0]["clip"] and shots[1]["from"] == 2 and shots[1]["carries"] == 0
+    assert footage.shown(shots) == pytest.approx(2 / 3)
+
+
+def test_a_clip_with_nothing_left_or_seen_twice_gives_way_to_another() -> None:
+    shots = _placed([2, 2, 2], {0: 2.1, 2: 9})
+    footage.fill_gaps(shots)
+    assert shots[1]["carries"] == 2
+    shots = _placed([2, 2, 2, 2], {0: 20, 3: 20})
+    footage.fill_gaps(shots)
+    assert [shots[1]["carries"], shots[2]["carries"]] == [0, 3]
+
+
+def test_a_shot_whose_clip_is_already_used_sees_it_again_not_something_else() -> None:
+    shots = _placed([2.0, 2.0, 2.0, 2.0], {0: 9.0, 1: 9.0, 2: 9.0})
+    shots[3]["wish"] = ("0", 5.0)
+    footage.fill_gaps(shots)
+    assert shots[3]["carries"] == 0 and shots[3]["from"] == 5.0
+
+
+@pytest.mark.parametrize("across,colour", [(0.1, "red"), (0.62, "blue"), (1.0, "green")])
+def test_the_upright_cut_keeps_the_place_that_matters(tmp_path: Path, across: float, colour: str) -> None:
+    wide = Image.new("RGB", (640, 360), "black")
+    for name, x in (("red", 64), ("blue", 397), ("green", 576)):
+        wide.paste(name, (x - 40, 0, x + 40, 360))
+    wide.save(tmp_path / "wide.png")
+    ffmpeg = "ffmpeg"
+    subprocess.run([ffmpeg, "-y", "-v", "error", "-loop", "1", "-i", tmp_path / "wide.png", "-t", "1", "-pix_fmt", "yuv420p", tmp_path / "wide.mp4"], check=True)  # fmt: skip
+    footage.cut_piece(tmp_path / "wide.mp4", tmp_path / "up.mp4", start=0.0, frames=3, length=1.0, across=across, close=1.0, ffmpeg=ffmpeg)  # fmt: skip
+    subprocess.run([ffmpeg, "-y", "-v", "error", "-i", tmp_path / "up.mp4", "-frames:v", "1", tmp_path / "up.png"], check=True)
+    with Image.open(tmp_path / "up.png") as up:
+        want = {"red": 0, "green": 1, "blue": 2}[colour]
+        middle = [up.convert("RGB").getpixel((x, up.height // 2)) for x in range(0, up.width, 20)]
+    assert any(p[want] > 90 and p[want] == max(p) for p in middle)
+
+
+def test_a_long_shot_changes_on_screen() -> None:
+    shots = _placed([5, 2], {0: 9, 1: 9})
+    assert [(p["shot"], p["from"], p["close"] > 1) for p in footage.pieces(shots)] == [(0, 0, False), (0, 2.5, True), (1, 0, False)]
+
+
+# ---- how it looks -----------------------------------------------------------------------------------
+
+
+def test_an_out_of_focus_picture_is_told_from_a_sharp_one() -> None:
+    sharp = Image.effect_noise((1280, 720), 60).convert("RGB")
+    assert footage.sharpness(sharp) > footage.BLURRED > footage.sharpness(sharp.filter(ImageFilter.GaussianBlur(14)))
+
+
+def test_every_word_is_up_while_it_is_said_and_the_words_fit() -> None:
+    timed, seconds = _timed()
+    chunks = footage.caption_chunks(timed, seconds)
+    states = footage.caption_states(chunks, sum(seconds))
+    assert states[0][0] == 0 and states[-1][1] == pytest.approx(sum(seconds))
+    assert all(a[1] == pytest.approx(b[0]) for a, b in pairwise(states))
+    assert " ".join(w for s in states if s[2] for w in [s[2][s[3]]]) == " ".join(LINES).replace(".", "").replace(",", "")
+    left, _, right, _ = footage.draw_caption(["internationally", "extraordinary", "misunderstandings"], 1).getbbox()
+    assert left > 20 and right < footage.WIDTH - 20
+
+
+def test_a_wide_clip_is_fetched_big_enough_to_crop_and_small_to_look_at() -> None:
+    sizes = {n: {"url": n, "width": w, "height": h, "thumbnail": n} for n, w, h in (("large", 3840, 2160), ("medium", 1920, 1080), ("small", 1280, 720), ("tiny", 640, 360))}  # fmt: skip
+    assert _other_sizes(sizes) == {"large": "medium", "small": "tiny", "thumb": "tiny"}
+
+
+# ---- the whole job ----------------------------------------------------------------------------------
+
+
+def _library(folder: Path) -> dict[str, dict]:
+    """Four little films with something to see in them, and one out of focus."""
+
+    out = {}
+    for n, name in enumerate(("pancake", "bin", "pan", "batter", "blurry")):
+        picture = Image.effect_noise((640, 360), 90).convert("RGB")
+        ImageDraw.Draw(picture).rectangle((200, 80, 440, 280), fill=(40 * n + 40, 90, 200 - 30 * n))
+        if name == "blurry":
+            picture = picture.filter(ImageFilter.GaussianBlur(16))
+        still = folder / f"{name}.jpg"
+        picture.save(still)
+        film = folder / f"{name}.mp4"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", str(still), "-t", "6", "-r", "15", "-pix_fmt", "yuv420p", str(film)], check=True)  # fmt: skip
+        out[name] = {"id": n, "source": "pixabay", "image": still.as_uri(), "file": film.as_uri(), "duration": 6, "url": name}  # fmt: skip
+    return out
+
+
+class _Writer:
+    """Answers the three questions, and remembers what it was asked."""
+
+    def __init__(self, *answers: object) -> None:
+        self.answers, self.asked = list(answers), []
+
+    def structured(self, **asked: object) -> object:
+        self.asked.append(asked)
+        return self.answers.pop(0)
+
+
+def _editor(tmp_path: Path, writer: _Writer, found: dict[str, list[dict]], **more: object) -> footage.Editor:
+    return footage.Editor(writer=writer, search=lambda q: found.get(q, []), reel_id="REEL_1", work=tmp_path, ffmpeg="ffmpeg", left=lambda: 1.0, **more)  # fmt: skip
+
+
+def _moment(shot: int, row: int, second: int = 0) -> footage.Moment:
+    return footage.Moment(shot=shot, row=row, frame=6, across=20, second_row=second, second_frame=3, second_across=70)
+
+
+def test_it_finds_looks_again_and_cuts_a_reel_to_the_voice(tmp_path: Path) -> None:
+    films = _library(tmp_path)
+    timed, seconds = _timed()
+    writer = _Writer(
+        _shots((1, "Your first pancake"), (1, "always rubbish"), (2, "The pan"), (2, "the batter just")),
+        footage.Fits(shots=[footage.Fit(shot=1, clips=[1], searches=[]), footage.Fit(shot=2, clips=[], searches=["throwing away food"]), footage.Fit(shot=3, clips=[2, 3], searches=[])]),
+        footage.Fits(shots=[footage.Fit(shot=2, clips=[4], searches=[])]),
+        footage.Moments(shots=[_moment(1, 1), _moment(2, 2), _moment(3, 3, 4), _moment(4, 1)]),
+    )
+    editor = _editor(tmp_path, writer, {"your first pancake": [films["pancake"]], "the pan": [films["blurry"], films["pan"]], "throwing away food": [films["bin"]]})  # fmt: skip
+    shots = editor.choose(LINES, timed, seconds, "pancakes")
+    # The blurred one was never offered; the second search found the bin; one clip isn't two shots.
+    assert [s["clip"] and s["clip"]["url"] for s in shots] == ["pancake", "bin", "pan", None]
+    # The second choice comes with its own moment and place, not the first one's.
+    assert [s.get("across") for s in shots] == [0.2, 0.2, 0.7, None] and shots[2]["from"] > 0
+    assert "Rows: 4" in writer.asked[3]["prompt"] and "3" not in writer.asked[3]["prompt"].split("Rows: ")[3][:2]
+    assert all(0 <= s["from"] <= 6 - s["seconds"] for s in shots if s["clip"])
+    sources = footage.fetch_full(shots, tmp_path)
+    footage.fill_gaps(shots)
+    out = tmp_path / "reel.mp4"
+    footage.build(shots, sources, footage.caption_chunks(timed, seconds), None, sum(seconds), tmp_path, out, "ffmpeg")
+    told = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-count_packets", "-show_entries", "stream=width,height,nb_read_packets", "-of", "csv=p=0", str(out)], capture_output=True, text=True, check=True).stdout  # fmt: skip
+    width, height, frames = map(int, told.strip().split(","))
+    assert (width, height) == (1080, 1920) and abs(frames - sum(seconds) * 30) <= 1
+
+
+def test_clips_the_page_just_used_are_not_offered(tmp_path: Path) -> None:
+    films = _library(tmp_path)
+    editor = _editor(tmp_path, _Writer(), {"pan": [films["pan"], films["bin"]]}, avoid={"pixabay:2"})
+    shot = {"searches": ["pan"]}
+    editor.find([shot])
+    assert shot["found"] == ["pixabay:1"]
+
+
+def test_a_page_about_islam_says_so_in_every_question(tmp_path: Path) -> None:
+    writer = _Writer(_shots())
+    _editor(tmp_path, writer, {}, faith=True).choose(LINES, *_timed(), "patience")
+    assert "ISLAM" in writer.asked[0]["system"]
+
+
+class _Everything(footage.Editor):
+    """Real in all but the AI: a shot a line, and any clip in turn shows it."""
+
+    fits = True
+
+    def ask(self, purpose, system, prompt, output, images=(), **_):
+        rows = [r for r in prompt.split("\n") if r.startswith(("Line", "Shot"))]
+        if output is footage.Shots:
+            words = [r.split(": ", 1)[1] for r in rows]
+            return output(shots=[footage.Shot(line=n, from_words=w[:12], seen=w, searches=["any"]) for n, w in enumerate(words, 1)])  # fmt: skip
+        if output is footage.Fits:
+            return output(shots=[footage.Fit(shot=n, clips=[n] if self.fits else [], searches=[]) for n in range(1, len(rows) + 1)])  # fmt: skip
+        return output(shots=[_moment(n, n) for n in range(1, len(rows) + 1)])
+
+
+@pytest.fixture()
+def make(factory, tmp_path: Path, monkeypatch):
+    films = [v for k, v in _library(tmp_path).items() if k != "blurry"]
+    films = [v | {"user": "Ann", "source_name": "Pixabay"} for v in films]
+    monkeypatch.setattr(footage, "Editor", _Everything)
+    monkeypatch.setattr(voice, "build_voice", lambda config: _speaker(1.5))
+    monkeypatch.setattr(ClipSource, "find", lambda self, q: films)
+    template = factory.templates.create(name="Clips", spec=SOFT_LUXURY_POV)
+
+    def run(key: str = "k") -> dict:
+        factory.config.env["PIXABAY_API_KEY"] = key
+        [rid] = factory.line.queue(template_id=template["id"], run=False, brief=dict(CLIPS))
+        return factory.line.make(rid)
+
+    return run
+
+
+def test_the_line_makes_one_without_drawing_or_buying_a_picture(factory, make) -> None:
+    reel = make()
+    design = reel["recipe"]["design"]
+    assert design["rendered"] and design["footage"] and design["shown"] == 1, reel["error"]
+    folder = factory.config.files_dir / "reels" / reel["id"]
+    assert (folder / "reel.mp4").stat().st_size > 10_000 and (folder / "cover.jpg").exists()
+    assert not reel["recipe"]["sound"].get("sounds")
+    # Where each clip came from is on record, and the page's next reel leaves them alone.
+    used = [a for a in factory.bank.uses_in_reels([reel["id"]]) if factory.bank.require(a)["kind"] == "clip"]
+    assert {factory.bank.require(a)["rights"]["credit"] for a in used} == {"Ann"}
+    assert all("Pixabay" in factory.bank.require(a)["rights"]["licence"] for a in used)
+
+
+def test_it_stops_when_the_library_has_nothing_that_fits(make, monkeypatch) -> None:
+    monkeypatch.setattr(_Everything, "fits", False)
+    with pytest.raises(NotUnderstood, match="Try Informative"):
+        make()
+
+
+def test_without_a_library_key_nothing_is_paid_for(make) -> None:
+    with pytest.raises(ReelError, match="Pixabay key"):
+        make("")
+
+
+def test_its_price_is_kept_apart_from_drawn_reels() -> None:
+    assert history._kind({"rendered": True, "kind": "animation", "footage": True}) == history.CLIPS
+    assert history._kind({"rendered": True, "kind": "animation"}) == "animation"

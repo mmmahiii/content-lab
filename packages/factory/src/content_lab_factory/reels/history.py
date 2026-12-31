@@ -26,6 +26,10 @@ RECENT = 5
 CURRENT_SINCE = datetime.fromisoformat("2026-12-23T22:42:38+00:00")
 # Used until a kind has finished reels of its own (what its first reels on that version cost).
 START_COST_GBP = {"text": 0.01, "animation": 0.05, "real": 0.06}
+# An animation told over real clips (telling.CLIPS) is timed and priced by itself: nothing is drawn. Worked
+# out from its three questions to the AI, until the first real ones have been made.
+CLIPS = "clips"
+START_COST_GBP[CLIPS] = 0.085
 
 MODEL_NAMES = {
     "claude-haiku": "Claude Haiku",
@@ -69,6 +73,8 @@ def _kind(design: dict[str, Any]) -> str | None:
     # Templates only make text reels, and are finished without the art director.
     if design.get("cards") or _still_pictures(design):
         return "text"
+    if design.get("footage"):
+        return CLIPS
     return design.get("kind") if design.get("rendered") else None
 
 
