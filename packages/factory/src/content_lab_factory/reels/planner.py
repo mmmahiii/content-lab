@@ -29,6 +29,7 @@ from content_lab_factory.reels import (
     facts,
     faith,
     ideas,
+    opening,
     storyline,
     talk,
     telling,
@@ -460,6 +461,7 @@ def _idea_brief(template: TemplateSpec, ctx: PlanContext) -> str:
             *_already_made(template, ctx),
             *_places(template, ctx),
             *(_brief_lines(ctx.brief) or ["No topic was given: choose one that suits the page."]),
+            *opening.notes(ctx),
             *faith.notes(ctx),
         ]
     )
@@ -571,6 +573,7 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
                 _fixed_rules(template),
             ]
         ),
+        *opening.notes(ctx),
         *faith.notes(ctx),
     ]
     return "\n\n".join(parts)
@@ -587,6 +590,7 @@ def repair_prompt(template: TemplateSpec, ctx: PlanContext, plan: ReelPlan) -> s
             f"Page DNA:\n{dumps(_page_dna(template, ctx))}" if ctx.page else "Page: none yet",
             *([f"Never use: {dumps(template.avoid)}"] if template.avoid else []),
             *_brief_lines(ctx.brief),
+            *opening.notes(ctx),
             *faith.notes(ctx),
             *([ideas.lines(plan.idea)] if plan.idea else []),
             writing.REPAIR,
@@ -1228,7 +1232,7 @@ def _sharpen(
         if plan.review.problem.strip():
             prompt += "\n\nA reviewer said this. Act on it where they are right, in your own words, and"
             prompt += f" never by making a line vaguer: {plan.review.problem.strip()[:600]}"
-        prompt = "\n\n".join([prompt, *faith.notes(ctx)])
+        prompt = "\n\n".join([prompt, *opening.notes(ctx), *faith.notes(ctx)])
         answer = writer.structured(
             purpose="sharpen_script",
             system=writing.SHARPEN + (telling.SHARPEN if telling.informs(ctx.brief) else ""),
@@ -1252,6 +1256,55 @@ def _sharpen(
         return edited if sound and not worse else plan
     except Exception:  # noqa: BLE001 - the passed script is good enough to make
         return plan
+
+
+def settle_opening(
+    plan: ReelPlan, template: TemplateSpec, ctx: PlanContext, *, writer: Any, subject: str | None = None
+) -> tuple[ReelPlan, list[dict[str, Any]]]:
+    """The script with an opening a stranger can place, and what each look at it said.
+
+    Before the facts check, so a new first line is looked up like any other, and before anything is
+    recorded or drawn. An opening that still fails goes on: its real picture is judged later."""
+
+    writer = getattr(writer, "active", writer)
+    looks: list[dict[str, Any]] = []
+    if not template.freeform or not getattr(writer, "enabled", False) or not (plan.review and plan.review.good_enough):
+        return plan, looks
+    model = writer.model
+    strong = "claude-sonnet-5-5" if model == "claude-haiku-5-5" else model
+    cheap = "claude-haiku-5-5" if model.startswith("claude-") else model
+    keep = NARRATED_GBP if telling.informs(ctx.brief) else FINISHING_GBP
+    try:
+        found = opening.of_plan(writer, plan, ctx.page, reel_id=subject)
+        for _ in range(opening.TRIES):
+            if found is None:
+                break
+            looks.append(found)
+            if found["clear"]:
+                break
+            rich = not subject or writer.spend.reel_left_gbp(subject) > keep + REWRITE_GBP
+            new = opening.rewrite(writer, plan, ctx, found, model=strong if rich else cheap, reel_id=subject)
+            if new is None:
+                continue
+            if ctx.brief.get("kind") == "animation":
+                new = _captions_only(new)
+            if telling.informs(ctx.brief):
+                new = _one_narrator(new)
+            _, faults = police(new, canvas.fit(template, new), ctx)
+            if any(f.severity == "blocker" for f in faults):
+                continue
+            again = opening.of_plan(writer, new, ctx.page, reel_id=subject)
+            if again is None:
+                break
+            plan, found = new, again
+        else:
+            if found is not None:
+                looks.append(found)
+    except NoConnection:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the script as it was is still a script
+        looks.append({"clear": False, "failed": str(exc)[:200]})
+    return plan, looks
 
 
 def _critic(ctx: PlanContext) -> str:
@@ -1323,7 +1376,7 @@ def _review(
     # it's attempting to communicate"). The stranger sees only the finished reel, never the
     # intention or the story notes, so the critic can check the intention actually lands.
     blind = _blind_read(clean, template, writer, model, subject, ctx) if template.freeform else None
-    submission = "\n\n".join([writing.review_prompt(clean, template, ctx, blind), *faith.notes(ctx)])
+    submission = "\n\n".join([writing.review_prompt(clean, template, ctx, blind), *opening.notes(ctx, reviewing=True), *faith.notes(ctx)])
     review = writer.structured(
         purpose="review_script",
         system=_critic(ctx),

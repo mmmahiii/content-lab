@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import clear, facts, faith, looks, storyline
+from content_lab_factory.reels import clear, facts, faith, looks, opening, storyline
 from content_lab_factory.reels.planner import PlanContext, PlannedBeat, PlannedShot, ReelPlan
 from content_lab_factory.reels.spec import (
     BeatSpec,
@@ -360,7 +360,7 @@ def compose(
                 for s in deck.scenes
             ],
             "page": page_notes(ctx),
-            **({"rules_of_this_page": rules} if (rules := faith.notes(ctx)) else {}),
+            "rules_of_this_page": [*opening.notes(ctx), *faith.notes(ctx)],
             "ideas": ctx.ideas(),
             "earlier_plans_to_differ_from": [describe(p) for p in ctx.previous.values()],
             "avoid_answers": ctx.brief.get("avoid_answers", []),
@@ -407,6 +407,14 @@ def compose(
         plan, drawn, broken, weak = _planned(deck, ctx, copy)
         if plan is not None and not broken:
             weak += clear.unclear(writer, drawn, plan, premise=copy.premise, subject=ctx.seed)
+            if not deck.scenes[0].fixed:
+                first = drawn.scenes[0]
+                seen = opening.check(
+                    writer, page=ctx.page, subject=plan.concept, point=copy.premise, reel_id=ctx.seed,
+                    shown=" / ".join(t for t in (deck.title, first.label, looks.bare(first.text), *first.extras) if t),
+                )  # fmt: skip
+                if seen and not seen["clear"]:
+                    weak.append("Scene 1 doesn't say what this is about. " + opening.feedback(seen))
         return copy, plan, drawn, broken, weak
 
     copy, plan, drawn, broken, weak = attempt(prompt)

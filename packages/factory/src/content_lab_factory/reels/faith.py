@@ -442,6 +442,7 @@ _UNFIT = re.compile(
     r"statues?|sculptures?|idols?|monks?|nuns?|priests?|angels?|fairy|witch\w*|magic|protests?|demonstrations?|soldiers?|guns?)\b",
     re.IGNORECASE,
 )
+_OURS = re.compile(r"\b(?:mosques?|masjid|islam\w*|muslims?|quran\w*|koran|kaaba|minarets?)\b", re.IGNORECASE)
 _WOMAN = re.compile(r"\b(?:wom[ae]n|girls?|female|lady|ladies|brides?|mothers?|mom|mum|blonde|brunette|ballerina)\b", re.IGNORECASE)
 _COVERED = re.compile(r"\b(?:hijab|headscarf|head scarf|niqab|veil(?:ed)?|muslim\w*|islam\w*)\b", re.IGNORECASE)
 _PEOPLE = re.compile(
@@ -460,6 +461,9 @@ def clip_fits(clip: dict[str, Any]) -> bool:
     """Whether a stock clip may be offered at all, by what it is filed under. The finished shots are looked at too."""
 
     words = _filed_as(clip)
+    if _OURS.search(words):
+        # A mosque is often filed under "temple" too, and the prayer in it under "meditation".
+        words = re.sub(r"\b(?:temples?|meditat\w+)\b", " ", words, flags=re.IGNORECASE)
     if _UNFIT.search(words) or _ANOTHERS.search(words) or _FILED.search(words.casefold()):
         return False
     return not _WOMAN.search(words) or bool(_COVERED.search(words))
