@@ -437,7 +437,7 @@ def _somebody_holy(text: str) -> str:
 _UNFIT = re.compile(
     r"\b(?:alcohol\w*|beers?|wines?|whisk(?:e)?y|vodka|cocktails?|champagne|liquor|pubs?|bars?|bartender|nightclubs?|clubbing|party|parties|"
     r"danc\w+|concerts?|music\w*|guitars?|pianos?|violins?|drums?|singers?|singing|dj|festivals?|casinos?|gambl\w+|poker|betting|"
-    r"pigs?|pork|bacon|ham|bikinis?|swimsuits?|swimwear|lingerie|underwear|nude\w*|naked|sexy|sensual|erotic|topless|"
+    r"pigs?|piggy|pork|bacon|ham|bikinis?|swimsuits?|swimwear|lingerie|underwear|nude\w*|naked|sexy|sensual|erotic|topless|"
     r"kiss\w*|romantic|romance|valentine\w*|yoga|meditat\w+|tattoos?|smoking|cigar\w*|vap(?:e|ing)|hookah|shisha|halloween|easter|"
     r"statues?|sculptures?|idols?|monks?|nuns?|priests?|angels?|fairy|witch\w*|magic|protests?|demonstrations?|soldiers?|guns?)\b",
     re.IGNORECASE,
