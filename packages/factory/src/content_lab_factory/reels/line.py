@@ -2870,6 +2870,7 @@ class ReelLine:
                 script=plan.model_dump()
                 | {
                     "ideas": ctx.ideas(),
+                    "asked": str(ctx.brief.get("topic") or ""),
                     "returning": self._returning(ctx, reel_id),
                     "known_cast": {} if explains else self._known_cast(ctx, page, reel_id, kind),
                     "explains": explains and not glows,
