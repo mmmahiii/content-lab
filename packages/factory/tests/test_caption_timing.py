@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import wave
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from content_lab_factory.providers import voice
-from content_lab_factory.reels import captions
+from content_lab_factory.reels import captions, hearing
 
 
 def _take(path, parts: list[tuple[float, float]], rate: int = 24000):
@@ -69,3 +70,47 @@ def test_word_lengths_follow_how_they_are_said() -> None:
         1, 1, 2, 2, 2,
     ]  # fmt: skip
     assert captions._length("47") > captions._length("four")
+
+
+#: Three seconds of a real narrator, with most of a second of nothing after "deeds" (REEL_0108).
+TAKE = Path(__file__).parent / "data" / "steady-small-deeds.wav"
+SAID = "steady small deeds: the Prophet, peace be"
+
+
+def test_each_word_comes_up_when_it_is_heard() -> None:
+    heard = dict(captions.spoken_words(SAID, 3.3, voice.pauses(TAKE), wav=TAKE))
+    # The voice stops at 1.5 s and is back at 2.35 s; captions count from 0.15 s into the scene.
+    assert heard["the"] == pytest.approx(0.15 + 2.33, abs=0.08)
+    assert heard["Prophet,"] == pytest.approx(0.15 + 2.4, abs=0.1)
+    assert heard["small"] == pytest.approx(0.15 + 0.6, abs=0.1)
+    layer = captions.layer_for(SAID, 3.3, [], [], wav=TAKE)
+    on = {w["text"]: w["at"] for c in layer["chunks"] for w in c["words"]}
+    assert on["Prophet"] == heard["Prophet,"]
+
+
+def test_a_turn_is_listened_to_where_it_is_in_the_take() -> None:
+    turns = [{"text": "steady small deeds:", "start": 0.0, "seconds": 1.9}, {"text": "the Prophet, peace be", "start": 1.9, "seconds": 1.4}]
+    whole = captions.spoken_words(SAID, 3.3, wav=TAKE)
+    apart = captions.spoken_words("", 3.3, (), turns, TAKE)
+    assert [w for w, _ in apart] == [w for w, _ in whole]
+    assert all(abs(a - b) < 0.12 for (_, a), (_, b) in zip(apart, whole, strict=True))
+
+
+def test_a_take_that_cannot_be_listened_to_shares_the_words_by_length(tmp_path) -> None:
+    line = "one note stays up."
+    assert captions.word_times(line, 0, 2.0, (), tmp_path / "gone.wav") == captions.word_times(line, 0, 2.0)
+
+
+@pytest.mark.parametrize(
+    ("written", "said"),
+    [("£20", "twenty pounds"), ("£3.50", "three pounds fifty"), ("2.5%", "two point five percent"), ("1990", "nineteen ninety"),
+     ("3:30pm", "three thirty p m"), ("—", ""), ("it’s", "it's"), ("$1,200", "one thousand two hundred dollars"), ("twenty-one", "twenty one"), ("1st", "one")],
+)  # fmt: skip
+def test_figures_are_listened_for_as_they_are_said(written: str, said: str) -> None:
+    assert " ".join(hearing.spoken(written)) == said
+
+
+def test_a_name_no_dictionary_has_is_listened_for_by_its_letters_and_other_words_are_refused() -> None:
+    times = hearing.when_said("steady smawl deeds: the Prophet, peace be", TAKE)
+    assert times is not None and times[1] == pytest.approx(0.6, abs=0.1)
+    assert hearing.when_said("bring the potatoes over here before they burn in the pan again", TAKE) is None

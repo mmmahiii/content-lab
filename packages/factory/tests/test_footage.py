@@ -510,6 +510,38 @@ def test_a_reel_its_clips_stopped_keeps_its_script_and_one_limit(factory, make, 
     assert line._script_to_draw_again(plain["id"]) is None
 
 
+def test_a_finished_reel_is_cut_again_from_the_same_clips_for_nothing(factory, make, monkeypatch) -> None:
+    first = make()
+    was = first["recipe"]["design"]["shots"]
+    line = factory.line
+    monkeypatch.setattr(footage.Editor, "ask", lambda *a, **k: pytest.fail("nobody is asked anything"))
+    # The voice is heard later than was guessed the first time.
+    real = line._word_times
+    monkeypatch.setattr(line, "_word_times", lambda *a: [(w, at + 0.2) for w, at in real(*a)])
+    [made] = redo.redo(line, [first["id"]], run=False, same_clips=True)["made"]
+    assert factory.spend.reel_left_gbp(made["id"]) == pytest.approx(0)
+    again = line.make(made["id"])
+    design = again["recipe"]["design"]
+    assert design["cut_again"] == first["id"] and design["rendered"], again["error"]
+    assert [(s["clip"], s["says"]) for s in design["shots"]] == [(s["clip"], s["says"]) for s in was]
+    assert again["plan"]["beats"] == first["plan"]["beats"] and factory.spend.spent_on(made["id"]) == 0
+    assert (factory.config.files_dir / "reels" / made["id"] / "reel.mp4").exists()
+    line._set(made["id"], status="failed", recipe={})
+    with pytest.raises(ReelError, match="finished"):
+        redo.redo(line, [made["id"]], run=False, same_clips=True)
+
+
+def test_shots_move_to_where_their_words_are_heard() -> None:
+    was = [{"says": q, "see": "x", "searches": [], "across": 0.5} for q in ("Your first pancake", "is always rubbish.", LINES[1])]
+    timed, seconds = _timed(["Your first pancake is always rubbish.", LINES[1]])
+    timed[0][3] = ("is", 1.9)
+    shots = footage.on_the_words(was, timed, seconds)
+    assert [round(s["at"], 2) for s in shots] == [0, 1.85, seconds[0]]
+    assert sum(s["seconds"] for s in shots) == pytest.approx(sum(seconds))
+    with pytest.raises(ValueError, match="same words"):
+        footage.on_the_words(was[:2], timed, seconds)
+
+
 def test_without_a_library_key_nothing_is_paid_for(make) -> None:
     with pytest.raises(ReelError, match="Pixabay key"):
         make("")
@@ -714,3 +746,62 @@ def test_one_unreadable_answer_does_not_end_the_reel(tmp_path: Path) -> None:
     with pytest.raises(WriterUnavailable):
         editor.ask("spot_clips", "", "", footage.Fits)
     assert len(asked) == 4
+
+
+def test_the_picture_does_not_change_inside_peace_be_upon_him() -> None:
+    lines = ["Then one day the Prophet, peace be upon him, was asked which deed is loved the most."]
+    timed, seconds = _timed(lines)
+    asked = _shots((1, "Then one day"), (1, "be upon him"), (1, "was asked"))
+    starts = [s["says"].split()[0].lower() for s in footage.plan_shots(asked, lines, timed, seconds)]
+    assert "was" in starts and not {"peace", "be", "upon", "him,"} & set(starts)
+
+
+def test_the_planner_hears_on_which_words_nobody_may_be_seen(tmp_path: Path) -> None:
+    lines = ["Small deeds count.", "The Prophet, peace be upon him, loved them.", "So pick one."]
+    writer = _Writer(_shots())
+    _editor(tmp_path, writer, {}, faith=True).choose(lines, *_timed(lines), "deeds", ["", "a woman unrolls a prayer mat", ""])
+    assert writer.asked[0]["prompt"].count("NOBODY") == 1
+    assert "NOBODY while this is said: The Prophet, peace be upon him, loved them." in writer.asked[0]["prompt"]
+
+
+def test_a_picture_of_the_subject_comes_before_a_clip_seen_twice(tmp_path: Path) -> None:
+    films = _library(tmp_path)
+    writer = _Writer(
+        footage.Shots(shots=[footage.Shot(line=1, from_words="Your first", seen="p", searches=["p"]), footage.Shot(line=2, from_words="The pan", seen="odd", searches=["odd"])],
+                      subject=[footage.Idea(seen="batter in a bowl", searches=["batter"])]),
+        footage.Fits(shots=[footage.Fit(shot=1, clips=[1], searches=[]), footage.Fit(shot=201, clips=[2], searches=[])]),
+        footage.Moments(shots=[_moment(1, 1), _moment(201, 2)]),
+        _open((8, 8)),
+    )  # fmt: skip
+    shots = _editor(tmp_path, writer, {"p": [films["pancake"]], "batter": [films["batter"]]}).choose(LINES, *_timed(), "pancakes")
+    assert "SUBJECT" in writer.asked[1]["prompt"]
+    assert [s["clip"]["url"] for s in shots if s.get("loose")] == ["batter"] and shots[0]["clip"]["url"] == "pancake"
+
+
+@pytest.mark.parametrize(("shows", "wrong", "kept"), [(2, "", "batter"), (1, "", "bin"), (2, "a church", "bin")])
+def test_a_loose_clip_only_gives_way_to_a_plainly_better_one(tmp_path: Path, shows: int, wrong: str, kept: str) -> None:
+    """A robin stood for "something so small" in REEL_0108."""
+
+    films = _library(tmp_path)
+    fine = footage.Seen(row=1, person=False, wrong="", shows=2)
+    writer = _Writer(
+        footage.Looked(rows=[fine, footage.Seen(row=2, person=False, wrong="", shows=1, searches=["batter"])]),
+        footage.Fits(shots=[footage.Fit(shot=502, clips=[1], searches=[])]),
+        footage.Moments(shots=[_moment(502, 1)]),
+        footage.Looked(rows=[footage.Seen(row=502, person=False, wrong=wrong, shows=shows)]),
+    )
+    editor = _editor(tmp_path, writer, {"batter": [films["batter"]]}, faith=True)
+    shots = _placed([2.0, 2.0], {0: 6.0, 1: 6.0})
+    for n, (s, name) in enumerate(zip(shots, ("pancake", "bin"), strict=True), 1):
+        s.update(n=n, line=0, says="x", seen="x", searches=["x"], clip=films[name] | {"key": f"pixabay:{films[name]['id']}"})
+    sources = footage.fetch_full(shots, tmp_path)
+    editor.check(shots, sources)
+    assert [s["clip"]["url"] for s in shots] == ["pancake", kept]
+    assert shots[1]["clip"]["key"] in sources
+
+
+def test_a_clip_does_not_flicker_in_and_out() -> None:
+    shots = _placed([2.0] * 6, {0: 9.0, 1: 9.0, 2: 9.0, 5: 9.0})
+    footage.fill_gaps(shots)
+    keys = [s["clip"]["key"] for s in shots]
+    assert not any(keys[n] == keys[n - 2] != keys[n - 1] for n in range(2, len(keys)))

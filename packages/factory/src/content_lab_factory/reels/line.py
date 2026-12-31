@@ -520,8 +520,9 @@ class ReelLine:
         row = self.get(old) if old else None
         if row is None:
             return None
+        same = bool(self.db.get_setting(f"same_clips:{reel_id}"))
         voice = only_the_voice_failed(self.db, row)
-        if not voice and not only_the_pictures_failed(self.db, row, self.db.get_setting(f"more_for:{reel_id}") is not None):
+        if not same and not voice and not only_the_pictures_failed(self.db, row, self.db.get_setting(f"more_for:{reel_id}") is not None):
             return None
         takes = self.config.files_dir / "voice-takes"
         if (takes / row["id"]).is_dir():
@@ -532,8 +533,10 @@ class ReelLine:
         if telling.films(self.db.get_setting(f"reel_brief:{reel_id}")):
             self.db.set_setting(f"script_from:{reel_id}", row["id"])  # one limit for both goes (spend.py)
         # Being drawn again counts, so that it happens once; being read out again is not that.
-        self.db.log_event(reel_id, "voiced_again" if voice else "drawn_again", {"from": row["id"]})
+        self.db.log_event(reel_id, "cut_again" if same else "voiced_again" if voice else "drawn_again", {"from": row["id"]})
         plan = json.loads(json.dumps(row["plan"]))
+        if same:
+            return plan
         looks = [e["detail"].get("looks") or [] for e in self.db.events_for(row["id"]) if e["kind"] == "opening_read"]
         if any(len(found) > 1 for found in looks):
             opening.unrepeated(plan)  # its opening was written again; only that line is recorded anew
@@ -2363,7 +2366,7 @@ class ReelLine:
             except (KeyError, OSError, EOFError, ValueError, wave.Error):
                 pauses = []
             return spoken_captions.spoken_words(
-                str(take["text"]), float(take.get("seconds") or 0), pauses, take.get("turns") or []
+                str(take["text"]), float(take.get("seconds") or 0), pauses, take.get("turns") or [], take.get("path")
             )
         room = max(0.4, seconds - spoken_captions.VOICE_START - 0.3)
         return spoken_captions.spoken_words(said, room)
@@ -2408,6 +2411,7 @@ class ReelLine:
                 near=near,
                 staged=art.staged(scene),
                 pauses=pauses,
+                wav=(v or {}).get("path") if v and v.get("text") else None,
                 turns=[
                     {**t, "ink": inks[t["who"]][0], "lit": inks[t["who"]][1]}
                     for t in (v or {}).get("turns") or []
@@ -3283,6 +3287,8 @@ class ReelLine:
                 avoid.add(f"{made['provider']}:{made['id']}")
         library = self._clips()
         ffmpeg = self.config.ffmpeg_bin
+        if self.db.get_setting(f"same_clips:{reel_id}"):
+            return self._cut_again(reel_id, timed, seconds, visuals, page_id, folder, video, mix, library, timer)
         with tempfile.TemporaryDirectory(prefix="clips-") as tmp:
             work = Path(tmp)
             editor = footage.Editor(
@@ -3353,6 +3359,41 @@ class ReelLine:
             record["not_good_enough"] = [
                 "No free clip fits these words, so another one of the reel or its subject is shown: " + "; ".join(missing[:4])
             ]
+        (folder / "design.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
+        return record
+
+    def clips_of(self, reel: dict[str, Any] | None) -> list[dict[str, Any]]:
+        """The shots of a finished reel over real clips, as they are on its record."""
+
+        design = ((reel or {}).get("recipe") or {}).get("design") or {}
+        return design.get("shots") or [] if design.get("footage") and design.get("rendered") else []
+
+    def _cut_again(self, reel_id: str, timed: Any, seconds: list[float], visuals: list[BeatVisual], page_id: str | None, folder: Path,
+                   video: Path, mix: Future[tuple[Path | None, dict[str, Any]]], library: ClipSource, timer: StepTimer) -> dict[str, Any]:  # fmt: skip
+        """The same clips in the same order, on the words as they are really heard. Nobody is asked anything."""
+
+        first = self.require(str(self.db.get_setting(f"redo_of:{reel_id}")))
+        design, was = first["recipe"]["design"], self.clips_of(first)
+        shots = footage.on_the_words(was, timed, seconds)
+        known = library.found_before({s["clip"] for s in was}, list(dict.fromkeys(q for s in was for q in s["searches"])))
+        for s, old in zip(shots, was, strict=True):
+            if old["clip"] not in known:
+                raise ReelError(f"A clip of {first['id']} can't be found any more: {old['clip']}")
+            clip = known[old["clip"]]
+            s["clip"] = clip | {"key": f"{clip['source']}:{clip['id']}"}
+            s["from"] = max(0.0, min(old["from"], clip["duration"] - s["seconds"] - 0.1))
+        with tempfile.TemporaryDirectory(prefix="clips-") as tmp:
+            work = Path(tmp)
+            sources = timer.run("Downloading clips", footage.fetch_full, shots, work)
+            if any(not s["clip"] for s in shots):
+                raise ReelError("A clip could not be downloaded again. Try once more in a minute.")
+            base, _ = mix.result()
+            sound = self._score_sound(reel_id, {}, base, voice_only=True)
+            timer.run("Rendering", footage.build, shots, sources, footage.caption_chunks(timed, seconds), sound, sum(seconds), work, video, self.config.ffmpeg_bin)  # fmt: skip
+            self._keep_scored_sound(reel_id, base)
+            self._file_clips(shots, sources, visuals, page_id, work, library)
+        moved = ("at", "seconds", "from")
+        record = design | {"cut_again": first["id"], "shots": [old | {k: round(s[k], 2) for k in moved} for old, s in zip(was, shots, strict=True)]}
         (folder / "design.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
         return record
 

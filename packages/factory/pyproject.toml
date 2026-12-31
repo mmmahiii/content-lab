@@ -19,6 +19,7 @@ anthropic = ">=0.70"
 certifi = ">=2024.7"  # trusted certificates that don't depend on Windows
 openai = ">=3.60"  # ChatGPT writer (Responses API, structured outputs)
 google-genai = ">=3.9,<4"  # Interactions API (client.interactions.create)
+pocketsphinx = ">=5.0.4,<6"  # says when each word of a recording is heard, offline
 tzdata = {version = ">=2024.1", markers = "sys_platform == 'win32'"}  # Windows has no time zone database
 
 [tool.poetry.group.dev.dependencies]

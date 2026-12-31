@@ -28,6 +28,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -286,6 +287,19 @@ class ClipSource:
             except Exception:  # noqa: BLE001, S112 - no network or a bad key: try the next
                 continue
         return found
+
+    def found_before(self, urls: set[str], queries: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """Clips by their page, out of the searches of the last day, or by searching again for what they were found with."""
+
+        out: dict[str, dict[str, Any]] = {}
+        for row in self.db.all("SELECT key FROM settings WHERE key LIKE 'stock_search:%'"):
+            kept = (self.db.get_setting(row["key"]) or {}).get("found") or []
+            out |= {v["url"]: v for v in kept if v.get("url") in urls}
+        for query in queries:
+            if len(out) == len(urls):
+                break
+            out |= {v["url"]: v for v in self.find(query) if v.get("url") in urls}
+        return out
 
     def _search(self, source: str, query: str, many: bool = False) -> list[dict[str, Any]]:
         """One stock search, remembered for 24 hours (Pixabay's rule; it saves calls too)."""
