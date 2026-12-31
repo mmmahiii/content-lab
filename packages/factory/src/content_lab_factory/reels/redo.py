@@ -115,7 +115,8 @@ def most_gbp(line: ReelLine, reel: dict[str, Any]) -> float:
     cap = line.maker.spend.reel_cap_of(reel["id"])
     clips = films(line.db.get_setting(f"reel_brief:{reel['id']}")) and only_the_pictures_failed(line.db, reel)
     shared = clips or only_the_facts_failed(line.db, reel)  # one limit for both goes
-    return max(cap - line.maker.spend.spent_on(reel["id"]), 0.0) if shared else cap
+    spend = line.maker.spend
+    return max(cap - spend.spent_on(reel["id"]) - spend.spent_before(reel["id"]), 0.0) if shared else cap
 
 
 def drawn_again(line: ReelLine, reels: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -362,7 +362,11 @@ def test_a_reel_its_clips_stopped_keeps_its_script_and_one_limit(factory, make, 
     assert redo.most_gbp(line, line.get(old)) == pytest.approx(factory.spend.reel_cap_of(old) - 0.0726)
     [made] = redo.redo(line, [old], run=False)["made"]
     assert line._script_to_draw_again(made["id"])["beats"] == line.get(old)["plan"]["beats"]
-    assert factory.spend.reel_left_gbp(made["id"]) == pytest.approx(factory.spend.reel_cap_of(old) - 0.0726)
+    left = pytest.approx(factory.spend.reel_cap_of(old) - 0.0726)
+    assert factory.spend.reel_left_gbp(made["id"]) == left
+    # A third go counts the first one too, not only the one just before it.
+    factory.db.set_setting("script_from:REEL_9999", made["id"])
+    assert factory.spend.spent_before("REEL_9999") == pytest.approx(0.0726)
 
 
 def test_without_a_library_key_nothing_is_paid_for(make) -> None:
