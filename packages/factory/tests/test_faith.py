@@ -10,7 +10,7 @@ from test_facts import Writer, shelf
 
 from content_lab_factory import server
 from content_lab_factory.providers.llm import NoConnection, WriterUnavailable
-from content_lab_factory.reels import design, explain, facts, faith, redo
+from content_lab_factory.reels import design, explain, facts, faith, redo, staging
 from content_lab_factory.reels.facts import Claim, Claims, Rewrite, Rewrites, Verdict, Verdicts
 from content_lab_factory.reels.planner import PlanContext, draft_plan, plan_prompt, police
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
@@ -203,6 +203,34 @@ def test_the_planner_is_told_and_its_answer_is_covered():
     )  # fmt: skip
     assert faith.DRAW in asked[0]["prompt"] and seed["left_out"] == "Abu Bakr"
     assert "abu" not in json.dumps(made["scenes"]).lower()
+
+
+def test_what_allah_does_gets_no_prize_for_a_picture():
+    drink = {"how": "one", "items": [{"kind": "animal", "name": "dog"}]}
+    star = {"how": "one", "items": [{"kind": "thing", "name": "gold star"}]}
+    sky = {"how": "one", "items": [{"kind": "thing", "name": "starry sky"}]}
+    document = {"cast": [], "scenes": [{"pictures": [drink, star, sky]}, {"pictures": [dict(star), drink]}]}
+    assert faith.cover(document) == ["gold star"]
+    first, second = (s["pictures"] for s in document["scenes"])
+    assert first == [drink, sky]  # the dog stays up
+    assert [len(p["items"]) for p in second] == [0, 1]  # a scene still starts with something: its place
+
+
+def test_the_desert_is_an_arabian_one():
+    made = {"set": [{"thing": "saguaro", "at": "right"}, {"thing": "skull"}, {"thing": "well"}]}
+    faith.set_right({"scenes": [{"background": {"kind": "world", "made": made}}, {"background": {"kind": "solid"}}]})
+    assert made["set"] == [{"thing": "palm", "at": "right"}, {"thing": "well"}] and staging.thing_name("palm")
+
+
+def test_whoever_answers_in_a_hadith_is_named():
+    line = "The people asked if there is reward even for serving animals. He said yes: any living being."
+    assert faith.nameless(["The dog drank.", line]) == line
+    assert not faith.nameless(["The Prophet, peace be upon him, told this story.", line])
+    assert not faith.nameless(["People asked Umar for bread. He said yes.", "He said to himself: this dog is thirsty."])
+    plan = draft_plan(SOFT_LUXURY_POV, PlanContext())
+    plan.beats[0].say = line
+    checks = lambda page: {f.check for f in police(plan, SOFT_LUXURY_POV, PlanContext(page=page))[1]}
+    assert "who_speaks" in checks(PAGE) and "who_speaks" not in checks({"niche": "cooking"})
 
 
 def test_a_script_that_asks_for_a_prophet_goes_back():

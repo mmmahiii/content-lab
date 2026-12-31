@@ -1375,6 +1375,8 @@ def design_reel(
                     settled = explain.settle_looks(document)
                     document = explain.to_document(settled, scenes, reel_id=reel_id, about=str(script.get("asked") or ""))
                     sets.dress(document, settled, around, reel_id)
+                    if guarded:
+                        faith.set_right(document)
                     explain.furnish(document, looks=explain.special(settled), shelf=props or propmaker.Shelf(), writer=writer, reel_id=reel_id, look=look)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
                     return _themed(document, seed) | {"board": filled, "painted": explain.special(settled)}, provider, seed

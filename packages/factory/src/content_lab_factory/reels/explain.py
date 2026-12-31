@@ -201,6 +201,10 @@ lifted, steam pouring out'. What is written on it goes in: 'sign reading 60%'. A
 never only what it leaves behind: a cracked floor or a hole in a wall doesn't say who did it to whom. What \
 hands do to a thing is one illustration of the thing, seen close: 'two hands wiping a black frying pan with a sheet of \
 kitchen roll'. So are objects that touch: 'wooden spoon scraping the crust in a pan'.
+- Somebody going into something, inside it or coming out of it (down a well, out of a tent, under a car) is that \
+person alone with `looks` that say it whole: 'climbing down inside a round stone well, only head and arms above the \
+rim'. Standing beside it doesn't say it.
+- An animal does what is said of it (`act`: drink, eat, dig, sleep), never `idle` while the words say more.
 - What happens to a body or a head is shown on the person: thrown back is `fall`, dazed is `close` with a \
 `feeling`, pain is `hands-on-head`. `close` shows a face, so whoever is `close` isn't falling or lying down.
 - How big somebody or something is only shows beside something of ordinary size: a giant stands `together` with an \
@@ -355,6 +359,29 @@ def _held_looks(thing: str) -> str:
     return what
 
 
+#: An animal pulling a face is still that animal: "mouth open panting" gave REEL_0100 a second dog.
+_FACE = re.compile(
+    r"\b(?:(?:mouth|jaws?|eyes?|tongue|ears?)\s+(?:wide\s+|half\s+)?(?:open|closed|shut|out|hanging out)|"
+    r"(?:with\s+)?(?:an?\s+)?(?:wide[- ])?(?:open|closed|shut)[- ](?:mouth|jaws?|eyes?))\b",
+    re.IGNORECASE,
+)
+#: What an animal is said to be doing while its picture says it only stands there.
+_BEAST_AT_IT = (
+    ("drink", re.compile(r"\b(?:drink(?:s|ing)?|drank|lick(?:s|ed|ing)?|lap(?:s|ped|ping))\b")),
+    ("eat", re.compile(r"\b(?:eat(?:s|ing)?|ate|chew(?:s|ed|ing)?|nibbl(?:es|ed|ing))\b")),
+)
+
+
+def _at_it(items: list[dict[str, Any]], heard: list[tuple[str, float]]) -> None:
+    """A lone animal does what the words say of it: REEL_0100's stood there while it "licked mud"."""
+
+    if any(it["is"] == "person" for it in items) or len(beasts := [it for it in items if it["is"] == "animal"]) != 1:
+        return
+    said = " ".join(w for w, _ in heard).lower()
+    if beasts[0]["acts"][0]["action"] == "idle" and (act := next((a for a, rx in _BEAST_AT_IT if rx.search(said)), "")):
+        beasts[0]["acts"][0]["action"] = act
+
+
 def _an_item(
     it: dict[str, Any], at: float, cast: dict[str, dict[str, Any]], reel_id: str
 ) -> dict[str, Any] | None:
@@ -394,7 +421,7 @@ def _an_item(
                 out["holds"]["says"] = says
         return out
     species = staging.creature_name(name)
-    if species and (kind == "animal" or not staging.thing_name(name)) and not propmaker.changed(it["looks"]):  # fmt: skip
+    if species and (kind == "animal" or not staging.thing_name(name)) and not propmaker.changed(_FACE.sub(" ", it["looks"])):  # fmt: skip
         act = staging.action_name(it["act"], animal=True) if it["act"] else None
         return {**out, "is": "animal", "species": species, "acts": [{"at": 0, "action": act or "idle"}], "colors": _colours(it["looks"])}  # fmt: skip
     out |= {"is": "thing", "thing": it.get("key") or known, "name": known, "colors": it.get("tint") or _colours(it["looks"])}
@@ -521,6 +548,8 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
                     # What is written on it is part of it: REEL_0087 held up an empty sign for 7 s.
                     it["tint"], it["says"] = _colours(it["looks"]), _written(it["looks"])[1]
                     it["looks"] = ""
+                if it["kind"] == "animal" and staging.creature_name(it["name"]) and not propmaker.changed(_FACE.sub(" ", it["looks"])):  # fmt: skip
+                    it["looks"] = _FACE.sub(" ", it["looks"]).strip(" ,")
                 looks = it["looks"].strip()
                 if it["kind"] == "person" and _alike(looks, people.get(staging.key(it["name"]), ""), 0.4, part=True):  # fmt: skip
                     looks = it["looks"] = ""  # who they are again, which the cast says
@@ -683,6 +712,7 @@ def to_document(
                     _in_a_row(item, it["name"], p["how"])
                     items.append(item)
             _sizes(items)
+            _at_it(items, _heard(asked, n, timed))
             touch = _touch(p, items, _heard(asked, n, timed), str(spec.get("said") or ""), at)
             if touch:
                 items = [q for q in items if not _GROUND.search(str(q.get("name") or "").replace("-", " "))]

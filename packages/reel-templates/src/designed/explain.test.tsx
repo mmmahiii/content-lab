@@ -1,4 +1,5 @@
 import React from 'react';
+import { cased } from './Captions';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { accentOn, counting, ExplainView, layout, level, outOf, partAt, roomFor, rows, shapeOfItem, toScale, type Box } from './Explain';
@@ -154,5 +155,14 @@ describe('what somebody is doing', () => {
     const seen = [0.3, 0.9, 1.4].map((t) => drawn(layer, t));
     expect(new Set(seen).size).toBe(3);
     for (const s of seen) expect(s).not.toMatch(/NaN|undefined/);
+  });
+});
+
+describe('captions', () => {
+  it('are small letters, but not for a name that is written with a capital', () => {
+    const said = 'The hadith says “Allah thanked him.” I think Allah’s mercy'.split(' ').map((w) => cased(w, 'lower'));
+    expect(said.join(' ')).toBe('the hadith says “Allah thanked him.” I think Allah’s mercy');
+    expect(cased('Allah', 'upper')).toBe('ALLAH');
+    expect(cased('Dog', undefined)).toBe('Dog');
   });
 });
