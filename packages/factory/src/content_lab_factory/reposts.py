@@ -914,7 +914,13 @@ def check_due(f):
     for p in f.pages.list():
         page = p["id"]
         if (db.get_setting("repost_one:" + page) or {}).get("looking"):
-            find_one(f, page)
+            if active(f, page, demand=True):
+                find_one(f, page)
+            else:  # never surprise the owner with a post hours later, when the pause ends
+                message = (
+                    "Posting was paused, so nothing was reposted. Press again when it’s back on."
+                )
+                db.set_setting("repost_one:" + page, {"looking": False, "message": message})
         if connected(f) and db.get_setting("repost_limit") != day:
             old_rules(f, page, day)
         if not active(f, page):

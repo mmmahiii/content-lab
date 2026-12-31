@@ -425,6 +425,14 @@ def test_repost_one_now(board, monkeypatch):
     posts[2].update(view_count=5000, like_count=900, comments_count=90)
     find = Mock(return_value=posts)
     monkeypatch.setattr(instagram, "discover", find)
+    # Paused after the press: nothing is looked up, and nothing goes out later by surprise.
+    assert press().json()["one"]["looking"]
+    f.db.set_setting("stop_posting", True)
+    reposts.check_due(f)
+    f.db.set_setting("stop_posting", None)
+    reposts.check_due(f)
+    find.assert_not_called()
+    assert "paused" in reposts.view(f, page)["one"]["message"]
     # Nothing waiting: it looks, then sends the standout, with automatic reposts off.
     assert press().json()["one"]["looking"]
     reposts.check_due(f)
