@@ -456,17 +456,53 @@ def _source_of(words: str, sources: dict[str, list[str]]) -> str:
     # One quotation can carry the source's own line breaks, so it is tried whole first.
     if whole := _holder(words, sources):
         return whole
-    found = [_holder(part, sources) for part in words.splitlines() if part.strip()]
+    # REEL_0098 had every quotation right and lost its paid script to the label in front of each:
+    # Sahih al-Bukhari 6009: "he went down the well (again) ..."
+    found = [_holder(p, sources) or _spoken(p, sources) for part in words.splitlines() if (p := _unlabelled(part, sources))]
     return found[0] if found and all(found) else ""
 
 
+def _unlabelled(part: str, sources: dict[str, list[str]]) -> str:
+    part = part.strip()
+    for name in sorted(sources, key=len, reverse=True):
+        # Without a colon or an opening quote after it, the name is one of the quoted words.
+        if part.casefold().startswith(name.casefold()) and (m := re.match(r"\s*(?::|(?=[\"“]))\s*", part[len(name) :])):
+            return part[len(name) + m.end() :]
+    return part
+
+
+def _bare(text: str) -> str:
+    """Its words and nothing else: He replied, "Yes ..." is He replied: "Yes ..."."""
+
+    return " ".join(re.findall(r"\w+(?:['.,]\w+)*", _plain(text)))
+
+
 def _holder(words: str, sources: dict[str, list[str]]) -> str:
-    wanted = _plain(words).strip(" .\"'")
+    wanted = _bare(words)
     if len(wanted) < 12:
         return ""
     return next(
-        (name for name, parts in sources.items() if any(wanted in _plain(p) for p in parts)), ""
+        (name for name, parts in sources.items() if any(f" {wanted} " in f" {_bare(p)} " for p in parts)), ""
     )
+
+
+#: A pronoun and a verb of speaking: it names nobody and adds nothing.
+_HE_SAID = re.compile(
+    r"(?:(?:and|so|then)\s+)?(?:(?:he|she|they)\s+(?:said|says|replied|answered|asked|thought)(?:\s+to\s+(?:himself|herself|themselves))?)?",
+    re.IGNORECASE,
+)
+
+
+def _spoken(part: str, sources: dict[str, list[str]]) -> str:
+    """REEL_0099: He said to himself "This dog ...", where the hadith has The man said to himself. In the
+    Quran and hadith, what stands between the quotation marks is enough, when nothing but "he said" is around it."""
+
+    if any(not _HE_SAID.fullmatch(rest.strip(" .,:")) for rest in re.split(r"[\"“][^\"“”]+[\"”]", part)):
+        return ""
+    texts = {name: parts for name, parts in sources.items() if faith.from_texts(name)}
+    said = [q for q in re.findall(r"[\"“]([^\"“”]+)[\"”]", part) if len(q.split()) >= 5]
+    found = [_holder(q, texts) for q in said]
+    return found[0] if found and all(found) else ""
 
 
 # ---- the check --------------------------------------------------------------------------
@@ -564,7 +600,24 @@ def _look(
                 unmatched_words=v.source_words.strip() if v and not source else "",
             )
         )
-    return [*misquoted, *facts], sources
+    return [*misquoted, *facts, *(_added(facts, texts) if texts else [])], sources
+
+
+def _added(facts: list[Fact], texts: faith.Texts) -> list[Fact]:
+    """What a story's line says was missing or absent, when the passages that confirm the rest of it never
+    mention it. A claim that holds a whole line is called true with it in (REEL_0101: "There was no bucket")."""
+
+    told: dict[str, list[str]] = {}
+    for f in facts:
+        if f.status == "confirmed" and (p := texts.get(f.source)):
+            told.setdefault(f.line, []).append(p.text)
+    return [
+        Fact(
+            claim=f"“{words}” in: {line}", line=line, status="unsure", serious=True,
+            actually=f"The passage never says “{words}”. Take out only those words.",
+        )
+        for line, parts in told.items() for words in faith.not_told(line, " ".join(parts))
+    ]  # fmt: skip
 
 
 def _passages_of(claims: list[Claim], shown: list[Line], texts: faith.Texts) -> dict[str, list[str]]:
@@ -635,7 +688,8 @@ def settle(
     # One disputed line used to lose the whole paid script (REEL_0067, REEL_0083, REEL_0088): what would
     # stop the reel gets a second, stricter go, and a harmless line that still doesn't hold is cut.
     strong, sound = model, False
-    for again in (False, True):
+    # A page about Islam gets more goes: each look can find one more small detail the text doesn't have.
+    for again in (False, True, True, True) if texts else (False, True):
         problems = [
             f
             for f in facts

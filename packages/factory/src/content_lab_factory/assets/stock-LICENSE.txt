@@ -1,0 +1,4 @@
+stock.json.gz holds drawings from Noto Emoji (https://github.com/googlefonts/noto-emoji), copyright Google Inc.,
+licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+Changed: an outline was added round each drawing (scripts/stock/build.js).
+stock-drawn.json.gz holds drawings made for earlier reels of this app.

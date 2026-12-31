@@ -10,7 +10,7 @@ from test_facts import Writer, shelf
 
 from content_lab_factory import server
 from content_lab_factory.providers.llm import NoConnection, WriterUnavailable
-from content_lab_factory.reels import design, explain, facts, faith
+from content_lab_factory.reels import design, explain, facts, faith, redo, staging
 from content_lab_factory.reels.facts import Claim, Claims, Rewrite, Rewrites, Verdict, Verdicts
 from content_lab_factory.reels.planner import PlanContext, draft_plan, plan_prompt, police
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
@@ -96,6 +96,22 @@ def test_a_hadith_known_only_from_memory_or_an_encyclopedia_stops_the_reel(books
     writer = Writer(claim, ruled("true", words), same, same)
     _, found = check(books, writer, ["the Prophet said cleanliness is next to godliness"])
     assert [level for level, _ in found.findings()] == ["blocker"]
+
+
+def test_quotations_with_their_book_in_front_are_found():
+    """What REEL_0098 really got back: right in every word, and refused."""
+
+    sources = {
+        "Sahih al-Bukhari 2466": ["he went down the well, quenched his thirst and came out. Allah thanked him for that deed and forgave him."],
+        "Sahih al-Bukhari 6009": ["So he went down the well (again) and filled his shoe (with water) and held it in his mouth and watered the dog."],
+    }
+    deed, shoe = "Allah thanked him for that deed and forgave him.", "So he went down the well (again) and filled his shoe (with water)"
+    assert facts._source_of(f'Sahih al-Bukhari 2466: "{deed}"', sources) == "Sahih al-Bukhari 2466"
+    assert facts._source_of(f'Sahih al-Bukhari 6009: "{shoe}"\nSahih al-Bukhari 2466: “{deed}”', sources) == "Sahih al-Bukhari 6009"
+    mars = {"Mars": ["Unlike Mars, Earth is the third planet from the Sun."]}
+    assert not facts._source_of("Mars is the third planet from the Sun.", mars)  # its subject is not a label
+    assert not facts._source_of('Sahih al-Bukhari 6009: "he carried the dog home and fed it"', sources)
+    assert not facts._source_of(f'Sahih al-Bukhari 2466: "{deed}"\nSahih al-Bukhari 6009: "and nobody saw him"', sources)
 
 
 def test_what_a_prophet_did_needs_the_texts_as_much_as_what_he_said(books):
@@ -189,6 +205,94 @@ def test_the_planner_is_told_and_its_answer_is_covered():
     assert "abu" not in json.dumps(made["scenes"]).lower()
 
 
+def test_what_allah_does_gets_no_prize_for_a_picture():
+    def shown(name, words="", kind="thing"):
+        return {"from_words": words, "how": "one", "items": [{"kind": kind, "name": name}]}
+
+    def left(said, *pictures):
+        document = {"cast": [], "scenes": [{"beat": 0, "pictures": list(pictures)}]}
+        gone = faith.cover(document, [said])
+        return gone, [[i["name"] for i in p["items"]] for p in document["scenes"][0]["pictures"]]
+
+    said = "The dog drank. And the hadith says Allah thanked him for it, and forgave him."
+    # The dog stays up; a scene that starts with one still starts with something: its place.
+    assert left(said, shown("dog", kind="animal"), shown("gold star", "Allah thanked him")) == (["gold star"], [["dog"]])
+    assert left("Allah forgave him. The dog slept.", shown("star"), shown("dog", "The dog slept", "animal")) == (["star"], [[], ["dog"]])
+    # What is talked about, or has nothing to do with Him, is only itself.
+    assert left("Allah made the stars to guide them.", shown("stars")) == ([], [["stars"]])
+    assert left("The king put on his crown. Allah knows best.", shown("crown"), shown("palace", "Allah knows")) == ([], [["crown"], ["palace"]])
+    assert left("They walked all night.", shown("stars")) == ([], [["stars"]])
+
+
+def person(name="traveller", **more):
+    return {"kind": "person", "name": name, "looks": "", "holding": "", **more}
+
+
+def test_nobody_is_on_screen_while_the_prophet_is_named():
+    said = "The Prophet, peace be upon him, told this story. A man was walking on a journey. He found a well."
+    walk = {"from_words": "", "how": "one", "contact": "", "items": [person()]}
+    well = {"from_words": "He found a", "how": "one", "contact": "", "items": [{"kind": "thing", "name": "well"}]}
+    document = {"cast": [], "scenes": [{"beat": 0, "pictures": [walk, well]}]}
+    faith.cover(document, [said])
+    shown = [(p["from_words"], p["items"][0]["name"]) for p in document["scenes"][0]["pictures"]]
+    assert shown == [("", "open book"), ("A man was walking", "traveller"), ("He found a", "well")]
+    # Without his name nothing changes, and neither does a place that is named after him.
+    for line in ("A man was walking on a journey.", "He prayed in the Prophet's mosque."):
+        document = {"cast": [], "scenes": [{"beat": 0, "pictures": [dict(walk)]}]}
+        faith.cover(document, [line])
+        assert document["scenes"][0]["pictures"] == [walk]
+
+
+def test_a_story_from_long_ago_has_nothing_of_today_in_it():
+    def made(outfit):
+        shoe = {"kind": "thing", "name": "shoe", "looks": "", "label": "full of water"}
+        document = {"cast": [{"name": "traveller", "look": "man", "outfit": outfit}], "scenes": [
+            {"place": place, "pictures": [{"how": "one", "items": [dict(shoe), person(holding="leather shoe")]}]}
+            for place in ("dry road with sandy ground", "street", "cave")
+        ]}  # fmt: skip
+        faith.cover(document)
+        return [s["place"] for s in document["scenes"]], document["scenes"][0]["pictures"][0]["items"]
+
+    places, (shoe, man) = made("robe")
+    assert places == ["desert", "", "cave"]
+    assert (shoe["name"], man["holding"]) == ("leather slipper", "leather slipper") and "no laces" in shoe["looks"]
+    assert shoe["looks"].endswith("full of water")
+    places, (shoe, man) = made("hoodie")
+    assert places[1] == "street" and shoe["name"] == "shoe"
+
+
+def test_a_detail_the_hadith_does_not_have_is_caught_inside_a_true_line():
+    told = "He went down the well again, filled his shoe with water, caught hold of it with his teeth and climbed up."
+    texts = faith.Texts([faith.Passage("Sahih al-Bukhari 2363", told)])
+    line = "There was no bucket. So he went down again, filled his shoe with water, and climbed back up."
+
+    def fact(text):
+        return facts.Fact(claim="c", line=text, status="confirmed", serious=True, actually="", source="Sahih al-Bukhari 2363", url="", source_words="", unmatched_words="")
+
+    (added,) = facts._added([fact(line), fact(line)], texts)
+    assert (added.status, added.serious, added.line) == ("unsure", True, line) and "There was no bucket" in added.actually
+    assert not facts._added([fact("So he went down again, filled his shoe with water, and climbed back up.")], texts)
+    assert faith.not_told("Nobody was watching him.", told) and not faith.not_told("He went without hesitation.", told)
+    assert not faith.not_told("There was no water left.", told)
+
+
+def test_the_desert_is_an_arabian_one():
+    made = {"set": [{"thing": "saguaro", "at": "right"}, {"thing": "skull"}, {"thing": "well"}]}
+    faith.set_right({"scenes": [{"background": {"kind": "world", "made": made}}, {"background": {"kind": "solid"}}]})
+    assert made["set"] == [{"thing": "palm", "at": "right"}, {"thing": "well"}] and staging.thing_name("palm")
+
+
+def test_whoever_answers_in_a_hadith_is_named():
+    line = "The people asked if there is reward even for serving animals. He said yes: any living being."
+    assert faith.nameless(["The dog drank.", line]) == line
+    assert not faith.nameless(["The Prophet, peace be upon him, told this story.", line])
+    assert not faith.nameless(["People asked Umar for bread. He said yes.", "He said to himself: this dog is thirsty."])
+    plan = draft_plan(SOFT_LUXURY_POV, PlanContext())
+    plan.beats[0].say = line
+    checks = lambda page: {f.check for f in police(plan, SOFT_LUXURY_POV, PlanContext(page=page))[1]}
+    assert "who_speaks" in checks(PAGE) and "who_speaks" not in checks({"niche": "cooking"})
+
+
 def test_a_script_that_asks_for_a_prophet_goes_back():
     plan = draft_plan(SOFT_LUXURY_POV, PlanContext())
     plan.beats[0].shot.action = "the Prophet's Mosque at night"
@@ -215,3 +319,65 @@ def test_the_page_is_real_set_up_once_and_only_narrated(store, factory):
             store.make(page_id=page["id"], count=1, topic="patience", kind="animation", dry_run=True, **choice)
     assert store.make(page_id=page["id"], count=1, topic="patience", kind="animation", dry_run=True)["count"] == 1
     assert faith.applies(SimpleNamespace(**PAGE).__dict__) and not faith.applies(None)
+
+
+DOG = 'So, he went down the well, filled his shoe with water, caught hold of it with his teeth and climbed up and watered the dog. Allah thanked him for his (good) deed and forgave him.'  # fmt: skip
+
+
+def test_words_between_the_quotation_marks_are_enough_from_a_hadith_only():
+    """REEL_0099: one mark of punctuation, or The man for He, and a right quotation was refused."""
+
+    said = 'The man said to himself "This dog is suffering from the same state of thirst as I did." He replied: "Yes, there is a reward for serving any animate (living being)."'  # fmt: skip
+    asked = 'He replied, "Yes, there is a reward for serving any animate (living being)."\nHe said to himself "This dog is suffering from the same state of thirst as I did."'  # fmt: skip
+    assert facts._source_of(asked, {"Sahih al-Bukhari 6009": [said]}) == "Sahih al-Bukhari 6009"
+    assert not facts._source_of(asked, {"Some article": [said]})  # there, who said it matters too
+    quoted = '"This dog is suffering from the same state of thirst as I did."'
+    for added in ("He had no bucket. He said ", "The Prophet said ", "He said, with no bucket, "):
+        assert not facts._source_of(added + quoted, {"Sahih al-Bukhari 6009": [said]}), added
+    assert not facts._source_of(f"He said {quoted} Then he carried it home.", {"Sahih al-Bukhari 6009": [said]})
+    assert not facts._source_of('He said "This dog is suffering and he had no bucket at all"', {"Sahih al-Bukhari 6009": [said]})
+
+
+def test_a_script_stopped_at_one_line_is_put_right_and_not_bought_again(store, factory, monkeypatch):
+    dog = faith.Texts([faith.Passage("Sahih al-Bukhari 2363", DOG)])
+    monkeypatch.setattr(faith, "texts", lambda *_a, **_k: dog)
+    page = next(p for p in store.pages.list() if p["niche"] == "islam")
+    bad = "So he went back down. He had no bucket, so he filled his shoe with water and climbed up."
+    good = "So he went back down. He filled his shoe with water and climbed up."
+    say = ["He was already out of the well.", "But then he saw a dog, licking mud.", bad, "The dog drank."]
+    plan = {
+        "hook": "", "concept": "A man waters a dog.", "subject": "thirsty dog", "subject_visuals": ["a dog"],
+        "music_mood": "no music", "voice_style": "warm", "hashtags": ["#a", "#b", "#c"], "cover_text": "The dog",
+        "captions": ["a\n\nSources: Sahih al-Bukhari 2363", "b", "c"], "alt_text": "a well", "source": "brief",
+        "beats": [
+            {"role": f"scene {i}", "say": s, "text": "", "seconds": 4.0,
+             "shot": {"action": "a well at dusk", "camera": "push_in", "setting": "desert"}}
+            for i, s in enumerate(say)
+        ],
+    }  # fmt: skip
+    [old] = factory.line.queue(template_id=None, page_id=page["id"], run=False, brief={"kind": "animation", "topic": "dog"})
+    stop = {"findings": [{"check": "facts", "severity": "blocker", "message": "x"}]}
+    factory.db.execute("UPDATE reels SET status='failed', plan=?, qa=? WHERE id=?", (json.dumps(plan), json.dumps(stop), old))
+    factory.maker.spend.record(provider="anthropic", model="m", purpose="plan_reel", cost_usd=0.08, subject=old)
+    paid = factory.maker.spend.spent_on(old)
+    assert paid and redo.most_gbp(factory.line, factory.line.require(old)) == pytest.approx(factory.maker.spend.reel_cap_of(old) - paid)
+    [made] = redo.redo(factory.line, [old], run=False)["made"]
+
+    bucket = Claims(claims=[Claim(line=3, claim="he had no bucket", serious=True, look_up=[])])
+    fine = Claims(claims=[])
+    writer = Writer(bucket, ruled("unsure"), Rewrites(correct_after_all=[], rewrites=[Rewrite(line=3, instead=good)]), fine)
+    heard = []
+
+    def lost(plan, page, reel_id, *_):
+        heard.extend(b.say for b in plan.beats)
+        heard.extend(plan.captions)
+        factory.line._voice_failed[reel_id] = "still busy"
+        return [None] * len(plan.beats)
+
+    monkeypatch.setattr(factory.line, "writer", writer)
+    monkeypatch.setattr(factory.line, "_narrate", lost)
+    row = factory.line.make(made["id"])
+    assert "could not record" in row["error"], row["error"]
+    assert good in heard and bad not in heard and "a" in heard
+    left = factory.maker.spend.reel_left_gbp(made["id"])
+    assert left == pytest.approx(factory.maker.spend.reel_cap_of(made["id"]) - paid)  # one limit for both

@@ -1,4 +1,5 @@
 import React from 'react';
+import { cased } from './Captions';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { accentOn, counting, ExplainView, layout, level, outOf, partAt, roomFor, rows, shapeOfItem, toScale, type Box } from './Explain';
@@ -147,6 +148,13 @@ describe('what somebody is doing', () => {
     expect(drawn(layer, 1.5).split('<ellipse').length).toBeGreaterThan(drawn({ ...layer, pictures: [{ ...layer.pictures[0]!, line: undefined }] }, 1.5).split('<ellipse').length + 5);
   });
 
+  it('sees a thing from nearer by when it is asked to', () => {
+    const layer = (zoom?: number) => ({ kind: 'explain', pictures: [{ at: 0, how: 'one', zoom, items: [{ is: 'thing', thing: 'kettle', name: 'kettle', at: 0 }] }] }) as unknown as ExplainLayer;
+    const scales = (l: ExplainLayer) => [...drawn(l, 1.5).matchAll(/scale\(([\d.]+)\)/g)].map((m) => Number(m[1]));
+    const whole = scales(layer());
+    expect(scales(layer(1.15)).some((k, i) => Math.abs(k - whole[i]! - 0.15) < 0.01)).toBe(true);
+  });
+
   it('draws one with their hands on the other', () => {
     const who = (id: string, size: number) => ({ is: 'person', at: 0, size, who: { id, actions: [{ at: 0, action: 'idle' }] } });
     const layer = { kind: 'explain', pictures: [{ at: 0, how: 'together', items: [who('a', 1), who('b', 0.6)], contact: { at: 0.4, from: 0, to: 1, what: 'slam' } }] } as unknown as ExplainLayer;
@@ -154,5 +162,14 @@ describe('what somebody is doing', () => {
     const seen = [0.3, 0.9, 1.4].map((t) => drawn(layer, t));
     expect(new Set(seen).size).toBe(3);
     for (const s of seen) expect(s).not.toMatch(/NaN|undefined/);
+  });
+});
+
+describe('captions', () => {
+  it('are small letters, but not for a name that is written with a capital', () => {
+    const said = 'The hadith says “Allah thanked him.” I think Allah’s mercy'.split(' ').map((w) => cased(w, 'lower'));
+    expect(said.join(' ')).toBe('the hadith says “Allah thanked him.” I think Allah’s mercy');
+    expect(cased('Allah', 'upper')).toBe('ALLAH');
+    expect(cased('Dog', undefined)).toBe('Dog');
   });
 });

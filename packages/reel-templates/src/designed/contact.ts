@@ -33,12 +33,23 @@ const LANDS: Partial<Record<ContactKind, number>> = { hit: 0.16, kick: 0.4, push
 
 /** How much room it takes, in the actor's heights: from the actor's middle back, forward, and up. `q` = their height beside the actor's. */
 export function roomOf(kind: ContactKind, q: number, stays = false): { back: number; ahead: number; up: number } {
-  if (kind === 'slam') return { back: 0.22 + q * 0.87, ahead: 0.22 + q * 0.87, up: Math.max(1.04, 0.78 + q) };
+  if (kind === 'slam') return { back: 0.22 + q * 0.97, ahead: 0.22 + q * 0.97, up: Math.max(1.04, 0.78 + q) };
   if (LANDS[kind] !== undefined) return { back: 0.26, ahead: stays ? APART[kind] + 0.26 * q : APART[kind] + 0.16 + q * 1.05, up: Math.max(1.04, q * 1.04) };
   if (kind === 'lift' || kind === 'throw') return { back: Math.max(0.27, q * 0.55), ahead: Math.max(APART[kind] + 0.25 * q, q * 0.55), up: Math.max(1.02 + q * 0.2, q * 1.04) };
   if (kind === 'carry' || kind === 'catch') return { back: Math.max(0.26, q * 0.5 - 0.1), ahead: 0.16 + q * 0.55, up: kind === 'catch' ? 1.2 : Math.max(1.04, q * 1.04) };
   if (kind === 'drag') return { back: 0.3, ahead: 0.24 + q, up: Math.max(1.04, q * 1.04) };
-  return { back: 0.27, ahead: APART[kind] + 0.27 * q, up: Math.max(1.04, q * 1.04) };
+  // Swung up by the ankle they pass right out to the side, and Loki's horns went off the screen (REEL_0093).
+  return { back: 0.27, ahead: kind === 'grab-by-leg' ? 0.32 + 0.8 * q : APART[kind] + 0.27 * q, up: Math.max(1.04, q * 1.04) };
+}
+
+/** Until the blow has landed there is no need to show where the other one ends up: the camera is this close, and backs off as they fall. */
+export function closeUp(kind: ContactKind, q: number, u: number, stays = false): { by: number; ahead: number } | undefined {
+  const lands = LANDS[kind];
+  if (lands === undefined || stays) return undefined;
+  const wide = roomOf(kind, q);
+  const near = { back: 0.3, ahead: APART[kind] + 0.42 * q };
+  const k = smooth((u - lands - 0.1) / 0.5);
+  return { by: lerp(Math.min(1.45, (wide.back + wide.ahead) / (near.back + near.ahead)), 1, k), ahead: lerp((near.ahead - near.back) / 2, (wide.ahead - wide.back) / 2, k) };
 }
 
 /** Figure units (toon/poses.ts): 820 tall, the floor at 800, the front shoulder at about 55, 345. */

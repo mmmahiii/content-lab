@@ -53,6 +53,7 @@ from content_lab_factory.reels import (
     faith,
     film,
     frame_check,
+    good_enough,
     history,
     intent,
     looks,
@@ -207,9 +208,11 @@ def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
         return False
     if ((reel.get("recipe") or {}).get("design") or {}).get("designer") == "built-in":
         return reel["status"] in ("needs_look", "failed")  # nobody could be asked: REEL_0080
+    kinds = {e["kind"] for e in db.events_for(reel["id"])}
+    if reel["status"] == "needs_look":
+        return "pictures_poor" in kinds and "drawn_again" not in kinds
     if reel["status"] != "failed":
         return False
-    kinds = {e["kind"] for e in db.events_for(reel["id"])}
     if "voice_lost" in kinds:
         return True  # stopped before any picture was planned
     return "not_understood" in kinds and "drawn_again" not in kinds
@@ -226,6 +229,18 @@ def only_the_voice_failed(db: Database, reel: dict[str, Any]) -> bool:
     # Asked again, the narrator often manages after all: only a reel that came out silent counts.
     silent = ((reel.get("recipe") or {}).get("narration") or {}).get("on") is False
     return reel["status"] == "needs_look" and silent and "narration_failed" in kinds
+
+
+def only_the_facts_failed(db: Database, reel: dict[str, Any]) -> bool:
+    """An Islam page's script that stopped at one line the Quran or hadith doesn't back (REEL_0099). The
+    rest is paid for and checked. Once: stopped there twice, the next redo writes a new one."""
+
+    if reel["status"] != "failed" or not reel["plan"]:
+        return False
+    if not faith.applies(db.one("SELECT * FROM pages WHERE id = ?", (reel["page_id"],))):
+        return False
+    stops = {f["check"] for f in (reel.get("qa") or {}).get("findings", []) if f["severity"] == "blocker"}
+    return stops == {"facts"} and not db.get_setting(f"script_from:{reel['id']}")
 
 
 #: What a reel in the queue says when it will carry on by itself with what it has paid for.
@@ -476,6 +491,17 @@ class ReelLine:
             at = old
         return None
 
+    def _script_to_check_again(self, reel_id: str) -> dict[str, Any] | None:
+        old = self.db.get_setting(f"redo_of:{reel_id}")
+        row = self.get(old) if old else None
+        if row is None or not only_the_facts_failed(self.db, row):
+            return None
+        # What it cost so far counts towards this reel's limit too (spend.py).
+        self.db.set_setting(f"script_from:{reel_id}", row["id"])
+        self.db.log_event(reel_id, "script_reused", {"from": row["id"]})
+        plan = dict(row["plan"])
+        return plan | {"facts": None, "captions": faith.uncredited(plan["captions"])}
+
     def _script_to_draw_again(self, reel_id: str) -> dict[str, Any] | None:
         """The finished script and voices of the reel this one redoes, when only its pictures failed.
 
@@ -554,13 +580,14 @@ class ReelLine:
             ctx.learned = [item["guide"] for item in patterns.get_patterns(page, "all", 4)]
             retrying = reel["error"] in WAITING and reel["plan"]
             again = self._script_to_draw_again(reel_id) if template.freeform and not retrying else None  # fmt: skip
-            if again:
+            recheck = self._script_to_check_again(reel_id) if template.freeform and not retrying and not again else None  # fmt: skip
+            if again or recheck:
                 # It passed these when it was written; now it would be too close to its own first go
                 # (REEL_0094, stopped as a copy of the silent reel it was finishing).
                 ctx.previous, ctx.recent_hooks = {}, []
-            if retrying or again:
+            if retrying or again or recheck:
                 # A picture retry should not buy a second script.
-                saved = again or dict(reel["plan"])
+                saved = again or recheck or dict(reel["plan"])
                 source = saved.pop("source")
                 plan = ReelPlan.model_validate(saved)
             else:
@@ -1081,6 +1108,10 @@ class ReelLine:
             missed = (intent.last(design_record) or {}).get("lands") == 0
             needs_look = needs_look or missed
             findings.append(Finding("intention", "blocker" if missed else "warning", unclear))
+        if short := good_enough.warning(design_record.pop("not_good_enough", None) or []):
+            needs_look = True
+            findings.append(Finding("pictures", "warning", short))
+            self.db.log_event(reel_id, "pictures_poor", {"why": short})
         sharing = sum(
             any(d.get("reason") == SHARED_FOR_BUDGET for d in v.decisions) for v in visuals
         )
@@ -1204,11 +1235,12 @@ class ReelLine:
         own = (self.get(reel_id) or {}).get("page_id")
         # A queued retry already has a script. Keep its hook reserved.
         recent = self.db.all(
-            "SELECT plan FROM reels WHERE (page_id IS ? OR page_id IS ?) AND id != ?"
+            "SELECT id, plan FROM reels WHERE (page_id IS ? OR page_id IS ?) AND id != ?"
             " AND status NOT IN ('failed', 'killed') AND plan != '{}'"
             " ORDER BY created_at DESC LIMIT 40",
             (page["id"] if page else None, own, reel_id),
         )
+        redone = self._goes_before(reel_id)
         from .outcomes import ideas
         from .variety import history
 
@@ -1226,17 +1258,28 @@ class ReelLine:
             recent_hooks=[
                 r["plan"].get("hook", "")
                 for r in recent
-                if isinstance(r["plan"], dict) and r["plan"].get("hook")
+                if r["id"] not in redone and isinstance(r["plan"], dict) and r["plan"].get("hook")
             ],
             feed_hooks=self._feed_hooks(template, reel_id) if template else [],
             feed_openings=self._feed_openings(template, reel_id),
             feed_lessons=[*scrollers.standouts(self.db, own)[:5], *scrollers.advice(self.db, own)],
             brief=storyline.with_history(self.db, brief, reel_id),
             seed=reel_id,
-            previous=history(self.db, own, reel_id),
+            previous={k: v for k, v in history(self.db, own, reel_id).items() if k not in redone},
             # Fetched the first time, before a script is paid for: without them none is written.
             texts=faith.texts(self.config.data_dir) if faith.applies(page) else None,
         )
+
+    def _goes_before(self, reel_id: str) -> set[str]:
+        """The reels this one is made again from. It is asked for on the same topic, so being like them is
+        not repeating: held against them it would be sent back, and paid for, until it was another story."""
+
+        out: set[str] = set()
+        old = self.db.get_setting(f"redo_of:{reel_id}")
+        while old and old not in out:
+            out.add(str(old))
+            old = self.db.get_setting(f"redo_of:{old}")
+        return out
 
     def _known_cast(
         self, ctx: PlanContext, page: dict[str, Any] | None, reel_id: str, kind: str
@@ -3068,6 +3111,8 @@ class ReelLine:
             if stop:
                 self._keep_stopped(folder, made, reel_id, stop)
                 raise NotUnderstood(stop)
+            if explains:
+                made["record"]["not_good_enough"] = good_enough.faults(made["design"], made["record"])
             if previews is not None:
                 previews[:] = [seen] if seen else []
             design, props, plates, key = made["design"], made["props"], made["plates"], made["key"]

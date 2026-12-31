@@ -119,11 +119,11 @@ def furnished(factory, artist, reel="REEL_0001", writer=None):
     form = filled(
         [
             picture("one", item("thing", "pancake", looks="torn ragged pancake in a black pan")),
-            picture("one", item("thing", "door")),
+            picture("one", item("thing", "kettle")),
             picture("one", item("thing", "zorbulator", looks="a brass zorbulator, handle bent")),
         ]
     )
-    doc = explain.to_document(form, specs("the pancake and the door and the zorbulator"))
+    doc = explain.to_document(form, specs("the pancake and the kettle and the zorbulator"))
     drawn = explain.furnish(doc, looks=explain.special(form), shelf=shelf, writer=writer, reel_id=reel, look="")  # fmt: skip
     things = [it for p in doc["scenes"][0]["layers"][0]["pictures"] for it in p["items"]]
     return drawn, things, shelf
@@ -133,9 +133,9 @@ def test_a_reels_new_things_are_one_picture_and_free_the_next_time(factory) -> N
     artist = Artist()
     drawn, things, _ = furnished(factory, artist)
     assert len(artist.asked) == 1 and len(drawn) == 2
-    # The library's plain door joins in for nothing, and isn't counted as painted for this reel.
-    assert "torn ragged pancake" in artist.asked[0] and "door: an ordinary door" in artist.asked[0]
-    assert "door" not in drawn and all(sheet.MARK in t["markup"] for t in things)
+    # The library's plain kettle joins in for nothing, and isn't counted as painted for this reel.
+    assert "torn ragged pancake" in artist.asked[0] and "kettle: an ordinary kettle" in artist.asked[0]
+    assert "kettle" not in drawn and all(sheet.MARK in t["markup"] for t in things)
     assert factory.spend.spent_on("REEL_0001") == pytest.approx(factory.spend.to_gbp(0.0336))
     _, again, _ = furnished(factory, artist, "REEL_0002")
     assert (
@@ -152,7 +152,7 @@ def test_no_sheet_without_the_money_or_when_it_fails(factory) -> None:
     broken = Artist(png=b"")
     drawn, things, _ = furnished(factory, broken)
     assert broken.asked and not drawn
-    assert any(t["thing"] == "door" and not t.get("markup") for t in things)  # the library's own
+    assert any(t["thing"] == "kettle" and not t.get("markup") for t in things)  # the library's own
     assert factory.spend.spent_on("REEL_0001") == 0 and factory.spend.reserved_gbp() == 0
 
 

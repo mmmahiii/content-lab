@@ -11,6 +11,14 @@ import type { CaptionsLayer } from './schema';
 import { PaperStrip } from './Set';
 import { useVisualStyle } from './Style';
 
+/** Written with a capital wherever they stand: "says allah" is careless on a page about Islam (REEL_0100). */
+const CAPITAL = /^[^\p{L}]*(?:I|I['’]\p{L}+|Allah|God|Qur['’]?an|Prophet|Muhammad|Islam|Muslims?|Ramadan)(?:['’]s)?[^\p{L}]*$/u;
+
+export function cased(word: string, how: CaptionsLayer['case']): string {
+  if (how === 'upper') return word.toUpperCase();
+  return how === 'lower' && !CAPITAL.test(word) ? word.toLowerCase() : word;
+}
+
 export const CaptionsView: React.FC<{ layer: CaptionsLayer; t: number }> = ({ layer, t }) => {
   const set = useVisualStyle().set;
   const chunks = layer.chunks ?? [];
@@ -59,7 +67,6 @@ export const CaptionsView: React.FC<{ layer: CaptionsLayer; t: number }> = ({ la
         fontWeight: weight,
         fontSize: size,
         lineHeight: 1.08,
-        textTransform: layer.case === 'upper' ? 'uppercase' : layer.case === 'lower' ? 'lowercase' : undefined,
         transform: `scale(${1.12 - 0.12 * k})`,
         transformOrigin: 'center center',
         opacity: Math.min(1, k * 1.6),
@@ -76,7 +83,7 @@ export const CaptionsView: React.FC<{ layer: CaptionsLayer; t: number }> = ({ la
               textShadow: `0 ${size * 0.06}px ${size * 0.12}px rgba(0,0,0,0.45)`,
             }}
           >
-            {w.text}
+            {cased(w.text, layer.case)}
           </span>
         );
       })}

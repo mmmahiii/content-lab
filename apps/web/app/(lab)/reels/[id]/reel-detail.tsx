@@ -237,6 +237,11 @@ export function ReelDetailView({ id }: { id: string }) {
                   <X className="h-4 w-4" /> Kill
                 </Button>
               ) : null}
+              {data.status === 'needs_look' && !findings.some((f) => f.severity === 'blocker') ? (
+                <Button size="sm" variant="ghost" onClick={() => setStatus('approved')}>
+                  <Check className="h-4 w-4" /> Use it anyway
+                </Button>
+              ) : null}
               {data.status === 'approved' ? (
                 <Button size="sm" variant="ghost" onClick={() => setPosting(id)}>
                   <Send className="h-4 w-4" /> Mark posted

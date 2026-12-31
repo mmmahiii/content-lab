@@ -19,12 +19,14 @@ from pydantic import ConfigDict, Field
 from content_lab_factory.reels import (
     casting,
     colour,
+    faith,
     fandom,
     form,
     places,
     propmaker,
     sheet,
     staging,
+    stock,
 )
 from content_lab_factory.reels.form import Text, _Box, _one_of
 
@@ -201,6 +203,10 @@ lifted, steam pouring out'. What is written on it goes in: 'sign reading 60%'. A
 never only what it leaves behind: a cracked floor or a hole in a wall doesn't say who did it to whom. What \
 hands do to a thing is one illustration of the thing, seen close: 'two hands wiping a black frying pan with a sheet of \
 kitchen roll'. So are objects that touch: 'wooden spoon scraping the crust in a pan'.
+- Somebody going into something, inside it or coming out of it (down a well, out of a tent, under a car) is that \
+person alone with `looks` that say it whole: 'climbing down inside a round stone well, only head and arms above the \
+rim'. Standing beside it doesn't say it.
+- An animal does what is said of it (`act`: drink, eat, dig, sleep), never `idle` while the words say more.
 - What happens to a body or a head is shown on the person: thrown back is `fall`, dazed is `close` with a \
 `feeling`, pain is `hands-on-head`. `close` shows a face, so whoever is `close` isn't falling or lying down.
 - How big somebody or something is only shows beside something of ordinary size: a giant stands `together` with an \
@@ -313,10 +319,11 @@ def ready(scenes: list[dict[str, Any]], *also: str) -> str:
     said = " ".join([*also, *(f"{s.get('said') or ''} {s.get('action') or ''}" for s in scenes)]).lower()
     words = {w for w in re.findall(r"[a-z]{3,}", said)}
     words |= {w[:-1] for w in words if w.endswith("s")}
-    fits = [t for t in staging.THINGS if words & {p for p in t.split("-") if len(p) > 2}]
+    every = {*staging.THINGS, *stock.names()}
+    fits = [t for t in every if words & {p for p in t.split("-") if len(p) > 2}]
     stars = fandom.told_of(said)
     dressed = f"READY DRESSED in their own costume, use exactly these names in `cast`: {', '.join(stars)}.\n" if stars else ""  # fmt: skip
-    return dressed + "READY DRAWN and close to this script (leave `looks` empty for them): " + (", ".join(sorted(fits)[:70]) or "none") + f". There are {len(staging.THINGS)} in all, most objects found in a home, a street, an office or a kitchen among them."  # fmt: skip
+    return dressed + "READY DRAWN and close to this script (leave `looks` empty for them): " + (", ".join(sorted(fits)[:90]) or "none") + f". There are {len(every)} in all, most objects found in a home, a street, an office or a kitchen among them."  # fmt: skip
 
 
 def _colours(looks: str) -> list[str]:
@@ -350,9 +357,37 @@ def _held_looks(thing: str) -> str:
     """What the library's plain sign or bag can't show: "sign with a house on it", "bin bag"."""
 
     what, says = _written(thing)
+    if what.lower() == "leather slipper":
+        return faith.SLIPPER  # ours are pink and fluffy
     if says or not (form._BAGS.search(what.lower()) or re.search(r"\bwith an? |: |, ", what) or len(what.split()) > 3):  # fmt: skip
         return ""
     return what
+
+
+#: An animal pulling a face is still that animal: "mouth open panting" gave REEL_0100 a second dog.
+_FACE = re.compile(
+    r"\b(?:(?:mouth|jaws?|eyes?|tongue|ears?)\s+(?:wide\s+|half\s+)?(?:open|closed|shut|out|hanging out)|"
+    r"(?:with\s+)?(?:an?\s+)?(?:wide[- ])?(?:open|closed|shut)[- ](?:mouth|jaws?|eyes?))\b",
+    re.IGNORECASE,
+)
+#: What an animal is said to be doing while its picture says it only stands there.
+_BEAST_AT_IT = (
+    ("drink", re.compile(r"\b(?:drink(?:s|ing)?|drank|lick(?:s|ed|ing)?|lap(?:s|ped|ping))\b")),
+    ("eat", re.compile(r"\b(?:eat(?:s|ing)?|ate|chew(?:s|ed|ing)?|nibbl(?:es|ed|ing))\b")),
+)
+
+
+_NOT_AT_IT = re.compile(r"(?:\b(?:not|never|cannot|nothing|without|nor|nobody|unable|too \w+)|n['’]t)\b(?:\s+\w+){0,3}\s*$")
+
+
+def _at_it(items: list[dict[str, Any]], heard: list[tuple[str, float]]) -> None:
+    """A lone animal does what the words say of it: REEL_0100's stood there while it "licked mud"."""
+
+    if any(it["is"] == "person" for it in items) or len(beasts := [it for it in items if it["is"] == "animal"]) != 1:
+        return
+    said = " ".join(w for w, _ in heard).lower()
+    if beasts[0]["acts"][0]["action"] == "idle" and (act := next((a for a, rx in _BEAST_AT_IT for m in rx.finditer(said) if not _NOT_AT_IT.search(said[: m.start()])), "")):
+        beasts[0]["acts"][0]["action"] = act
 
 
 def _an_item(
@@ -394,7 +429,7 @@ def _an_item(
                 out["holds"]["says"] = says
         return out
     species = staging.creature_name(name)
-    if species and (kind == "animal" or not staging.thing_name(name)) and not propmaker.changed(it["looks"]):  # fmt: skip
+    if species and (kind == "animal" or not staging.thing_name(name)) and not propmaker.changed(_FACE.sub(" ", it["looks"])):  # fmt: skip
         act = staging.action_name(it["act"], animal=True) if it["act"] else None
         return {**out, "is": "animal", "species": species, "acts": [{"at": 0, "action": act or "idle"}], "colors": _colours(it["looks"])}  # fmt: skip
     out |= {"is": "thing", "thing": it.get("key") or known, "name": known, "colors": it.get("tint") or _colours(it["looks"])}
@@ -466,10 +501,19 @@ def _same_things(document: dict[str, Any]) -> None:
             told.setdefault(head[-1], it)
 
 
+_SALON = re.compile(r"\b(?:salon|barber(?:'?s)?|hairdress\w*(?:'s)?|haircut|cutting|styling) (?:cape|cloak)\b", re.IGNORECASE)
+
+#: Costumes.tsx draws a robe with this belt without the stars.
+PLAIN_BELT = "#7a5a3a"
+
+
 def _bodies(who: dict[str, Any], look: str) -> None:
     """What the wardrobe can't tell from a list of clothes: a bare chest, a build, a closed helmet."""
 
     look = look.lower()
+    if who.get("outfit") == "robe" and not re.search(r"wizard|witch|magic|star|sorcer|dressing|bath", look):
+        # Ours was drawn for a wizard: gold stars and trainers on a man in a desert.
+        who |= {"accent": PLAIN_BELT, "bottom_color": who.get("top_color"), "shoe_color": "#6b4a2e"}
     legs = re.search(r"(\w+) (?:\w+ )?(?:shorts|trousers|pants|trunks)\b", look)
     top = re.search(r"\b(?:shirt|t-?shirt|tee|top|vest|jacket|hoodie|jumper|sweater|coat|armou?r|suit)\b", look)
     if re.search(r"shirtless|bare[- ]chest|topless", look) or (legs and not top and re.search(r"giant|muscl|hulking|monster|ogre", look)):  # fmt: skip
@@ -496,17 +540,89 @@ def _bodies(who: dict[str, Any], look: str) -> None:
         who["glove"] = who.get("accent") or who["top_color"]
 
 
-def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
+_HEADWEAR = re.compile(r",?\s*(?:(?:an?|with|and|white|plain|loose|simple|wrapped) )*(?:head ?(?:cloth|scarf|wrap|dress)|turban|keffiyeh|ghutra)\b", re.IGNORECASE)
+
+
+def _as_acted(member: dict[str, Any], reel_id: str) -> str:
+    """Somebody for the painter, as our own actor plays them in the pictures round it. Told only "man, head
+    cloth", it painted a bearded man of fifty between two pictures of a boy (REEL_0101)."""
+
+    look = str(member.get("look") or "")
+    who = _bodily(member, reel_id)
+    _bodies(who, look)
+    bare = _HEADWEAR.sub("", look) if who.get("hair") not in ("hijab", "cap", "beanie") else look
+    traits = [
+        f"skin exactly {who['skin']}" if who.get("skin") else "",
+        f"{who.get('hair') or 'short'} hair {who.get('hair_color') or ''}".strip(),
+        "short beard" if who.get("beard") else "no beard" if casting.a_man(look) else "",
+        "nothing on the head" if bare != look else "",
+        f"{who.get('outfit') or 'clothes'} in {who['top_color']}" if who.get("top_color") else "",
+    ]
+    return ", ".join(q for q in (bare.strip(" ,"), "" if re.search(r"\bold\b|elder|grey|gray|aged|boy|girl|kid|child", look) else "young", "big round head, dot eyes", *traits) if q)
+
+
+def _bodily(member: dict[str, Any], reel_id: str) -> dict[str, Any]:
+    """The actor who plays them. What nobody said is picked by the reel's own id, so it must be given."""
+
+    person = {k: v for k, v in member.items() if v and k not in ("name", "back", "animal", "thing")}
+    for field in ("hair_color", "top_color"):  # "dark red" isn't a colour the renderer knows
+        if colour.lum(person.get(field) or "") is None:
+            person[field] = next(iter(_colours(member.get(field) or "")), "")
+    person = {k: v for k, v in person.items() if v}
+    if "hospital gown" in str(member.get("look") or "").lower():
+        person["outfit"] = "pyjamas"  # not a ball gown
+    return casting.dress({**person, "id": staging.key(member["name"])}, reel_id=reel_id)
+
+
+#: "thin dog licking wet mud on the ground": what it does, and what to, are not what it looks like.
+_BEAST_DOING = re.compile(
+    r",?\s*\b(licking|lapping|drinking|eating|chewing|sniffing|lying|sitting|standing|sleeping|resting|walking|running|looking|waiting)\b"
+    r"(?:\s+(?:up|at|from|on|out of|in|by|beside|of)\b)?\s*(.*)$",
+    re.IGNORECASE,
+)
+
+
+#: "lying dead on the ground" is a state, not something it is doing: only a painting shows it.
+_BEAST_STATE = re.compile(r"\b(?:dead|dying|lifeless|injured|hurt|wounded|bleeding|bandaged|trapped|stuck|tied|chained|caged)\b", re.IGNORECASE)
+_BEAST_ACTS = {
+    "licking": "drink", "lapping": "drink", "drinking": "drink", "eating": "eat", "chewing": "eat",
+    "sleeping": "sleep", "resting": "lie", "lying": "lie", "sitting": "sit", "walking": "walk", "running": "run",
+}  # fmt: skip
+
+
+def _one_beast(p: dict[str, Any]) -> None:
+    """An animal we draw ourselves stays that animal, and what it licks lies there as a thing of its own."""
+
+    for it in list(p["items"]):
+        if it["kind"] != "animal" or not staging.creature_name(it["name"]) or not (m := _BEAST_DOING.search(it["looks"])):
+            continue
+        if _BEAST_STATE.search(m[0]):
+            continue
+        it["looks"] = it["looks"][: m.start()].strip(" ,")
+        if it["act"] in ("", "idle"):
+            it["act"] = _BEAST_ACTS.get(m[1].lower(), it["act"])
+        what = re.sub(r"\s+(?:on|from|off|in) the (?:ground|floor|sand|road)$|^(?:an?|the|some) ", "", m[2].strip(" .,"))
+        here = " ".join(f"{q['name']} {q['looks']} {q['holding']}" for q in p["items"] if q is not it).lower()
+        fed = m[1].lower() in ("licking", "lapping", "drinking", "eating", "chewing") and len(p["items"]) < MOST_ITEMS
+        if fed and re.search(r"mud|puddle|bone|grass|bowl", what.lower()) and what.split()[-1].lower() not in here:
+            p["items"].append(Item(kind="thing", name=what, looks=f"low flat patch of {what}" if "mud" in what.lower() else "", size="small").model_dump())
+            p["how"] = "together"
+
+
+def settle_looks(document: dict[str, Any], *, reel_id: str = "") -> dict[str, Any]:
     """The same thing in another state is another drawing: the pan full, then dry, then burnt.
 
     Each state gets a name of its own (`key`), so that none is drawn as the one before it."""
 
     if not all("key" in it for sc in document.get("scenes") or [] for p in sc.get("pictures") or [] for it in p.get("items") or []):  # fmt: skip
+        for p in [p for sc in document.get("scenes") or [] for p in sc.get("pictures") or []]:
+            _one_beast(p)
         _same_things(document)
         _worn(document)
     states: dict[str, list[str]] = {}
     latest: dict[str, str] = {}
     people = {staging.key(m["name"]): str(m.get("look") or "") for m in document.get("cast") or []}
+    acted = {staging.key(m["name"]): m for m in document.get("cast") or []}
     items = [it for sc in document.get("scenes") or [] for p in sc.get("pictures") or [] for it in p.get("items") or []]  # fmt: skip
     if all("key" in it for it in items):
         return document
@@ -521,12 +637,16 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
                     # What is written on it is part of it: REEL_0087 held up an empty sign for 7 s.
                     it["tint"], it["says"] = _colours(it["looks"]), _written(it["looks"])[1]
                     it["looks"] = ""
+                if it["kind"] == "animal" and staging.creature_name(it["name"]) and not propmaker.changed(_FACE.sub(" ", it["looks"])):  # fmt: skip
+                    it["looks"] = re.sub(r"(?:\s*,\s*)+", ", ", _FACE.sub(" ", it["looks"])).strip(" ,")
                 looks = it["looks"].strip()
                 if it["kind"] == "person" and _alike(looks, people.get(staging.key(it["name"]), ""), 0.4, part=True):  # fmt: skip
                     looks = it["looks"] = ""  # who they are again, which the cast says
                 if it["kind"] == "person" and looks:
                     # Only the painter can show "a lid being lowered onto the pan".
                     who = people.get(staging.key(it["name"]), "")
+                    if who and not fandom.costume(it["name"], who, heroes=True):
+                        who = _as_acted(acted[staging.key(it["name"])], reel_id)
                     held = it["holding"] if staging.key(it["holding"]) not in ("", "none", "nothing") else ""  # fmt: skip
                     looks = ", ".join(q for q in (f"a whole cartoon person: {who or it['name']}", looks, held and f"holding {held}") if q)  # fmt: skip
                     it.update(kind="thing", name=f"{it['name']} at work", looks=looks, does="")
@@ -549,15 +669,25 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
     return document
 
 
+#: Somebody described as our actor plays them, and what they are doing, takes some room.
+LOOKS_CHARS = 480
+
+
+def _ours_already(it: dict[str, Any]) -> bool:
+    """An animal the engine draws and moves by itself, so a painting of it would never be used."""
+
+    return bool(staging.creature_name(it["name"])) and not propmaker.changed(_FACE.sub(" ", it["looks"]))
+
+
 def special(document: dict[str, Any]) -> dict[str, str]:
     """What has to be painted for this reel, by name: propmaker.described()."""
 
     items = [it for sc in document.get("scenes") or [] for p in sc.get("pictures") or [] for it in p.get("items") or []]  # fmt: skip
-    held = {staging.key(_written(it["holding"])[0]): _held_looks(it["holding"])[:240] for it in items if it["kind"] == "person" and it["holding"]}  # fmt: skip
+    held = {staging.key(_written(it["holding"])[0]): _held_looks(it["holding"])[:LOOKS_CHARS] for it in items if it["kind"] == "person" and it["holding"]}  # fmt: skip
     return {k: v for k, v in held.items() if v} | {
-        it["key"]: it["looks"][:240]
+        it["key"]: it["looks"][:LOOKS_CHARS]
         for it in items
-        if it["kind"] in ("thing", "animal") and it["looks"].strip()
+        if it["looks"].strip() and (it["kind"] == "thing" or it["kind"] == "animal" and not _ours_already(it))
     }
 
 
@@ -580,7 +710,7 @@ def to_document(
 
     ``about``: what was asked for, which may name in full whom the script calls by a first name."""
 
-    settle_looks(filled)
+    settle_looks(filled, reel_id=reel_id)
     cast: dict[str, dict[str, Any]] = {}
     holds: dict[str, str] = {}
     told = " ".join([about, *(m["name"] for m in filled.get("cast") or []), *(str(s.get("said") or "") for s in scenes)])
@@ -593,14 +723,9 @@ def to_document(
             listed.add(staging.key(it["name"]))
             members.append({"name": it["name"], "look": it["looks"], "hair_color": "", "top_color": ""})
     for m in members:
-        person = {k: v for k, v in m.items() if v and k not in ("name", "back", "animal", "thing")}
-        for field in ("hair_color", "top_color"):  # "dark red" isn't a colour the renderer knows
-            if colour.lum(person.get(field) or "") is None:
-                person[field] = next(iter(_colours(m[field])), "")
-        person = {k: v for k, v in person.items() if v}
-        if "hospital gown" in m["look"].lower():
-            person["outfit"] = "pyjamas"  # not a ball gown
-        cast[staging.key(m["name"])] = casting.dress({**person, "id": staging.key(m["name"])}, reel_id=reel_id)  # fmt: skip
+        # The sheet round a customer's neck was a superhero's red cape (REEL_0086).
+        m = m | {"look": _SALON.sub("apron", m.get("look") or "")}
+        cast[staging.key(m["name"])] = _bodily(m, reel_id)
         if casting.a_man(m["look"]) or casting.a_woman(m["look"]):
             cast[staging.key(m["name"])]["lashes"] = casting.a_woman(m["look"])
         hat = cast[staging.key(m["name"])].get("accessory") in ("chef-hat", "sun-hat", "hard-hat")
@@ -683,6 +808,7 @@ def to_document(
                     _in_a_row(item, it["name"], p["how"])
                     items.append(item)
             _sizes(items)
+            _at_it(items, _heard(asked, n, timed))
             touch = _touch(p, items, _heard(asked, n, timed), str(spec.get("said") or ""), at)
             if touch:
                 items = [q for q in items if not _GROUND.search(str(q.get("name") or "").replace("-", " "))]
@@ -883,7 +1009,7 @@ ALONE = 1.2
 
 
 def _go_closer(pictures: list[dict[str, Any]], seconds: float, timed: list[tuple[str, float]]) -> list[dict[str, Any]]:  # fmt: skip
-    """Halfway through a picture that stays too long we see the face of whoever is in it."""
+    """Halfway through a picture that stays too long we see the face of whoever is in it, or the thing from nearer by."""
 
     out = []
     for p, end in zip(pictures, [*(q["at"] for q in pictures[1:]), seconds], strict=True):
@@ -891,6 +1017,8 @@ def _go_closer(pictures: list[dict[str, Any]], seconds: float, timed: list[tuple
         whole = [it for it in p["items"] if it["is"] == "person" and not it.get("close") and not it["who"].get("perch")
                  and it["who"]["actions"][0]["action"] not in _DOWN]  # fmt: skip
         if end - p["at"] <= LONGEST or p["how"] not in ("one", "together") or not whole:
+            if end - p["at"] > LONGEST and (near := _nearer(p, end, timed)):
+                out.append(near)
             continue
         middle = (p["at"] + end) / 2
         # Whatever comes in later has been seen by then too.
@@ -905,6 +1033,33 @@ def _go_closer(pictures: list[dict[str, Any]], seconds: float, timed: list[tuple
         face = {k: v for k, v in it.items() if k in ("is", "who")} | {"at": round(word - EARLY, 2), "close": True}
         out.append({"at": round(word - EARLY, 2), "how": "one", "items": [face]})
     return out
+
+
+def _nearer(p: dict[str, Any], end: float, timed: list[tuple[str, float]]) -> dict[str, Any] | None:
+    """The same thing closer up, or the one of two that is being talked about by then: an offer sign stood
+    there for seven seconds (REEL_0087), two tubs side by side for as long (REEL_0081)."""
+
+    drawn = [it for it in p["items"] if it["is"] in ("thing", "animal", "person") and not it.get("close")
+             and not any(m["do"] in _GOES for m in it.get("does") or [])]  # fmt: skip
+    if p.get("contact") or p.get("line") or not drawn or p["how"] not in ("one", "together", "side-by-side", "leads-to"):
+        return None
+    if len(p["items"]) == 1 and drawn[0]["is"] == "person":
+        return None  # lying down, from nearer by, loses a hand
+    since = max([p["at"], *(it["at"] for it in p["items"]), *(m["at"] for it in p["items"] for m in it.get("does") or [])])
+    middle = (p["at"] + end) / 2
+    word = min((t for _, t in timed if since + 1.5 < t < end - 1.2), key=lambda t: abs(t - middle), default=None)
+    if word is None:
+        return None
+    at = round(word - EARLY, 2)
+    told = " ".join(w for w, t in timed if t >= word - 0.6).lower()
+    named = [it for it in drawn if any(re.search(rf"\b{re.escape(w)}", told) for w in re.findall(r"[a-z]{4,}", f"{it.get('label') or ''} {it.get('name') or ''}".lower()))]  # fmt: skip
+    it = copy.deepcopy((named or drawn)[-1]) | {"at": at}
+    for k in ("scale", "row", "others"):  # what it did stays done: an opened door is still open
+        it.pop(k, None)
+    if len(p["items"]) > 1:
+        return {"at": at, "how": "one", "items": [it]}
+    it.pop("label", None)  # it would slide down into the words
+    return {"at": at, "how": "one", "items": [it], "zoom": 1.15}
 
 
 def _others(who: dict[str, Any], name: str) -> list[dict[str, Any]]:
@@ -1065,6 +1220,12 @@ def _plain(items: list[dict[str, Any]], looks: dict[str, str]) -> list[str]:
     return sorted((n for n in seen if n not in kept_as_is), key=lambda n: -seen[n])
 
 
+def _only_ours(it: dict[str, Any]) -> bool:
+    """Written on, switched on or coloured for this reel, or a famous character's own: not an everyday one."""
+
+    return bool(it.get("says") or it.get("colors") or it.get("theirs")) or any(m["do"] in ("on", "off", "open", "close") for m in it.get("does") or [])  # fmt: skip
+
+
 def _better_drawn(items: list[dict[str, Any]], looks: dict[str, str], shelf: Any) -> dict[str, str]:
     """Those that an earlier reel's sheet drew already."""
 
@@ -1098,6 +1259,11 @@ def furnish(document: dict[str, Any], *, looks: dict[str, str], shelf: Any, writ
         left = [it["thing"] for it in items if not it.get("markup")]
         return [n for n in dict.fromkeys(left) if n in looks or not staging.thing_name(n)]
 
+    for it in items:
+        # An everyday thing, shown as it is: the ready drawing is right every time and costs nothing.
+        plain = it["thing"] not in looks or stock.says_no_more(it["name"], looks[it["thing"]])
+        if plain and not _only_ours(it) and (art := stock.drawing(it["name"])):
+            it |= art
     looks = {**looks, **_better_drawn(items, looks, shelf)}
     # A few at a time, side by side, and whatever came back broken once more.
     names = undrawn()[:MOST_DRAWN]
@@ -1115,6 +1281,11 @@ def furnish(document: dict[str, Any], *, looks: dict[str, str], shelf: Any, writ
     looks |= (more := {n: both[n] for n in spare if n in came})
     names += list(more)
     base |= {n: n for n in more}
+    for it in items:
+        # The sheet didn't come: the right thing, plainly, before shapes typed out by a text model.
+        if not it.get("markup") and it["thing"] in new and it["thing"] not in came and (art := stock.drawing(it["name"], looks.get(it["thing"], ""))):  # fmt: skip
+            it |= art
+    names = [n for n in names if any(it["thing"] == n and not it.get("markup") for it in items)]
     for again in (False, True):
         names = names if not again else [n for n in undrawn() if n in names]
         parts: list[list[str]] = []
@@ -1208,7 +1379,7 @@ def repaint(
             _put_in(design, n, shelf.get(propmaker._shelf_name(n, painted)))
         return again
     # Shapes typed out by a text model would be a step down from what the image model drew.
-    sheet_drawn = {q["thing"] for _, _, q in _things(design) if sheet.MARK in q["markup"]}
+    sheet_drawn = {q["thing"] for _, _, q in _things(design) if sheet.MARK in q["markup"] or stock.MARK in q["markup"]}
     left = [n for n in left if n not in sheet_drawn]
     names = left[:MOST_REPAINTED]
     while names and writer.estimate_gbp(input_tokens=1300, output_tokens=room(len(names)), model=model) > budget - KEPT_GBP:  # fmt: skip

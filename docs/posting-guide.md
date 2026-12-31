@@ -22,6 +22,8 @@ If you see **Check this one**, open Instagram. If the reel is there, use **Mark 
 
 ### Connection details
 
+The Connect button logs in to Instagram and comes back to `https://<this laptop>.ts.net:8444/instagram`, a private Tailscale address that only the owner's devices can open. It needs one setup in Settings: the Instagram app ID and secret, and that address added as a redirect URL on Meta's site. Each new account must still be an Instagram Tester until Meta reviews the app. Pasting a token still works.
+
 Use Instagram Login with `instagram_business_basic`, `instagram_business_content_publish` and `instagram_business_manage_insights`. Reconnect older accounts to check access. Content Lab uses the same private page token and results collection as before.
 
 While Instagram fetches a video, Funnel shares a random link to one file. It uses a free HTTPS port out of 443, 8443 and 10000. It never needs the app’s ports 3000 or 8000. Keep your existing phone settings. If all three ports are busy, sharing stops.

@@ -128,6 +128,21 @@ export function OwnPages() {
                   : ''}
               </p>
             </div>
+            {page.connected && login.data?.ready ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="ml-auto"
+                disabled={busy}
+                aria-label={`Log in again ${page.handle}`}
+                onClick={() => {
+                  setToken('');
+                  void logIn(page);
+                }}
+              >
+                Log in again
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="ghost"

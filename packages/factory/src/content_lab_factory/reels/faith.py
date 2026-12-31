@@ -236,7 +236,8 @@ RULES = """THIS PAGE IS ABOUT ISLAM. These rules come before every other one, an
 - What Allah says, what the Prophet (peace be upon him) said or did, and what a verse means comes only from the
   passages below, or from others in the Quran, Sahih al-Bukhari or Sahih Muslim you are certain of. Everything is
   looked up afterwards, and a reel with a verse or hadith that can't be found is thrown away. Never invent,
-  improve, stretch or join them, and never promise a reward or punishment they don't.
+  improve, stretch or join them, add no detail they don't have (that nobody was watching, what somebody felt), and
+  never promise a reward or punishment they don't.
 - Quotation marks only around words copied exactly from a passage. Otherwise tell it in your own plain words
   ("the Quran says that with hardship comes ease"). Say which surah, or that it is a hadith.
 - A verse or hadith keeps its meaning: never cut one so that it says something else.
@@ -250,6 +251,7 @@ RULES = """THIS PAGE IS ABOUT ISLAM. These rules come before every other one, an
 - Ordinary people today can be shown, modestly dressed, called by what they are ("a student"), never by a name.
 - The narrator speaks English: no Arabic recitation, only everyday words like salah, dua, sabr. Say "peace be upon him"
   the first time the Prophet is named.
+- Whoever speaks or is asked in a hadith is named there, never only "he": "The Prophet, peace be upon him, said yes".
 - Warm and human, like a friend who finds this beautiful: no preaching at the viewer, and no jokes about any of it.
 A reel can be a reminder, a story from Islamic history, or what a verse or hadith means and why it matters today."""
 
@@ -302,7 +304,10 @@ Prophet's family and angels are never drawn: not as a person, a face, a shadow, 
 or a figure of light, whatever the script says. They are never in `cast`, `items` or `icon`. While they are talked about \
 show the place or the thing: desert at night, cave mouth, well, tent, boat, door, footprints, open book, stars. Ordinary \
 people are modestly dressed (women in a headscarf and long loose clothes) and called by what they are, "student", \
-never by a name. No Arabic lettering and no writing on a Quran's pages: letters come out wrong."""
+never by a name. Allah and what He does get no picture or symbol: no star, heart, light, hand, crown or medal for a \
+reward or for forgiveness; stay with the person, the animal or the place. A story from the past has only things of \
+its time, and `looks` says so: 'plain leather slipper, no laces', 'clay jug', 'oil lamp'. Never add a thing the story \
+doesn't have, least of all one that spoils it: no bucket on the well when he has to use his shoe. No Arabic lettering and no writing on a Quran's pages: letters come out wrong."""
 
 _HOLY = re.compile(
     r"\b(?:allah|god|lord|prophets?|messengers? of|rasul\w*|muhammad|mohammed|mohammad|companions?|sahab\w*|angels?|"
@@ -319,6 +324,41 @@ _THING = re.compile(
     r"book|mountain|sea|tree|fire|throne|ring|minaret|grave|tomb|road|desert|dome|cloak|footprints?|sandals?)\b",
     re.IGNORECASE,
 )
+#: Prizes and signs that stood for what Allah did: REEL_0100 showed "Allah thanked him" as a gold star.
+_SYMBOL = re.compile(
+    r"^(?:(?:big|gold(?:en)?|bright|shining|glowing|sparkling|red|a|the) )*(?:stars?|sparkles?|hearts?|medals?|trophy|"
+    r"trophies|crowns?|halos?|award|rosette|thumbs? up|light|light beam|beam of light|hands?|sun|sunrise|moon|rays?|sunbeams?)$",
+    re.IGNORECASE,
+)
+
+
+#: What only Allah does or gives, as a narrator says it.
+_HIS = re.compile(r"\b(?:allah|god|lord|forgiv\w+|forgave|merc(?:y|iful)|reward\w*|bless\w*|paradise)\b", re.IGNORECASE)
+
+
+def _symbols(shown: list[dict[str, Any]], said: str) -> list[dict[str, Any]]:
+    """Such signs, up while it is about Allah. Stars that are talked
+    about are stars, and so is a king's crown."""
+
+    out = []
+    low = " ".join(said.casefold().split())
+    starts = [max(low.find(" ".join(str(p.get("from_words") or "").casefold().split())), 0) for p in shown]
+    for n, p in enumerate(shown):
+        signs = [i for i in p.get("items") or [] if i.get("kind") == "thing" and _SYMBOL.match(_named(i))]
+        if not signs:
+            continue
+        end = next((s for s in starts[n + 1 :] if s > starts[n]), len(low))
+        # A phrase may start just after His name: "Allah / thanked him for it".
+        heard = low[max(starts[n] - 12, 0) : end]
+        if _HIS.search(heard):
+            out += [i for i in signs if not re.search(rf"\b{re.escape(_named(i).split()[-1].rstrip('s').casefold())}", heard)]
+    return out
+
+
+def _named(item: dict[str, Any]) -> str:
+    return str(item.get("name") or "").replace("-", " ").strip()
+
+
 _FIGURE = re.compile(r"\b(?:man|woman|person|figure|silhouette|face|standing|holding|robed?|bearded|wings?|kneeling|praying)\b", re.IGNORECASE)
 
 
@@ -349,10 +389,99 @@ def shown_wrongly(plan: dict[str, Any]) -> str:
     return ""
 
 
-def cover(document: dict[str, Any]) -> list[str]:
+#: Clothes of the past, by what a planner calls them.
+_LONG_AGO = re.compile(r"\b(?:robes?|tunic|turban|head ?(?:cloth|scarf|wrap)|sandals|cloak|bedouin)\b", re.IGNORECASE)
+_SANDY = re.compile(r"\b(?:sand\w*|dust\w*|desert|dunes?|dry|arid|journey|caravan|well|road|path|track)\b", re.IGNORECASE)
+#: Drawn places with nothing of today in them.
+_TIMELESS = re.compile(r"\b(?:desert|oasis|canyon|cave|mountain|sea|river|lake|cliff|ruins|raft|ship deck|beach|night sky)s?\b", re.IGNORECASE)
+_SHOE = re.compile(r"\b(?:(?:an?|his|the|one|plain|old|soft|brown|leather|simple|worn|wet|dry) )*(?:shoe|boot)s?\b", re.IGNORECASE)
+SLIPPER = "old soft leather slipper, no laces, no heel, pointed toe"
+
+
+def _of_its_time(document: dict[str, Any]) -> None:
+    """A story from long ago has no shop fronts and no lace-ups. "Dry road with sandy ground" was a street with
+    a pizza shop, and the shoe a brogue, whatever the planner was told (REEL_0101)."""
+
+    if not any(m.get("outfit") == "robe" or _LONG_AGO.search(str(m.get("look") or "")) for m in document.get("cast") or []):
+        return
+    for scene in document.get("scenes") or []:
+        place = str(scene.get("place") or "")
+        if place and not _TIMELESS.search(place):
+            scene["place"] = "desert" if _SANDY.search(place) else ""
+        for item in [i for p in scene.get("pictures") or [] for i in p.get("items") or []]:
+            if item.get("kind") == "thing" and re.fullmatch(_SHOE.pattern, str(item.get("name") or "").strip(), re.IGNORECASE):
+                more = _SHOE.sub("", str(item.get("looks") or item.get("label") or "")).strip(" ,")
+                item.update(name="leather slipper", looks=", ".join(q for q in (SLIPPER, more) if q), label="")
+            elif item.get("kind") == "person":
+                item["looks"] = _SHOE.sub(SLIPPER.split(",")[0], str(item.get("looks") or ""))
+                if _SHOE.search(str(item.get("holding") or "")):
+                    item["holding"] = "leather slipper"
+
+
+def _nobody_beside_his_name(shown: list[dict[str, Any]], said: str) -> list[dict[str, Any]]:
+    """No person is up while a prophet is named: whoever it is would be taken for him. REEL_0101 showed the
+    traveller under "The Prophet, peace be upon him, told this story". An open book is, and they come after."""
+
+    plain = " ".join(said.split())
+    low = plain.casefold()
+    starts = [max(low.find(" ".join(str(p.get("from_words") or "").casefold().split())), 0) for p in shown]
+    sentences = [(m.start(), m.end()) for m in re.finditer(r"[^.!?]+[.!?]*\s*", plain)]
+    out: list[dict[str, Any]] = []
+    for n, p in enumerate(shown):
+        person = next((i for i in p.get("items") or [] if i.get("kind") == "person"), None)
+        end = next((s for s in starts[n + 1 :] if s > starts[n]), len(plain))
+        parts = [(max(a, starts[n]), min(b, end)) for a, b in sentences if a < end and b > starts[n]]
+        if person is None or not any(_of_a_prophet(plain[a:b]) for a, b in parts):
+            out.append(p)
+            continue
+        book = {**person, "kind": "thing", "name": "open book", "looks": "", "size": "normal", "label": "", "from_words": "", "does": "",
+                "act": "", "close": False, "holding": "", "feeling": "neutral", "where": "", "amount": 0}  # fmt: skip
+        before = None
+        for a, b in parts:
+            named = _of_a_prophet(plain[a:b])
+            if named == before:
+                continue
+            words = str(p.get("from_words") or "") if before is None else " ".join(plain[a:b].split()[:4])
+            before = named
+            up = {**p, "from_words": words}
+            out.append({**up, "how": "one", "contact": "", "items": [book]} if named else up)
+    return out
+
+
+_HE = re.compile(r"\bhe (?:said|says|replied|answered|told|smiled and said)\b", re.IGNORECASE)
+_ASKED = re.compile(r"\b(?:people|they|companions?) (?:then )?asked\b(?!\s+(?-i:[A-Z]))", re.IGNORECASE)
+_THE_PROPHET = re.compile(r"\b(?:prophet|messenger|muhammad)\b", re.IGNORECASE)
+
+
+def nameless(lines: list[str]) -> str:
+    """The line where a question is answered by a "he" nobody has named. '' = none.
+
+    REEL_0100: "The people asked if there is reward even for serving animals. He said yes"."""
+
+    said = ""
+    for line in lines:
+        said += " " + line
+        if _ASKED.search(line) and _HE.search(line) and not _THE_PROPHET.search(said):
+            return line
+    return ""
+
+
+def set_right(document: dict[str, Any]) -> None:
+    """The drawn desert is the American one: its cactus and its skull have no place in Arabia (REEL_0100)."""
+
+    for scene in document.get("scenes") or []:
+        made = (scene.get("background") or {}).get("made") or {}
+        if made.get("set"):
+            made["set"] = [
+                {**t, "thing": "palm"} if t.get("thing") == "saguaro" else t for t in made["set"] if t.get("thing") != "skull"
+            ]
+
+
+def cover(document: dict[str, Any], said: list[str] | None = None) -> list[str]:
     """Take anybody who may not be drawn out of a planned reel, and say who that was.
 
-    Words on screen stay ("Allah"), and a picture left empty shows its place."""
+    Words on screen stay ("Allah"), and a picture left empty shows its place. ``said``: what the narrator says
+    in each beat, which tells a star for Allah's thanks from a star."""
 
     gone: list[str] = []
     # A planner may call somebody "the man" in the pictures and say who he is only in the cast.
@@ -365,7 +494,25 @@ def cover(document: dict[str, Any]) -> list[str]:
     if "cast" in document:
         document["cast"] = kept
     names = {g.casefold() for g in gone}
+    _of_its_time(document)
     for scene in document.get("scenes") or []:
+        # Without it the picture before it stays up, or a scene that starts with one shows its place.
+        shown = scene.get("pictures") or []
+        beat = scene.get("beat")
+        heard = said[beat] if said and isinstance(beat, int) and 0 <= beat < len(said) else ""
+        symbols = _symbols(shown, heard)
+        if symbols:
+            gone += [str(i["name"]) for i in symbols]
+            for p in shown:
+                if left := [i for i in p.get("items") or [] if not any(i is s for s in symbols)]:
+                    if len(left) < 2 <= len(p["items"]):
+                        p["how"] = "one"
+                    p["items"] = left
+                elif p.get("items"):
+                    p["items"] = [] if p is shown[0] else None
+            scene["pictures"] = [p for p in shown if p.get("items") is not None]
+        if heard and scene.get("pictures"):
+            scene["pictures"] = _nobody_beside_his_name(scene["pictures"], heard)
         for picture in [*(scene.get("pictures") or []), *(scene.get("figures") or [])]:
             left = []
             for item in picture.get("items") or []:
@@ -396,8 +543,10 @@ FIND = """
 
 This reel is from a page about Islam. Here every line that says what Allah says or promises, what the Quran or a hadith
 says or means, what the Prophet said, did or felt, what a prophet or companion did, or what Islam teaches is a claim, however
-simply it is told, and it is always serious. So are the source a line names and every event of Islamic history. Write the
+simply it is told, and it is always serious. So is every detail of a story told from a hadith, the Quran or history: who was
+there, what somebody thought, that nobody was watching. So are the source a line names and every event of Islamic history. Write the
 claim with the words the English translation is likely to use, and with the surah and verse or hadith number if one is given.
+Each detail is a claim of its own: "there was no bucket" is never tucked into the claim that he filled his shoe.
 How the narrator feels about it, and plain encouragement that puts no words in anybody's mouth, is not a claim."""
 
 JUDGE = """
@@ -405,14 +554,15 @@ JUDGE = """
 This reel is from a page about Islam. What Allah or the Quran says, and what any prophet said or did, is settled only by the
 sources named Quran, Sahih al-Bukhari and Sahih Muslim, by what the passage says and never by your memory. True needs a passage
 that says it: same meaning, nothing added, no promise made bigger, no condition left out. A plain retelling in everyday
-English is fine. A passage on the same subject that doesn't say it settles nothing: unsure. A reference that belongs to another
+English is fine. A passage on the same subject that doesn't say it settles nothing: unsure. If one detail of a claim isn't in the passage, the claim is unsure, however true the rest is. A reference that belongs to another
 passage is false. History can be settled by the other sources. A ruling or view on which Muslim scholars differ, told as the only
 one, is unsure."""
 
 FIX = """
 
 This reel is from a page about Islam. Never put a verse or hadith right from memory: say what a passage in the sources says, or
-take the claim out. Quotation marks only around words copied exactly from one."""
+take the claim out. When a passage tells the story but not one detail in the line ("he had no bucket"), keep the line and take
+only that detail out, with nothing in its place. Quotation marks only around words copied exactly from one."""
 
 #: Who says it: only their own words, never Wikipedia's, can settle this.
 _SAID = re.compile(
@@ -481,6 +631,30 @@ def bad_quotes(lines: list[str], known: Texts) -> list[tuple[str, str]]:
     return out
 
 
+#: "There was no bucket", "he had no rope", "without a cup", "nobody was watching": what a teller adds to a story.
+_MISSING = re.compile(
+    r"\b(?:there (?:was|were|wasn['’]t|weren['’]t)|(?:he|she|it|they|who|man|woman) (?:had|found|saw)|with|without)"
+    r"(?P<no> no| not? an?y?|(?<=without)(?: an?y?)?|(?<=n['’]t)(?: an?y?)?)\s+(?P<what>[a-z]+(?:\s+[a-z]+)?)",
+    re.IGNORECASE,
+)
+_NOBODY = re.compile(r"\b(?:nobody|no one|no-one)\s+(?:else\s+)?(?:was|were|had|saw|knew|came|helped|watched|noticed|could|would|around)\b", re.IGNORECASE)
+_IDIOM = {"doubt", "matter", "wonder", "longer", "idea", "need", "choice", "hesitation", "question"}
+
+
+def not_told(line: str, passage: str) -> list[str]:
+    """The things a line says weren't there that its passage never mentions."""
+
+    known = set(_terms(passage))
+    out = []
+    for m in _MISSING.finditer(line):
+        words = [w for w in re.findall(r"[a-z]+", m["what"].casefold()) if len(w) > 2 and w not in _STOP]
+        if words and not _IDIOM & set(words) and not known & {_stem(w) for w in words}:
+            out.append(m[0].strip())
+    if (m2 := _NOBODY.search(line)) and not re.search(r"\b(?:nobody|no one|no-one|none|alone)\b", passage, re.IGNORECASE):
+        out.append(m2[0])
+    return out
+
+
 def sources_line(found: list[str]) -> str:
     """'Quran 94:5 (Saheeh International), Sahih Muslim 2664' for the caption."""
 
@@ -491,6 +665,10 @@ def sources_line(found: list[str]) -> str:
         last = max(i for i, n in enumerate(names) if n.startswith(QURAN))
         names[last] += f" ({TRANSLATION})"
     return "Sources: " + ", ".join(names)
+
+
+def uncredited(captions: list[str]) -> list[str]:
+    return [c.split("\n\nSources:")[0] for c in captions]
 
 
 def credit(captions: list[str], facts: Any) -> list[str]:
