@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from content_lab_factory import scrollers
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.reels import faith
 from content_lab_factory.reels.outcomes import ideas as result_ideas
 from content_lab_factory.studio.npcs import NpcError, NpcStore
 
@@ -88,6 +89,17 @@ BUILT_IN: dict[str, tuple[TopicIdea, ...]] = {
         _i("a shop's first day with nobody in it", "an open sign over an empty shop"),
         _i("the prototype that fell apart on demo day", "a gadget dropping to bits on a stage"),
         _i("building an app on a cracked laptop", "a split screen glowing in a dark bedroom"),
+    ),
+    # Each is in the texts of reels/faith.py: Bukhari 6009, Bukhari 6464, Quran 94:5-6,
+    # Quran 9:40 with Bukhari 3653, Bukhari 6114, Bukhari 652, Bukhari 6012.
+    "islam": (
+        _i("the thirsty dog at the well, and the man who went back down for it", "a dog panting beside a desert well"),
+        _i("why a small good deed every day beats a big one once", "one coin dropping into a jar"),
+        _i("the verse that says hardship comes with ease, twice", "a narrow road opening into light"),
+        _i("the night two people hid in a cave and were nearly seen", "a dark cave mouth, footprints outside"),
+        _i("who the Prophet called strong, and it wasn't the best wrestler", "a clenched fist slowly opening"),
+        _i("the thorny branch on the road that changed a man's life", "a thorny branch across a dusty road"),
+        _i("why planting a tree keeps counting as charity", "a bird eating fruit from a tree"),
     ),
 }
 
@@ -253,7 +265,7 @@ def choose_topics(
         try:
             answer = writer.structured(
                 purpose="choose_topic",
-                system=SYSTEM,
+                system=SYSTEM + (faith.TOPICS if faith.applies(page) else ""),
                 prompt=dumps(facts),
                 output=TopicIdeas,
                 subject=page_id,

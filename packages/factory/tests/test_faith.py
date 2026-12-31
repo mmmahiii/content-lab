@@ -1,0 +1,206 @@
+"""A page about Islam: its texts, its facts check, what it never draws, and the page itself."""
+
+import hashlib
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from test_facts import Writer, shelf
+
+from content_lab_factory import server
+from content_lab_factory.providers.llm import NoConnection, WriterUnavailable
+from content_lab_factory.reels import design, explain, facts, faith
+from content_lab_factory.reels.facts import Claim, Claims, Rewrite, Rewrites, Verdict, Verdicts
+from content_lab_factory.reels.planner import PlanContext, draft_plan, plan_prompt, police
+from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+from content_lab_factory.studio import islam_page, routes
+from content_lab_factory.studio.npcs import NpcError
+
+EASE = "For indeed, with hardship [will be] ease"
+STRONG = 'Allah\'s Messenger (ﷺ) said, "The strong is the one who controls himself while in anger'
+FILES = {
+    "quran.json": {"quran": [
+        {"chapter": 94, "verse": 5, "text": EASE},
+        {"chapter": 37, "verse": 142, "text": "Then the fish swallowed him, while he was blameworthy. Jonah"},
+    ]},
+    "bukhari.json": {"hadiths": [{"hadithnumber": 6114, "arabicnumber": 6114, "text": STRONG}]},
+    "muslim.json": {"hadiths": [
+        {"hadithnumber": 1, "text": ""},
+        {"hadithnumber": 6541, "arabicnumber": "2564.01", "text": "Do not nurse a grudge"},
+        {"hadithnumber": 6543, "arabicnumber": "2564.03", "text": "Allah looks to your heart and to your deeds"},
+    ]},
+}  # fmt: skip
+PAGE = {"id": "P", "handle": "@x", "dna": {"niche_tags": ["islam"], "niche": "reminders"}}
+
+
+@pytest.fixture()
+def books(tmp_path, monkeypatch):
+    bodies = {n: json.dumps(v).encode() for n, v in FILES.items()}
+    monkeypatch.setattr(
+        faith, "FILES", {n: (n, hashlib.sha256(b).hexdigest()) for n, b in bodies.items()}
+    )
+    return faith.texts(tmp_path, download=bodies.__getitem__)
+
+
+def test_the_texts_are_found_by_reference_and_by_what_they_say(books):
+    assert books.get("Quran 94:5").text == "For indeed, with hardship will be ease"
+    assert "\n" in books.get("Sahih Muslim 2564").text  # both tellings of one hadith
+    assert books.search("a strong man who controls his anger")[0].name == "Sahih al-Bukhari 6114"
+    assert books.search("Yunus and the whale")[0].name == "Quran 37:142"  # the translation says Jonah, and fish
+    found, missing = books.references("Quran 94:5, Sahih Bukhari, 6114 and 115:1")
+    assert [p.name for p in found] == ["Quran 94:5", "Sahih al-Bukhari 6114"] and missing == ["Quran 115:1"]
+    assert books.has("“with hardship … ease”") and not books.has("with hustle comes ease")
+
+
+def test_changed_texts_are_refused_and_no_internet_waits(tmp_path):
+    with pytest.raises(faith.TextsDamaged):
+        faith.texts(tmp_path / "a", download=lambda _: b"{}")
+
+    def offline(_):
+        raise OSError("no route")
+
+    with pytest.raises(NoConnection):
+        faith.texts(tmp_path / "b", download=offline)
+
+
+def check(books, writer, lines):
+    return facts.settle(
+        writer, list(lines),
+        lines_of=lambda item: [facts.Line("said", t) for t in item],
+        edit=lambda item, swaps: [swaps.get(t, t) for t in item],
+        subject="R", fetch=shelf, texts=books,
+    )  # fmt: skip
+
+
+def says(claim, line=1):
+    return Claims(claims=[Claim(line=line, claim=claim, serious=False, look_up=["Amazing Fantasy"])])
+
+
+def ruled(verdict, words=""):
+    return Verdicts(verdicts=[Verdict(claim=1, verdict=verdict, source_words=words, actually="")])
+
+
+def test_a_verse_is_confirmed_by_the_quran_and_credited(books):
+    writer = Writer(says("Allah says that with hardship comes ease"), ruled("true", "with hardship will be ease"))
+    _, found = check(books, writer, ["the Quran says that with hardship comes ease"])
+    fact = found.facts[0]
+    assert (fact.status, fact.source, fact.url) == ("confirmed", "Quran 94:5", "https://quran.com/94/5")
+    assert faith.credit(["a hard week?"], found) == ["a hard week?\n\nSources: Quran 94:5 (Saheeh International)"]
+
+
+@pytest.mark.parametrize("words", ["", "Amazing Fantasy #15 (cover-dated Aug. 1962)"])
+def test_a_hadith_known_only_from_memory_or_an_encyclopedia_stops_the_reel(books, words):
+    claim = says("The Prophet said that cleanliness is next to godliness")
+    same = Rewrites(correct_after_all=[1], rewrites=[])
+    writer = Writer(claim, ruled("true", words), same, same)
+    _, found = check(books, writer, ["the Prophet said cleanliness is next to godliness"])
+    assert [level for level, _ in found.findings()] == ["blocker"]
+
+
+def test_invented_quotation_is_caught_without_a_model_and_put_right(books):
+    line = "Allah says “I never give you more than a hustler can take”"
+    writer = Writer(
+        Claims(claims=[]),
+        ruled("unsure"),
+        Rewrites(correct_after_all=[], rewrites=[Rewrite(line=1, instead="Allah says “with hardship will be ease”")]),
+        Claims(claims=[]),
+        ruled("true", "with hardship will be ease"),
+    )
+    after, found = check(books, writer, [line])
+    assert after == ["Allah says “with hardship will be ease”"] and not found.findings()
+    assert faith.bad_quotes(["he said “this is my own long sentence”"], books) == []
+
+
+def test_a_line_the_list_forgot_is_looked_up_all_the_same(books):
+    same = Rewrites(correct_after_all=[], rewrites=[])
+    writer = Writer(Claims(claims=[]), ruled("unsure"), same, same)
+    _, found = check(books, writer, ["the Prophet said to always finish your tea"])
+    assert [level for level, _ in found.findings()] == ["blocker"]
+
+
+def test_a_check_that_breaks_stops_the_reel_here_and_only_here(books):
+    for texts, level in ((books, "blocker"), (None, "warning")):
+        _, found = check(texts, Writer(), ["the Prophet said to always finish your tea"])
+        assert not found.checked and [x for x, _ in found.findings()] == [level]
+
+
+def test_only_an_islam_page_gets_the_rules_and_real_passages(books):
+    ctx = PlanContext(page=PAGE, brief={"topic": "controlling anger"}, texts=books)
+    prompt = plan_prompt(SOFT_LUXURY_POV, ctx)
+    assert faith.RULES in prompt and "Sahih al-Bukhari 6114" in prompt
+    other = PlanContext(page={"dna": {"niche": "home cooking"}}, brief={"topic": "anger"})
+    assert faith.RULES not in plan_prompt(SOFT_LUXURY_POV, other)
+
+
+def test_nobody_holy_is_drawn():
+    document = {
+        "cast": [{"name": "the man", "look": "Prophet Musa, white robe"}, {"name": "student", "look": "woman, headscarf"}],
+        "scenes": [{"pictures": [
+            {"how": "together", "contact": "", "items": [{"kind": "person", "name": "the man"}, {"kind": "person", "name": "student"}]},
+            {"how": "one", "items": [{"kind": "thing", "name": "glow", "looks": "silhouette of the Prophet"}]},
+            {"how": "one", "items": [{"kind": "thing", "name": "prophet's mosque", "looks": "green dome"}]},
+            {"how": "one", "items": [{"kind": "words", "name": "Allah"}]},
+        ]}],
+    }  # fmt: skip
+    gone = faith.cover(document)
+    assert gone == ["the man", "glow"] and [m["name"] for m in document["cast"]] == ["student"]
+    left = [[i["name"] for i in p["items"]] for p in document["scenes"][0]["pictures"]]
+    assert left == [["student"], [], ["prophet's mosque"], ["Allah"]]
+
+
+def test_the_planner_is_told_and_its_answer_is_covered():
+    answer = explain.Explained.model_validate({
+        "direction": {"name": "n", "palette": ["#112233", "#ffffff"]},
+        "cast": [{"name": "Abu Bakr", "look": "man, beard"}],
+        "scenes": [{"beat": 0, "pictures": [{"from_words": "", "items": [{"kind": "person", "name": "Abu Bakr"}, {"kind": "thing", "name": "cave"}]}]}],
+    })  # fmt: skip
+    asked = []
+
+    class Planner:
+        enabled, model = True, "claude-sonnet-5-5"
+
+        def estimate_gbp(self, **_):
+            return 0.01
+
+        def structured(self, **kw):
+            asked.append(kw)
+            if kw["output"] is not explain.Explained:
+                raise WriterUnavailable("only the plan is needed here")
+            return answer.model_copy(deep=True)
+
+    made, _, seed = design.design_reel(
+        writer=Planner(), script={"explains": True, "subject": "cave"},
+        scenes=[{"role": "hook", "seconds": 3.0, "lines": ["a cave"], "said": "a cave", "timed": [("a", 0.0), ("cave", 0.4)], "action": "a cave"}],
+        kind="animation", reel_id="R", recent_looks=[], page=PAGE,
+    )  # fmt: skip
+    assert faith.DRAW in asked[0]["prompt"] and seed["left_out"] == "Abu Bakr"
+    assert "abu" not in json.dumps(made["scenes"]).lower()
+
+
+def test_a_script_that_asks_for_a_prophet_goes_back():
+    plan = draft_plan(SOFT_LUXURY_POV, PlanContext())
+    plan.beats[0].shot.action = "the Prophet's Mosque at night"
+    checks = lambda: {f.check for f in police(plan, SOFT_LUXURY_POV, PlanContext(page=PAGE))[1]}
+    assert "sacred" not in checks()
+    plan.beats[0].shot.action = "Yusuf sitting at the bottom of a well"
+    assert "sacred" in checks()
+
+
+@pytest.fixture()
+def store(factory, monkeypatch):
+    monkeypatch.setattr(server, "factory", lambda: factory)
+    TestClient(server.app)
+    return routes._store()
+
+
+def test_the_page_is_real_set_up_once_and_only_narrated(store, factory):
+    page = next(p for p in store.pages.list() if p["niche"] == "islam")
+    assert (page["handle"], page["test_page"], page["dna_status"]) == (islam_page.HANDLE, False, "approved")
+    assert store.owner_of(page["id"])["name"] == "Noor" and faith.applies(page)
+    assert not store.page_card(page["id"])["demo"] and islam_page.ensure(store) is None
+    for choice in ({"telling": "acted"}, {"quality": "filmed"}):
+        with pytest.raises(NpcError, match="narrator"):
+            store.make(page_id=page["id"], count=1, topic="patience", kind="animation", dry_run=True, **choice)
+    assert store.make(page_id=page["id"], count=1, topic="patience", kind="animation", dry_run=True)["count"] == 1
+    assert faith.applies(SimpleNamespace(**PAGE).__dict__) and not faith.applies(None)

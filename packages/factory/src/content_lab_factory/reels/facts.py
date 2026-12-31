@@ -30,6 +30,7 @@ import certifi
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.db import dumps
+from content_lab_factory.reels import faith
 
 T = TypeVar("T")
 log = logging.getLogger(__name__)
@@ -167,9 +168,12 @@ class Fact(BaseModel):
 class FactCheck(BaseModel):
     model_config = ConfigDict(extra="forbid")
     checked: bool = True
+    needed: bool = False  # a page about Islam: a reel nobody checked is not made
     facts: list[Fact] = Field(default_factory=list)
 
     def findings(self) -> list[tuple[Literal["blocker", "warning"], str]]:
+        if not self.checked and self.needed:
+            return [("blocker", "The Quran and hadith in this script couldn't be checked, so it was not made. Try it again.")]
         if not self.checked:
             return [("warning", "The facts check couldn't run, so check any facts yourself.")]
         out: list[tuple[Literal["blocker", "warning"], str]] = []
@@ -499,16 +503,30 @@ def _look(
     hints: list[str],
     subject: str | None,
     model: str,
+    texts: faith.Texts | None = None,
 ) -> tuple[list[Fact], dict[str, list[str]]]:
     shown = [x for x in lines if x.where != "note"]
     prompt = dumps({"topic": topic, "reel": _numbered(shown, frozenset()), "writers_notes": hints})
     common = {"subject": subject, "model": model}
-    asked = _ask(writer, "find_facts", FIND, prompt, Claims, max_tokens=2000, **common)
+    asked = _ask(writer, "find_facts", FIND + (faith.FIND if texts else ""), prompt, Claims, max_tokens=2000, **common)
     claims = [c for c in asked.claims if 1 <= c.line <= len(shown) and c.claim.strip()]
-    claims = claims[:MAX_CLAIMS]
+    if texts:  # none is let through unread, not even one the list forgot
+        listed = {c.line for c in claims}
+        claims += [
+            Claim(line=i, claim=x.text, serious=True, look_up=[])
+            for i, x in enumerate(shown, 1)
+            if i not in listed and faith.needs_text(x.text)
+        ]
+    else:
+        claims = claims[:MAX_CLAIMS]
+    misquoted = _misquoted(shown, texts) if texts else []
     if not claims:
-        return [], {}
+        return misquoted, {}
     sources = {FOOD_SOURCE: [FOOD_SAFETY], **library.about(claims)}
+    if texts:
+        for c in claims:
+            c.serious = c.serious or faith.is_holy_word(c.claim)
+        sources = _passages_of(claims, shown, texts) | sources
     prompt = dumps(
         {
             "reel": [x.text for x in shown],
@@ -516,12 +534,14 @@ def _look(
             "sources": sources,
         }
     )
-    judged = _ask(writer, "check_facts", JUDGE, prompt, Verdicts, max_tokens=2500, **common)
+    judged = _ask(writer, "check_facts", JUDGE + (faith.JUDGE if texts else ""), prompt, Verdicts, max_tokens=2500, **common)
     verdicts = {v.claim: v for v in judged.verdicts}
     facts = []
     for i, c in enumerate(claims, start=1):
         v = verdicts.get(i)
         source = _source_of(v.source_words, sources) if v else ""
+        if texts and v and v.verdict == "true" and faith.needs_text(c.claim) and not faith.from_texts(source):
+            source = ""  # an encyclopedia can't say what the Quran or a hadith says
         status: Literal["confirmed", "known", "unsure", "wrong", "not_read"] = "unsure"
         if v and v.verdict == "true":
             # Being sure from memory is good enough for trivia, never for someone's health.
@@ -544,7 +564,27 @@ def _look(
                 unmatched_words=v.source_words.strip() if v and not source else "",
             )
         )
-    return facts, sources
+    return [*misquoted, *facts], sources
+
+
+def _passages_of(claims: list[Claim], shown: list[Line], texts: faith.Texts) -> dict[str, list[str]]:
+    """What the Quran and the hadith books say on these claims: what a line names, then what says most like it."""
+
+    out: dict[str, list[str]] = {}
+    for c in claims:
+        named, _ = texts.references(f"{shown[c.line - 1].text} {c.claim}")
+        for p in [*named, *texts.search(c.claim)]:
+            stretch = _around(c.claim, p.text)
+            if stretch not in out.setdefault(p.name, []):
+                out[p.name].append(stretch)
+    return out
+
+
+def _misquoted(shown: list[Line], texts: faith.Texts) -> list[Fact]:
+    return [
+        Fact(claim=f"The quotation or reference in: {line}", line=line, status="wrong", serious=True, actually=why)
+        for line, why in faith.bad_quotes([x.text for x in shown], texts)
+    ]
 
 
 def _url(source: str) -> str:
@@ -552,6 +592,8 @@ def _url(source: str) -> str:
         return ""
     if source == FOOD_SOURCE:
         return FOOD_URL
+    if faith.from_texts(source):
+        return faith.link(source)
     return "https://en.wikipedia.org/wiki/" + quote(source.replace(" ", "_"), safe="()_,'!:-.")
 
 
@@ -568,12 +610,13 @@ def settle(
     fetch: Fetch | None = None,
     keep: float = FINISHING_GBP,
     can_cut: bool = False,
+    texts: faith.Texts | None = None,
 ) -> tuple[T, FactCheck]:
     """The script with its facts put right, and what was found.
 
     ``lines_of`` lists the words to check. ``edit`` swaps whole lines ({old: new}) and returns None
     when the result doesn't fit. ``fixed`` lines are the owner's own words: never rewritten, only
-    reported. ``can_cut``: ``edit`` may be given an empty new line, which takes the line out. ``keep``: pounds the rest of the reel needs. Any failure leaves the script as it was and says that it wasn't checked.
+    reported. ``texts``: the Quran and hadith, for a page about Islam (faith.py). ``can_cut``: ``edit`` may be given an empty new line, which takes the line out. ``keep``: pounds the rest of the reel needs. Any failure leaves the script as it was and says that it wasn't checked.
     """
 
     writer = getattr(writer, "active", writer)
@@ -581,13 +624,13 @@ def settle(
     cheap = "claude-haiku-5-5" if claude else writer.model
     model = "claude-sonnet-5-5" if writer.model == "claude-haiku-5-5" else writer.model
     library = Library(fetch)
-    look = {"topic": topic, "hints": hints or [], "subject": subject, "model": cheap}
+    look = {"topic": topic, "hints": hints or [], "subject": subject, "model": cheap, "texts": texts}
     try:
         lines = _distinct(lines_of(item))
         facts, sources = _look(writer, lines, library, **look)
     except Exception as exc:  # noqa: BLE001 - reported on the reel, never fatal
         log.warning("facts: check failed: %s", exc)
-        return item, FactCheck(checked=False)
+        return item, FactCheck(checked=False, needed=bool(texts))
     _recall(writer, facts, model=model, fixed=fixed, subject=subject)
     # One disputed line used to lose the whole paid script (REEL_0067, REEL_0083, REEL_0088): what would
     # stop the reel gets a second, stricter go, and a harmless line that still doesn't hold is cut.
@@ -630,7 +673,7 @@ def settle(
                 }
             )
             answer = _ask(
-                writer, "fix_facts", FIX + (AGAIN.format(cut=CUT if can_cut else "") if again else ""), prompt, Rewrites,
+                writer, "fix_facts", FIX + (faith.FIX if texts else "") + (AGAIN.format(cut=CUT if can_cut else "") if again else ""), prompt, Rewrites,
                 max_tokens=2500, subject=subject, model=model,
             )  # fmt: skip
             if again and answer.point_is_false:

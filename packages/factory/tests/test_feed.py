@@ -13,6 +13,7 @@ from content_lab_factory.eyes import weight
 from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels.planner import PlanContext
 from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.studio import islam_page
 from content_lab_factory.studio.hookdrop import HookDrop
 from content_lab_factory.studio.routes import studio
 
@@ -97,6 +98,7 @@ def watcher(result=None, tokens_in=300, tokens_out=200):
 def live(factory, monkeypatch):
     factory.config.env.update(YOUTUBE_API_KEY=KEY, GEMINI_API_KEY="fake-gemini-key")
     monkeypatch.setattr(server, "factory", lambda: factory)
+    factory.db.set_setting(islam_page.SETUP, "off")  # the sums below are for three learners
     studio()  # Basil cooks, Nova animates founders, Pip runs two comics pages
     tube = YouTube([video(n) for n in range(40)])
     monkeypatch.setattr(feed, "_youtube", tube)
@@ -279,6 +281,16 @@ def test_a_day_never_costs_more_than_the_limit(factory, live):
         live.videos = [video(n * 20 + i) for i in range(60)]
         scroll(factory, None, watcher=w, force=True, now=now + timedelta(minutes=n))
     # What is left is kept back for turning the videos into lessons.
+    assert 0.014 < factory.spend.learning_today() <= factory.spend.LEARNING_DAILY_GBP
+
+
+def test_a_fourth_learner_shares_the_same_daily_money(factory, live):
+    factory.db.set_setting(islam_page.SETUP, "")
+    assert islam_page.ensure(studio()[0]) and len(ids(factory)) == 4
+    now, w = datetime.now(UTC), watcher(tokens_in=3000, tokens_out=400)
+    for n in range(20):
+        live.videos = [video(n * 60 + i) for i in range(60)]
+        scroll(factory, None, watcher=w, force=True, now=now + timedelta(minutes=n))
     assert 0.014 < factory.spend.learning_today() <= factory.spend.LEARNING_DAILY_GBP
 
 
