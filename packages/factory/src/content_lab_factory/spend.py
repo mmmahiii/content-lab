@@ -69,6 +69,9 @@ SCENES_CAP_GBP = 0.08
 # usual limit ("thats not sustainable long term", so it is a ceiling to bring down, not a target).
 INFORMATIVE_CAP_GBP = 0.16
 
+#: The most a person can add to one stopped reel so that it can be finished.
+MORE_GBP = 0.03
+
 
 def is_informative(brief: dict[str, Any] | None) -> bool:
     """The usual narrated reel: not glowing lines, a style copied from a reel, or a 3D level."""
@@ -265,7 +268,8 @@ class SpendGuard:
         return self.informative_cap_gbp if is_informative(brief) else self.reel_cap_gbp
 
     def reel_cap_of(self, reel_id: str) -> float:
-        return self.cap_for(self.db.get_setting(f"reel_brief:{reel_id}"))
+        more = min(float(self.db.get_setting(f"more_for:{reel_id}", 0.0) or 0.0), MORE_GBP)
+        return self.cap_for(self.db.get_setting(f"reel_brief:{reel_id}")) + more
 
     @staticmethod
     def is_reel(subject: str | None) -> bool:

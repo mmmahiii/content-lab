@@ -1075,12 +1075,7 @@ class Editor:
                 s.pop("carries", None)
             if last or not bad:
                 break
-            try:
-                self.replace(todo, shots, sources)
-            except NoConnection:
-                raise
-            except (WriterUnavailable, SpendBlocked):
-                pass  # no money for others: moments that passed cover for them
+            self.replace(todo, shots, sources)
             fill_gaps(shots)
         fill_with_checked(shots)
         return gone
@@ -1097,7 +1092,12 @@ class Editor:
         bare = [s for s in bad if not s.get("clip") and s.get("again")]
         if bare:
             self.other_words(bare)
-            self.hunt(bare, {s["clip"]["key"] for s in shots if s.get("clip")})
+            try:
+                self.hunt(bare, {s["clip"]["key"] for s in shots if s.get("clip")})
+            except NoConnection:
+                raise
+            except (WriterUnavailable, SpendBlocked):
+                pass  # no money for others: moments that passed cover for them, and a spare is still fetched
         fresh = [s for s in bad if s.get("clip") and s["clip"]["key"] not in sources]
         if fresh:
             sources.update(fetch_full(fresh, self.work))

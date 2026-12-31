@@ -480,6 +480,17 @@ def test_a_reel_its_clips_stopped_keeps_its_script_and_one_limit(factory, make, 
     # A third go counts the first one too, not only the one just before it.
     factory.db.set_setting("script_from:REEL_9999", made["id"])
     assert factory.spend.spent_before("REEL_9999") == pytest.approx(0.0726)
+    # Drawn again and stopped again, it writes a new script, unless a person pays for finishing it.
+    line._script_to_draw_again(made["id"])
+    line._set(made["id"], status="failed", plan=line.get(old)["plan"])
+    assert not redo.drawn_again(line, [line.get(made["id"])])
+    cap = factory.spend.reel_cap_of(made["id"])
+    [more] = redo.redo(line, [made["id"]], run=False, more_gbp=0.02)["made"]
+    assert line._script_to_draw_again(more["id"])
+    assert factory.spend.reel_left_gbp(more["id"]) == pytest.approx(cap + 0.02 - 0.0726)
+    line._set(more["id"], status="needs_look")
+    with pytest.raises(ReelError, match="stopped"):
+        redo.redo(line, [more["id"]], run=False, more_gbp=0.02)
 
 
 def test_without_a_library_key_nothing_is_paid_for(make) -> None:
@@ -617,6 +628,21 @@ def test_money_for_the_last_look_is_kept_back(tmp_path: Path, left: float) -> No
     footage.fill_gaps(shots)
     editor.check(shots, sources)
     assert "check_clips" in writer.asked and all(s.get("clip") for s in shots) and writer.left >= 0
+
+
+def test_a_spare_opening_is_fetched_when_the_search_beside_it_cannot_be_paid_for(tmp_path: Path, monkeypatch) -> None:
+    films = _library(tmp_path)
+    editor = _editor(tmp_path, _Writer(), {}, faith=True)
+    editor.clips = {"pan": {**films["pan"], "key": "pan"}}
+    first, other = {"n": 1, "seconds": 1.0, "again": [], "spare": [{"key": "pan", "from": 0.0, "across": 0.5}]}, {"n": 2, "seconds": 1.0, "again": ["x"], "searches": [], "seen": "x"}
+
+    def broke(*_: object) -> None:
+        raise SpendBlocked("no money", reason="reel_cap")
+
+    monkeypatch.setattr(editor, "hunt", broke)
+    sources: dict[str, Path] = {}
+    editor.replace([first, other], [first, other], sources)
+    assert first["clip"]["key"] == "pan" and sources["pan"].is_file() and not other.get("clip")
 
 
 def test_the_longest_shot_can_be_covered_by_a_shorter_moment_twice() -> None:
