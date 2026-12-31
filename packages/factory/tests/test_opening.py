@@ -41,7 +41,7 @@ class Stranger:
     def __init__(self, new: str = ASKED, broken: bool = False) -> None:
         self.new, self.broken, self.asked = new, broken, []
         self.spend = SimpleNamespace(reel_left_gbp=lambda _: 0.1)
-        self.known = False
+        self.known = self.off_topic = False
 
     def estimate_gbp(self, **_: object) -> float:
         return 0.001
@@ -54,7 +54,7 @@ class Stranger:
             self.known = "Prophet" in prompt
             return output(sees="s", about="the Prophet" if self.known else "running", world="religion" if self.known else "sport")
         if output is opening.Verdict:
-            return output(world=self.known, subject=self.known, picture_helps=self.known, missing="" if self.known else "Name the Prophet")
+            return output(world=self.known, subject=self.known, picture_helps=self.known and not self.off_topic, missing="" if self.known else "Name the Prophet")
         assert output is opening.NewOpening
         return output(say=self.new, first_frame="A Quran being opened", action="A Quran being opened", hook="Which deed is liked most")
 
@@ -82,6 +82,16 @@ def test_an_opening_that_says_nothing_is_written_again_before_anything_is_paid_f
     assert plan.beats[0].say == ASKED and plan.first_frame == "A Quran being opened"
     assert plan.beats[1:] == a_plan().beats[1:]  # the rest stays as it was reviewed
     assert "like a sprint" in writer.of("rewrite_opening")[0]
+
+
+@pytest.mark.parametrize("picture, clear", [("A cheetah running", False), ("", True)])
+def test_naming_it_over_a_picture_of_something_else_is_not_clear(picture, clear):
+    writer = Stranger()
+    writer.off_topic = True
+    found = opening.check(writer, page=ISLAM, subject="Steady small deeds", said=ASKED, picture=picture)
+    assert found and found["clear"] is clear and found["words_clear"]
+    assert opening.misdrawn(found) is not clear
+    assert ("first picture" in opening.warning(found, "small deeds")) is not clear
 
 
 def test_a_clear_opening_is_left_alone():

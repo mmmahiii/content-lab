@@ -864,7 +864,7 @@ class Editor:
         top = self._told(rated, folder, {n: f for n, f, _ in rows}, maybe)
         unclear = bool(top.get("read")) and not top["read"]["clear"]
         fresh = answer.ideas[:2]
-        if unclear and not fresh:
+        if unclear and not fresh and tries > 0:
             fresh = self._other_openings(first, about, top["read"])
         if (unclear or min(top["stops"], top["fits"]) < STRONG) and tries > 0 and (more := _ideas(fresh, first, 300)):
             self.find(more)
@@ -911,7 +911,12 @@ class Editor:
             f"The video: {about}\n\nOnly this line, for its opening. Give one shot, and in `openings` 2 ideas.\nLine 1: {first['says']}\n\n"
             f"The last opening failed. {read['missing']} A stranger saw “{read['saw']}” and took it as “{read['took_it_as']}”."
         )
-        return list(self.ask("other_openings", SPLIT, prompt, Shots, room=1500).openings[:2])
+        try:
+            return list(self.ask("other_openings", SPLIT, prompt, Shots, room=1500).openings[:2])
+        except NoConnection:
+            raise
+        except (WriterUnavailable, SpendBlocked):
+            return []  # the strongest one so far is still an opening
 
     def _opens(self, pick: dict[str, Any], seconds: float, words: Sequence[str], folder: Path) -> tuple[list[Image.Image], float]:  # fmt: skip
         """The first moments of an opening, upright and with its words, and how much moves in the first half second."""

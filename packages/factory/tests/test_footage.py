@@ -499,3 +499,15 @@ def test_an_opening_a_stranger_cannot_place_loses_to_one_they_can(tmp_path):
     assert len(asked) == 2 and "read" not in other
     # What was already asked isn't paid for twice.
     assert editor._told(rated, tmp_path, frames, rated) is book and len(asked) == 2
+
+
+def test_other_openings_that_cannot_be_paid_for_keep_the_strongest(tmp_path):
+    from content_lab_factory.spend import SpendBlocked
+
+    editor = footage.Editor(writer=None, search=lambda _: [], reel_id="r", work=tmp_path, ffmpeg="ffmpeg", left=lambda: 0.0)
+
+    def ask(*_, **__):
+        raise SpendBlocked("no money", reason="reel_cap")
+
+    editor.ask = ask
+    assert editor._other_openings({"says": "x"}, "y", {"missing": "", "saw": "", "took_it_as": ""}) == []
