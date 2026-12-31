@@ -98,6 +98,8 @@ class Moment(BaseModel):
     frame: int = Field(description=f"The frame, 1-{FRAMES}, in which it is happening")
     across: int = Field(description="Where the thing that matters is in that frame, 0 at the left edge to 100 at the right")
     second_row: int = Field(description="The next best row that also truly shows it, 0 if there is none")
+    second_frame: int = Field(description="The frame for second_row, 1 if there is none")
+    second_across: int = Field(description="`across` for second_row, 50 if there is none")
 
 
 class Moments(BaseModel):
@@ -603,12 +605,12 @@ class Editor:
             m = by.get(s["n"])
             if m is None:
                 continue
-            for row in (m.row, m.second_row):
+            for row, frame, across in ((m.row, m.frame, m.across), (m.second_row, m.second_frame, m.second_across)):
                 key = key_of.get(row)
                 if key is None:
                     continue
                 clip = self.clips[key]
-                at = frame_times(clip["duration"])[min(max(m.frame, 1), FRAMES) - 1] if row == m.row else 0.0
+                at = frame_times(clip["duration"])[min(max(frame, 1), FRAMES) - 1]
                 latest = max(0.0, clip["duration"] - s["seconds"] - 0.1)
                 start = min(max(0.0, at - 0.35 * s["seconds"]), latest)
                 if key in taken:
@@ -616,7 +618,7 @@ class Editor:
                     s.setdefault("wish", (key, start))
                     continue
                 taken.add(key)
-                s.update(clip=clip | {"key": key}, across=min(max(m.across, 0), 100) / 100)
+                s.update(clip=clip | {"key": key}, across=min(max(across, 0), 100) / 100)
                 s["from"] = start
                 break
 

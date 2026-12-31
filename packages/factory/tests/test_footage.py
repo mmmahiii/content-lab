@@ -181,7 +181,7 @@ def _editor(tmp_path: Path, writer: _Writer, found: dict[str, list[dict]], **mor
 
 
 def _moment(shot: int, row: int, second: int = 0) -> footage.Moment:
-    return footage.Moment(shot=shot, row=row, frame=6, across=20, second_row=second)
+    return footage.Moment(shot=shot, row=row, frame=6, across=20, second_row=second, second_frame=3, second_across=70)
 
 
 def test_it_finds_looks_again_and_cuts_a_reel_to_the_voice(tmp_path: Path) -> None:
@@ -197,6 +197,8 @@ def test_it_finds_looks_again_and_cuts_a_reel_to_the_voice(tmp_path: Path) -> No
     shots = editor.choose(LINES, timed, seconds, "pancakes")
     # The blurred one was never offered; the second search found the bin; one clip isn't two shots.
     assert [s["clip"] and s["clip"]["url"] for s in shots] == ["pancake", "bin", "pan", None]
+    # The second choice comes with its own moment and place, not the first one's.
+    assert [s.get("across") for s in shots] == [0.2, 0.2, 0.7, None] and shots[2]["from"] > 0
     assert "Rows: 4" in writer.asked[3]["prompt"] and "3" not in writer.asked[3]["prompt"].split("Rows: ")[3][:2]
     assert all(0 <= s["from"] <= 6 - s["seconds"] for s in shots if s["clip"])
     sources = footage.fetch_full(shots, tmp_path)
