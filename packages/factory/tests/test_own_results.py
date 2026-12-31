@@ -177,3 +177,13 @@ def test_fewer_skips_count_as_better():
     ]
     found = ideas(db, "page")
     assert len(found) == 1 and "dogs" in found[0] and "30.0% skipped" in found[0]
+
+
+def test_access_is_kept_alive_while_spending_is_paused(api, factory, page, instagram):
+    connect(api, page)
+    factory.spend.set_paused(True)
+    later = datetime.now(UTC) + timedelta(days=8)
+    own_results.check_due(factory, now=later)
+    own_results.check_due(factory, now=later)
+    assert [p for p, _ in instagram.calls].count("/refresh_access_token") == 1
+    assert not any(p.endswith("/me/media") for p, _ in instagram.calls)

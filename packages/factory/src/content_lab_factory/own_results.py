@@ -205,10 +205,15 @@ def check_due(f: Factory, *, now: datetime | None = None) -> int:
     day = now.astimezone(ZoneInfo(f.config.timezone)).date().isoformat()
     added = 0
     for page_id, token in PageTokens(f.config.data_dir).all().items():
-        if f.spend.paused:
-            break
         state = dict(f.db.get_setting(_setting(page_id)) or {})
         if state.get("last_day") == day or not f.pages.get(page_id):
+            continue
+        if f.spend.paused:
+            # Posting carries on while spending is paused, so its access must not run out.
+            if state.get("kept_alive") != day:
+                state["kept_alive"] = day
+                _renew(f, page_id, token, state, now)
+                f.db.set_setting(_setting(page_id), state)
             continue
         state.update(last_day=day, error=None)
         f.db.set_setting(_setting(page_id), state)
