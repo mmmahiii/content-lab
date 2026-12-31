@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { ConnectReading } from '@/components/lab/connect-reading';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle, inputClass, Notice, PageHeader, Skeleton } from '@/components/lab/ui';
 import { factoryFetch, sendJson, useFactory, formatWhen } from '@/lib/factory';
@@ -103,15 +104,7 @@ function Board({ page }: { page: string }) {
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm disabled:opacity-75">
       {error && <Notice tone="danger">{error}</Notice>}
-      {!data.connected && (
-        <Notice>
-          You can choose pages and ask for permission now. Finding their best posts needs one more
-          connection, because the login that posts for you can’t read other people’s pages.{' '}
-          <Link href="/settings" className="underline">
-            Instagram watchlist in Settings
-          </Link>
-        </Notice>
-      )}
+      <ConnectReading place="reposts" onChange={reload} />
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <label className="flex min-h-11 items-center gap-3 font-semibold">
