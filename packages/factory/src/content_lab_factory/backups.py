@@ -120,7 +120,9 @@ class Backups:
             folders[:] = [
                 f
                 for f in folders
-                if not (here / f).is_symlink() and not (in_reel and f == "plates")
+                if not (here / f).is_symlink()
+                and not (in_reel and f == "plates")
+                and not (here == media and f == "reposts")  # other pages' videos, only passing by
             ]
             (target / relative).mkdir(exist_ok=True)
             for name in files:

@@ -30,6 +30,14 @@ type Item = {
   caption: string;
   error: string | null;
 };
+type Done = {
+  id: string;
+  handle: string;
+  link: string;
+  credited: number;
+  posted_at: string;
+  permalink: string | null;
+};
 type Data = {
   enabled: boolean;
   weekly: number;
@@ -37,6 +45,7 @@ type Data = {
   posting: boolean;
   sources: Source[];
   items: Item[];
+  history: Done[];
   cost: number;
 };
 const groups = ['Add credit', 'Waiting to post', 'Left out'];
@@ -216,6 +225,43 @@ function Board({ page }: { page: string }) {
           </Card>
         );
       })}
+      <Card>
+        <CardTitle hint={String(data.history.length)}>Reposted on this page</CardTitle>
+        {!data.history.length && <p className="text-fg-muted">Nothing reposted yet.</p>}
+        <ul>
+          {data.history.map((d) => (
+            <li key={d.id} className="space-y-1 border-t border-line py-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-3">
+                <strong className="break-all">@{d.handle}</strong>
+                <span className="text-fg-muted">{formatWhen(d.posted_at)}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4">
+                {d.permalink && (
+                  <a
+                    className="flex min-h-11 items-center underline"
+                    target="_blank"
+                    rel="noreferrer"
+                    href={d.permalink}
+                  >
+                    Your post
+                  </a>
+                )}
+                <a
+                  className="flex min-h-11 items-center underline"
+                  target="_blank"
+                  rel="noreferrer"
+                  href={d.link}
+                >
+                  Original
+                </a>
+                <span className={d.credited ? 'text-signal' : 'text-fg-muted'}>
+                  {d.credited ? 'Credit added' : 'Credit not added yet'}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Card>
       <Card>
         <CardTitle>Ask these next</CardTitle>
         <p className="mb-4 text-fg-muted">
