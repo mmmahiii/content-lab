@@ -39,6 +39,7 @@ from content_lab_factory.reels import (
     colour,
     ensemble,
     explain,
+    faith,
     form,
     neon,
     places,
@@ -1324,6 +1325,8 @@ def design_reel(
             page=page,
             looks=looks,
         )
+        if guarded := faith.applies(page):
+            prompt += "\n\n" + faith.DRAW
         plan, answer = (neon, neon.Neon) if _glows(script) else (explain, explain.Explained) if _explains(script) else (form, form.Form)  # fmt: skip
         around = sets.of(looks) if _explains(script) else None
         if around:
@@ -1360,6 +1363,8 @@ def design_reel(
                 if not any(0 <= scene.beat < len(scenes) for scene in design.scenes):
                     raise WriterUnavailable("no usable scenes")
                 document = design.model_dump(by_alias=True, exclude_none=True)
+                if guarded and (gone := faith.cover(document)):
+                    seed["left_out"] = ", ".join(gone)
                 if kind == "animation" and _glows(script):
                     icons = neon.draw_icons(neon.names(document), db=getattr(props, "db", None), writer=writer, model=model, reel_id=reel_id)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))

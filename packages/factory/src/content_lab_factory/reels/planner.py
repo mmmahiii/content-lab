@@ -27,6 +27,7 @@ from content_lab_factory.reels import (
     canvas,
     copied,
     facts,
+    faith,
     ideas,
     storyline,
     talk,
@@ -338,6 +339,8 @@ class PlanContext:
     seed: str = ""
     learned: list[str] = field(default_factory=list)
     previous: dict[str, dict] = field(default_factory=dict)
+    # The Quran and hadith, for a page about Islam (faith.py).
+    texts: Any = None
 
     def ideas(self) -> str:
         # Route future learning to both creatives as optional ideas. Enforce engagement,
@@ -457,6 +460,7 @@ def _idea_brief(template: TemplateSpec, ctx: PlanContext) -> str:
             *_already_made(template, ctx),
             *_places(template, ctx),
             *(_brief_lines(ctx.brief) or ["No topic was given: choose one that suits the page."]),
+            *faith.notes(ctx),
         ]
     )
 
@@ -567,6 +571,7 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
                 _fixed_rules(template),
             ]
         ),
+        *faith.notes(ctx),
     ]
     return "\n\n".join(parts)
 
@@ -582,6 +587,7 @@ def repair_prompt(template: TemplateSpec, ctx: PlanContext, plan: ReelPlan) -> s
             f"Page DNA:\n{dumps(_page_dna(template, ctx))}" if ctx.page else "Page: none yet",
             *([f"Never use: {dumps(template.avoid)}"] if template.avoid else []),
             *_brief_lines(ctx.brief),
+            *faith.notes(ctx),
             *([ideas.lines(plan.idea)] if plan.idea else []),
             writing.REPAIR,
             "What the review found:\n" + writing.complaint(plan.review),
@@ -1113,8 +1119,11 @@ def check_facts(
         fetch=fetch,
         keep=NARRATED_GBP if telling.informs(ctx.brief) else facts.FINISHING_GBP,
         can_cut=template.freeform,
+        texts=ctx.texts,
     )
     checked, result = _without_doubtful_posts(checked, result)
+    if ctx.texts:
+        checked.captions = faith.credit(checked.captions, result)
     return checked.model_copy(update={"facts": result})
 
 
@@ -1219,6 +1228,7 @@ def _sharpen(
         if plan.review.problem.strip():
             prompt += "\n\nA reviewer said this. Act on it where they are right, in your own words, and"
             prompt += f" never by making a line vaguer: {plan.review.problem.strip()[:600]}"
+        prompt = "\n\n".join([prompt, *faith.notes(ctx)])
         answer = writer.structured(
             purpose="sharpen_script",
             system=writing.SHARPEN + (telling.SHARPEN if telling.informs(ctx.brief) else ""),
@@ -1313,7 +1323,7 @@ def _review(
     # it's attempting to communicate"). The stranger sees only the finished reel, never the
     # intention or the story notes, so the critic can check the intention actually lands.
     blind = _blind_read(clean, template, writer, model, subject, ctx) if template.freeform else None
-    submission = writing.review_prompt(clean, template, ctx, blind)
+    submission = "\n\n".join([writing.review_prompt(clean, template, ctx, blind), *faith.notes(ctx)])
     review = writer.structured(
         purpose="review_script",
         system=_critic(ctx),
@@ -1619,6 +1629,14 @@ def police(
             findings.append(
                 Finding("off_limits", "blocker", f"uses an off-limits word or topic: “{word}”")
             )
+    if faith.applies(ctx.page) and (who := faith.shown_wrongly(data)):
+        findings.append(
+            Finding(
+                "sacred", "blocker",
+                f"the pictures ask for “{who}”, who is never drawn. Say in `action` and `first_frame` which place or"
+                " thing we see instead, without naming them there",
+            )
+        )
     for phrase in FILLER:
         if phrase in all_text:
             findings.append(Finding("filler", "blocker", f"filler phrase: “{phrase}”"))

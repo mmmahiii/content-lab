@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import clear, facts, looks, storyline
+from content_lab_factory.reels import clear, facts, faith, looks, storyline
 from content_lab_factory.reels.planner import PlanContext, PlannedBeat, PlannedShot, ReelPlan
 from content_lab_factory.reels.spec import (
     BeatSpec,
@@ -360,6 +360,7 @@ def compose(
                 for s in deck.scenes
             ],
             "page": page_notes(ctx),
+            **({"rules_of_this_page": rules} if (rules := faith.notes(ctx)) else {}),
             "ideas": ctx.ideas(),
             "earlier_plans_to_differ_from": [describe(p) for p in ctx.previous.values()],
             "avoid_answers": ctx.brief.get("avoid_answers", []),
@@ -525,7 +526,10 @@ def check_facts(
         fixed=frozenset(t for s in deck.scenes if s.fixed for t in (s.text, *s.extras)),
         subject=ctx.seed,
         fetch=fetch,
+        texts=ctx.texts,
     )
+    if ctx.texts:
+        plan.captions = faith.credit(plan.captions, result)
     return plan.model_copy(update={"facts": result}), drawn
 
 

@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from content_lab_factory.db import dumps, now_iso
 from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.reels import faith
 from content_lab_factory.reels.history import typical_cost
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.reels.storyline import SEEN, happened, reels_of
@@ -440,7 +441,7 @@ class Routine:
         model = getattr(writer, "model", "")
         return writer.structured(
             purpose="plan_routine",
-            system=SYSTEM,
+            system=SYSTEM + (faith.TOPICS if faith.applies(self.store.pages.get(page_id)) else ""),
             prompt=prompt,
             output=RoutinePlan,
             subject=page_id,

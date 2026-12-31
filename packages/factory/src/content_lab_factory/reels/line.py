@@ -50,6 +50,7 @@ from content_lab_factory.reels import (
     delivery,
     ensemble,
     explain,
+    faith,
     film,
     frame_check,
     history,
@@ -1233,6 +1234,8 @@ class ReelLine:
             brief=storyline.with_history(self.db, brief, reel_id),
             seed=reel_id,
             previous=history(self.db, own, reel_id),
+            # Fetched the first time, before a script is paid for: without them none is written.
+            texts=faith.texts(self.config.data_dir) if faith.applies(page) else None,
         )
 
     def _known_cast(

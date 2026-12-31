@@ -28,12 +28,12 @@ def client(factory, monkeypatch):
 def test_demo_npcs_and_pages(client, factory):
     npcs = client.get("/npcs").json()["npcs"]
     names = [n["name"] for n in npcs]
-    assert names == ["Basil", "Nova", "Pip"]
+    assert names == ["Basil", "Nova", "Pip", "Noor"]
     pip = npcs[2]
     assert [p["handle"] for p in pip["pages"]] == ["@marvelfan.lore", "@dcfan.lore"]
     assert all(p["dna_status"] == "approved" for n in npcs for p in n["pages"])
     # once only
-    assert len(client.get("/npcs").json()["npcs"]) == 3
+    assert len(client.get("/npcs").json()["npcs"]) == 4
     detail = client.get(f"/npcs/{npcs[0]['id']}").json()
     assert detail["messages"][0]["role"] == "npc"
     assert detail["questions_list"]
@@ -285,7 +285,7 @@ def test_cartoon_scenes_keep_the_figure_and_learn_counts_own_topic(client, facto
             " VALUES (?, 'screenshot', NULL, '', '', 'read', ?, ?, ?)",
             (f"SEEN_T{i}", json.dumps({"niche": niche}), now, now),
         )
-    basil, _nova, pip = client.get("/npcs").json()["npcs"]
+    basil, _nova, pip, _noor = client.get("/npcs").json()["npcs"]
     a = client.post(f"/npcs/{basil['id']}/learn").json()
     b = client.post(f"/npcs/{pip['id']}/learn").json()
     ra = (a.get("report") or a.get("brain", {}).get("last_report") or {})

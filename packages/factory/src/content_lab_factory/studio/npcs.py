@@ -21,10 +21,10 @@ from typing import Any
 
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.pilot.pages import KITCHEN_DNA, MIX, PageError, PageStore
-from content_lab_factory.reels import copied, looks
+from content_lab_factory.reels import copied, faith, looks
 from content_lab_factory.reels.history import film_extra, typical_cost
-from content_lab_factory.reels.quality import FILMED
-from content_lab_factory.reels.telling import settled
+from content_lab_factory.reels.quality import CLIPS, FILMED
+from content_lab_factory.reels.telling import ACTED, settled
 from content_lab_factory.reels.templates import TemplateStore
 from content_lab_factory.spend import FILM_CAP_GBP, SCENES_CAP_GBP
 from content_lab_factory.studio.formats import KINDS, template_kind
@@ -622,6 +622,11 @@ class NpcStore:
         if animations:
             plan.append((None, animations))
         drawn = {"quality": quality, **(planned or {}), "kind": "animation"}
+        if animations and faith.applies(page) and (telling == ACTED or quality in CLIPS or drawn.get("telling") == ACTED):
+            raise NpcError(
+                "This page's animation reels are told by a narrator over drawings. Characters talking and the 3D"
+                " levels are off here, so that nobody is ever shown as a prophet or a companion."
+            )
         drawn_cap = self.spend.reel_cap_gbp if copy else self.spend.cap_for(settled(drawn, telling))
         used = [{"id": t, "count": n} for t, n in plan if t]
         all_angles = [a.strip()[:160] for a in (angles or []) if a.strip()]

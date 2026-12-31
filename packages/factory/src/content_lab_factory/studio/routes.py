@@ -15,6 +15,7 @@ from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import history, patterns, quality, styles
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.studio import islam_page
 from content_lab_factory.studio.chat import NpcBrain
 from content_lab_factory.studio.formats import KINDS, ensure_demo_templates, template_kind
 from content_lab_factory.studio.hookdrop import SHAPES as HOOK_SHAPES
@@ -49,6 +50,7 @@ def studio() -> tuple[NpcStore, NpcBrain]:
         f.templates.ensure_looks()
         store = NpcStore(db=f.db, pages=f.pages, templates=f.templates, line=f.line, spend=f.spend)
         store.ensure_demo()
+        islam_page.ensure(store)
         _CACHE["pair"] = (store, NpcBrain(store, f.writer, eyes=f.eyes, bank=f.bank))
         _CACHE["routine"] = Routine(store, f.writer, eyes=f.eyes)
         _CACHE["factory"] = f
