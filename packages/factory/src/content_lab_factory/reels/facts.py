@@ -600,7 +600,24 @@ def _look(
                 unmatched_words=v.source_words.strip() if v and not source else "",
             )
         )
-    return [*misquoted, *facts], sources
+    return [*misquoted, *facts, *(_added(facts, texts) if texts else [])], sources
+
+
+def _added(facts: list[Fact], texts: faith.Texts) -> list[Fact]:
+    """What a story's line says was missing or absent, when the passages that confirm the rest of it never
+    mention it. A claim that holds a whole line is called true with it in (REEL_0101: "There was no bucket")."""
+
+    told: dict[str, list[str]] = {}
+    for f in facts:
+        if f.status == "confirmed" and (p := texts.get(f.source)):
+            told.setdefault(f.line, []).append(p.text)
+    return [
+        Fact(
+            claim=f"“{words}” in: {line}", line=line, status="unsure", serious=True,
+            actually=f"The passage never says “{words}”. Take out only those words.",
+        )
+        for line, parts in told.items() for words in faith.not_told(line, " ".join(parts))
+    ]  # fmt: skip
 
 
 def _passages_of(claims: list[Claim], shown: list[Line], texts: faith.Texts) -> dict[str, list[str]]:

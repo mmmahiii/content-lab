@@ -822,3 +822,22 @@ def test_one_dog_all_through_that_does_what_is_said() -> None:
 def test_an_animal_does_not_do_what_it_is_said_not_to(said: str, does: str) -> None:
     made = explain.to_document(filled([picture("one", item("animal", "dog"))]), specs(said))
     assert pictures(made)[0]["items"][0]["acts"][0]["action"] == does
+
+
+def test_a_painted_person_is_the_one_we_act_and_a_dog_is_one_dog() -> None:
+    man = {"name": "traveller", "look": "man, plain long robe, head cloth", "skin": "#A9714B", "hair": "short", "hair_color": "#2B1B14", "outfit": "robe", "top_color": "#D8C9A5"}
+    form = filled(
+        [picture("one", item("person", "traveller", looks="climbing out of a stone well"))],
+        [picture("together", item("person", "traveller"), item("animal", "dog", looks="thin dog licking wet mud on the ground"))],
+        [picture("one", item("animal", "dog", looks="thin dog, tongue out, panting"))],
+        cast=[man],
+    )
+    made = explain.settle_looks(form)
+    paint = explain.special(made)
+    who = paint["traveller-at-work"]
+    assert "#A9714B" in who and "no beard" in who and "head cloth" not in who and who.endswith("climbing out of a stone well")
+    assert set(paint) == {"traveller-at-work", "wet-mud"}
+    _, dog, mud = made["scenes"][1]["pictures"][0]["items"]
+    assert (dog["looks"], dog["act"], mud["kind"]) == ("thin dog", "drink", "thing")
+    acted = explain.to_document(form, specs("a", "b", "c"))["scenes"][1]["layers"][0]["pictures"][0]["items"][0]["who"]
+    assert acted["accent"] == explain.PLAIN_BELT

@@ -25,6 +25,8 @@ const WHOLE: Record<string, (top: string) => string> = {
 };
 export const wholeSuit = (outfit: string | undefined, top: string): string | undefined => WHOLE[outfit ?? '']?.(top);
 export const LONG_SLEEVED = ['spacesuit', 'superhero', 'armour', 'robe', 'uniform', 'ninja', 'tuxedo', 'turtleneck', 'hi-vis'];
+/** A robe with this belt is a traveller's, not a wizard's: no gold stars on it. Written by explain.py. */
+export const PLAIN_BELT = '#7a5a3a';
 export const TO_THE_FLOOR = new Set(['robe', 'gown']);
 
 interface Cut {
@@ -97,7 +99,7 @@ export function costume(outfit: string, { c, fill, line, edge, thin, x, waist, h
           <path d={`M-30 -40 L-52 -8 L0 96 L52 -8 L30 -40 L0 72Z`} fill={shade(fill, 0.12)} stroke={line} strokeWidth={thin} strokeLinejoin="round" />
           <path d={`M0 96 V${bottom + 4}`} {...seam} />
           <path d={`M${-waist - 4} 148 Q0 166 ${waist + 4} 148 L${waist + 6} 168 Q0 186 ${-waist - 6} 168Z M8 172 L22 262 L38 258 L20 170Z`} fill={c.accent} stroke={edge(c.accent)} strokeWidth={thin * 0.8} strokeLinejoin="round" />
-          {[[-58, 300], [44, 340], [-24, 390], [70, 260], [-78, 420]].map(([sx, sy], i) => <path key={i} d="M0 -13L4 -4L13 0L4 4L0 13L-4 4L-13 0L-4 -4Z" transform={`translate(${sx} ${sy})`} fill={c.accent} opacity={0.85} />)}
+          {c.accent !== PLAIN_BELT && [[-58, 300], [44, 340], [-24, 390], [70, 260], [-78, 420]].map(([sx, sy], i) => <path key={i} d="M0 -13L4 -4L13 0L4 4L0 13L-4 4L-13 0L-4 -4Z" transform={`translate(${sx} ${sy})`} fill={c.accent} opacity={0.85} />)}
         </g>
       );
     case 'gown':
