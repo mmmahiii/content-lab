@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from test_narration import _speaker
 
 from content_lab_factory.providers import voice
-from content_lab_factory.reels import faith, footage, history, planner, telling
+from content_lab_factory.reels import faith, footage, history, planner, redo, telling
 from content_lab_factory.reels.clips import ClipSource, _other_sizes
 from content_lab_factory.reels.line import NotUnderstood, ReelError
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
@@ -282,6 +282,22 @@ def test_a_shot_that_was_not_looked_at_is_not_used(tmp_path: Path) -> None:
     assert [s["clip"] for s in shots] == [None, None]
 
 
+def test_one_refused_clip_does_not_end_the_reel(tmp_path: Path) -> None:
+    """REEL_0103: its replacement broke a rule too, and 7p of script and voice went with it."""
+
+    films = _library(tmp_path)
+    ok = [footage.Seen(row=1, person=True, wrong=""), footage.Seen(row=2, person=False, wrong="")]
+    bad = footage.Seen(row=3, person=False, wrong="a church")
+    editor = _editor(tmp_path, _Writer(footage.Looked(rows=[*ok, bad]), footage.Looked(rows=[bad])), {}, faith=True)
+    shots = _placed([2.0, 2.0, 2.0], {0: 6.0, 1: 6.0, 2: 6.0})
+    for n, s in enumerate(shots, 1):
+        s.update(n=n, says="x", nobody=n == 3, clip=s["clip"] | {"url": "pan"})
+    gone = editor.check(shots, {k: Path(films["pan"]["file"].removeprefix("file://")) for k in "012"})
+    # A moment that was looked at and passed, and never the one with somebody in it.
+    assert len(gone) == 2 and shots[2]["carries"] == 1 and shots[2]["from"] == shots[1]["from"]
+    assert footage.shown(shots) == pytest.approx(2 / 3)
+
+
 class _Everything(footage.Editor):
     """Real in all but the AI: a shot a line, and any clip in turn shows it."""
 
@@ -331,6 +347,22 @@ def test_it_stops_when_the_library_has_nothing_that_fits(make, monkeypatch) -> N
     monkeypatch.setattr(_Everything, "fits", False)
     with pytest.raises(NotUnderstood, match="Try Informative"):
         make()
+
+
+def test_a_reel_its_clips_stopped_keeps_its_script_and_one_limit(factory, make, monkeypatch) -> None:
+    monkeypatch.setattr(_Everything, "fits", False)
+    with pytest.raises(NotUnderstood):
+        make()
+    line = factory.line
+    [row] = factory.db.all("SELECT id FROM reels")
+    old = row["id"]
+    line._set(old, status="failed")
+    assert "clips_stopped" in {e["kind"] for e in factory.db.events_for(old)}
+    monkeypatch.setattr(factory.spend, "spent_on", lambda s, *a: 0.0726 if s == old and not a else 0.0)
+    assert redo.most_gbp(line, line.get(old)) == pytest.approx(factory.spend.reel_cap_of(old) - 0.0726)
+    [made] = redo.redo(line, [old], run=False)["made"]
+    assert line._script_to_draw_again(made["id"])["beats"] == line.get(old)["plan"]["beats"]
+    assert factory.spend.reel_left_gbp(made["id"]) == pytest.approx(factory.spend.reel_cap_of(old) - 0.0726)
 
 
 def test_without_a_library_key_nothing_is_paid_for(make) -> None:

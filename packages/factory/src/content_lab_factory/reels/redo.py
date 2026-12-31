@@ -17,6 +17,7 @@ from content_lab_factory.reels.line import (
     only_the_pictures_failed,
     only_the_voice_failed,
 )
+from content_lab_factory.reels.telling import films
 from content_lab_factory.studio.formats import template_kind
 
 BUSY = ("queued", "planning", "rendering")
@@ -101,9 +102,20 @@ def price_plan(line: ReelLine, reels: list[dict[str, Any]]) -> dict[str, list[tu
 DRAW_AGAIN_GBP = 0.07
 
 
+#: The same for a reel over real clips, whose clips are free: choosing them again. REEL_0103's was 0.6p.
+CLIPS_AGAIN_GBP = 0.02
+
+
+def again_gbp(line: ReelLine, reel: dict[str, Any]) -> float:
+    clips = films(line.db.get_setting(f"reel_brief:{reel['id']}"))
+    return min(CLIPS_AGAIN_GBP if clips else DRAW_AGAIN_GBP, most_gbp(line, reel))
+
+
 def most_gbp(line: ReelLine, reel: dict[str, Any]) -> float:
     cap = line.maker.spend.reel_cap_of(reel["id"])
-    return max(cap - line.maker.spend.spent_on(reel["id"]), 0.0) if only_the_facts_failed(line.db, reel) else cap
+    clips = films(line.db.get_setting(f"reel_brief:{reel['id']}")) and only_the_pictures_failed(line.db, reel)
+    shared = clips or only_the_facts_failed(line.db, reel)  # one limit for both goes
+    return max(cap - line.maker.spend.spent_on(reel["id"]), 0.0) if shared else cap
 
 
 def drawn_again(line: ReelLine, reels: list[dict[str, Any]]) -> list[dict[str, Any]]:

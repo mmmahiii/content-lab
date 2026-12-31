@@ -216,6 +216,8 @@ def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
         return False
     if "voice_lost" in kinds:
         return True  # stopped before any picture was planned
+    if telling.films(db.get_setting(f"reel_brief:{reel['id']}")) and "plan_rejected" not in kinds:
+        return "drawn_again" not in kinds  # its clips were the trouble: REEL_0103, 7p of script and voice
     return "not_understood" in kinds and "drawn_again" not in kinds
 
 
@@ -522,6 +524,8 @@ class ReelLine:
         # Who speaks in which voice is drawn by lot from the reel's number: the same lot again.
         lot = self.db.get_setting(f"voices_of:{row['id']}") or row["id"]
         self.db.set_setting(f"voices_of:{reel_id}", lot)
+        if telling.films(self.db.get_setting(f"reel_brief:{reel_id}")):
+            self.db.set_setting(f"script_from:{reel_id}", row["id"])  # one limit for both goes (spend.py)
         # Being drawn again counts, so that it happens once; being read out again is not that.
         self.db.log_event(reel_id, "voiced_again" if voice else "drawn_again", {"from": row["id"]})
         return dict(row["plan"])
@@ -3239,6 +3243,7 @@ class ReelLine:
             share = footage.shown(shots)
             missing = [s["says"] for s in shots if not s.get("clip")]
             if share < footage.STOP_UNDER:
+                self._keep_clips(folder, reel_id, shots, [])
                 raise NotUnderstood(
                     f"The free clips could only show {share:.0%} of what is said, so it was stopped instead of "
                     f"using wrong ones. Nothing fits: {'; '.join(missing[:3])}. Try Informative for this topic."
@@ -3253,6 +3258,7 @@ class ReelLine:
                 share = footage.shown(shots)
                 bare = [s["says"] for s in shots if not s.get("clip")]
                 if bare or share < footage.STOP_UNDER:
+                    self._keep_clips(folder, reel_id, shots, refused)
                     raise NotUnderstood(
                         "Too many of the free clips break this page's rules, so it was stopped instead of using them: "
                         f"{'; '.join((bare or refused)[:3])}. Try Informative for this topic."
@@ -3285,6 +3291,19 @@ class ReelLine:
             ]
         (folder / "design.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
         return record
+
+    def _keep_clips(self, folder: Path, reel_id: str, shots: list[dict[str, Any]], refused: list[str]) -> None:
+        """Which clips a stopped reel had and why they were refused, so anybody can see whether that was right."""
+
+        kept = [
+            {"says": s["says"], "see": s["seen"], "searches": s["searches"], "clip": (s.get("clip") or {}).get("url"),
+             "nobody": bool(s.get("nobody")), "carries": s.get("carries")}
+            for s in shots
+        ]  # fmt: skip
+        self.db.log_event(reel_id, "clips_stopped", {"refused": refused, "shots": kept})
+        (folder / "design.json").write_text(
+            json.dumps({"rendered": False, "refused": refused, "shots": kept}, indent=1, ensure_ascii=False), encoding="utf-8"
+        )
 
     def _file_clips(
         self,
