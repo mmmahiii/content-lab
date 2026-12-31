@@ -526,6 +526,8 @@ def test_a_finished_reel_is_cut_again_from_the_same_clips_for_nothing(factory, m
     assert [(s["clip"], s["says"]) for s in design["shots"]] == [(s["clip"], s["says"]) for s in was]
     assert again["plan"]["beats"] == first["plan"]["beats"] and factory.spend.spent_on(made["id"]) == 0
     assert (factory.config.files_dir / "reels" / made["id"] / "reel.mp4").exists()
+    # It looks like the one it takes the place of, and that is no repeat.
+    assert again["status"] == "ready", again["error"]
     line._set(made["id"], status="failed", recipe={})
     with pytest.raises(ReelError, match="finished"):
         redo.redo(line, [made["id"]], run=False, same_clips=True)
@@ -805,3 +807,14 @@ def test_a_clip_does_not_flicker_in_and_out() -> None:
     footage.fill_gaps(shots)
     keys = [s["clip"]["key"] for s in shots]
     assert not any(keys[n] == keys[n - 2] != keys[n - 1] for n in range(2, len(keys)))
+
+
+@pytest.mark.parametrize(("start", "seconds", "moved"), [(0.0, 1.5, 0.0), (1.5, 1.5, 0.4), (1.9, 1.5, 2.6), (1.0, 4.0, None)])
+def test_a_shot_keeps_off_the_black_inside_its_clip(tmp_path: Path, start: float, seconds: float, moved: float | None) -> None:
+    """Two seconds of picture, half a second of black, three and a half of picture."""
+
+    film = tmp_path / "f.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=orange:s=320x180:r=20:d=6", "-vf", "drawbox=c=black:t=fill:enable='between(t,2,2.45)'", "-pix_fmt", "yuv420p", str(film)], check=True)  # fmt: skip
+    shot = {"clip": {"key": "a", "duration": 6}, "from": start, "seconds": seconds}
+    footage.out_of_the_dark([shot], {"a": film}, "ffmpeg")
+    assert (shot["clip"] is None) if moved is None else shot["from"] == pytest.approx(moved, abs=0.06)
