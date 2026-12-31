@@ -3244,6 +3244,20 @@ class ReelLine:
                     f"using wrong ones. Nothing fits: {'; '.join(missing[:3])}. Try Informative for this topic."
                 )
             footage.fill_gaps(shots)
+            refused: list[str] = []
+            if editor.faith:
+                try:
+                    refused = timer.run("Checking clips", editor.check, shots, sources)
+                except (WriterUnavailable, SpendBlocked) as exc:
+                    raise ReelError(f"The clips could not be checked against this page's rules, so it was stopped: {exc}") from exc
+                share = footage.shown(shots)
+                bare = [s["says"] for s in shots if not s.get("clip")]
+                if bare or share < footage.STOP_UNDER:
+                    raise NotUnderstood(
+                        "Too many of the free clips break this page's rules, so it was stopped instead of using them: "
+                        f"{'; '.join((bare or refused)[:3])}. Try Informative for this topic."
+                    )
+                missing = [s["says"] for s in shots if s.get("carries") is not None]
             total = sum(seconds)
             base, _ = mix.result()
             sound = self._score_sound(reel_id, {}, base, voice_only=True)
@@ -3263,6 +3277,8 @@ class ReelLine:
                 for s in shots
             ],
         }
+        if refused:
+            record["refused"] = refused
         if share < footage.LOOK_UNDER:
             record["not_good_enough"] = [
                 "No free clip fits these words, so the one beside them stays up: " + "; ".join(missing[:4])

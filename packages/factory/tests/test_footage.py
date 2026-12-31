@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from test_narration import _speaker
 
 from content_lab_factory.providers import voice
-from content_lab_factory.reels import footage, history, planner, telling
+from content_lab_factory.reels import faith, footage, history, planner, telling
 from content_lab_factory.reels.clips import ClipSource, _other_sizes
 from content_lab_factory.reels.line import NotUnderstood, ReelError
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
@@ -135,7 +135,7 @@ def test_every_word_is_up_while_it_is_said_and_the_words_fit() -> None:
     states = footage.caption_states(chunks, sum(seconds))
     assert states[0][0] == 0 and states[-1][1] == pytest.approx(sum(seconds))
     assert all(a[1] == pytest.approx(b[0]) for a, b in pairwise(states))
-    assert " ".join(w for s in states if s[2] for w in [s[2][s[3]]]) == " ".join(LINES).replace(".", "").replace(",", "")
+    assert " ".join(w for s in states if s[2] for w in [s[2][s[3]]]) == " ".join(LINES).replace(".", "").replace(",", "").lower()
     left, _, right, _ = footage.draw_caption(["internationally", "extraordinary", "misunderstandings"], 1).getbbox()
     assert left > 20 and right < footage.WIDTH - 20
 
@@ -222,6 +222,63 @@ def test_a_page_about_islam_says_so_in_every_question(tmp_path: Path) -> None:
     writer = _Writer(_shots())
     _editor(tmp_path, writer, {}, faith=True).choose(LINES, *_timed(), "patience")
     assert "ISLAM" in writer.asked[0]["system"]
+
+
+def test_names_keep_their_capitals_and_the_first_word_of_a_sentence_does_not() -> None:
+    timed, seconds = _timed(["Patience is hard. Allah is with you, and I know London is far."])
+    assert " ".join(w for c in footage.caption_chunks(timed, seconds) for w, _ in c) == "patience is hard Allah is with you and I know London is far"
+
+
+def test_what_a_clip_is_filed_under_can_keep_it_off_an_islam_page() -> None:
+    def clip(tags: str) -> dict:
+        return {"tags": tags, "url": "https://pixabay.com/videos/x-1/"}
+
+    assert all(faith.clip_fits(clip(t)) for t in ("rain, window, water", "man, walking, street", "mosque, minaret, sky", "woman, hijab, reading"))
+    assert not any(faith.clip_fits(clip(t)) for t in ("church, sky", "buddhist, temple", "wine, glass", "woman, beach", "dancing, people", "cross-necklace, christian"))  # fmt: skip
+    assert not faith.clip_fits({"tags": "sky", "url": "https://pixabay.com/videos/church-tower-clouds-12/"})
+
+
+def test_nobody_is_up_while_a_prophet_or_companion_is_spoken_of() -> None:
+    said = ["You", "are", "tired.", "The", "Prophet,", "peace", "be", "upon", "him,", "said", "to", "rest.", "He", "meant", "it.", "So", "sleep."]
+    assert [w for w, quiet in zip(said, faith.nobody_during(said), strict=True) if quiet] == said[3:15]
+    assert not any(faith.nobody_during(["Allah", "is", "with", "the", "patient.", "The", "Prophet's", "mosque", "is", "in", "Madinah."]))
+    assert faith.nobody_during(["He", "smiled."], True) == [True, True]
+
+
+def test_an_islam_page_looks_at_every_shot_and_replaces_what_breaks_a_rule(tmp_path: Path) -> None:
+    films = _library(tmp_path)
+    lines = ["Rain on the window all night.", "The Prophet, peace be upon him, taught patience.", "So breathe and wait."]
+    timed, seconds = _timed(lines)
+    man, church = {**films["bin"], "tags": "man, street"}, {**films["batter"], "tags": "church"}
+    found = {"rain on": [films["pancake"]], "the prophet": [man, films["pan"]], "so breathe": [church, man]}
+    writer = _Writer(
+        footage.Shots(shots=[footage.Shot(line=n + 1, from_words=q, seen=q, searches=[q]) for n, q in enumerate(found)]),
+        footage.Fits(shots=[footage.Fit(shot=1, clips=[1], searches=[]), footage.Fit(shot=2, clips=[3, 2], searches=[]), footage.Fit(shot=3, clips=[3], searches=[])]),
+        footage.Moments(shots=[_moment(1, 1), _moment(2, 2), _moment(3, 3)]),
+        footage.Looked(rows=[footage.Seen(row=1, person=False, wrong=""), footage.Seen(row=2, person=True, wrong=""), footage.Seen(row=3, person=True, wrong="")]),
+        footage.Looked(rows=[footage.Seen(row=2, person=False, wrong="")]),
+    )  # fmt: skip
+    editor = _editor(tmp_path, writer, found, faith=True)
+    shots = editor.choose(lines, timed, seconds, "patience")
+    assert [s["nobody"] for s in shots] == [False, True, False]
+    # The church was never offered, nor the man for the Prophet's line.
+    assert {c["url"] for c in editor.clips.values()} == {"pancake", "pan", "bin"}
+    assert [s["clip"]["url"] for s in shots] == ["pancake", "pan", "bin"] and "NOBODY" in writer.asked[1]["prompt"]
+    sources = footage.fetch_full(shots, tmp_path)
+    # Somebody was in the one for his line after all: another without people stands in, and is looked at too.
+    assert "somebody is in it" in editor.check(shots, sources)[0]
+    assert [s["clip"]["url"] for s in shots] == ["pancake", "pancake", "bin"] and shots[1]["carries"] == 0
+    assert "peace be upon him" in writer.asked[-1]["prompt"] and "Row 1" not in writer.asked[-1]["prompt"]
+
+
+def test_a_shot_that_was_not_looked_at_is_not_used(tmp_path: Path) -> None:
+    films = _library(tmp_path)
+    editor = _editor(tmp_path, _Writer(footage.Looked(rows=[]), footage.Looked(rows=[])), {}, faith=True)
+    shots = _placed([2.0, 2.0], {0: 6.0, 1: 6.0})
+    for s in shots:
+        s.update(says="x", clip=s["clip"] | {"url": "pan"})
+    editor.check(shots, {k: Path(films["pan"]["file"].removeprefix("file://")) for k in "01"})
+    assert [s["clip"] for s in shots] == [None, None]
 
 
 class _Everything(footage.Editor):

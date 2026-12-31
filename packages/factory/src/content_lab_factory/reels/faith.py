@@ -419,13 +419,70 @@ def shown_wrongly(plan: dict[str, Any]) -> str:
     for beat in plan.get("beats") or []:
         shot = beat.get("shot") or {}
         notes += [str(shot.get("action") or ""), *map(str, shot.get("cast_roles") or [])]
-    for note in notes:
-        rest = re.sub(rf"(?:{_HOLY.pattern})['’]s?\s+\w+", " ", note, flags=re.IGNORECASE)
-        rest = re.sub(rf"{_THING.pattern}\s+of\s+(?:the\s+)?(?:{_HOLY.pattern})", " ", rest, flags=re.IGNORECASE)
-        for m in _HOLY.finditer(rest):
-            if m[0].casefold() not in ("allah", "god", "lord"):  # the word itself may be on screen
-                return m[0]
-    return ""
+    return next((who for note in notes if (who := _somebody_holy(note))), "")
+
+
+def _somebody_holy(text: str) -> str:
+    """The prophet, companion or angel a text is about; '' = nobody, or only something named after them."""
+
+    rest = re.sub(rf"(?:{_HOLY.pattern})['’]s?\s+\w+", " ", text, flags=re.IGNORECASE)
+    rest = re.sub(rf"{_THING.pattern}\s+of\s+(?:the\s+)?(?:{_HOLY.pattern})", " ", rest, flags=re.IGNORECASE)
+    # The word "Allah" itself may be on screen.
+    return next((m[0] for m in _HOLY.finditer(rest) if m[0].casefold() not in ("allah", "god", "lord")), "")
+
+
+# ---- real clips (footage.py) ------------------------------------------------------------------------
+
+#: What a stock clip is filed under that has no place here. "Fire dance" and "wine glass" both count.
+_UNFIT = re.compile(
+    r"\b(?:alcohol\w*|beers?|wines?|whisk(?:e)?y|vodka|cocktails?|champagne|liquor|pubs?|bars?|bartender|nightclubs?|clubbing|party|parties|"
+    r"danc\w+|concerts?|music\w*|guitars?|pianos?|violins?|drums?|singers?|singing|dj|festivals?|casinos?|gambl\w+|poker|betting|"
+    r"pigs?|pork|bacon|ham|bikinis?|swimsuits?|swimwear|lingerie|underwear|nude\w*|naked|sexy|sensual|erotic|topless|"
+    r"kiss\w*|romantic|romance|valentine\w*|yoga|meditat\w+|tattoos?|smoking|cigar\w*|vap(?:e|ing)|hookah|shisha|halloween|easter|"
+    r"statues?|sculptures?|idols?|monks?|nuns?|priests?|angels?|fairy|witch\w*|magic|protests?|demonstrations?|soldiers?|guns?)\b",
+    re.IGNORECASE,
+)
+_WOMAN = re.compile(r"\b(?:wom[ae]n|girls?|female|lady|ladies|brides?|mothers?|mom|mum|blonde|brunette|ballerina)\b", re.IGNORECASE)
+_COVERED = re.compile(r"\b(?:hijab|headscarf|head scarf|niqab|veil(?:ed)?|muslim\w*|islam\w*)\b", re.IGNORECASE)
+_PEOPLE = re.compile(
+    r"\b(?:m[ae]n|wom[ae]n|people|persons?|human|boys?|girls?|child(?:ren)?|kids?|bab(?:y|ies)|hands?|fingers?|face|faces|portrait|"
+    r"crowd|famil(?:y|ies)|father|mother|silhouettes?|walking|pedestrians?|couples?|friends?|worker|student|farmer|traveller|traveler|"
+    r"hiker|male|female)\b",
+    re.IGNORECASE,
+)
+
+
+def _filed_as(clip: dict[str, Any]) -> str:
+    return f"{clip.get('tags') or ''} {str(clip.get('url') or '').rstrip('/').rpartition('/')[2]}".replace("-", " ").replace("_", " ")
+
+
+def clip_fits(clip: dict[str, Any]) -> bool:
+    """Whether a stock clip may be offered at all, by what it is filed under. The finished shots are looked at too."""
+
+    words = _filed_as(clip)
+    if _UNFIT.search(words) or _ANOTHERS.search(words) or _FILED.search(words.casefold()):
+        return False
+    return not _WOMAN.search(words) or bool(_COVERED.search(words))
+
+
+def has_people(clip: dict[str, Any]) -> bool:
+    return bool(_PEOPLE.search(_filed_as(clip)))
+
+
+def nobody_during(words: list[str], before: bool = False) -> list[bool]:
+    """For each word said, whether nobody may be on screen: whoever it is would be taken for the prophet or
+    companion this sentence is about. "He" in the next sentence is still him. ``before``: it was him at the end of the last line."""
+
+    out: list[bool] = []
+    sentence: list[str] = []
+    for n, word in enumerate(words):
+        sentence.append(word)
+        if word.rstrip("\"'”’)")[-1:] in (".", "!", "?") or n == len(words) - 1:
+            said = " ".join(sentence)
+            before = bool(_somebody_holy(said) or _of_a_prophet(said)) or (before and bool(re.search(r"\b(?:he|him|his)\b", said, re.IGNORECASE)))
+            out += [before] * len(sentence)
+            sentence = []
+    return out
 
 
 #: Clothes of the past, by what a planner calls them.

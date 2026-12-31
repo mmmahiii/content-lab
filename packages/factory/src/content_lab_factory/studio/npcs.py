@@ -631,7 +631,7 @@ class NpcStore:
         drawn = {"quality": quality, **(planned or {}), "kind": "animation"}
         if animations and faith.applies(page) and (telling == ACTED or quality in CLIPS or drawn.get("telling") == ACTED):
             raise NpcError(
-                "This page's animation reels are told by a narrator over drawings. Characters talking and the 3D"
+                "This page's animation reels are told by a narrator over drawings or real clips. Characters talking and the 3D"
                 " levels are off here, so that nobody is ever shown as a prophet or a companion."
             )
         over_clips = not copy and films(settled(drawn, telling))
