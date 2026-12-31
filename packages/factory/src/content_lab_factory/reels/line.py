@@ -3275,9 +3275,7 @@ class ReelLine:
             for i, line in enumerate(lines)
         ]
         page_id = page["id"] if page else None
-        before, at = set(), reel_id  # the goes this one replaces: what fitted there may be used again
-        while (at := str(self.db.get_setting(f"redo_of:{at}") or "")) and at not in before:
-            before.add(at)
+        before = self._goes_before(reel_id)  # what fitted there may be used again
         used = self.bank.recent_reels_on_page(page_id, footage.RECENT_REELS + len(before))
         recent = self.bank.uses_in_reels([r for r in used if r not in before][: footage.RECENT_REELS])
         avoid = set()
@@ -3303,6 +3301,7 @@ class ReelLine:
             except (WriterUnavailable, SpendBlocked) as exc:
                 raise ReelError(f"The clips could not be chosen: {exc}") from exc
             sources = timer.run("Downloading clips", footage.fetch_full, shots, work)
+            footage.out_of_the_dark(shots, sources, ffmpeg)
             share = footage.shown(shots)
             missing = [s["says"] for s in shots if not s.get("clip")]
             if share < footage.STOP_UNDER:
@@ -3387,6 +3386,7 @@ class ReelLine:
             sources = timer.run("Downloading clips", footage.fetch_full, shots, work)
             if any(not s["clip"] for s in shots):
                 raise ReelError("A clip could not be downloaded again. Try once more in a minute.")
+            footage.out_of_the_dark(shots, sources, self.config.ffmpeg_bin, drop=False)
             base, _ = mix.result()
             sound = self._score_sound(reel_id, {}, base, voice_only=True)
             timer.run("Rendering", footage.build, shots, sources, footage.caption_chunks(timed, seconds), sound, sum(seconds), work, video, self.config.ffmpeg_bin)  # fmt: skip
@@ -3605,19 +3605,27 @@ class ReelLine:
                 self.db.log_event(reel_id, "quality_failed", {"level": at, "error": str(exc)[:600]})
         raise AssertionError("the standard level is always tried")
 
-    def _recent_frames(self, page_id: str | None, reel_id: str) -> list[list[int]]:
-        """What the page's last four finished reels looked like, for spotting a repeat."""
+    def _goes_before(self, reel_id: str) -> set[str]:
+        """The reels this one replaces, all the way back."""
 
-        return [
-            (row["qa"] or {}).get("frames", {}).get("signature", [])
-            for row in self.db.all(
-                "SELECT qa FROM reels WHERE page_id IS ? AND id != ? "
+        before, at = set(), reel_id
+        while (at := str(self.db.get_setting(f"redo_of:{at}") or "")) and at not in before:
+            before.add(at)
+        return before
+
+    def _recent_frames(self, page_id: str | None, reel_id: str) -> list[list[int]]:
+        """What the page's last four finished reels looked like, for spotting a repeat. A redo may look like the
+        reel it takes the place of."""
+
+        before = self._goes_before(reel_id)
+        rows = self.db.all(
+                "SELECT id, qa FROM reels WHERE page_id IS ? AND id != ? "
                 "AND (status IN ('ready','posted','approved') OR "
                 "(status='rendering' AND json_extract(qa, '$.frames.signature') IS NOT NULL)) "
-                "ORDER BY created_at DESC LIMIT 4",
-                (page_id, reel_id),
-            )
-        ]
+                "ORDER BY created_at DESC LIMIT ?",
+                (page_id, reel_id, 4 + len(before)),
+        )
+        return [(row["qa"] or {}).get("frames", {}).get("signature", []) for row in rows if row["id"] not in before][:4]
 
     def _keep_style(
         self,

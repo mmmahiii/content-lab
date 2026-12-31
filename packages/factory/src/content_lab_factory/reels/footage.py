@@ -1152,6 +1152,7 @@ class Editor:
             todo = [s for s in [*todo, *others] if s.get("clip")]
             if not todo:
                 break
+            out_of_the_dark([s for s in todo if s.get("carries") is not None], sources, self.ffmpeg, drop=False)
             rows = [(s["n"], frames_of(sources[s["clip"]["key"]], s["seconds"], folder / f"{last}-{s['n']}", self.ffmpeg, start=s["from"])) for s in todo]  # fmt: skip
             listed = "\n".join(f"Row {s['n']}{NOBODY if s.get('nobody') else ''}. Said: \"{s['says']}\"" for s in todo)
             blank = {n for n, frames in rows if not frames}
@@ -1244,6 +1245,7 @@ class Editor:
         fresh = [s for s in [*bad, *others] if s.get("clip") and s["clip"]["key"] not in sources]
         if fresh:
             sources.update(fetch_full(fresh, self.work))
+            out_of_the_dark(fresh, sources, self.ffmpeg)
 
 
 def fetch_full(shots: Sequence[dict[str, Any]], work: Path) -> dict[str, Path]:
@@ -1265,6 +1267,40 @@ def fetch_full(shots: Sequence[dict[str, Any]], work: Path) -> dict[str, Path]:
         if s.get("clip") and s["clip"]["key"] not in out:
             s["clip"] = None
     return out
+
+
+def _black(clip: Path, ffmpeg: str, start: float = 0.0, seconds: float | None = None) -> list[tuple[float, float]]:
+    """When a clip is black, a tenth of a second or more of it."""
+
+    cmd = [ffmpeg, "-hide_banner", "-nostats", "-ss", f"{start:.3f}", *(["-t", f"{seconds:.3f}"] if seconds else []), "-i", str(clip),
+           "-an", "-vf", "scale=160:-2,blackdetect=d=0.1:pic_th=0.97:pix_th=0.08", "-f", "null", "-"]  # fmt: skip
+    try:
+        told = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=120, check=True).stderr
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [(start + float(a), start + float(b)) for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", told)]
+
+
+def out_of_the_dark(shots: Sequence[dict[str, Any]], sources: dict[str, Path], ffmpeg: str, drop: bool = True) -> None:
+    """Move a shot off the black between two pictures of its clip: REEL_0108's bin was half a second of nothing.
+
+    A clip with no stretch long enough is no clip (``drop``)."""
+
+    for s in shots:
+        if not s.get("clip") or s["clip"]["key"] not in sources:
+            continue
+        path, need = sources[s["clip"]["key"]], s["seconds"]
+        if not _black(path, ffmpeg, s["from"], need):
+            continue
+        length, at, free = float(s["clip"]["duration"]), 0.0, []
+        for a, b in [*_black(path, ffmpeg), (length, length)]:
+            if a - at >= need + 0.2:
+                free.append((at + 0.1 if at else 0.0, a - need - 0.1))
+            at = b
+        if free:
+            s["from"] = min((min(max(s["from"], a), b) for a, b in free), key=lambda new: abs(new - s["from"]))
+        elif drop:
+            s["clip"] = None
 
 
 def build(shots: Sequence[dict[str, Any]], sources: dict[str, Path], chunks: Any, sound: Path | None, total: float, work: Path, out: Path, ffmpeg: str) -> None:  # fmt: skip
