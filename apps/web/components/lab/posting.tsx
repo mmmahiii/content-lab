@@ -219,7 +219,7 @@ export function ReelPosting({ reel, reload }: { reel: ReelSummary; reload: () =>
     const replace = kind === 'test' && !!waiting;
     if (replace && !window.confirm('Remove this reel from the queue and test it without posting?'))
       return;
-    const move = kind !== 'remove' && page !== reel.page_id;
+    const move = !['remove', 'notposted'].includes(kind) && page !== reel.page_id;
     const name = data?.pages.find((p) => p.id === page)?.handle;
     if (
       (move || kind === 'now') &&
@@ -247,6 +247,19 @@ export function ReelPosting({ reel, reload }: { reel: ReelSummary; reload: () =>
       <div className="space-y-3 text-sm">
         {data.stopped && <p>Posting is stopped in Settings.</p>}
         {job && <Status job={job} zone={data.timezone} />}
+        {job?.state === 'check' && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm('Have you looked on Instagram, and the reel is not there?'))
+                void act('notposted');
+            }}
+          >
+            It’s not on Instagram
+          </Button>
+        )}
         {!locked && (
           <>
             {data.pages.length === 0 ? (

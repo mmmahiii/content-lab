@@ -52,6 +52,7 @@ def inspect(path, config):
         and data["format"].get("tags", {}).get("major_brand", "").strip() not in ("qt", "3gp4")
         and fast_start(path)
         and video["codec_name"] in ("h264", "hevc")
+        and video.get("pix_fmt") in ("yuv420p", "yuvj420p")
         and 23 <= Fraction(video["avg_frame_rate"]) <= 60
         and len(audio) == 1
         and audio[0]["codec_name"] == "aac"

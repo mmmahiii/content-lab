@@ -18,7 +18,7 @@ On the page’s **Today** tab, choose **Post the reels I approve**. Only new app
 
 Use **Stop all posting** to pause every page. The spending pause is separate. Pausing one page also stops its posts. A request already sent to Instagram cannot be recalled.
 
-If you see **Check this one**, open Instagram. If the reel is there, use **Mark posted** with its link. The app will not try another publish request. Restoring a backup stops posting and keeps the latest posting records. Review the restored videos before adding them again.
+If you see **Check this one**, open Instagram. If the reel is there, use **Mark posted** with its link. If it is not there, choose **It’s not on Instagram** and post it again. The app never retries this by itself. Restoring a backup stops posting and keeps the latest posting records. Review the restored videos before adding them again.
 
 ### Connection details
 

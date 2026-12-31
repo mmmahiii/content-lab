@@ -60,13 +60,6 @@ def _setting(page_id: str) -> str:
     return f"own_results:{page_id}"
 
 
-PERMISSIONS = {
-    "instagram_business_basic",
-    "instagram_business_content_publish",
-    "instagram_business_manage_insights",
-}
-
-
 def identity(token):
     me = _checked(_get(API + "me", {"fields": "user_id,username"}, token))
     name = str(me.get("username") or "").lower()
@@ -94,11 +87,10 @@ def connect(f: Factory, page_id: str, token: str, rename: str = "") -> str | Non
     can_post = False
     if re.fullmatch(r"\d{1,32}", ig_id):
         try:
-            permissions = _checked(_get(API + "me/permissions", {}, clean))["data"]
-            can_post = {
-                p["permission"] for p in permissions if p.get("status") == "granted"
-            } >= PERMISSIONS
-        except Exception:
+            # Instagram only answers this for a token that is allowed to publish.
+            limit = _get(API + ig_id + "/content_publishing_limit", {"fields": "config"}, clean)
+            can_post = bool(_checked(limit).get("data"))
+        except Exception:  # noqa: BLE001
             pass  # A results-only connection can still read insights.
     with f.db.tx():
         page = f.pages.require(page_id)
@@ -193,7 +185,8 @@ def _renew(f: Factory, page_id: str, token: str, state: dict[str, Any], now: dat
     try:
         fresh = _get(
             "/refresh_access_token",
-            {"grant_type": "ig_refresh_token"},
+            # Meta documents the token as a parameter here, not only as a header.
+            {"grant_type": "ig_refresh_token", "access_token": token},
             token,
         ).get("access_token")
         if fresh:

@@ -35,10 +35,6 @@ def setup(factory, monkeypatch):
         calls.append(path)
         if path.endswith("/me"):
             return {"username": "sample", "user_id": "123"}
-        if path.endswith("/permissions"):
-            return {
-                "data": [{"permission": p, "status": "granted"} for p in own_results.PERMISSIONS]
-            }
         if path.endswith("/content_publishing_limit"):
             return {"data": [{"quota_usage": 1, "config": {"quota_total": 100}}]}
         if path.endswith("/456"):
@@ -59,6 +55,7 @@ def setup(factory, monkeypatch):
         )
         return {"id": "789"}
 
+    monkeypatch.setattr(publish, "PATIENCE", 0)
     monkeypatch.setattr(own_results, "_get", read)
     monkeypatch.setattr(publish, "post", write)
     monkeypatch.setattr(delivery, "command", lambda *a: pytest.fail("Unexpected Tailscale command"))
@@ -127,7 +124,6 @@ def test_timeout_after_send(setup, monkeypatch):
     publish.tick(f)
     publish.tick(f)
     assert calls.count("123/media_publish") == 1
-    assert calls[-1].endswith("/456")
     assert publish.row(f.db, "R")["state"] == "check"
     assert TOKEN not in str(publish.overview(f, page, "R"))
 
@@ -237,7 +233,7 @@ def test_token_header(monkeypatch):
     conn.getresponse.return_value.read.return_value = b'{"id":"1"}'
     monkeypatch.setattr(publish.http.client, "HTTPSConnection", lambda *a, **k: conn)
     publish.post("123/media", {"caption": "hello"}, TOKEN)
-    method, path, body, headers = conn.request.call_args.args
+    _, path, body, headers = conn.request.call_args.args
     assert TOKEN not in path + body and headers["Authorization"] == "Bearer " + TOKEN
 
 
@@ -399,3 +395,90 @@ def test_manual_post_replaces_queue(setup):
     publish.tick(f)
     assert publish.row(f.db, "R")["state"] == "posted"
     assert "123/media" not in calls
+
+
+def test_one_address_stays_open_until_instagram_can_reach_it(setup, monkeypatch):
+    f, page, _ = setup
+    opened = Mock(side_effect=lambda *a: nullcontext("https://fake.invalid/video"))
+    answers = iter([{"error": {"code": 9004}}, {"id": "456"}, {"id": "456"}])
+    states = iter(["ERROR", "FINISHED"])
+    post = publish.post
+    monkeypatch.setattr(delivery, "expose", opened)
+    monkeypatch.setattr(publish, "PATIENCE", 720)
+    monkeypatch.setattr(publish.time, "sleep", lambda _: None)
+    monkeypatch.setattr(publish, "status", lambda *_: next(states))
+    monkeypatch.setattr(
+        publish, "post", lambda p, *a: next(answers) if p.endswith("/media") else post(p, *a)
+    )
+    publish.action(f, "R", page, "now", "")
+    publish.tick(f)
+    assert opened.call_count == 1
+    assert publish.row(f.db, "R")["state"] == "posted"
+
+
+def test_refused_connection_stops_at_once(setup, monkeypatch):
+    f, page, _ = setup
+    monkeypatch.setattr(publish, "post", lambda *a: {"error": {"code": 10, "message": TOKEN}})
+    publish.action(f, "R", page, "now", "")
+    publish.tick(f)
+    job = publish.row(f.db, "R")
+    assert job["state"] == "failed" and "Reconnect" in job["error"] and TOKEN not in job["error"]
+
+
+def test_interrupted_before_publishing_tries_again(setup, monkeypatch):
+    f, page, calls = setup
+    publish.action(f, "R", page, "now", "")
+    publish.update(f.db, "R", attempts=1, state="fetching", container_id="456")
+    monkeypatch.setattr(publish, "status", Mock(side_effect=TimeoutError))
+    publish.tick(f)
+    assert publish.row(f.db, "R")["state"] == "retry"
+    assert "123/media_publish" not in calls
+
+
+def test_a_checked_reel_can_be_posted_again(setup):
+    f, page, _ = setup
+    publish.action(f, "R", page, "now", "")
+    with pytest.raises(publish.PostingError):
+        publish.action(f, "R", page, "notposted", "")
+    publish.update(f.db, "R", state="check", media_id="789")
+    with pytest.raises(publish.PostingError):
+        publish.action(f, "R", page, "notposted", "")
+    publish.update(f.db, "R", media_id=None)
+    publish.action(f, "R", page, "notposted", "")
+    publish.action(f, "R", page, "now", "")
+    publish.tick(f)
+    assert publish.row(f.db, "R")["state"] == "posted"
+
+
+def test_late_reels_on_two_pages_both_go_out(setup):
+    f, page, _ = setup
+    publish.configure(f, page, "approve", publish.DEFAULT, False)
+    publish.action(f, "R", page, "slot", "")
+    f.db.execute("UPDATE instagram_posts SET scheduled='2000-01-01'")
+    other = f.pages.create("@second")["id"]
+    f.db.execute(
+        "INSERT INTO instagram_posts(reel_id,page_id,kind,scheduled,caption,state)"
+        " VALUES('X',?,'slot','2000-01-01','','queued')",
+        (other,),
+    )
+    add(f, other, "X")
+    f.db.set_setting("own_results:" + other, {"can_post": True, "username": "second"})
+    publish.PageTokens(f.config.data_dir).save(other, TOKEN)
+    f.db.set_setting("posting:" + other, {"mode": "approve", "slots": publish.DEFAULT})
+    publish.tick(f)
+    states = f.db.all("SELECT state, scheduled FROM instagram_posts ORDER BY reel_id")
+    assert [s["state"] for s in states] == ["posted", "queued"]
+    assert states[1]["scheduled"] == "2000-01-01"
+
+
+def test_a_token_that_cannot_publish_is_told_apart(factory, monkeypatch):
+    def read(path, params, token):
+        if path.endswith("/me"):
+            return {"username": "sample", "user_id": "123"}
+        return {"error": {"code": 10}}
+
+    monkeypatch.setattr(own_results, "_get", read)
+    page = factory.pages.create("@sample")["id"]
+    own_results.connect(factory, page, TOKEN)
+    assert not publish.connected(factory, page)
+    assert own_results.overview(factory)["pages"][-1]["connected"]

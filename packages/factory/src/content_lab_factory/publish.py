@@ -15,6 +15,8 @@ from content_lab_factory.keys import PageTokens
 
 _worker = threading.Lock()
 DEFAULT = {str(day): "18:00" for day in (0, 2, 4, 6)}
+PATIENCE = 720  # a new sharing address can take ten minutes to work
+NOT_ALLOWED = (3, 10, 190, 200)
 CHECK = "Check this one on Instagram before doing anything else."
 
 
@@ -126,7 +128,7 @@ def insert(line, reel, page, kind, text):
 
 def approved(line, reel):
     page = reel["page_id"]
-    if not page or settings(line.db, page)["mode"] != "approve":
+    if not page or settings(line.db, page)["mode"] == "off":
         return
     if not row(line.db, reel["id"]):
         insert(line, reel, page, "slot", caption(reel["plan"]))
@@ -161,6 +163,17 @@ def action(f, rid, page, kind, text, move=False, replace=False):
     with f.db.tx():
         reel = f.line.require(rid)
         old = row(f.db, rid)
+        if kind == "notposted":
+            if not old or old["state"] != "check" or old["media_id"]:
+                raise PostingError("Instagram has this reel. Use Mark posted with its link.")
+            update(
+                f.db,
+                rid,
+                state="failed",
+                container_id=None,
+                error="You checked: it isn’t on Instagram. You can post it again.",
+            )
+            return
         if busy(f.db, rid):
             raise PostingError("This reel is being sent or already went out.")
         if kind == "remove":
@@ -227,6 +240,42 @@ def status(container, token):
     return get(container, "status_code,status", token)["status_code"]
 
 
+def reason(container, token):
+    """Instagram's own error number, so a failed video can be looked up."""
+
+    try:
+        found = re.search(r"\b\d{7}\b", get(container, "status", token).get("status") or "")
+        return found[0] if found else ""
+    except Exception:  # noqa: BLE001 - the stored state decides what is safe next
+        return ""
+
+
+def create(ig, fields, token):
+    data = post(ig + "/media", fields, token)
+    error = data.get("error")
+    if error:
+        if error.get("code") in NOT_ALLOWED:
+            raise PostingError("Instagram refused this connection. Reconnect the page in Settings.")
+        raise FetchFailed(str(int(error.get("error_subcode") or error.get("code") or 0)))
+    return identifier(data)
+
+
+def wait(f, job, container, token):
+    end = time.monotonic() + 600
+    while time.monotonic() < end:
+        code = status(container, token)
+        if code == "FINISHED":
+            return
+        if code in ("ERROR", "EXPIRED"):
+            raise FetchFailed(reason(container, token))
+        if code != "IN_PROGRESS":
+            raise PostingError(CHECK)
+        if stopped(f, job):
+            raise PostingError("Posting stopped. Add this reel again when ready.")
+        time.sleep(30)
+    raise FetchFailed
+
+
 def stopped(f, job):
     page = job["page_id"]
     mode = settings(f.db, page)["mode"]
@@ -279,42 +328,40 @@ def fetch(f, job, ig, token):
         raise PostingError("Instagram’s posting limit is full. Try tomorrow.")
     path = f.config.files_dir / f.line.require(rid)["package_dir"] / "reel.mp4"
     with post_video.prepare(path, f.config) as (video, offset), delivery.expose(f.db, video) as url:
-        container = identifier(
-            post(
-                ig + "/media",
-                {
-                    "media_type": "REELS",
-                    "video_url": url,
-                    "caption": job["caption"],
-                    "share_to_feed": "true",
-                    "thumb_offset": offset,
-                    "is_ai_generated": "true",
-                },
-                token,
-            )
-        )
-        update(f.db, rid, container_id=container)
-        job["container_id"] = container
-        end = time.monotonic() + 600
-        while time.monotonic() < end:
-            code = status(container, token)
-            if code == "FINISHED":
+        fields = {
+            "media_type": "REELS",
+            "video_url": url,
+            "caption": job["caption"],
+            "share_to_feed": "true",
+            "thumb_offset": offset,
+            "is_ai_generated": "true",
+        }
+        # Keep one address open while it spreads: a fresh one would start the wait again.
+        end = time.monotonic() + PATIENCE
+        while True:
+            try:
+                container = create(ig, fields, token)
+                update(f.db, rid, container_id=container)
+                job["container_id"] = container
+                wait(f, job, container, token)
                 return
-            if code in ("ERROR", "EXPIRED"):
-                raise FetchFailed
-            if code != "IN_PROGRESS":
-                raise PostingError(CHECK)
+            except FetchFailed:
+                if time.monotonic() >= end:
+                    raise
             if stopped(f, job):
                 raise PostingError("Posting stopped. Add this reel again when ready.")
-            time.sleep(30)
-        raise FetchFailed
+            time.sleep(60)
 
 
-def retry(f, rid):
+def retry(f, rid, code=""):
     job = row(f.db, rid)
+    code = f" (Instagram code {code})" if code else ""
     if job["attempts"] >= 4:
         update(
-            f.db, rid, state="failed", error="Instagram could not take this video. Try again later."
+            f.db,
+            rid,
+            state="failed",
+            error="Instagram could not take this video. Try again later." + code,
         )
     else:
         when = datetime.now(UTC) + timedelta(minutes=(2, 5, 10)[max(0, job["attempts"] - 1)])
@@ -324,37 +371,38 @@ def retry(f, rid):
             state="retry",
             retry_at=when.isoformat(timespec="seconds"),
             container_id=None,
-            error="Instagram could not take the video yet. We’ll try again.",
+            error="Instagram could not take the video yet. We’ll try again." + code,
         )
 
 
 def recover(f, job):
     rid = job["reel_id"]
-    try:
-        token = PageTokens(f.config.data_dir).all()[job["page_id"]]
-        if job["media_id"]:
+    token = PageTokens(f.config.data_dir).all().get(job["page_id"], "")
+    if job["state"] == "fetching":
+        # Publishing was never asked for, so nothing can be public and trying again is safe.
+        try:
+            if job["container_id"] and status(job["container_id"], token) == "FINISHED":
+                name, ig = own_results.identity(token)
+                if "@" + name == f.pages.require(job["page_id"])["handle"] and ig.isdecimal():
+                    send(f, job, ig, token)
+                    return
+        except PostingError as exc:
+            update(f.db, rid, state="failed", error=str(exc))
+            return
+        except Exception:  # noqa: BLE001 - the stored state decides what is safe next
+            pass
+        job = row(f.db, rid)
+        if job["state"] == "fetching":
+            retry(f, rid)
+            return
+    if job["media_id"]:
+        try:
             receipt(f, rid, job["media_id"], token)
             return
-        if not job["container_id"]:
-            if job["state"] == "fetching":
-                retry(f, rid)
-                return
-        else:
-            code = status(job["container_id"], token)
-            if job["state"] == "fetching":
-                if code in ("ERROR", "EXPIRED"):
-                    retry(f, rid)
-                    return
-                if code == "FINISHED":
-                    name, ig = own_results.identity(token)
-                    if "@" + name == f.pages.require(job["page_id"])["handle"] and ig.isdecimal():
-                        send(f, job, ig, token)
-                        return
-    except PostingError as exc:
-        update(f.db, rid, state="failed", error=str(exc))
-        return
-    except Exception:
-        pass
+        except (OSError, http.client.HTTPException):
+            return  # it is public; the next round asks for its link again
+        except Exception:  # noqa: BLE001 - the stored state decides what is safe next
+            pass
     update(f.db, rid, state="check", error=CHECK)
 
 
@@ -367,11 +415,11 @@ def process(f, job):
             raise PostingError("Reconnect the right page in Settings.")
         fetch(f, job, ig, token)
         send(f, job, ig, token)
-    except FetchFailed:
-        retry(f, rid)
+    except FetchFailed as exc:
+        retry(f, rid, str(exc))
     except (PostingError, delivery.DeliveryError, post_video.VideoError) as exc:
         update(f.db, rid, state="check" if str(exc) == CHECK else "failed", error=str(exc))
-    except Exception:
+    except Exception:  # noqa: BLE001 - the stored state decides what is safe next
         current = row(f.db, rid)
         if current["state"] == "sending" or current["container_id"]:
             recover(f, current)
@@ -395,7 +443,7 @@ def _tick(f):
         recover(f, job)
     automatic(f)
     with f.db.tx():
-        missed = False
+        missed = set()  # one late reel per page; the rest wait for their next free time
         cutoff = (datetime.now(UTC) - timedelta(minutes=1)).isoformat(timespec="seconds")
         chosen = None
         for job in f.db.all(
@@ -409,10 +457,10 @@ def _tick(f):
                 and job["state"] == "queued"
                 and job["scheduled"] < cutoff
             ):
-                if missed:
+                if job["page_id"] in missed:
                     update(f.db, job["reel_id"], scheduled=next_slot(f.line, job["page_id"]))
                     continue
-                missed = True
+                missed.add(job["page_id"])
             if not chosen:
                 chosen = job
         if chosen:

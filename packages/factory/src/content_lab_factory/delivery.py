@@ -91,7 +91,7 @@ def command(*args):
         Path(os.getenv("PROGRAMFILES", r"C:\Program Files")) / "Tailscale" / "tailscale.exe"
     )
     try:
-        r = subprocess.run([exe, *args], capture_output=True, timeout=25)
+        r = subprocess.run([exe, *args], check=False, capture_output=True, timeout=25)
         output = (r.stdout + r.stderr).decode(errors="replace")
         if not r.returncode and "https://login.tailscale.com/" not in output:
             return r.stdout.decode()
