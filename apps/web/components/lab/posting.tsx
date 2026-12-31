@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { ConnectInstagram } from '@/components/lab/connect-instagram';
 import { Card, CardTitle, inputClass, Notice } from '@/components/lab/ui';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
@@ -100,6 +101,7 @@ export function PostingToday({ page }: { page: string }) {
     5000,
   );
   const [draft, setDraft] = useState<Schedule | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const notify = useToast();
   if (!data) return error ? <Notice tone="danger">{error}</Notice> : null;
   const { mode, slots } = draft ?? data;
@@ -125,11 +127,20 @@ export function PostingToday({ page }: { page: string }) {
     <Card>
       <CardTitle>Instagram</CardTitle>
       <div className="space-y-3 text-sm">
+        {connecting && (
+          <ConnectInstagram
+            page={page}
+            onClose={() => {
+              setConnecting(false);
+              reload();
+            }}
+          />
+        )}
         <StopPosting />
         {!data.can_post && (
-          <Link className="block underline" href="/settings">
-            Check your Instagram connection in Settings
-          </Link>
+          <Button size="sm" variant="accent" onClick={() => setConnecting(true)}>
+            Connect Instagram
+          </Button>
         )}
         <select
           aria-label="Posting mode"

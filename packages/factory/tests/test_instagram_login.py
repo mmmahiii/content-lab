@@ -86,7 +86,7 @@ def test_answers_we_did_not_ask_for_are_refused(api, factory, page, world):
     assert "Not connected" in back(api, code="CODE").text
     pending = factory.db.get_setting(instagram_login.PENDING)
     old = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
-    factory.db.set_setting(instagram_login.PENDING, pending | {"at": old})
+    factory.db.set_setting(instagram_login.PENDING, [p | {"at": old} for p in pending])
     assert "old" in back(api, code="CODE", state=asked["state"]).text
     assert not world["sent"]
 
@@ -126,3 +126,22 @@ def test_setup_problems_are_plain(api, factory, page, world, monkeypatch):
     monkeypatch.setattr(delivery, "command", refuse)
     detail = api.post("/instagram/login/address").json()["detail"]
     assert detail == "Allow the login page here: https://login.tailscale.com/x"
+
+
+def test_the_app_can_follow_a_login_and_open_the_right_meta_page(api, page, world):
+    bad = api.put("/instagram/login/app", json={"link": "https://developers.facebook.com/apps/"})
+    assert bad.status_code == 422 and "Open your app" in bad.json()["detail"]
+    link = "https://developers.facebook.com/apps/793602970054724/dashboard/?business_id=1"
+    assert api.put("/instagram/login/app", json={"link": link}).json()["meta_app"] == (
+        "793602970054724"
+    )
+    first, second = begin(api, page), begin(api, page)  # a reload must not spoil the first tab
+    assert api.get("/instagram/login").json()["results"][page] is None
+    back(api, error="access_denied", state=second["state"])
+    result = api.get("/instagram/login").json()["results"][page]
+    assert not result["ok"] and "not allowed" in result["message"]
+    back(api, code="CODE", state=first["state"])
+    assert api.get("/instagram/login").json()["results"][page] == {
+        "ok": True,
+        "can_post": True,
+    }

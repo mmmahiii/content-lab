@@ -1732,6 +1732,10 @@ class LoginApp(BaseModel):
     secret: SecretStr
 
 
+class MetaApp(BaseModel):
+    link: str = Field(max_length=2000)
+
+
 class LoginAddress(BaseModel):
     address: SecretStr
 
@@ -1746,6 +1750,16 @@ def save_instagram_app(body: LoginApp) -> dict[str, Any]:
     f = factory()
     try:
         instagram_login.save_app(f, body.app_id, body.secret.get_secret_value())
+    except instagram.DiscoveryError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return instagram_login.overview(f)
+
+
+@app.put("/instagram/login/app")
+def save_meta_app(body: MetaApp) -> dict[str, Any]:
+    f = factory()
+    try:
+        instagram_login.save_meta_app(f, body.link)
     except instagram.DiscoveryError as exc:
         raise HTTPException(422, str(exc)) from None
     return instagram_login.overview(f)
@@ -1791,7 +1805,7 @@ def instagram_login_back(request: Request) -> HTMLResponse:
     except (instagram.DiscoveryError, ValueError, KeyError) as exc:
         known = isinstance(exc, instagram.DiscoveryError)
         title = "Not connected"
-        text = str(exc) if known else "Something went wrong. Press Connect again."
+        text = str(exc) if known else "Something went wrong. Log in again."
     return HTMLResponse(
         "<!doctype html><meta name=viewport content='width=device-width'>"
         "<title>Content Lab</title><body style='font:18px system-ui;max-width:32rem;"

@@ -28,8 +28,10 @@ SCOPES = (
     "instagram_business_content_publish",
     "instagram_business_manage_insights",
 )
-PENDING = "instagram_login"
+PENDING = "instagram_logins"
+RESULTS = "instagram_login_results"
 ADDRESS = "instagram_login_address"
+META_APP = "instagram_meta_app"
 VALID_FOR = timedelta(hours=1)
 
 
@@ -52,7 +54,20 @@ def overview(f: Factory) -> dict[str, Any]:
         "ready": bool(app.get("id") and app.get("secret")),
         "app_id": app.get("id", ""),
         "address": f.db.get_setting(ADDRESS) or "",
+        "meta_app": f.db.get_setting(META_APP) or "",
+        "results": f.db.get_setting(RESULTS) or {},
     }
+
+
+def save_meta_app(f: Factory, link: str) -> None:
+    """Remember which app on Meta's site is ours, so every step can open the right page."""
+
+    found = re.search(r"/apps/(\d{5,32})(?:/|\?|#|$)", link.strip()) or re.fullmatch(
+        r"(\d{5,32})", link.strip()
+    )
+    if not found:
+        raise DiscoveryError("Open your app on Meta's site first, then copy that page's address.")
+    f.db.set_setting(META_APP, found[1])
 
 
 def save_app(f: Factory, app_id: str, secret: str) -> None:
@@ -82,6 +97,10 @@ def address(f: Factory) -> str:
     return found
 
 
+def _fresh(pending: dict[str, str]) -> bool:
+    return datetime.now(UTC) - datetime.fromisoformat(pending["at"]) < VALID_FOR
+
+
 def start(f: Factory, page_id: str) -> str:
     """The Instagram page to send the owner to."""
 
@@ -93,7 +112,12 @@ def start(f: Factory, page_id: str) -> str:
         raise DiscoveryError("Add the Instagram app ID and secret first.")
     back = address(f)
     state = secrets.token_urlsafe(32)
-    f.db.set_setting(PENDING, {"state": state, "page_id": page_id, "back": back, "at": now_iso()})
+    with f.db.tx():
+        # A few at once, so a second tab or a reload never spoils the first login.
+        waiting = [p for p in f.db.get_setting(PENDING) or [] if _fresh(p)][-4:]
+        waiting.append({"state": state, "page_id": page_id, "back": back, "at": now_iso()})
+        f.db.set_setting(PENDING, waiting)
+        _record(f, page_id, None)
     query = {
         "client_id": app["id"],
         "redirect_uri": back,
@@ -140,7 +164,7 @@ def _token(app: dict[str, str], back: str, code: str) -> str:
         short = row.get("access_token")
         if not short:
             raise DiscoveryError(
-                "Instagram did not accept the login. Check the app secret, then press Connect again."
+                "Instagram did not accept the login. Check the app secret, then log in again."
             )
         long = _send(
             "graph.instagram.com",
@@ -155,10 +179,18 @@ def _token(app: dict[str, str], back: str, code: str) -> str:
     except DiscoveryError:
         raise
     except Exception:  # noqa: BLE001 - never let a secret reach the screen or a log
-        raise DiscoveryError("Could not reach Instagram. Press Connect again.") from None
+        raise DiscoveryError("Could not reach Instagram. Log in again.") from None
     if not long:
-        raise DiscoveryError("Instagram gave only a short login. Press Connect again.")
+        raise DiscoveryError("Instagram gave only a short login. Log in again.")
     return PageTokens.clean(long)
+
+
+def _record(f: Factory, page_id: str, result: dict[str, Any] | None) -> None:
+    """Kept per page, so two pages being connected at once don't hide each other's answer."""
+
+    with f.db.tx():
+        results = f.db.get_setting(RESULTS) or {}
+        f.db.set_setting(RESULTS, {**results, page_id: result})
 
 
 def finish(f: Factory, query: str) -> str:
@@ -166,27 +198,38 @@ def finish(f: Factory, query: str) -> str:
 
     got = {k: v[0] for k, v in parse_qs(query).items()}
     with f.db.tx():
-        pending = f.db.get_setting(PENDING) or {}
-        fresh = (
-            pending
-            and secrets.compare_digest(
-                str(pending["state"]).encode(), got.get("state", "").encode()
-            )
-            and datetime.now(UTC) - datetime.fromisoformat(pending["at"]) < VALID_FOR
+        waiting = f.db.get_setting(PENDING) or []
+        given = got.get("state", "").encode()
+        pending = next(
+            (p for p in waiting if secrets.compare_digest(p["state"].encode(), given)), None
         )
-        if fresh:
-            f.db.set_setting(PENDING, {})  # one use only
-    if not fresh:
-        raise DiscoveryError("This login is old or already used. Press Connect again.")
-    if not got.get("code"):
-        raise DiscoveryError("Instagram access was not allowed. Press Connect to try again.")
-    token = _token(_app(f), pending["back"], got["code"].removesuffix("#_"))
+        if pending:  # one use only
+            f.db.set_setting(PENDING, [p for p in waiting if p is not pending])
+    if not pending or not _fresh(pending):
+        raise DiscoveryError("This login is old or already used. Log in again from Content Lab.")
+    page_id = pending["page_id"]
+    try:
+        handle = _connect(f, pending, got.get("code", ""))
+    except (DiscoveryError, ValueError, KeyError) as exc:
+        known = isinstance(exc, DiscoveryError)
+        text = str(exc) if known else "Something went wrong. Log in again."
+        _record(f, page_id, {"ok": False, "message": text})
+        raise DiscoveryError(text) from None
+    can_post = bool((f.db.get_setting(f"own_results:{page_id}") or {}).get("can_post"))
+    _record(f, page_id, {"ok": True, "can_post": can_post})
+    return handle
+
+
+def _connect(f: Factory, pending: dict[str, str], code: str) -> str:
+    if not code:
+        raise DiscoveryError("Instagram access was not allowed. Log in again and press Allow.")
     page = f.pages.require(pending["page_id"])
+    token = _token(_app(f), pending["back"], code.removesuffix("#_"))
     other = own_results.connect(f, pending["page_id"], token)
     if other:
         raise DiscoveryError(
             f"You logged in as {other}, but this page is {page['handle']}. "
-            "Switch account on Instagram, then press Connect again."
+            "Switch account on Instagram, then log in again."
         )
     return page["handle"]
 
