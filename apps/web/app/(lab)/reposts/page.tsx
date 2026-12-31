@@ -62,6 +62,7 @@ function Board({ page }: { page: string }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [ticked, setTicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<{ at: string; text: string } | null>(null);
   const notify = useToast();
   if (!data) return error ? <Notice tone="danger">{error}</Notice> : <Skeleton className="h-48" />;
   const ask = data.sources.filter((s) => s.state === 'ask');
@@ -76,6 +77,7 @@ function Board({ page }: { page: string }) {
   }
   async function change(action: string, values: Record<string, unknown> = {}) {
     setBusy(true);
+    setProblem(null);
     try {
       await sendJson(path, 'POST', { action, ...values });
       if (action === 'add') setName('');
@@ -89,7 +91,10 @@ function Board({ page }: { page: string }) {
       if (action === 'suggest') notify('Pages added to your list', 'success');
       reload();
     } catch (err) {
-      notify((err as Error).message, 'danger');
+      const text = (err as Error).message;
+      // A press that didn't post says why beside the button, and the reason stays there.
+      if (action === 'now' || action === 'one') setProblem({ at: String(values.item ?? ''), text });
+      else notify(text, 'danger');
     } finally {
       setBusy(false);
     }
@@ -128,6 +133,7 @@ function Board({ page }: { page: string }) {
           Picks the best reel from your confirmed pages that you haven’t reposted yet. Works with
           automatic reposts off, and at any time.
         </p>
+        {problem?.at === '' && <Notice tone="danger">Not reposted. {problem.text}</Notice>}
         {data.one.message && <p className="mt-2">{data.one.message}</p>}
       </Card>
       <Card>
@@ -190,6 +196,7 @@ function Board({ page }: { page: string }) {
               </a>
             </div>
             {i.reason && <p>{i.reason}</p>}
+            {problem?.at === i.id && <Notice tone="danger">Not posted. {problem.text}</Notice>}
             {i.error && <Notice tone="danger">{i.error}</Notice>}
             {i.caption && !i.permalink && <p className="break-words text-fg-muted">{i.caption}</p>}
             {['retry', 'fetching', 'sending'].includes(i.state ?? '') && <p>On its way</p>}

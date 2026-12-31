@@ -51,6 +51,7 @@ LOOK = "It has a Quran verse or hadith, or the app couldn’t rule one out."
 SHARED = "Instagram wouldn’t say whether another page shares it."
 TWICE = "You’ve already reposted this video."
 NO_FILE = "Instagram didn’t give the app the video."
+NO_FETCH = "The app couldn’t download the video."
 UNCHECKED = "The Quran and hadith check couldn’t run."
 AGAIN = (
     COLLAB,
@@ -58,6 +59,7 @@ AGAIN = (
     LOOK,
     BLOCKED,
     NO_FILE,
+    NO_FETCH,
     UNCHECKED,
 )  # may come right by itself, so tried again each day
 REVIEW_BYTES = 14_000_000
@@ -574,7 +576,7 @@ def intake(f, page, h, post, multiple, demand=False, ai=True):
         # Nothing with a post is touched.
         for old in db.all(
             """SELECT id FROM repost_items WHERE page_id=? AND original=? AND (stage IN ('cancelled','file')
-            OR (stage='skipped' AND reason IN (?,?,?,?,?,?))) AND id NOT IN (SELECT reel_id FROM instagram_posts)""",
+            OR (stage='skipped' AND reason IN (?,?,?,?,?,?,?))) AND id NOT IN (SELECT reel_id FROM instagram_posts)""",
             (page, str(post["id"]), *AGAIN),
         ):
             db.execute("DELETE FROM repost_owners WHERE item=?", (old["id"],))
@@ -603,7 +605,7 @@ def intake(f, page, h, post, multiple, demand=False, ai=True):
         except (ValueError, OSError, http.client.HTTPException):
             db.execute(
                 "UPDATE repost_items SET stage='skipped',reason=? WHERE id=? AND stage='file'",
-                (NO_FILE, rid),
+                (NO_FETCH, rid),
             )
 
 
@@ -682,10 +684,10 @@ def ingest(f, page, rid, url, text="", ai=True):
         if not permitted(db, item):
             raise ValueError("Permission was removed.")
         if not instagram._download(url, video, instagram.MAX_VIDEO_BYTES):
-            raise ValueError(NO_FILE)
+            raise ValueError(NO_FETCH)
         with video.open("rb") as src:
             if src.read(8)[4:] != b"ftyp":
-                raise ValueError(NO_FILE)
+                raise ValueError(NO_FETCH)
         digest = sha256_file(video)
         if not active(f, page, demand) or not permitted(db, item):
             return

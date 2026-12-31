@@ -351,7 +351,7 @@ def test_a_failed_download_moves_on_and_comes_back(board, monkeypatch):
     post = media(1, media_url="file")
     monkeypatch.setattr(instagram, "_download", Mock(side_effect=OSError))
     reposts.intake(f, page, "owner", post, 3)
-    assert reposts.view(f, page)["items"][0]["reason"] == reposts.NO_FILE
+    assert reposts.view(f, page)["items"][0]["reason"] == reposts.NO_FETCH
     monkeypatch.setattr(instagram, "_download", lambda url, path, limit: path.write_bytes(VIDEO))
     reposts.intake(f, page, "owner", post, 3)
     reposts.enqueue(f, page)
