@@ -115,7 +115,8 @@ library show what is said. You get the narrator's lines. Split them into shots a
 - Every shot shows something different. The first one is the subject itself, close and moving.
 - `searches`: how a stock library names it. 1 to 3 everyday words, the thing and what happens to it: "pouring batter",
   "frying pan smoke". The first is exact, the last is broader and sure to exist. No feelings, no camera words, no
-  sentences. The library is small: common things exist, odd ones don't."""
+  sentences. The library is small and mostly American: "potato chips", not "crisps"; "trash can", not "bin". Common
+  things exist, odd ones don't."""
 
 SPOT = """You choose stock clips for a short vertical video. The sheets show numbered thumbnails, one per clip. For
 each shot you get the words said over it, what we must see, and which numbers were found for it (another number that
