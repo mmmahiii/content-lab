@@ -3,7 +3,9 @@
 import base64
 import http.client
 import re
+import shutil
 import subprocess
+import time
 import uuid
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
@@ -112,6 +114,12 @@ def view(f, page):
             (page,),
         ),
         items=items,
+        history=db.all(
+            """SELECT i.id,i.handle,i.link,i.credited,p.posted_at,p.permalink FROM repost_items i
+            JOIN instagram_posts p ON p.reel_id=i.id WHERE i.page_id=? AND p.state='posted'
+            ORDER BY julianday(p.posted_at) DESC""",
+            (page,),
+        ),
         credits=sum(i["state"] == "posted" for i in items),
         cost=db.scalar(
             "SELECT sum(cost_gbp) FROM spend WHERE purpose IN ('repost_review','repost_caption','repost_suggest') AND subject=? AND status!='blocked'",
@@ -693,8 +701,44 @@ def today(f):
     return datetime.now(ZoneInfo(f.config.timezone)).date().isoformat()
 
 
+def tidy(f):
+    """Keep only videos still waiting to go out. The record stays, so nothing is posted twice."""
+    db = f.db
+    folder = path(f, "x").parent  # reposts only: the app's own reels live elsewhere
+    if folder.is_dir():
+        for file in folder.iterdir():
+            old = file.stat().st_mtime < time.time() - 86400
+            if file.is_dir():  # left by a check that was cut short
+                if old:
+                    shutil.rmtree(file, ignore_errors=True)
+                continue
+            item = db.one("SELECT stage FROM repost_items WHERE id=?", (file.stem,))
+            job = publish.row(db, file.stem) or {}
+            live = job.get("state") == "posted" and job["permalink"]  # confirmed by Instagram
+            unused = not job and (item["stage"] in ("skipped", "cancelled") if item else old)
+            if file.suffix == ".mp4" and (live or unused):
+                with suppress(OSError):  # Windows may still have it open: the next round gets it
+                    file.unlink()
+    # A restored backup has no repost videos, so what was waiting is fetched again.
+    for item in db.all(
+        """SELECT i.id FROM repost_items i LEFT JOIN instagram_posts p ON p.reel_id=i.id
+        WHERE i.stage='ready' AND (p.state IS NULL OR p.state IN ('queued','retry'))"""
+    ):
+        if not path(f, item["id"]).exists():
+            with db.tx():
+                db.execute(
+                    "DELETE FROM instagram_posts WHERE reel_id=? AND state IN ('queued','retry')",
+                    (item["id"],),
+                )
+                db.execute(
+                    "UPDATE repost_items SET stage='cancelled' WHERE id=? AND id NOT IN (SELECT reel_id FROM instagram_posts)",
+                    (item["id"],),
+                )
+
+
 def check_due(f):
     db = f.db
+    tidy(f)
     day = today(f)
     for p in f.pages.list():
         page = p["id"]

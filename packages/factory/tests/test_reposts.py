@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from content_lab_factory import instagram, publish, reposts, server
+from content_lab_factory.backups import Backups
 
 VIDEO = b"0000ftypvideo"
 
@@ -435,3 +436,44 @@ def test_turning_reposts_on_looks_straight_away(board):
     change(board, "settings", enabled=False)
     change(board, "settings", enabled=True)
     assert not f.db.scalar("SELECT last_day FROM repost_sources")
+
+
+def test_only_waiting_videos_are_kept_and_the_record_stays(board, tmp_path):
+    f, page, _ = board
+    setup(board)
+    change(board, "settings", enabled=True, weekly=7)
+    for n in range(1, 6):
+        instagram._download.side_effect = lambda url, p, limit: p.write_bytes(VIDEO + url.encode())
+        reposts.intake(f, page, "owner", media(n, media_url=str(n)), 9 - n)
+    ids = {i["original"]: i["id"] for i in f.db.all("SELECT * FROM repost_items")}
+    kept = {n: reposts.path(f, rid) for n, rid in ids.items()}
+    own = reposts.path(f, "x").parents[1] / "reels" / "REEL_1" / "reel.mp4"
+    own.parent.mkdir(parents=True)
+    own.write_bytes(VIDEO)
+    for n in "123":
+        publish.insert(f.line, {"id": ids[n]}, page, "repost", "")
+    link = "https://www.instagram.com/reel/abc/"
+    at = "2026-12-31T18:00:00+00:00"
+    publish.update(f.db, ids["1"], state="posted", posted_at=at, permalink=link)
+    publish.update(f.db, ids["2"], state="check", error=publish.CHECK)
+    change(board, "skip", item=ids["4"])
+    reposts.tidy(f)
+    assert [n for n in "12345" if kept[n].exists()] == ["2", "3", "5"] and own.exists()
+
+    [done] = reposts.view(f, page)["history"]
+    assert (done["handle"], done["permalink"], done["credited"]) == ("owner", link, 0)
+    change(board, "credit", item=ids["1"])
+    assert reposts.view(f, page)["history"][0]["credited"]
+    reposts.intake(f, page, "owner", media(1, media_url="1"), 9)
+    assert not kept["1"].exists()  # the record alone stops a second go
+
+    # Backups leave these out. After a restore, waiting ones are fetched again.
+    copies = Backups(f.db, f.config.data_dir)
+    saved = copies.folder / copies.save()[0] / "files"
+    assert not (saved / "reposts").exists() and (saved / "reels/REEL_1/reel.mp4").exists()
+    kept["3"].unlink()
+    reposts.tidy(f)
+    assert not publish.row(f.db, ids["3"])
+    reposts.intake(f, page, "owner", media(3, media_url="3"), 6)
+    again = f.db.one("SELECT * FROM repost_items WHERE original='3'")
+    assert again["stage"] == "ready" and reposts.path(f, again["id"]).exists()
