@@ -112,7 +112,7 @@ def again_gbp(line: ReelLine, reel: dict[str, Any]) -> float:
 
 
 def most_gbp(line: ReelLine, reel: dict[str, Any]) -> float:
-    cap = line.maker.spend.reel_cap_of(reel["id"])
+    cap = line.maker.spend.cap_for(line.db.get_setting(f"reel_brief:{reel['id']}"))  # extra money was for that go only
     clips = films(line.db.get_setting(f"reel_brief:{reel['id']}")) and only_the_pictures_failed(line.db, reel)
     shared = clips or only_the_facts_failed(line.db, reel)  # one limit for both goes
     spend = line.maker.spend
@@ -131,16 +131,17 @@ def drawn_again(line: ReelLine, reels: list[dict[str, Any]]) -> list[dict[str, A
 
 
 def redo(line: ReelLine, reel_ids: list[str], *, run: bool = True, more_gbp: float = 0.0) -> dict[str, Any]:
-    """Queue each reel again. Two presses at once can't make the same redo twice. ``more_gbp`` finishes
-    one stopped clip reel over its limit, when a person has said yes to that."""
+    """Queue each reel again. Two presses at once can't make the same redo twice. ``more_gbp`` gives
+    one stopped or weak clip reel another go at its pictures for that much and no more, when a person has said
+    yes to it, whatever is left of its limit."""
 
     made: list[dict[str, str]] = []
     with line.db.tx():
         ready, skipped = sort_out(line, reel_ids)
         if more_gbp:
-            if len(ready) != 1 or ready[0]["status"] != "failed" or not ready[0]["plan"] or not films(line.db.get_setting(f"reel_brief:{ready[0]['id']}")):
-                raise ReelError("Only one stopped Real clips reel at a time can be finished with more money")
-            line.db.set_setting(f"more_for:{ready[0]['id']}", more_gbp)
+            brief = line.db.get_setting(f"reel_brief:{ready[0]['id']}") if len(ready) == 1 else None
+            if not films(brief) or not only_the_pictures_failed(line.db, ready[0], paid=True):
+                raise ReelError("Only one stopped or weak Real clips reel at a time can be finished with more money")
         for reel in ready:
             brief = line.db.get_setting(f"reel_brief:{reel['id']}")
             template = line.templates.get(reel["template_id"]) if reel["template_id"] else None
@@ -149,6 +150,12 @@ def redo(line: ReelLine, reel_ids: list[str], *, run: bool = True, more_gbp: flo
                 brief = {**brief, "card_template": template}
             new = line.add(template_id=reel["template_id"], page_id=reel["page_id"], brief=brief)
             line.db.set_setting(f"redo_of:{new}", reel["id"])
+            if more_gbp:
+                # On the new reel, so that the yes is for this one go and the old one's price stays what it was.
+                spend = line.maker.spend
+                spent = spend.spent_on(reel["id"]) + spend.spent_before(reel["id"])
+                line.db.set_setting(f"script_from:{new}", reel["id"])  # counted from the start, whatever happens
+                line.db.set_setting(f"more_for:{new}", round(spent + more_gbp - spend.cap_for(brief), 6))
             line.db.execute(
                 "DELETE FROM instagram_posts WHERE reel_id=? AND state IN ('queued','retry','failed','tested')",
                 (reel["id"],),
