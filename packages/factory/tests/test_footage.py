@@ -71,7 +71,7 @@ def test_a_shot_comes_in_on_its_words_and_they_cover_the_reel() -> None:
 def test_words_nobody_says_and_shots_too_short_to_see_are_left_out() -> None:
     timed, seconds = _timed()
     shots = footage.plan_shots(_shots((1, "Your first"), (1, "first pancake"), (1, "a purple elephant"), (2, "The pan")), LINES, timed, seconds)  # fmt: skip
-    assert [s["seen"] for s in shots] == ["Your first", "The pan"]
+    assert [s["seen"] for s in shots if "something else" not in s["seen"]] == ["Your first", "The pan"]
 
 
 # ---- when nothing fits ------------------------------------------------------------------------------
@@ -180,6 +180,11 @@ def _editor(tmp_path: Path, writer: _Writer, found: dict[str, list[dict]], **mor
     return footage.Editor(writer=writer, search=lambda q: found.get(q, []), reel_id="REEL_1", work=tmp_path, ffmpeg="ffmpeg", left=lambda: 1.0, **more)  # fmt: skip
 
 
+def _open(*marks: tuple[int, int], best: int = 1, ideas: tuple = ()) -> footage.Openings:
+    rows = [footage.Rated(row=n, sees="x", stops=s, fits=f) for n, (s, f) in enumerate(marks, 1)]
+    return footage.Openings(rows=rows, best=best, ideas=list(ideas))
+
+
 def _moment(shot: int, row: int, second: int = 0) -> footage.Moment:
     return footage.Moment(shot=shot, row=row, frame=6, across=20, second_row=second, second_frame=3, second_across=70)
 
@@ -192,6 +197,7 @@ def test_it_finds_looks_again_and_cuts_a_reel_to_the_voice(tmp_path: Path) -> No
         footage.Fits(shots=[footage.Fit(shot=1, clips=[1], searches=[]), footage.Fit(shot=2, clips=[], searches=["throwing away food"]), footage.Fit(shot=3, clips=[2, 3], searches=[])]),
         footage.Fits(shots=[footage.Fit(shot=2, clips=[4], searches=[])]),
         footage.Moments(shots=[_moment(1, 1), _moment(2, 2), _moment(3, 3, 4), _moment(4, 1)]),
+        _open((8, 8)),
     )
     editor = _editor(tmp_path, writer, {"your first pancake": [films["pancake"]], "the pan": [films["blurry"], films["pan"]], "throwing away food": [films["bin"]]})  # fmt: skip
     shots = editor.choose(LINES, timed, seconds, "pancakes")
@@ -258,6 +264,7 @@ def test_an_islam_page_looks_at_every_shot_and_replaces_what_breaks_a_rule(tmp_p
         footage.Shots(shots=[footage.Shot(line=n + 1, from_words=q, seen=q, searches=[q]) for n, q in enumerate(found)]),
         footage.Fits(shots=[footage.Fit(shot=1, clips=[1], searches=[]), footage.Fit(shot=2, clips=[3, 2], searches=[]), footage.Fit(shot=3, clips=[3], searches=[])]),
         footage.Moments(shots=[_moment(1, 1), _moment(2, 2), _moment(3, 3)]),
+        _open((8, 8)),
         footage.Looked(rows=[footage.Seen(row=1, person=False, wrong=""), footage.Seen(row=2, person=True, wrong=""), footage.Seen(row=3, person=True, wrong="")]),
         footage.Looked(rows=[footage.Seen(row=2, person=False, wrong="")]),
     )  # fmt: skip
@@ -300,6 +307,80 @@ def test_one_refused_clip_does_not_end_the_reel(tmp_path: Path) -> None:
     assert footage.shown(shots) == pytest.approx(2 / 3)
 
 
+def _ideas(*names: str) -> list[footage.Idea]:
+    return [footage.Idea(seen=n, searches=[n]) for n in names]
+
+
+def test_the_strongest_of_several_openings_is_used_on_its_best_moment(tmp_path: Path) -> None:
+    """REEL_0104 opened on legs on a road, only because that clip was the one that fitted the words."""
+
+    films = _library(tmp_path)
+    found = {"legs": [films["pancake"]], "face": [films["bin"]], "crash": [films["pan"]], "rest": [films["batter"]]}
+    writer = _Writer(
+        footage.Shots(shots=[footage.Shot(line=1, from_words="Your first", seen="legs", searches=["legs"]), footage.Shot(line=2, from_words="The pan", seen="rest", searches=["rest"])], openings=_ideas("face", "crash")),
+        footage.Fits(shots=[footage.Fit(shot=n, clips=[c], searches=[]) for n, c in ((1, 1), (2, 2), (101, 3), (102, 4))]),
+        footage.Moments(shots=[_moment(1, 1), _moment(2, 2), _moment(101, 3), _moment(102, 4)]),
+        _open((3, 9), (9, 8), (9, 2), best=2),
+    )  # fmt: skip
+    editor = _editor(tmp_path, writer, found)
+    timed, seconds = _timed()
+    shots = editor.choose(LINES, timed, seconds, "pancakes")
+    assert "Shot 101" in writer.asked[1]["prompt"] and "OPENING" in writer.asked[2]["prompt"]
+    assert "Your first pancake" in writer.asked[3]["prompt"] and len(writer.asked[3]["images"]) == 1
+    assert shots[0]["clip"]["url"] == "bin" and [p["key"] for p in shots[0]["spare"]] == ["pixabay:0", "pixabay:2"]
+    assert len(editor.opening["considered"]) == 3 and editor.opening["stops"] == 9
+
+
+def test_weak_openings_send_it_looking_for_others(tmp_path: Path) -> None:
+    films = _library(tmp_path)
+    found = {"legs": [films["pancake"]], "face": [films["bin"]]}
+    writer = _Writer(
+        footage.Shots(shots=[footage.Shot(line=1, from_words="Your first", seen="legs", searches=["legs"])]),
+        footage.Fits(shots=[footage.Fit(shot=1, clips=[1], searches=[])]),
+        footage.Moments(shots=[_moment(1, 1)]),
+        _open((3, 9), ideas=_ideas("face")),
+        footage.Fits(shots=[footage.Fit(shot=301, clips=[2], searches=[])]),
+        footage.Moments(shots=[_moment(301, 1)]),
+        _open((3, 9), (8, 8), best=2),
+    )
+    editor = _editor(tmp_path, writer, found)
+    [shot, *_] = editor.choose(LINES[:1], _timed(LINES[:1])[0], [2.0], "pancakes")
+    assert shot["clip"]["url"] == "bin" and not writer.answers
+
+
+def test_a_clip_that_shows_something_else_is_replaced_by_a_new_search(tmp_path: Path) -> None:
+    """A bench for "we're bent over", clouds for "you do get tired": REEL_0104."""
+
+    films = _library(tmp_path)
+    writer = _Writer(
+        footage.Looked(rows=[footage.Seen(row=1, person=False, wrong=""), footage.Seen(row=2, person=False, wrong="", shows=0, searches=["tired man"])]),
+        footage.Fits(shots=[footage.Fit(shot=2, clips=[1], searches=[])]),
+        footage.Moments(shots=[_moment(2, 1)]),
+        footage.Looked(rows=[footage.Seen(row=2, person=True, wrong="")]),
+    )  # fmt: skip
+    editor = _editor(tmp_path, writer, {"tired man": [films["bin"]]})
+    shots = _placed([2.0, 2.0], {0: 6.0, 1: 6.0})
+    for n, s in enumerate(shots, 1):
+        s.update(n=n, says="x", seen="y", searches=["z"], clip=s["clip"] | {"url": "pan"})
+    sources = {k: Path(films["pan"]["file"].removeprefix("file://")) for k in "01"}
+    gone = editor.check(shots, sources)
+    assert shots[1]["clip"]["url"] == "bin" and shots[1]["clip"]["key"] in sources and shots[1].get("carries") is None
+    assert "doesn't show" in gone[0] and "rule below" not in writer.asked[0]["system"]
+
+
+def test_no_picture_stays_up_too_long() -> None:
+    words = ["He", "said", "the", "one", "that", "is", "done", "all", "the", "time", "even", "if", "it", "is", "small"]
+    timed, seconds = [[(w, n * 0.45) for n, w in enumerate(words)]], [6.9]
+    shots = footage.plan_shots(_shots((1, "He said")), [" ".join(words)], timed, seconds)
+    assert len(shots) >= 3 and max(s["seconds"] for s in shots) <= footage.LONGEST
+    assert sum(s["seconds"] for s in shots) == pytest.approx(6.9) and " ".join(s["says"] for s in shots) == " ".join(words)
+    # Nor does the clip beside a gap, when another one can be had.
+    shots = _placed([2.5, 2.5, 2.5, 2.5], {0: 20, 1: 20, 3: 20})
+    shots[0]["clip"]["key"] = shots[1]["clip"]["key"] = "same"
+    footage.fill_gaps(shots)
+    assert shots[2]["carries"] == 3
+
+
 class _Everything(footage.Editor):
     """Real in all but the AI: a shot a line, and any clip in turn shows it."""
 
@@ -312,6 +393,11 @@ class _Everything(footage.Editor):
             return output(shots=[footage.Shot(line=n, from_words=w[:12], seen=w, searches=["any"]) for n, w in enumerate(words, 1)])  # fmt: skip
         if output is footage.Fits:
             return output(shots=[footage.Fit(shot=n, clips=[n] if self.fits else [], searches=[]) for n in range(1, len(rows) + 1)])  # fmt: skip
+        if output is footage.Openings:
+            return _open((8, 8))
+        if output is footage.Looked:
+            rows = [r for r in prompt.split("\n") if r.startswith("Row")]
+            return output(rows=[footage.Seen(row=n, person=False, wrong="") for n in range(1, len(rows) + 1)])
         return output(shots=[_moment(n, n) for n in range(1, len(rows) + 1)])
 
 
