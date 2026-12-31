@@ -3482,8 +3482,21 @@ class ReelLine:
             raise ReelError("a reel that failed its checks can't be approved")
         if status == "ready" and blocked:
             status = "needs_look" if (reel.get("qa") or {}).get("frames") else "failed"
-        self._set(reel_id, status=status)
-        self.db.log_event(reel_id, status, {"note": note} if note else {})
+        from content_lab_factory import publish
+
+        with self.db.tx():
+            if publish.busy(self.db, reel_id):
+                raise ReelError("This reel is being sent. Check Instagram first.")
+            previous = self.require(reel_id)
+            if previous["status"] == "posted":
+                raise ReelError("This reel is already posted.")
+            self.db.execute("DELETE FROM auto_candidates WHERE reel_id=?", (reel_id,))
+            self.db.execute(
+                "UPDATE reels SET status=?, updated_at=? WHERE id=?", (status, now_iso(), reel_id)
+            )
+            self.db.log_event(reel_id, status, {"note": note} if note else {})
+            if status == "approved" and previous["status"] != "approved":
+                publish.approved(self, previous)
         return self.require(reel_id)
 
 

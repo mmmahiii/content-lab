@@ -83,7 +83,7 @@ const PLAN: Section[] = [
     parts: [
       { name: 'Page DNA (niche, audience, voice, style, sound, banned topics)', status: 'unchecked', what: 'Drafted from screenshots or written by hand, you approve it.', where: '/pages' },
       { name: 'Test pages', status: 'works', what: 'Couples, cooking, founders, Marvel and DC, for getting quality right. @lovedripworld is paused until reels are good.', where: '/pages' },
-      { name: 'Pilot queue: N reels a day, approve or kill, manual posting', status: 'unchecked', what: 'Today tab on each page.', where: '/pages' },
+      { name: 'Daily reels to approve or skip', status: 'unchecked', what: 'Today tab on each page.', where: '/pages' },
       { name: 'Results typed in 48h after posting', status: 'unchecked', what: 'Views, retention, shares, follows per reel. None entered yet. On a copy of the app, they did reach the script writer.', where: '/pages' },
       { name: 'Routine posts and storylines', status: 'unchecked', what: 'A page plans its own next 7 days, and can make the reels too if you allow it. Off until you switch it on, never posts. Real planning quality not seen yet.', where: '/routine' },
       { name: 'Automatic results collection', status: 'unchecked', what: 'Reads shares, saves and watch time from your own posted reels. Needs the Instagram setup and posted reels.' },
@@ -139,7 +139,7 @@ const PLAN: Section[] = [
     stage: 'Plan stages 7-8 and 11',
     parts: [
       { name: 'Trend layer and timing engine (TCVE)', status: 'not built', what: 'Is now the right moment for this reel?' },
-      { name: 'Automated posting and the portfolio scheduler', status: 'not built', what: 'You post by hand for now. Suggested order: YouTube, then Instagram, each reel after you approve it. TikTok stays by hand, because its rules don’t accept tools like this one.' },
+      { name: 'Instagram posting', status: 'unchecked', what: 'Connect a page in Settings. Choose times in Today. Test a reel before posting. Still needs a laptop trial. YouTube and TikTok stay manual.', where: '/pages' },
       { name: 'TikTok, YouTube Shorts and Instagram Reels as one network', status: 'later', what: 'Posting starts on one platform first. How much to tailor for each is still open: probably one reel with light changes, and separate versions only where results differ.' },
       { name: 'Trial reels', status: 'not built', what: 'Test ideas on people who don’t follow the page.' },
       { name: 'Comment-to-message', status: 'not built', what: 'Someone comments a word and gets a message back. Useful once there is an audience.' },

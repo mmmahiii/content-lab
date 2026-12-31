@@ -4,6 +4,7 @@ import { BarChart3, Clapperboard, ExternalLink, Send } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { PostingToday } from '@/components/lab/posting';
 import { ReelCard } from '@/app/(lab)/reels/reel-list';
 import { PostedDialog, ResultsDialog } from '@/components/lab/pilot-dialogs';
 import { Button } from '@/components/ui/button';
@@ -68,6 +69,7 @@ export function TodayTab({ page, onChange }: { page: PageDetail; onChange: () =>
 
   return (
     <div className="space-y-4">
+      {!page.test_page && <PostingToday key={page.id} page={page.id} />}
       <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
         <Card>
           <CardTitle
@@ -181,7 +183,7 @@ export function TodayTab({ page, onChange }: { page: PageDetail; onChange: () =>
 
       {approved.length ? (
         <Card>
-          <CardTitle hint="post these on Instagram, then mark them here">
+          <CardTitle hint="Open a reel to post it or check its time.">
             Approved, ready to post
           </CardTitle>
           <ul className="space-y-2">
@@ -194,7 +196,7 @@ export function TodayTab({ page, onChange }: { page: PageDetail; onChange: () =>
                   <div className="truncate text-sm font-semibold">{r.hook}</div>
                   <div className="font-mono text-xs text-fg-subtle">{r.id}</div>
                 </Link>
-                <Button size="sm" variant="primary" onClick={() => setPosting(r.id)}>
+                <Button size="sm" variant="ghost" onClick={() => setPosting(r.id)}>
                   <Send className="h-4 w-4" /> Mark posted
                 </Button>
               </li>
