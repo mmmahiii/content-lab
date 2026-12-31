@@ -124,6 +124,11 @@ def redo(line: ReelLine, reel_ids: list[str], *, run: bool = True) -> dict[str, 
                 brief = {**brief, "card_template": template}
             new = line.add(template_id=reel["template_id"], page_id=reel["page_id"], brief=brief)
             line.db.set_setting(f"redo_of:{new}", reel["id"])
+            line.db.execute(
+                "DELETE FROM instagram_posts WHERE reel_id=? AND state IN ('queued','retry','failed','tested')",
+                (reel["id"],),
+            )
+            line.db.execute("DELETE FROM auto_candidates WHERE reel_id=?", (reel["id"],))
             line.db.log_event(reel["id"], "redone", {"as": new})
             if reel["status"] not in KEPT:
                 line.db.execute(

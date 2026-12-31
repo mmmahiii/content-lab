@@ -33,6 +33,7 @@ from content_lab_factory import (
     full_test,
     instagram,
     own_results,
+    publish,
     scrollers,
     standouts,
     winners,
@@ -115,6 +116,15 @@ async def _backup_checks() -> None:
         await asyncio.sleep(900)
 
 
+async def _posting_checks() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(publish.tick, factory())
+        except Exception:
+            logging.getLogger(__name__).warning("Posting check interrupted")
+        await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     from content_lab_factory.studio.routes import setup_studio
@@ -129,6 +139,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     scroll.clear_leftovers(factory().config.data_dir)
     copycat.clear_interrupted(factory().db)
     workers = [
+        asyncio.create_task(_posting_checks()),
         asyncio.create_task(_backup_checks()),
         asyncio.create_task(_daily_checks()),
         asyncio.create_task(_routine_checks()),
@@ -1444,9 +1455,12 @@ def reel_posted(reel_id: str, body: PostedIn) -> dict[str, Any]:
     if f.line.get(reel_id) is None:
         raise _not_found("reel")
     try:
-        return _reel_summary(
-            f.pilot.mark_posted(reel_id, post_url=body.post_url, posted_at=body.posted_at)
-        )
+        with f.db.tx():
+            job = publish.row(f.db, reel_id)
+            if job and job["state"] in ("sending", "fetching"):
+                raise PageError("Wait for this reel to finish sending.")
+            reel = f.pilot.mark_posted(reel_id, post_url=body.post_url, posted_at=body.posted_at)
+            return _reel_summary(reel)
     except PageError as exc:
         raise _page_error(exc) from exc
 
@@ -1653,7 +1667,56 @@ def start_standouts(tasks: BackgroundTasks) -> dict[str, Any]:
     return feed_overview()
 
 
+class PostingSettings(BaseModel):
+    mode: str
+    slots: dict[str, str]
+    confirmed: bool = False
+
+
+class PostAction(BaseModel):
+    page: str = ""
+    kind: str
+    caption: str = ""
+    move: bool = False
+    replace: bool = False
+
+
+@app.get("/posting")
+def posting(page: str | None = None, rid: str | None = None):
+    try:
+        return publish.overview(factory(), page, rid)
+    except KeyError:
+        raise HTTPException(404, "Page or reel not found.") from None
+
+
+@app.put("/posting/stop")
+def stop_posting(body: dict[str, bool]):
+    factory().db.set_setting("stop_posting", body.get("stopped", True))
+    return posting()
+
+
+@app.put("/posting/pages/{page}")
+def posting_settings(page: str, body: PostingSettings):
+    try:
+        publish.configure(factory(), page, **body.model_dump())
+    except publish.PostingError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return posting(page=page)
+
+
+@app.post("/posting/reels/{rid}")
+def posting_action(rid: str, body: PostAction):
+    try:
+        publish.action(factory(), rid, body.page, body.kind, body.caption, body.move, body.replace)
+    except publish.PostingError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except KeyError:
+        raise HTTPException(404, "Page or reel not found.") from None
+    return posting(rid=rid)
+
+
 class PageToken(BaseModel):
+    rename: str = ""
     token: SecretStr
 
 
@@ -1665,11 +1728,13 @@ def own_pages() -> dict[str, Any]:
 @app.put("/instagram/pages/{page_id}")
 def connect_own_page(page_id: str, body: PageToken) -> dict[str, Any]:
     try:
-        own_results.connect(factory(), page_id, body.token.get_secret_value())
+        offer = own_results.connect(factory(), page_id, body.token.get_secret_value(), body.rename)
+        if offer:
+            return {"offer": offer}
     except KeyError as exc:
         raise _not_found("page") from exc
     except (instagram.DiscoveryError, ValueError) as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     return own_pages()
 
 

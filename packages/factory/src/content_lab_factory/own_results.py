@@ -60,7 +60,15 @@ def _setting(page_id: str) -> str:
     return f"own_results:{page_id}"
 
 
-def connect(f: Factory, page_id: str, token: str) -> None:
+def identity(token):
+    me = _checked(_get(API + "me", {"fields": "user_id,username"}, token))
+    name = str(me.get("username") or "").lower()
+    if not re.fullmatch(r"[a-z0-9._]{1,30}", name) or token.lower() in name:
+        raise DiscoveryError("Could not check this account.")
+    return name, str(me.get("user_id") or "")
+
+
+def connect(f: Factory, page_id: str, token: str, rename: str = "") -> str | None:
     """Save a page's token once Instagram confirms it belongs to that very page."""
 
     page = f.pages.require(page_id)
@@ -71,18 +79,46 @@ def connect(f: Factory, page_id: str, token: str) -> None:
         return
     clean = tokens.clean(token)
     try:
-        me = _checked(_get(API + "me", {"fields": "user_id,username"}, clean))
+        username, ig_id = identity(clean)
     except DiscoveryError:
         raise
     except Exception as exc:
         raise DiscoveryError("Could not reach Instagram. Try again in a minute.") from exc
-    username = str(me.get("username") or "").lower()
-    if username != page["handle"].removeprefix("@").lower():
-        raise DiscoveryError(
-            f"That token is for @{username or 'another account'}, not {page['handle']}."
+    can_post = False
+    if re.fullmatch(r"\d{1,32}", ig_id):
+        try:
+            # Instagram only answers this for a token that is allowed to publish.
+            limit = _get(API + ig_id + "/content_publishing_limit", {"fields": "config"}, clean)
+            can_post = bool(_checked(limit).get("data"))
+        except Exception:  # noqa: BLE001
+            pass  # A results-only connection can still read insights.
+    with f.db.tx():
+        page = f.pages.require(page_id)
+        if username != page["handle"].removeprefix("@").lower():
+            handle = "@" + username
+            if (
+                page["test_page"]
+                or f.db.scalar("SELECT 1 FROM pages WHERE lower(handle)=?", (handle,))
+                or f.db.scalar(
+                    "SELECT 1 FROM reels WHERE page_id=? AND status='posted'", (page_id,)
+                )
+                or f.db.scalar(
+                    "SELECT 1 FROM instagram_posts WHERE page_id=? AND state NOT IN ('tested','failed')",
+                    (page_id,),
+                )
+            ):
+                raise DiscoveryError(f"That token is for @{username}, not {page['handle']}.")
+            if rename != handle:
+                return handle
+            f.db.execute(
+                "UPDATE pages SET handle=?,updated_at=? WHERE id=?", (handle, now_iso(), page_id)
+            )
+            f.db.set_setting("posting:" + page_id, {})
+        tokens.save(page_id, clean)
+        f.db.set_setting(
+            _setting(page_id), {"renewed_at": now_iso(), "can_post": can_post, "username": username}
         )
-    tokens.save(page_id, clean)
-    f.db.set_setting(_setting(page_id), {"renewed_at": now_iso()})
+    return None
 
 
 def shortcode(url: str | None) -> str:
@@ -149,6 +185,7 @@ def _renew(f: Factory, page_id: str, token: str, state: dict[str, Any], now: dat
     try:
         fresh = _get(
             "/refresh_access_token",
+            # Meta documents the token as a parameter here, not only as a header.
             {"grant_type": "ig_refresh_token", "access_token": token},
             token,
         ).get("access_token")
@@ -217,6 +254,13 @@ def overview(f: Factory) -> dict[str, Any]:
                 "page_id": page["id"],
                 "handle": page["handle"],
                 "connected": page["id"] in connected,
+                "test_page": page["test_page"],
+                "can_post": bool(
+                    page["id"] in connected
+                    and state.get("can_post")
+                    and not page["test_page"]
+                    and page["handle"].lower() == "@" + state.get("username", "")
+                ),
                 "checked_at": state.get("checked_at"),
                 "error": state.get("error"),
                 "posted": len(posted),

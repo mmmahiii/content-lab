@@ -193,6 +193,10 @@ class Backups:
 
     def _refuse_while_making(self) -> None:
         if self.db.scalar(
+            "SELECT 1 FROM instagram_posts WHERE state IN ('fetching','sending')"
+        ) or self.db.get_setting("video_funnel"):
+            raise BackupError("Wait for video sharing to finish.")
+        if self.db.scalar(
             "SELECT 1 FROM reels WHERE status IN ('planning', 'rendering')"
             " OR (status = 'queued' AND COALESCE(error, '') NOT IN (?, ?)) LIMIT 1",
             (RETRY_MESSAGE, connection.MESSAGE),
@@ -204,7 +208,11 @@ class Backups:
         """What a restore must not wind back: money really spent, and numbers already used."""
 
         with staged.tx() as conn:
-            for table in ("spend", "spend_holds"):  # what was paid, and calls running now
+            for table in (
+                "spend",
+                "spend_holds",
+                "instagram_posts",
+            ):  # what was paid, and calls running now
                 rows = live.execute(f"SELECT * FROM {table}").fetchall()
                 conn.execute(f"DELETE FROM {table}")
                 if rows:
@@ -214,6 +222,16 @@ class Backups:
                         f" VALUES ({', '.join('?' * len(columns))})",
                         [tuple(row) for row in rows],
                     )
+            # A restored package may differ from the one approved for posting.
+            conn.execute("DELETE FROM auto_candidates")
+            conn.execute("DELETE FROM settings WHERE key LIKE 'posting:%' OR key='video_funnel'")
+            conn.execute("INSERT OR REPLACE INTO settings VALUES ('stop_posting','true')")
+            conn.execute(
+                "UPDATE instagram_posts SET state='failed',error='Check the restored video and add it again.' WHERE state IN ('queued','retry','fetching')"
+            )
+            conn.execute(
+                "UPDATE reels SET status='posted',post_url=(SELECT permalink FROM instagram_posts WHERE reel_id=reels.id),posted_at=(SELECT posted_at FROM instagram_posts WHERE reel_id=reels.id) WHERE id IN (SELECT reel_id FROM instagram_posts WHERE state='posted')"
+            )
             conn.executemany(
                 "INSERT INTO counters(prefix, next) VALUES (?, ?)"
                 " ON CONFLICT(prefix) DO UPDATE SET next = MAX(next, excluded.next)",

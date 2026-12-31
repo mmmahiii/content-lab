@@ -1,5 +1,6 @@
 'use client';
 
+import { ReelPosting } from '@/components/lab/posting';
 import {
   ArrowLeft,
   BarChart3,
@@ -237,7 +238,7 @@ export function ReelDetailView({ id }: { id: string }) {
                 </Button>
               ) : null}
               {data.status === 'approved' ? (
-                <Button size="sm" variant="accent" onClick={() => setPosting(id)}>
+                <Button size="sm" variant="ghost" onClick={() => setPosting(id)}>
                   <Send className="h-4 w-4" /> Mark posted
                 </Button>
               ) : null}
@@ -320,6 +321,7 @@ export function ReelDetailView({ id }: { id: string }) {
         </div>
 
         <div className="space-y-4">
+          {data.status === 'approved' && <ReelPosting key={id} reel={data} reload={reload} />}
           {data.status === 'posted' ? <PostedCard reel={data} /> : null}
           {plan ? (
             <Card>

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { StopPosting } from '@/components/lab/posting';
 import { Notice, inputClass } from '@/components/lab/ui';
 import { Button } from '@/components/ui/button';
 import { sendJson, useFactory } from '@/lib/factory';
@@ -12,6 +13,8 @@ interface OwnPage {
   page_id: string;
   handle: string;
   connected: boolean;
+  can_post: boolean;
+  test_page: boolean;
   checked_at: string | null;
   error: string | null;
   posted: number;
@@ -25,6 +28,7 @@ const root = '/instagram/pages';
 export function OwnPages() {
   const { data, error, reload } = useFactory<{ pages: OwnPage[]; paused: boolean }>(root);
   const [open, setOpen] = useState<string | null>(null);
+  const [offer, setOffer] = useState('');
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -33,7 +37,12 @@ export function OwnPages() {
     setBusy(true);
     setProblem('');
     try {
-      await sendJson(root + path, method, body);
+      const result = await sendJson<{ offer?: string }>(root + path, method, body);
+      if (result.offer) {
+        setOffer(result.offer);
+        return;
+      }
+      setOffer('');
       setToken('');
       setOpen(null);
       reload();
@@ -48,6 +57,7 @@ export function OwnPages() {
   return (
     <Section title="Your own pages" hint={connected ? `${connected} connected` : 'Optional'}>
       <div className="space-y-3 py-4 text-sm text-fg-muted">
+        <StopPosting />
         <p>
           Two days after you post a reel, its views, shares, saves, watch time and skips in the
           first 3 seconds are collected here for free. The scripts learn from them once a page has
@@ -69,6 +79,7 @@ export function OwnPages() {
               </a>
               , open your business app and choose Instagram, then API setup with Instagram login.
             </li>
+            <li>Allow profile access, publishing and insights.</li>
             <li>Add the page’s account, press Generate token, log in and copy it.</li>
             <li>Paste it below. The app renews it by itself while it keeps running.</li>
           </ol>
@@ -91,6 +102,15 @@ export function OwnPages() {
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <b>{page.handle}</b>
+              <p>
+                {page.test_page
+                  ? 'Test page · Posting disabled'
+                  : page.connected
+                    ? page.can_post
+                      ? 'Can post'
+                      : 'Cannot confirm posting. Reconnect with posting access.'
+                    : null}
+              </p>
               <p className="text-xs text-fg-muted">
                 {page.connected ? 'Connected' : 'Not connected'} · {page.measured} of {page.posted}{' '}
                 posted reels measured
@@ -105,6 +125,7 @@ export function OwnPages() {
               disabled={busy}
               aria-label={`${page.connected ? 'Disconnect' : 'Connect'} ${page.handle}`}
               onClick={() => {
+                setOffer('');
                 setProblem('');
                 setToken('');
                 if (page.connected) void save(`/${page.page_id}`, 'PUT', { token: '' });
@@ -116,7 +137,7 @@ export function OwnPages() {
           </div>
           {page.error ? <Notice tone="danger">{page.error}</Notice> : null}
           {open === page.page_id ? (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input
                 type="password"
                 autoComplete="off"
@@ -124,14 +145,19 @@ export function OwnPages() {
                 className={inputClass}
                 placeholder="Paste token"
                 value={token}
-                onChange={(e) => setToken(e.target.value)}
+                onChange={(e) => {
+                  setOffer('');
+                  setToken(e.target.value);
+                }}
               />
               <Button
                 size="sm"
                 disabled={busy || !token.trim()}
-                onClick={() => save(`/${page.page_id}`, 'PUT', { token })}
+                onClick={() =>
+                  save(`/${page.page_id}`, 'PUT', offer ? { token, rename: offer } : { token })
+                }
               >
-                Save
+                {offer ? `Use ${offer} for this page` : 'Save'}
               </Button>
             </div>
           ) : null}

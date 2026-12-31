@@ -1,6 +1,36 @@
 # Posting short videos from Content Lab
 
-Checked against the platforms' own pages on 24 December 2026. Content Lab does not post anything yet. This is a planning guide, not legal advice.
+Content Lab can queue Instagram Reels on your Windows laptop. Posting starts off. YouTube and TikTok are still manual.
+
+## Try one reel first
+
+1. Leave the laptop awake with Content Lab and Tailscale running. Use a real creator or business page. Test pages cannot post.
+2. In **Settings → Your own pages**, connect your Instagram account. Check the name carefully. You can rename an unused page if the token belongs to a different account. Look for **Can post**.
+3. Approve one reel. Open it, choose the page and check the caption. Choose **Test without posting**. If it was scheduled, confirm removal first. Follow the Tailscale link if asked, then try again. A new address can take ten minutes to work.
+4. Wait for **Instagram accepted the video**. This test sends the video to Instagram but never makes it public. Check phone access still works.
+5. When you want a public post, choose **Post now** and confirm. Check the Instagram link, caption, cover and AI label. The app checks the numbers after two days.
+
+### Set a routine
+
+On the page’s **Today** tab, choose **Post the reels I approve**. Only new approvals join the queue. Open older approved reels and choose **Add to queue**. Change the days and times there too. The starting times are Monday, Wednesday, Friday and Sunday at 18:00 in the app’s time zone. If you miss several times, one reel can go out when the app starts. The rest move to free times.
+
+**Post without asking me** needs separate confirmation. It only picks up new reels made for that page that pass every check. Choose **Off** to clear pending posts for the page. A one-off **Post now** still needs your confirmation.
+
+Use **Stop all posting** to pause every page. The spending pause is separate. Pausing one page also stops its posts. A request already sent to Instagram cannot be recalled.
+
+If you see **Check this one**, open Instagram. If the reel is there, use **Mark posted** with its link. If it is not there, choose **It’s not on Instagram** and post it again. The app never retries this by itself. Restoring a backup stops posting and keeps the latest posting records. Review the restored videos before adding them again.
+
+### Connection details
+
+Use Instagram Login with `instagram_business_basic`, `instagram_business_content_publish` and `instagram_business_manage_insights`. Reconnect older accounts to check access. Content Lab uses the same private page token and results collection as before.
+
+While Instagram fetches a video, Funnel shares a random link to one file. It uses a free HTTPS port out of 443, 8443 and 10000. It never needs the app’s ports 3000 or 8000. Keep your existing phone settings. If all three ports are busy, sharing stops.
+
+The posting flow has been tested with fakes only. Verify the permissions, token renewal, video transfer and posting on the laptop before leaving it unattended.
+
+## Platform notes
+
+The platform notes below were checked on 24 December 2026.
 
 Some pages were read as recently saved copies, so recheck the linked page before building on a rule. Anything I could not confirm on an official page is under [Not settled](#not-settled-by-any-official-page-i-could-read).
 
@@ -15,7 +45,7 @@ Some pages were read as recently saved copies, so recheck the linked page before
 | Label our drawn reels as AI? | Not required if clearly unrealistic | Label if the narrator sounds real | Label if the narrator sounds real |
 | Biggest risk | Mass-produced, near-identical videos | Realistic AI without a label; copied content | Copied content; running accounts in bulk |
 
-**Order to connect them:** YouTube, then Instagram. Keep TikTok manual.
+Start with one Instagram page.
 
 ## House rules for every platform
 
@@ -27,7 +57,7 @@ These are our recommendations, stricter than the platforms in places.
 4. **Never post the same reel on several of your own pages on one platform.** Posting one reel once on each of YouTube, Instagram and TikTok is a different thing, and I found no rule against it.
 5. **Use only pictures, clips, music and voices we have the right to use.** This matters most for film and comic pages such as Marvel and DC.
 6. **Never open a new account to get around a penalty.**
-7. **A person approves each reel**, its destination, its label and whether it is public.
+7. **Review each reel first** unless you have deliberately enabled posting without approval.
 8. **No Content Lab logo or watermark** on exported reels. TikTok bans app branding on shared content.
 
 ## YouTube
@@ -70,7 +100,7 @@ These are our recommendations, stricter than the platforms in places.
 - One phone app can switch between five accounts. That is a limit on switching, not on ownership. [Account switching][ig-switch]
 
 **A technical catch**
-- With Instagram's own login, Meta collects the video from a public web address. Content Lab runs on a laptop, so it would need temporary online storage. The alternative is Facebook login, which allows direct upload but requires a linked Facebook Page. [Publishing][ig-publish]
+- With Instagram's own login, Meta collects the video from a public web address. Content Lab shares the file temporarily from the laptop. [Publishing][ig-publish]
 - "Trial reels", shown first to people who do not follow you, can be made through the app. They could suit testing. [Publishing][ig-publish]
 
 **AI**

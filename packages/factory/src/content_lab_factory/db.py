@@ -139,6 +139,35 @@ CREATE TABLE IF NOT EXISTS reels (
 );
 CREATE INDEX IF NOT EXISTS reels_page ON reels(page_id, status, for_date);
 
+-- Keep the receipt even if a restored database no longer has the reel.
+CREATE TABLE IF NOT EXISTS instagram_posts (
+  reel_id TEXT PRIMARY KEY, page_id TEXT NOT NULL, state TEXT NOT NULL,
+  scheduled TEXT NOT NULL, caption TEXT NOT NULL, kind TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, retry_at TEXT,
+  container_id TEXT, media_id TEXT, posted_at TEXT, permalink TEXT, error TEXT
+);
+CREATE TABLE IF NOT EXISTS auto_candidates (reel_id TEXT PRIMARY KEY, page_id TEXT);
+CREATE TRIGGER IF NOT EXISTS remember_new_reel AFTER INSERT ON reels
+WHEN json_extract((SELECT value FROM settings WHERE key='posting:'||NEW.page_id),'$.mode')='auto'
+BEGIN
+  INSERT INTO auto_candidates VALUES(NEW.id,NEW.page_id);
+END;
+CREATE TRIGGER IF NOT EXISTS cancel_post AFTER UPDATE OF status,page_id ON reels
+WHEN NEW.status NOT IN ('approved','posted') OR NEW.page_id IS NOT OLD.page_id
+BEGIN
+  DELETE FROM instagram_posts WHERE reel_id=NEW.id AND state IN ('queued','retry','failed','tested');
+END;
+
+-- A manual Mark posted is just as final as a successful API call.
+CREATE TRIGGER IF NOT EXISTS remember_post AFTER UPDATE OF status ON reels
+WHEN NEW.status='posted'
+BEGIN
+  INSERT INTO instagram_posts(reel_id,page_id,state,kind,scheduled,caption,posted_at,permalink)
+  VALUES(NEW.id,coalesce(NEW.page_id,''),'posted','manual',NEW.updated_at,'',NEW.posted_at,NEW.post_url)
+  ON CONFLICT(reel_id) DO UPDATE SET state='posted',posted_at=NEW.posted_at,
+      permalink=NEW.post_url,error=NULL;
+END;
+
 CREATE TABLE IF NOT EXISTS results (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   reel_id TEXT NOT NULL,
