@@ -354,3 +354,41 @@ def test_a_failed_download_moves_on_and_comes_back(board, monkeypatch):
     reposts.intake(f, page, "owner", post, 3)
     reposts.enqueue(f, page)
     assert [i["state"] for i in reposts.view(f, page)["items"]] == ["queued"]
+
+
+def test_post_now_keeps_every_check(board):
+    f, page, api = board
+    setup(board)
+    reposts.intake(f, page, "owner", media(1, media_url="file"), 3)
+    rid = f.db.scalar("SELECT id FROM repost_items")
+
+    def refused(item=rid):
+        body = {"action": "now", "item": item}
+        return api.post("/reposts/" + page, json=body).status_code == 422
+
+    assert refused("other")
+    change(board, "settings", enabled=False)
+    assert refused()
+    change(board, "settings", enabled=True, weekly=1)
+    publish.configure(f, page, "off", publish.DEFAULT, False)
+    assert refused() and not publish.row(f.db, rid)
+    publish.configure(f, page, "approve", publish.DEFAULT, False)
+    for queued in (False, True):
+        f.db.execute("DELETE FROM instagram_posts")
+        if queued:
+            reposts.enqueue(f, page)
+        change(board, "now", item=rid)
+        job = publish.row(f.db, rid)
+        assert job["kind"] == "repost" and job["state"] == "queued"
+        assert job["scheduled"] <= datetime.now(UTC).isoformat()
+    publish.update(f.db, rid, state="posted", posted_at=datetime.now(UTC).isoformat())
+    assert refused()
+    f.db.execute(
+        """INSERT INTO repost_items(id,page_id,handle,original,link,multiple,stage)
+        VALUES('next',?,'owner','5','',3,'ready')""",
+        (page,),
+    )
+    assert refused("next")  # this week's one is used
+    change(board, "settings", enabled=True, weekly=2)
+    change(board, "revoke", handle="owner")
+    assert refused("next") and not publish.row(f.db, "next")

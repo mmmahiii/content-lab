@@ -180,6 +180,16 @@ function Board({ page }: { page: string }) {
                   {i.state === 'check' ? 'It’s not there, try again' : 'Try again'}
                 </Button>
               )}
+              {i.stage === 'ready' && (i.state ?? 'queued') === 'queued' && (
+                <Button
+                  onClick={() => {
+                    if (window.confirm('Post this on your page now?'))
+                      void change('now', { item: i.id });
+                  }}
+                >
+                  Post now
+                </Button>
+              )}
               {i.stage !== 'skipped' && !['posted', 'sending', 'check'].includes(i.state ?? '') && (
                 <Button variant="ghost" onClick={() => change('skip', { item: i.id })}>
                   Don’t post

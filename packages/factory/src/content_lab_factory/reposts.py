@@ -69,6 +69,7 @@ class Change(BaseModel):
         "skip",
         "retry",
         "live",
+        "now",
     ]
     handle: str = ""
     notes: dict[str, str] = Field(default_factory=dict, max_length=100)
@@ -168,6 +169,9 @@ def change(f, page, c):
                 ).rowcount:
                     raise ValueError("Check the list again. A page has changed.")
             return
+        if c.action == "now":
+            post_now(f, page, c.item)
+            return
         if c.action in ("credit", "skip", "retry", "live"):
             item = db.one("SELECT * FROM repost_items WHERE page_id=? AND id=?", (page, c.item))
             job = (publish.row(db, c.item) if item else None) or {}
@@ -224,6 +228,34 @@ def change(f, page, c):
         ).rowcount:
             raise ValueError("Check the page name.")
         cancel(db, page, h)
+
+
+def post_now(f, page, rid):
+    """Bring one waiting repost forward. Every check for a normal slot still applies."""
+    db = f.db
+    item = db.one("SELECT * FROM repost_items WHERE page_id=? AND id=?", (page, rid))
+    job = publish.row(db, rid)
+    if not item or item["stage"] != "ready" or (job and job["state"] != "queued"):
+        raise ValueError("This item is no longer waiting.")
+    if publish.settings(db, page)["mode"] == "off" or not publish.connected(f, page):
+        raise ValueError("Turn on scheduled posting in Today first.")
+    if not can_send(f, dict(page_id=page, reel_id=rid)):
+        raise ValueError(
+            "This can’t go out now. Check that reposts are on, the page’s permission is saved and this week’s limit isn’t used up."
+        )
+    if already_posted(db, item):
+        raise ValueError("Already in the posting history.")
+    if not job:
+        publish.insert(f.line, item, page, "repost", item["caption"])
+    publish.update(db, rid, scheduled=now_iso())
+
+
+def already_posted(db, item):
+    return db.scalar(
+        """SELECT 1 FROM repost_items i JOIN instagram_posts p ON p.reel_id=i.id
+        WHERE i.id!=? AND (i.original=? OR i.digest=?)""",
+        (item["id"], item["original"], item["digest"]),
+    )
 
 
 def ownership(post, h):
@@ -635,11 +667,7 @@ def enqueue(f, page):
         ):
             if not can_send(f, dict(page_id=page, reel_id=item["id"])):
                 continue
-            if db.scalar(
-                """SELECT 1 FROM repost_items i JOIN instagram_posts p ON p.reel_id=i.id
-                WHERE i.original=? OR i.digest=?""",
-                (item["original"], item["digest"]),
-            ):
+            if already_posted(db, item):
                 db.execute(
                     "UPDATE repost_items SET stage='skipped',reason='Already in the posting history.' WHERE id=?",
                     (item["id"],),
