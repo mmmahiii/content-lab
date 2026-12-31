@@ -139,6 +139,22 @@ CREATE TABLE IF NOT EXISTS reels (
 );
 CREATE INDEX IF NOT EXISTS reels_page ON reels(page_id, status, for_date);
 
+CREATE TABLE IF NOT EXISTS repost_sources (
+  page_id TEXT NOT NULL, handle TEXT NOT NULL, reason TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'ask', confirmed TEXT, note TEXT DEFAULT '',
+  last_day TEXT, error TEXT, PRIMARY KEY(page_id,handle)
+);
+CREATE TABLE IF NOT EXISTS repost_items (
+  id TEXT PRIMARY KEY, page_id TEXT NOT NULL, handle TEXT NOT NULL,
+  original TEXT NOT NULL, link TEXT NOT NULL, multiple REAL NOT NULL,
+  stage TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', caption TEXT DEFAULT '',
+  scripture INTEGER DEFAULT 0, cleared INTEGER DEFAULT 0, credited INTEGER DEFAULT 0, digest TEXT,
+  owners_unknown INTEGER DEFAULT 0,
+  UNIQUE(page_id,original)
+);
+CREATE TABLE IF NOT EXISTS repost_owners (
+  item TEXT NOT NULL, handle TEXT NOT NULL, PRIMARY KEY(item,handle)
+);
 -- Keep the receipt even if a restored database no longer has the reel.
 CREATE TABLE IF NOT EXISTS instagram_posts (
   reel_id TEXT PRIMARY KEY, page_id TEXT NOT NULL, state TEXT NOT NULL,

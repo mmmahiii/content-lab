@@ -1,0 +1,405 @@
+'use client';
+
+import Link from 'next/link';
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Button } from '@/components/ui/button';
+import { Card, CardTitle, inputClass, Notice, PageHeader, Skeleton } from '@/components/lab/ui';
+import { factoryFetch, sendJson, useFactory, formatWhen } from '@/lib/factory';
+import { useToast } from '@/components/ui/toast';
+
+type Source = {
+  handle: string;
+  reason: string;
+  note: string;
+  confirmed: string | null;
+  state: string;
+  error: string | null;
+};
+type Item = {
+  id: string;
+  handle: string;
+  reason: string;
+  stage: string;
+  state: string | null;
+  multiple: number;
+  scheduled: string | null;
+  link: string;
+  permalink: string | null;
+  caption: string;
+  error: string | null;
+};
+type Data = {
+  enabled: boolean;
+  weekly: number;
+  connected: boolean;
+  posting: boolean;
+  sources: Source[];
+  items: Item[];
+  cost: number;
+};
+const groups = ['Add credit', 'Needs checking', 'Needs the file', 'Waiting to post', 'Skipped'];
+function group(item: Item) {
+  if (item.state === 'posted') return 'Add credit';
+  if (item.stage === 'review') return 'Needs checking';
+  if (item.stage === 'file') return 'Needs the file';
+  return item.stage === 'skipped' ? 'Skipped' : 'Waiting to post';
+}
+
+function Board({ page }: { page: string }) {
+  const path = '/reposts/' + page;
+  const { data, error, reload } = useFactory<Data>(path, 15000);
+  const [name, setName] = useState('');
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [ticked, setTicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const notify = useToast();
+  if (!data) return error ? <Notice tone="danger">{error}</Notice> : <Skeleton className="h-48" />;
+  const ask = data.sources.filter((s) => s.state === 'ask');
+  const selected = ask.filter((s) => ticked.includes(s.handle)).map((s) => s.handle);
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('Copied', 'success');
+    } catch {
+      window.prompt('Copy these names', text);
+    }
+  }
+  async function change(action: string, values: Record<string, unknown> = {}, file?: File) {
+    setBusy(true);
+    try {
+      if (file) {
+        const body = new FormData();
+        body.append('file', file);
+        await factoryFetch(path + '/' + values.item + '/file', { method: 'POST', body });
+      } else await sendJson(path, 'POST', { action, ...values });
+      if (action === 'add') setName('');
+      if (action === 'confirm') {
+        setTicked([]);
+        setNotes({});
+        notify('Permission saved', 'success');
+      }
+      if (values.handle) setTicked((old) => old.filter((n) => n !== values.handle));
+      if (action === 'suggest') notify('Pages added to your list', 'success');
+      reload();
+    } catch (err) {
+      notify((err as Error).message, 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }
+  function confirm() {
+    if (
+      window.confirm(
+        'Do you have ongoing permission to repost from these pages?\n\n' +
+          selected.map((h) => '@' + h).join('\n'),
+      )
+    ) {
+      void change('confirm', {
+        notes: Object.fromEntries(selected.map((h) => [h, notes[h] ?? ''])),
+      });
+    }
+  }
+  return (
+    <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm disabled:opacity-75">
+      {error && <Notice tone="danger">{error}</Notice>}
+      {!data.connected && (
+        <Notice>
+          You can choose pages and ask for permission now. Finding their best posts needs one more
+          connection, because the login that posts for you can’t read other people’s pages.{' '}
+          <Link href="/settings" className="underline">
+            Instagram watchlist in Settings
+          </Link>
+        </Notice>
+      )}
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="flex min-h-11 items-center gap-3 font-semibold">
+            <input
+              type="checkbox"
+              role="switch"
+              className="size-5 accent-accent"
+              checked={data.enabled}
+              onChange={(e) =>
+                change('settings', { enabled: e.target.checked, weekly: data.weekly })
+              }
+            />
+            Automatic reposts {data.enabled ? 'on' : 'off'}
+          </label>
+          <label className="flex items-center gap-2">
+            Posts per week
+            <select
+              className={inputClass + ' max-w-20'}
+              value={data.weekly}
+              onChange={(e) =>
+                change('settings', { enabled: data.enabled, weekly: Number(e.target.value) })
+              }
+            >
+              {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <p className="mt-2 text-fg-muted">
+          Uses your normal posting times and pauses. Confirmed pages are checked daily. Reposts go
+          live automatically. On Islam pages, Gemini can check videos for verses and hadith.
+          Anything uncertain waits for you. AI cost so far £{data.cost.toFixed(4)}.
+        </p>
+        {!data.posting && (
+          <Link href={'/pages/' + page} className="mt-2 block underline">
+            Connect Instagram and turn on scheduled posting in Today.
+          </Link>
+        )}
+      </Card>
+      {groups.map((title) => {
+        const items = data.items.filter((i) => group(i) === title);
+        if (!items.length) return null;
+        return (
+          <Card key={title}>
+            <CardTitle hint={String(items.length)}>{title}</CardTitle>
+            {items.map((i) => (
+              <div key={i.id} className="space-y-2 border-t border-line py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="break-all">@{i.handle}</strong>
+                  <span className="text-fg-muted">
+                    {Number(i.multiple.toFixed(1))}x this page’s normal
+                  </span>
+                  <a
+                    className="underline"
+                    target="_blank"
+                    rel="noreferrer"
+                    href={i.permalink || i.link}
+                  >
+                    {i.permalink ? 'Open live post' : 'See original'}
+                  </a>
+                </div>
+                {i.reason && <p>{i.reason}</p>}
+                {i.error && <Notice tone="danger">{i.error}</Notice>}
+                {i.caption && !i.permalink && (
+                  <p className="break-words text-fg-muted">{i.caption}</p>
+                )}
+                {i.state === 'queued' && i.scheduled && (
+                  <p>Scheduled for {formatWhen(i.scheduled)}</p>
+                )}
+                {i.state === 'posted' ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={() => copy('@' + i.handle)}>Copy</Button>
+                    <Button variant="accent" onClick={() => change('credit', { item: i.id })}>
+                      Credit added
+                    </Button>
+                  </div>
+                ) : i.stage === 'review' ? (
+                  <Button onClick={() => change('check', { item: i.id })}>
+                    I checked it, post it
+                  </Button>
+                ) : i.stage === 'file' ? (
+                  <label className="block">
+                    Upload the original MP4 with all markings intact (up to 80 MB)
+                    <input
+                      className="mt-2 block w-full file:rounded-full file:bg-white/10 file:px-4 file:py-3 file:text-fg"
+                      type="file"
+                      accept="video/mp4"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void change('upload', { item: i.id }, file);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  {i.state === 'check' && (
+                    <Button onClick={() => change('live', { item: i.id })}>It’s on my page</Button>
+                  )}
+                  {(i.state === 'failed' || i.state === 'check') && (
+                    <Button onClick={() => change('retry', { item: i.id })}>
+                      {i.state === 'check' ? 'It’s not there, try again' : 'Try again'}
+                    </Button>
+                  )}
+                  {i.stage !== 'skipped' &&
+                    !['posted', 'sending', 'check'].includes(i.state ?? '') && (
+                      <Button variant="ghost" onClick={() => change('skip', { item: i.id })}>
+                        Don’t post
+                      </Button>
+                    )}
+                </div>
+              </div>
+            ))}
+          </Card>
+        );
+      })}
+      <Card>
+        <CardTitle>Ask these next</CardTitle>
+        <p className="mb-4 text-fg-muted">
+          Contact the owners yourself. Tick only the pages that gave you ongoing permission. Content
+          Lab never sends messages.
+        </p>
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void change('add', { handle: name });
+          }}
+        >
+          <input
+            className={inputClass + ' min-w-0'}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            aria-label="Instagram page"
+            placeholder="@name"
+          />
+          <Button type="submit" className="shrink-0" disabled={!name.trim()}>
+            Add
+          </Button>
+        </form>
+        <div className="my-3 flex flex-wrap gap-2">
+          <Button onClick={() => change('suggest')}>Suggest pages</Button>
+          <Button
+            disabled={!ask.length}
+            onClick={() => copy(ask.map((s) => '@' + s.handle).join('\n'))}
+          >
+            Copy all
+          </Button>
+          <Button
+            disabled={!ask.length}
+            onClick={() =>
+              setTicked(selected.length === ask.length ? [] : ask.map((s) => s.handle))
+            }
+          >
+            {ask.length > 0 && selected.length === ask.length ? 'Untick all' : 'Tick all'}
+          </Button>
+        </div>
+        {['ask', 'confirmed', 'blocked'].map((state) => {
+          const rows = data.sources.filter((s) => s.state === state);
+          if (!rows.length) return null;
+          return (
+            <div key={state} className="mt-4">
+              {state !== 'ask' && (
+                <CardTitle>{state === 'blocked' ? 'Blocked' : 'Permission saved'}</CardTitle>
+              )}
+              {rows.map((s) => {
+                const h = s.handle;
+                return (
+                  <div className="space-y-2 border-t border-line py-3" key={h}>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {state === 'ask' && (
+                        <input
+                          aria-label={'Permission from @' + h}
+                          type="checkbox"
+                          className="size-5 accent-accent"
+                          checked={selected.includes(h)}
+                          onChange={(e) =>
+                            setTicked(
+                              e.target.checked ? [...selected, h] : selected.filter((n) => n !== h),
+                            )
+                          }
+                        />
+                      )}
+                      <a
+                        target="_blank"
+                        rel="noreferrer"
+                        className="break-all font-semibold underline"
+                        href={'https://www.instagram.com/' + h + '/'}
+                      >
+                        @{h}
+                      </a>
+                      {s.confirmed && <span>{formatWhen(s.confirmed)}</span>}
+                    </div>
+                    <p className="break-words text-fg-muted">{s.note || s.reason}</p>
+                    {s.error && <Notice tone="danger">{s.error}</Notice>}
+                    {state === 'ask' && (
+                      <input
+                        maxLength={500}
+                        aria-label={'Note for @' + h}
+                        className={inputClass}
+                        placeholder="Optional note"
+                        value={notes[h] ?? ''}
+                        onChange={(e) => setNotes({ ...notes, [h]: e.target.value })}
+                      />
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {s.confirmed && (
+                        <Button onClick={() => change('revoke', { handle: h })}>
+                          Remove permission
+                        </Button>
+                      )}
+                      <Button variant="ghost" onClick={() => change('remove', { handle: h })}>
+                        {state === 'blocked' ? 'Unblock' : 'Remove'}
+                      </Button>
+                      {state !== 'blocked' && (
+                        <Button variant="ghost" onClick={() => change('block', { handle: h })}>
+                          Block
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              {state === 'ask' && (
+                <Button
+                  className="h-auto min-h-11 w-full whitespace-normal py-3"
+                  variant="accent"
+                  disabled={!selected.length}
+                  onClick={confirm}
+                >
+                  I have permission from the ticked pages
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </Card>
+    </fieldset>
+  );
+}
+
+function Reposts() {
+  const { data, error } = useFactory<{
+    pages: { id: string; handle: string; test_page: boolean }[];
+  }>('/pages');
+  const query = useSearchParams();
+  const [selected, setSelected] = useState(query.get('page'));
+  const pages = data?.pages.filter((p) => !p.test_page) ?? [];
+  const page = pages.find((p) => p.id === selected) ?? pages[0];
+  return (
+    <div className="mx-auto max-w-3xl">
+      <PageHeader
+        title="Reposts"
+        subtitle="Find standout videos from pages you have permission to share."
+        actions={
+          page && (
+            <select
+              className={inputClass}
+              value={page.id}
+              onChange={(e) => setSelected(e.target.value)}
+              aria-label="Your page"
+            >
+              {pages.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.handle}
+                </option>
+              ))}
+            </select>
+          )
+        }
+      />
+      {error ? (
+        <Notice tone="danger">{error}</Notice>
+      ) : page ? (
+        <Board key={page.id} page={page.id} />
+      ) : data ? (
+        <Link href="/pages">Add a page first</Link>
+      ) : (
+        <Skeleton className="h-48" />
+      )}
+    </div>
+  );
+}
+export default function Page() {
+  return (
+    <Suspense>
+      <Reposts />
+    </Suspense>
+  );
+}

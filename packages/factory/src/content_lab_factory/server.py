@@ -36,6 +36,7 @@ from content_lab_factory import (
     instagram_login,
     own_results,
     publish,
+    reposts,
     scrollers,
     standouts,
     winners,
@@ -118,6 +119,15 @@ async def _backup_checks() -> None:
         await asyncio.sleep(900)
 
 
+async def _repost_checks() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(reposts.check_due, factory())
+        except Exception:
+            logging.getLogger(__name__).warning("Repost check interrupted")
+        await asyncio.sleep(60)
+
+
 async def _posting_checks() -> None:
     while True:
         try:
@@ -142,6 +152,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     copycat.clear_interrupted(factory().db)
     workers = [
         asyncio.create_task(_posting_checks()),
+        asyncio.create_task(_repost_checks()),
         asyncio.create_task(_backup_checks()),
         asyncio.create_task(_daily_checks()),
         asyncio.create_task(_routine_checks()),
@@ -2079,3 +2090,31 @@ def platform_package(reel_id: str, platform: str):
         headers={"X-Text-Check": report, "Cache-Control": "no-store"},
         background=BackgroundTask(temp.cleanup),
     )
+
+
+@app.get("/reposts/{page}")
+def repost_list(page: str):
+    _page_or_404(page)
+    return reposts.view(factory(), page)
+
+
+@app.post("/reposts/{page}")
+def repost_change(page: str, body: reposts.Change):
+    _page_or_404(page)
+    try:
+        reposts.change(factory(), page, body)
+    except (ValueError, instagram.DiscoveryError) as exc:
+        raise HTTPException(422, str(exc)) from None
+    except Exception:
+        raise HTTPException(503, "Could not check Instagram. Try again later.") from None
+    return repost_list(page)
+
+
+@app.post("/reposts/{page}/{item}/file")
+def repost_upload(page: str, item: str, file: Annotated[UploadFile, File()]):
+    _page_or_404(page)
+    try:
+        reposts.ingest(factory(), page, item, upload=file.file)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return repost_list(page)

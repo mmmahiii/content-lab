@@ -212,6 +212,9 @@ class Backups:
                 "spend",
                 "spend_holds",
                 "instagram_posts",
+                "repost_sources",
+                "repost_items",
+                "repost_owners",
             ):  # what was paid, and calls running now
                 rows = live.execute(f"SELECT * FROM {table}").fetchall()
                 conn.execute(f"DELETE FROM {table}")
@@ -224,7 +227,9 @@ class Backups:
                     )
             # A restored package may differ from the one approved for posting.
             conn.execute("DELETE FROM auto_candidates")
-            conn.execute("DELETE FROM settings WHERE key LIKE 'posting:%' OR key='video_funnel'")
+            conn.execute(
+                "DELETE FROM settings WHERE key LIKE 'posting:%' OR key LIKE 'reposts:%' OR key='video_funnel'"
+            )
             conn.execute("INSERT OR REPLACE INTO settings VALUES ('stop_posting','true')")
             conn.execute(
                 "UPDATE instagram_posts SET state='failed',error='Check the restored video and add it again.' WHERE state IN ('queued','retry','fetching')"

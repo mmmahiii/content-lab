@@ -13,6 +13,7 @@ import {
   LayoutTemplate,
   Map as MapIcon,
   Palette,
+  Repeat2,
   Settings,
   Sparkles,
   Users,
@@ -33,6 +34,7 @@ const GROUPS: { title?: string; items: Item[] }[] = [
       { href: '/create', label: 'Create', icon: Wand2, badge: 'new' },
       { href: '/routine', label: 'Routine', icon: CalendarDays, badge: 'new' },
       { href: '/reels', label: 'Reels', icon: Film },
+      { href: '/reposts', label: 'Reposts', icon: Repeat2 },
     ],
   },
   {

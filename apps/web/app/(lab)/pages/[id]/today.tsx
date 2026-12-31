@@ -23,6 +23,10 @@ import {
 
 export function TodayTab({ page, onChange }: { page: PageDetail; onChange: () => void }) {
   const notify = useToast();
+  const reminders = useFactory<{ credits: number }>(
+    page.test_page ? null : `/reposts/${page.id}`,
+    15000,
+  );
   const pilot = useFactory<PilotStatus>(`/pages/${page.id}/pilot`, 5000);
   const reels = useFactory<{ reels: ReelSummary[] }>(`/reels?page_id=${page.id}`, 4000);
   const [posting, setPosting] = useState<string | null>(null);
@@ -69,6 +73,14 @@ export function TodayTab({ page, onChange }: { page: PageDetail; onChange: () =>
 
   return (
     <div className="space-y-4">
+      {reminders.data?.credits ? (
+        <Link
+          className="block rounded-card border border-accent/40 bg-accent/10 p-4 text-sm font-semibold"
+          href={`/reposts?page=${page.id}`}
+        >
+          Add credit · {reminders.data.credits} waiting →
+        </Link>
+      ) : null}
       {!page.test_page && <PostingToday key={page.id} page={page.id} />}
       <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
         <Card>
