@@ -224,6 +224,58 @@ def test_what_allah_does_gets_no_prize_for_a_picture():
     assert left("They walked all night.", shown("stars")) == ([], [["stars"]])
 
 
+def person(name="traveller", **more):
+    return {"kind": "person", "name": name, "looks": "", "holding": "", **more}
+
+
+def test_nobody_is_on_screen_while_the_prophet_is_named():
+    said = "The Prophet, peace be upon him, told this story. A man was walking on a journey. He found a well."
+    walk = {"from_words": "", "how": "one", "contact": "", "items": [person()]}
+    well = {"from_words": "He found a", "how": "one", "contact": "", "items": [{"kind": "thing", "name": "well"}]}
+    document = {"cast": [], "scenes": [{"beat": 0, "pictures": [walk, well]}]}
+    faith.cover(document, [said])
+    shown = [(p["from_words"], p["items"][0]["name"]) for p in document["scenes"][0]["pictures"]]
+    assert shown == [("", "open book"), ("A man was walking", "traveller"), ("He found a", "well")]
+    # Without his name nothing changes, and neither does a place that is named after him.
+    for line in ("A man was walking on a journey.", "He prayed in the Prophet's mosque."):
+        document = {"cast": [], "scenes": [{"beat": 0, "pictures": [dict(walk)]}]}
+        faith.cover(document, [line])
+        assert document["scenes"][0]["pictures"] == [walk]
+
+
+def test_a_story_from_long_ago_has_nothing_of_today_in_it():
+    def made(outfit):
+        shoe = {"kind": "thing", "name": "shoe", "looks": "", "label": "full of water"}
+        document = {"cast": [{"name": "traveller", "look": "man", "outfit": outfit}], "scenes": [
+            {"place": place, "pictures": [{"how": "one", "items": [dict(shoe), person(holding="leather shoe")]}]}
+            for place in ("dry road with sandy ground", "street", "cave")
+        ]}  # fmt: skip
+        faith.cover(document)
+        return [s["place"] for s in document["scenes"]], document["scenes"][0]["pictures"][0]["items"]
+
+    places, (shoe, man) = made("robe")
+    assert places == ["desert", "", "cave"]
+    assert (shoe["name"], man["holding"]) == ("leather slipper", "leather slipper") and "no laces" in shoe["looks"]
+    assert shoe["looks"].endswith("full of water")
+    places, (shoe, man) = made("hoodie")
+    assert places[1] == "street" and shoe["name"] == "shoe"
+
+
+def test_a_detail_the_hadith_does_not_have_is_caught_inside_a_true_line():
+    told = "He went down the well again, filled his shoe with water, caught hold of it with his teeth and climbed up."
+    texts = faith.Texts([faith.Passage("Sahih al-Bukhari 2363", told)])
+    line = "There was no bucket. So he went down again, filled his shoe with water, and climbed back up."
+
+    def fact(text):
+        return facts.Fact(claim="c", line=text, status="confirmed", serious=True, actually="", source="Sahih al-Bukhari 2363", url="", source_words="", unmatched_words="")
+
+    (added,) = facts._added([fact(line), fact(line)], texts)
+    assert (added.status, added.serious, added.line) == ("unsure", True, line) and "There was no bucket" in added.actually
+    assert not facts._added([fact("So he went down again, filled his shoe with water, and climbed back up.")], texts)
+    assert faith.not_told("Nobody was watching him.", told) and not faith.not_told("He went without hesitation.", told)
+    assert not faith.not_told("There was no water left.", told)
+
+
 def test_the_desert_is_an_arabian_one():
     made = {"set": [{"thing": "saguaro", "at": "right"}, {"thing": "skull"}, {"thing": "well"}]}
     faith.set_right({"scenes": [{"background": {"kind": "world", "made": made}}, {"background": {"kind": "solid"}}]})

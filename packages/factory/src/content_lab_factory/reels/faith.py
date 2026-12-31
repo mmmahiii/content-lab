@@ -327,7 +327,7 @@ _THING = re.compile(
 #: Prizes and signs that stood for what Allah did: REEL_0100 showed "Allah thanked him" as a gold star.
 _SYMBOL = re.compile(
     r"^(?:(?:big|gold(?:en)?|bright|shining|glowing|sparkling|red|a|the) )*(?:stars?|sparkles?|hearts?|medals?|trophy|"
-    r"trophies|crowns?|halos?|award|rosette|thumbs? up|light|light beam|beam of light|hands?)$",
+    r"trophies|crowns?|halos?|award|rosette|thumbs? up|light|light beam|beam of light|hands?|sun|sunrise|moon|rays?|sunbeams?)$",
     re.IGNORECASE,
 )
 
@@ -337,23 +337,26 @@ _HIS = re.compile(r"\b(?:allah|god|lord|forgiv\w+|forgave|merc(?:y|iful)|reward\
 
 
 def _symbols(shown: list[dict[str, Any]], said: str) -> list[dict[str, Any]]:
-    """The pictures with nothing but such a sign in them, up while it is about Allah. Stars that are talked
+    """Such signs, up while it is about Allah. Stars that are talked
     about are stars, and so is a king's crown."""
 
     out = []
     low = " ".join(said.casefold().split())
     starts = [max(low.find(" ".join(str(p.get("from_words") or "").casefold().split())), 0) for p in shown]
     for n, p in enumerate(shown):
-        items = p.get("items") or []
-        names = [str(i.get("name") or "").replace("-", " ").strip() for i in items]
-        if not items or not all(i.get("kind") == "thing" and _SYMBOL.match(name) for i, name in zip(items, names, strict=True)):
+        signs = [i for i in p.get("items") or [] if i.get("kind") == "thing" and _SYMBOL.match(_named(i))]
+        if not signs:
             continue
         end = next((s for s in starts[n + 1 :] if s > starts[n]), len(low))
         # A phrase may start just after His name: "Allah / thanked him for it".
         heard = low[max(starts[n] - 12, 0) : end]
-        if _HIS.search(heard) and not any(re.search(rf"\b{re.escape(name.split()[-1].rstrip('s').casefold())}", heard) for name in names):
-            out.append(p)
+        if _HIS.search(heard):
+            out += [i for i in signs if not re.search(rf"\b{re.escape(_named(i).split()[-1].rstrip('s').casefold())}", heard)]
     return out
+
+
+def _named(item: dict[str, Any]) -> str:
+    return str(item.get("name") or "").replace("-", " ").strip()
 
 
 _FIGURE = re.compile(r"\b(?:man|woman|person|figure|silhouette|face|standing|holding|robed?|bearded|wings?|kneeling|praying)\b", re.IGNORECASE)
@@ -384,6 +387,65 @@ def shown_wrongly(plan: dict[str, Any]) -> str:
             if m[0].casefold() not in ("allah", "god", "lord"):  # the word itself may be on screen
                 return m[0]
     return ""
+
+
+#: Clothes of the past, by what a planner calls them.
+_LONG_AGO = re.compile(r"\b(?:robes?|tunic|turban|head ?(?:cloth|scarf|wrap)|sandals|cloak|bedouin)\b", re.IGNORECASE)
+_SANDY = re.compile(r"\b(?:sand\w*|dust\w*|desert|dunes?|dry|arid|journey|caravan|well|road|path|track)\b", re.IGNORECASE)
+#: Drawn places with nothing of today in them.
+_TIMELESS = re.compile(r"\b(?:desert|oasis|canyon|cave|mountain|sea|river|lake|cliff|ruins|raft|ship deck|beach|night sky)s?\b", re.IGNORECASE)
+_SHOE = re.compile(r"\b(?:(?:an?|his|the|one|plain|old|soft|brown|leather|simple|worn|wet|dry) )*(?:shoe|boot)s?\b", re.IGNORECASE)
+SLIPPER = "old soft leather slipper, no laces, no heel, pointed toe"
+
+
+def _of_its_time(document: dict[str, Any]) -> None:
+    """A story from long ago has no shop fronts and no lace-ups. "Dry road with sandy ground" was a street with
+    a pizza shop, and the shoe a brogue, whatever the planner was told (REEL_0101)."""
+
+    if not any(m.get("outfit") == "robe" or _LONG_AGO.search(str(m.get("look") or "")) for m in document.get("cast") or []):
+        return
+    for scene in document.get("scenes") or []:
+        place = str(scene.get("place") or "")
+        if place and not _TIMELESS.search(place):
+            scene["place"] = "desert" if _SANDY.search(place) else ""
+        for item in [i for p in scene.get("pictures") or [] for i in p.get("items") or []]:
+            if item.get("kind") == "thing" and re.fullmatch(_SHOE.pattern, str(item.get("name") or "").strip(), re.IGNORECASE):
+                more = _SHOE.sub("", str(item.get("looks") or item.get("label") or "")).strip(" ,")
+                item.update(name="leather slipper", looks=", ".join(q for q in (SLIPPER, more) if q), label="")
+            elif item.get("kind") == "person":
+                item["looks"] = _SHOE.sub(SLIPPER.split(",")[0], str(item.get("looks") or ""))
+                if _SHOE.search(str(item.get("holding") or "")):
+                    item["holding"] = "leather slipper"
+
+
+def _nobody_beside_his_name(shown: list[dict[str, Any]], said: str) -> list[dict[str, Any]]:
+    """No person is up while a prophet is named: whoever it is would be taken for him. REEL_0101 showed the
+    traveller under "The Prophet, peace be upon him, told this story". An open book is, and they come after."""
+
+    plain = " ".join(said.split())
+    low = plain.casefold()
+    starts = [max(low.find(" ".join(str(p.get("from_words") or "").casefold().split())), 0) for p in shown]
+    sentences = [(m.start(), m.end()) for m in re.finditer(r"[^.!?]+[.!?]*\s*", plain)]
+    out: list[dict[str, Any]] = []
+    for n, p in enumerate(shown):
+        person = next((i for i in p.get("items") or [] if i.get("kind") == "person"), None)
+        end = next((s for s in starts[n + 1 :] if s > starts[n]), len(plain))
+        parts = [(max(a, starts[n]), min(b, end)) for a, b in sentences if a < end and b > starts[n]]
+        if person is None or not any(_of_a_prophet(plain[a:b]) for a, b in parts):
+            out.append(p)
+            continue
+        book = {**person, "kind": "thing", "name": "open book", "looks": "", "size": "normal", "label": "", "from_words": "", "does": "",
+                "act": "", "close": False, "holding": "", "feeling": "neutral", "where": "", "amount": 0}  # fmt: skip
+        before = None
+        for a, b in parts:
+            named = _of_a_prophet(plain[a:b])
+            if named == before:
+                continue
+            words = str(p.get("from_words") or "") if before is None else " ".join(plain[a:b].split()[:4])
+            before = named
+            up = {**p, "from_words": words}
+            out.append({**up, "how": "one", "contact": "", "items": [book]} if named else up)
+    return out
 
 
 _HE = re.compile(r"\bhe (?:said|says|replied|answered|told|smiled and said)\b", re.IGNORECASE)
@@ -432,17 +494,25 @@ def cover(document: dict[str, Any], said: list[str] | None = None) -> list[str]:
     if "cast" in document:
         document["cast"] = kept
     names = {g.casefold() for g in gone}
+    _of_its_time(document)
     for scene in document.get("scenes") or []:
         # Without it the picture before it stays up, or a scene that starts with one shows its place.
         shown = scene.get("pictures") or []
         beat = scene.get("beat")
         heard = said[beat] if said and isinstance(beat, int) and 0 <= beat < len(said) else ""
         symbols = _symbols(shown, heard)
-        gone += [str(i["name"]) for p in symbols for i in p["items"]]
         if symbols:
-            if shown[0] in symbols:
-                shown[0]["items"] = []
-            scene["pictures"] = [p for p in shown if p not in symbols or p is shown[0]]
+            gone += [str(i["name"]) for i in symbols]
+            for p in shown:
+                if left := [i for i in p.get("items") or [] if not any(i is s for s in symbols)]:
+                    if len(left) < 2 <= len(p["items"]):
+                        p["how"] = "one"
+                    p["items"] = left
+                elif p.get("items"):
+                    p["items"] = [] if p is shown[0] else None
+            scene["pictures"] = [p for p in shown if p.get("items") is not None]
+        if heard and scene.get("pictures"):
+            scene["pictures"] = _nobody_beside_his_name(scene["pictures"], heard)
         for picture in [*(scene.get("pictures") or []), *(scene.get("figures") or [])]:
             left = []
             for item in picture.get("items") or []:
@@ -476,6 +546,7 @@ says or means, what the Prophet said, did or felt, what a prophet or companion d
 simply it is told, and it is always serious. So is every detail of a story told from a hadith, the Quran or history: who was
 there, what somebody thought, that nobody was watching. So are the source a line names and every event of Islamic history. Write the
 claim with the words the English translation is likely to use, and with the surah and verse or hadith number if one is given.
+Each detail is a claim of its own: "there was no bucket" is never tucked into the claim that he filled his shoe.
 How the narrator feels about it, and plain encouragement that puts no words in anybody's mouth, is not a claim."""
 
 JUDGE = """
@@ -483,7 +554,7 @@ JUDGE = """
 This reel is from a page about Islam. What Allah or the Quran says, and what any prophet said or did, is settled only by the
 sources named Quran, Sahih al-Bukhari and Sahih Muslim, by what the passage says and never by your memory. True needs a passage
 that says it: same meaning, nothing added, no promise made bigger, no condition left out. A plain retelling in everyday
-English is fine. A passage on the same subject that doesn't say it settles nothing: unsure. A reference that belongs to another
+English is fine. A passage on the same subject that doesn't say it settles nothing: unsure. If one detail of a claim isn't in the passage, the claim is unsure, however true the rest is. A reference that belongs to another
 passage is false. History can be settled by the other sources. A ruling or view on which Muslim scholars differ, told as the only
 one, is unsure."""
 
@@ -557,6 +628,30 @@ def bad_quotes(lines: list[str], known: Texts) -> list[tuple[str, str]]:
         for quoted in _QUOTED.findall(line):
             if len(quoted.split()) >= 4 and _SAID.search(near) and not known.has(quoted):
                 out.append((line, "These exact words aren't in the Quran, Bukhari or Muslim."))
+    return out
+
+
+#: "There was no bucket", "he had no rope", "without a cup", "nobody was watching": what a teller adds to a story.
+_MISSING = re.compile(
+    r"\b(?:there (?:was|were|wasn['’]t|weren['’]t)|(?:he|she|it|they|who|man|woman) (?:had|found|saw)|with|without)"
+    r"(?P<no> no| not? an?y?|(?<=without)(?: an?y?)?|(?<=n['’]t)(?: an?y?)?)\s+(?P<what>[a-z]+(?:\s+[a-z]+)?)",
+    re.IGNORECASE,
+)
+_NOBODY = re.compile(r"\b(?:nobody|no one|no-one)\s+(?:else\s+)?(?:was|were|had|saw|knew|came|helped|watched|noticed|could|would|around)\b", re.IGNORECASE)
+_IDIOM = {"doubt", "matter", "wonder", "longer", "idea", "need", "choice", "hesitation", "question"}
+
+
+def not_told(line: str, passage: str) -> list[str]:
+    """The things a line says weren't there that its passage never mentions."""
+
+    known = set(_terms(passage))
+    out = []
+    for m in _MISSING.finditer(line):
+        words = [w for w in re.findall(r"[a-z]+", m["what"].casefold()) if len(w) > 2 and w not in _STOP]
+        if words and not _IDIOM & set(words) and not known & {_stem(w) for w in words}:
+            out.append(m[0].strip())
+    if (m2 := _NOBODY.search(line)) and not re.search(r"\b(?:nobody|no one|no-one|none|alone)\b", passage, re.IGNORECASE):
+        out.append(m2[0])
     return out
 
 
