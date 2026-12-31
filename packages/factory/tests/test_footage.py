@@ -480,3 +480,22 @@ def test_without_a_library_key_nothing_is_paid_for(make) -> None:
 def test_its_price_is_kept_apart_from_drawn_reels() -> None:
     assert history._kind({"rendered": True, "kind": "animation", "footage": True}) == history.CLIPS
     assert history._kind({"rendered": True, "kind": "animation"}) == "animation"
+
+
+def test_an_opening_a_stranger_cannot_place_loses_to_one_they_can(tmp_path):
+    asked = []
+
+    def stranger(paths):
+        asked.append(paths)
+        return {"clear": len(asked) == 2, "took_it_as": "sport", "saw": "a cheetah", "missing": "the Quran"}
+
+    editor = footage.Editor(
+        writer=None, search=lambda _: [], reel_id="r", work=tmp_path, ffmpeg="ffmpeg", left=lambda: 1.0, stranger=stranger
+    )
+    cheetah, book, other = {"key": "a"}, {"key": "b"}, {"key": "c"}
+    frames = {n: [Image.new("RGB", (36, 64))] * 4 for n in (1, 2, 3)}
+    rated = [cheetah, book, other]
+    assert editor._told(rated, tmp_path, frames, rated) is book
+    assert len(asked) == 2 and "read" not in other
+    # What was already asked isn't paid for twice.
+    assert editor._told(rated, tmp_path, frames, rated) is book and len(asked) == 2

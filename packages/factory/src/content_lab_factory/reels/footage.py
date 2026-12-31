@@ -39,6 +39,8 @@ SHORTEST, LONGEST = 0.9, 3.2
 MOST_USES = 2
 #: Openings put side by side, and what the strongest has to score out of 10 before others are looked for.
 OPENINGS, STRONG = 8, 7
+#: How many of the best a stranger is asked about before others are looked for.
+ASKED = 3
 #: More goes at a shot nothing fits, each with other words or another picture, before it settles.
 TRIES = 2
 #: The same clip is never up longer than this in one go when there is another to use.
@@ -162,11 +164,12 @@ library show what is said. You get the narrator's lines. Split them into shots a
 - Every shot shows something different, and none is up longer than 3 seconds: a long sentence gets two or three pictures.
 - Every shot is about these words, not only about the mood. "You get tired" is somebody tired, not clouds.
 - `openings`: the first picture decides whether anybody stays, so give 4 really different ones for the first words, and
-  the best will be chosen by eye. In each, half a second with the sound off tells what the video is about, and something
-  is already happening: a person whose face or body shows what they feel, hands halfway through something, something about
+  the best will be chosen by eye. In each, half a second with the sound off tells a stranger what the video AND its page
+  are about: something of that subject itself is in the picture (for a page about a religion its book, its prayer, its
+  building, the hands of somebody praying; for one about cooking the food). And something is already happening: a person whose face or body shows what they feel, hands halfway through something, something about
   to go wrong or be finished. Seen close and plain. Not a thing standing there, a texture, a view, a sky, a clock, or a
-  part of something nobody could name. At least one is without people: what the words say or compare with, at its most
-  extreme in an animal, a machine or fire and water, which these libraries film far better than people.
+  part of something nobody could name. Never a comparison: a cheetah for "like a sprint" stops a thumb and
+  tells nobody that the video is about faith. At least one is without people, and the four don't all show the same thing.
 - `searches`: how a stock library names it. 1 to 3 everyday words, the thing and what happens to it: "pouring batter",
   "frying pan smoke". The first is exact, the last is broader and sure to exist. No feelings, no camera words, no
   sentences. The library is small and mostly American: "potato chips", not "crisps"; "trash can", not "bin". Common
@@ -206,7 +209,8 @@ For every row say what they would see, and give two honest marks out of 10.
 - `stops`: 8 or more only if it is plain at once what is going on AND it makes them want the next second: a face or a body
   that shows a feeling, an action caught halfway, something odd or about to happen. 3 or less for a thing standing there, a
   view, a texture, legs or a part of something without a reason, anything dark, dated, posed or hard to make out.
-- `fits`: 8 or more only if a stranger would connect the picture with the words on it and with what the video is about.
+- `fits`: 8 or more only if a stranger who isn't told would name, from the picture and the words on it, what the video and its
+  page are about. 3 or less when the picture is only a comparison or a mood and the subject itself isn't in it.
 Then the one to open with: strong on both. A striking picture of something else is a cheat, and a fitting one nobody looks
 at is wasted. When none has 7 on both, give 2 other first pictures to look for."""
 
@@ -653,11 +657,13 @@ class Editor:
     """Finds the clips for one reel. ``search`` is the free library's, ``avoid`` the clips this page just used."""
 
     def __init__(self, *, writer: Any, search: Callable[[str], list[dict[str, Any]]], reel_id: str, work: Path,
-                 ffmpeg: str, left: Callable[[], float], avoid: set[str] | None = None, faith: bool = False) -> None:  # fmt: skip
+                 ffmpeg: str, left: Callable[[], float], avoid: set[str] | None = None, faith: bool = False,
+                 stranger: Callable[[Sequence[Path]], dict[str, Any] | None] | None = None) -> None:  # fmt: skip
         self.writer = getattr(writer, "active", writer)
         self.search, self.reel_id, self.work, self.ffmpeg, self.left = search, reel_id, work, ffmpeg, left
         self.avoid = avoid or set()
         self.faith = faith
+        self.stranger = stranger  # says what an opening is about without being told (opening.py)
         self.extra = FAITH if faith else ""
         self.clips: dict[str, dict[str, Any]] = {}
         self.numbers: dict[int, str] = {}
@@ -855,22 +861,57 @@ class Editor:
         self.opening.setdefault("considered", []).extend(
             {"clip": self.clips[p["key"]]["url"], "sees": p["sees"], "stops": p["stops"], "fits": p["fits"]} for p in rated
         )
-        top = rated[0]
-        if min(top["stops"], top["fits"]) < STRONG and tries > 0 and (more := _ideas(answer.ideas[:2], first, 300)):
+        top = self._told(rated, folder, {n: f for n, f, _ in rows}, maybe)
+        unclear = bool(top.get("read")) and not top["read"]["clear"]
+        fresh = answer.ideas[:2]
+        if unclear and not fresh:
+            fresh = self._other_openings(first, about, top["read"])
+        if (unclear or min(top["stops"], top["fits"]) < STRONG) and tries > 0 and (more := _ideas(fresh, first, 300)):
             self.find(more)
             self.spot(more)
             self.look(more)
-            keep = {"seen": first["seen"], "picks": [p for p in rated[:3]]}
+            keep = {"seen": first["seen"], "picks": [top, *(p for p in rated if p is not top)][:3]}
             self.open_with(first | keep, more, about, words, tries - 1) if any(s["picks"] for s in more) else None
             if self.opening.get("clip"):
                 first.update(self._opened)
                 return
         self._opened = {
             "clip": self.clips[top["key"]] | {"key": top["key"]}, "from": top["from"], "across": top["across"],
-            "seen": top["seen"], "people": guard.has_people(self.clips[top["key"]]), "spare": rated[1:],
+            "seen": top["seen"], "people": guard.has_people(self.clips[top["key"]]), "spare": [p for p in rated if p is not top],
         }  # fmt: skip
-        self.opening.update(clip=self.clips[top["key"]]["url"], stops=top["stops"], fits=top["fits"], sees=top["sees"])
+        self.opening.update(clip=self.clips[top["key"]]["url"], stops=top["stops"], fits=top["fits"], sees=top["sees"], read=top.get("read"))
         first.update(self._opened)
+
+    def _told(self, rated: Sequence[dict[str, Any]], folder: Path, frames: dict[int, list[Image.Image]], maybe: Sequence[dict[str, Any]]) -> dict[str, Any]:  # fmt: skip
+        """The strongest opening from which a stranger can say what the video is about; the strongest if none is."""
+
+        asked = 0
+        for p in rated if self.stranger else ():
+            if "read" not in p:
+                if asked == ASKED:
+                    break
+                asked += 1
+                n = next(n for n, m in enumerate(maybe, 1) if m is p)
+                shown = []
+                for k in (0, 2):
+                    if k < len(frames[n]):
+                        shown.append(folder / f"told-{n}-{k}.jpg")
+                        frames[n][k].save(shown[-1], quality=88)
+                p["read"] = self.stranger(shown)
+            if p["read"] is None:
+                break  # nobody can look: its own marks decide
+            if p["read"]["clear"]:
+                return p
+        return rated[0]
+
+    def _other_openings(self, first: dict[str, Any], about: str, read: dict[str, Any]) -> list[Idea]:
+        """Other first pictures to look for, when a stranger couldn't say what the best one was about."""
+
+        prompt = (
+            f"The video: {about}\n\nOnly this line, for its opening. Give one shot, and in `openings` 2 ideas.\nLine 1: {first['says']}\n\n"
+            f"The last opening failed. {read['missing']} A stranger saw “{read['saw']}” and took it as “{read['took_it_as']}”."
+        )
+        return list(self.ask("other_openings", SPLIT, prompt, Shots, room=1500).openings[:2])
 
     def _opens(self, pick: dict[str, Any], seconds: float, words: Sequence[str], folder: Path) -> tuple[list[Image.Image], float]:  # fmt: skip
         """The first moments of an opening, upright and with its words, and how much moves in the first half second."""
