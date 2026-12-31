@@ -456,8 +456,18 @@ def _source_of(words: str, sources: dict[str, list[str]]) -> str:
     # One quotation can carry the source's own line breaks, so it is tried whole first.
     if whole := _holder(words, sources):
         return whole
-    found = [_holder(part, sources) for part in words.splitlines() if part.strip()]
+    # REEL_0098 had every quotation right and lost its paid script to the label in front of each:
+    # Sahih al-Bukhari 6009: "he went down the well (again) ..."
+    found = [_holder(_unlabelled(part, sources), sources) for part in words.splitlines() if part.strip()]
     return found[0] if found and all(found) else ""
+
+
+def _unlabelled(part: str, sources: dict[str, list[str]]) -> str:
+    part = part.strip()
+    for name in sorted(sources, key=len, reverse=True):
+        if part.casefold().startswith(name.casefold()):
+            return part[len(name) :].lstrip(" :,-–—")
+    return part
 
 
 def _holder(words: str, sources: dict[str, list[str]]) -> str:

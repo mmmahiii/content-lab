@@ -98,6 +98,20 @@ def test_a_hadith_known_only_from_memory_or_an_encyclopedia_stops_the_reel(books
     assert [level for level, _ in found.findings()] == ["blocker"]
 
 
+def test_quotations_with_their_book_in_front_are_found():
+    """What REEL_0098 really got back: right in every word, and refused."""
+
+    sources = {
+        "Sahih al-Bukhari 2466": ["he went down the well, quenched his thirst and came out. Allah thanked him for that deed and forgave him."],
+        "Sahih al-Bukhari 6009": ["So he went down the well (again) and filled his shoe (with water) and held it in his mouth and watered the dog."],
+    }
+    deed, shoe = "Allah thanked him for that deed and forgave him.", "So he went down the well (again) and filled his shoe (with water)"
+    assert facts._source_of(f'Sahih al-Bukhari 2466: "{deed}"', sources) == "Sahih al-Bukhari 2466"
+    assert facts._source_of(f'Sahih al-Bukhari 6009: "{shoe}"\nSahih al-Bukhari 2466: “{deed}”', sources) == "Sahih al-Bukhari 6009"
+    assert not facts._source_of('Sahih al-Bukhari 6009: "he carried the dog home and fed it"', sources)
+    assert not facts._source_of(f'Sahih al-Bukhari 2466: "{deed}"\nSahih al-Bukhari 6009: "and nobody saw him"', sources)
+
+
 def test_what_a_prophet_did_needs_the_texts_as_much_as_what_he_said(books):
     for line in ("The Prophet slept for forty days without waking", "Musa built a boat", "Allah's Messenger wept"):
         assert faith.needs_text(line), line
