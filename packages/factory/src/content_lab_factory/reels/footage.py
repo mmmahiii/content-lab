@@ -75,7 +75,8 @@ or the same person twice."""
 
 PICTURES = """THE PICTURES are real clips that change with the words, about every one to three seconds. A scene is one
 step of the telling, usually 3 to 7 seconds, and its `action` lists what we see in it, in order, phrase by phrase:
-"batter poured into a pan; then, on 'too hot', smoke coming off a pan". Each is one plain thing people do or have,
+"batter poured into a pan; then, on 'too hot', smoke coming off a pan". That is a different picture for about every six
+words, so a line of twenty words lists three or four. Each is one plain thing people do or have,
 seen close, the way it would be filmed. Tell it in things that can be filmed: not "your confidence drops" but
 "you put the phone face down". What can't be filmed is said over something that can. Never the same
 person again, and nothing that has to match from one clip to the next.
@@ -171,6 +172,8 @@ library show what is said. You get the narrator's lines. Split them into shots a
 - `seen`: one plain thing that is happening, the way somebody would have filmed it: "batter poured into a hot pan".
   It shows what these words mean here, at a glance, with the sound off. Think of the whole video: "it's
   rubbish" about a pancake is a pancake going in a bin, not a landfill.
+- A line may come with the pictures its writer had in mind. The writer knows what the video means: use those first, on the
+  words they belong to, and only think of others where there are too few. Those stay in the same world as the rest.
 - What can't be filmed (an opinion, a number, a joke) gets what the person in it would be doing or looking at.
 - Every shot shows something different, and none is up longer than 3 seconds: a long sentence gets two or three pictures.
 - Every shot is about these words, not only about the mood. "You get tired" is somebody tired, not clouds.
@@ -700,10 +703,19 @@ class Editor:
             asked["model"] = best if price <= self.left() - KEEP_GBP else SPOTTER
             if asked["model"] == SPOTTER:
                 room = min(room, 3000)  # it answers in a few hundred: holding more back stops a reel short of money
-        return self.writer.structured(
-            purpose=purpose, system=system + self.extra, prompt=prompt, output=output, images=list(images),
-            subject=self.reel_id, max_tokens=room, effort="low", **asked,
-        )
+        for last in (False, True):
+            try:
+                return self.writer.structured(
+                    purpose=purpose, system=system + self.extra, prompt=prompt, output=output, images=list(images),
+                    subject=self.reel_id, max_tokens=room, effort="low", **asked,
+                )
+            except NoConnection:
+                raise
+            except WriterUnavailable:
+                # One answer that can't be read must not end a reel whose script and voice are paid for.
+                if last:
+                    raise
+        raise AssertionError
 
     def spare(self) -> bool:
         """Whether there is money to look for something better, beyond what the last check needs."""
@@ -967,11 +979,13 @@ class Editor:
             image.paste(said, (0, round(CAPTION_TOP / HEIGHT * 640)), said)
         return frames, moves
 
-    def choose(self, lines: Sequence[str], timed: Sequence[Sequence[tuple[str, float]]], seconds: Sequence[float], about: str) -> list[dict[str, Any]]:  # fmt: skip
-        """Every shot of the reel with its clip, its moment and what stood in where nothing fitted."""
+    def choose(self, lines: Sequence[str], timed: Sequence[Sequence[tuple[str, float]]], seconds: Sequence[float], about: str, pictures: Sequence[str] = ()) -> list[dict[str, Any]]:  # fmt: skip
+        """Every shot of the reel with its clip, its moment and what stood in where nothing fitted. ``pictures`` is what
+        the writer wanted seen in each line: REEL_0107's had a charity box, and got a mop bucket nobody had asked for."""
 
         prompt = f"The video: {about}\n\n" + "\n".join(
-            f"Line {i + 1} ({s:.1f} s): {text}" for i, (text, s) in enumerate(zip(lines, seconds, strict=True))
+            f"Line {i + 1} ({s:.1f} s): {text}" + (f"\n  The writer's pictures: {pictures[i][:400]}" if i < len(pictures) and pictures[i].strip() else "")
+            for i, (text, s) in enumerate(zip(lines, seconds, strict=True))
         )
         asked = self.ask("plan_shots", SPLIT, prompt, Shots)
         shots = plan_shots(asked, lines, timed, seconds)

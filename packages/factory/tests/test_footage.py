@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from test_narration import _speaker
 
 from content_lab_factory.providers import voice
+from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import faith, footage, history, planner, redo, telling
 from content_lab_factory.reels.clips import ClipSource, _other_sizes
 from content_lab_factory.reels.line import NotUnderstood, ReelError
@@ -286,7 +287,7 @@ def test_an_islam_page_looks_at_every_shot_and_replaces_what_breaks_a_rule(tmp_p
 
 def test_a_shot_that_was_not_looked_at_is_not_used(tmp_path: Path) -> None:
     films = _library(tmp_path)
-    editor = _editor(tmp_path, _Writer(footage.Looked(rows=[]), footage.Looked(rows=rows)), {}, faith=True)
+    editor = _editor(tmp_path, _Writer(footage.Looked(rows=[]), footage.Looked(rows=[])), {}, faith=True)
     shots = _placed([2.0, 2.0], {0: 6.0, 1: 6.0})
     for s in shots:
         s.update(says="x", clip=s["clip"] | {"url": "pan"})
@@ -558,7 +559,8 @@ def test_when_no_stranger_can_place_an_opening_others_are_looked_for(tmp_path: P
 
     editor = _editor(tmp_path, writer, found, stranger=stranger)
     timed, seconds = _timed()
-    shots = editor.choose(LINES, timed, seconds, "faith")
+    shots = editor.choose(LINES, timed, seconds, "faith", ["a hand putting a coin in a charity box", ""])
+    assert writer.asked[0]["prompt"].count("The writer's pictures: a hand putting a coin") == 1 == writer.asked[0]["prompt"].count("writer's")
     assert shots[0]["clip"]["url"] == "pan" and editor.opening["read"]["clear"]
     # The start and a second in, upright, and nothing is asked about twice.
     assert looked == [[(360, 640)] * 2] * 2
@@ -679,3 +681,20 @@ def test_words_that_cannot_be_filmed_do_not_lose_their_picture(tmp_path: Path) -
         s.update(n=n, says="x", nobody=n == 1, clip=s["clip"] | {"url": f"clip {n}"})
     gone = editor.check(shots, {k: Path(films["pan"]["file"].removeprefix("file://")) for k in "01"})
     assert gone == ["clip 2: doesn't show what is said"] and shots[0].get("carries") is None
+
+
+def test_one_unreadable_answer_does_not_end_the_reel(tmp_path: Path) -> None:
+    asked = []
+
+    class Garbled:
+        def structured(self, **_: object) -> object:
+            asked.append(1)
+            if len(asked) != 2:
+                raise WriterUnavailable("not an answer")
+            return "fine"
+
+    editor = _editor(tmp_path, Garbled(), {})
+    assert editor.ask("spot_clips", "", "", footage.Fits) == "fine"
+    with pytest.raises(WriterUnavailable):
+        editor.ask("spot_clips", "", "", footage.Fits)
+    assert len(asked) == 4

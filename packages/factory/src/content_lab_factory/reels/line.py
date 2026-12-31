@@ -3292,7 +3292,7 @@ class ReelLine:
                 ),
             )
             try:
-                shots = timer.run("Choosing clips", editor.choose, lines, timed, seconds, opening.about(page, plan))
+                shots = timer.run("Choosing clips", editor.choose, lines, timed, seconds, opening.about(page, plan), [b.shot.action for b in plan.beats])
             except (WriterUnavailable, SpendBlocked) as exc:
                 raise ReelError(f"The clips could not be chosen: {exc}") from exc
             sources = timer.run("Downloading clips", footage.fetch_full, shots, work)
