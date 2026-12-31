@@ -41,8 +41,11 @@ SEEDS = {
     },
 }
 COLLAB = "A collaborator hasn’t given permission."
-LOOK = "Check for Quran verses and hadith."
-SHARED = "Open the original and check that no other page shares it. Instagram wouldn’t say."
+LOOK = "It has a Quran verse or hadith, or the app couldn’t rule one out."
+SHARED = "Instagram wouldn’t say whether another page shares it."
+NO_FILE = "Instagram didn’t give the app the video."
+UNCHECKED = "The Quran and hadith check couldn’t run."
+AGAIN = (COLLAB, SHARED, NO_FILE, UNCHECKED)  # may come right by itself, so tried again each day
 REVIEW_BYTES = 14_000_000
 LINK = re.compile(r"https://(?:www\.)?instagram\.com/(?:[\w.]+/)?(?:reels?|p)/[\w-]+/?")
 SCRIPTURE = re.compile(
@@ -62,7 +65,6 @@ class Change(BaseModel):
         "remove",
         "block",
         "revoke",
-        "check",
         "credit",
         "skip",
         "retry",
@@ -87,7 +89,7 @@ def view(f, page):
     db = f.db
     items = db.all(
         """SELECT i.*,p.scheduled,p.state,p.permalink,p.error FROM repost_items i
-        LEFT JOIN instagram_posts p ON p.reel_id=i.id WHERE i.page_id=? AND i.stage!='cancelled'
+        LEFT JOIN instagram_posts p ON p.reel_id=i.id WHERE i.page_id=? AND i.stage NOT IN ('cancelled','file')
         AND i.credited=0 ORDER BY i.multiple DESC""",
         (page,),
     )
@@ -166,14 +168,14 @@ def change(f, page, c):
                 ).rowcount:
                     raise ValueError("Check the list again. A page has changed.")
             return
-        if c.action in ("credit", "check", "skip", "retry", "live"):
+        if c.action in ("credit", "skip", "retry", "live"):
             item = db.one("SELECT * FROM repost_items WHERE page_id=? AND id=?", (page, c.item))
             job = (publish.row(db, c.item) if item else None) or {}
             state = job.get("state")
             if (
                 item
                 and c.action == "skip"
-                and item["stage"] in ("file", "review", "ready")
+                and item["stage"] == "ready"
                 and state not in ("posted", "sending", "check")
             ):
                 db.execute("DELETE FROM instagram_posts WHERE reel_id=?", (c.item,))
@@ -197,12 +199,6 @@ def change(f, page, c):
                 and (publish.row(db, c.item) or {}).get("state") == "posted"
             ):
                 db.execute("UPDATE repost_items SET credited=1 WHERE id=?", (c.item,))
-                return
-            if item and c.action == "check" and item["stage"] == "review" and permitted(db, item):
-                db.execute(
-                    "UPDATE repost_items SET stage='ready',cleared=1,reason='' WHERE id=?",
-                    (c.item,),
-                )
                 return
             raise ValueError("This item is no longer waiting.")
         h = c.handle.strip().lower().removeprefix("@")
@@ -372,16 +368,26 @@ def intake(f, page, h, post, multiple):
         (x.get("username", "") if isinstance(x, dict) else x).lower().lstrip("@")
         for x in collaborators
     }
+    scripture = bool(SCRIPTURE.search(post.get("caption") or ""))
+    unknown = bool(post.get("owners_unknown"))
+    # Nothing waits for the owner: what can't pass by itself is left out and the next one is tried.
+    if not reason and scripture and faith.applies(f.pages.require(page)):
+        reason = LOOK
+    if not reason and unknown:
+        reason = SHARED
+    if not reason and not post.get("media_url"):
+        reason = NO_FILE
     with db.tx():
         if not allowed(db, page, h):
             return
         if any(not allowed(db, page, n) for n in names):
             reason = COLLAB
-        # Permission came back, or a collaborator has since agreed. Nothing with a post is touched.
+        # Permission came back, a check was interrupted, or the reason may have passed.
+        # Nothing with a post is touched.
         for old in db.all(
-            """SELECT id FROM repost_items WHERE page_id=? AND original=? AND (stage='cancelled'
-            OR (stage='skipped' AND reason=?)) AND id NOT IN (SELECT reel_id FROM instagram_posts)""",
-            (page, str(post["id"]), COLLAB),
+            """SELECT id FROM repost_items WHERE page_id=? AND original=? AND (stage IN ('cancelled','file')
+            OR (stage='skipped' AND reason IN (?,?,?,?))) AND id NOT IN (SELECT reel_id FROM instagram_posts)""",
+            (page, str(post["id"]), *AGAIN),
         ):
             db.execute("DELETE FROM repost_owners WHERE item=?", (old["id"],))
             db.execute("DELETE FROM repost_items WHERE id=?", (old["id"],))
@@ -397,15 +403,21 @@ def intake(f, page, h, post, multiple):
                 multiple,
                 "skipped" if reason else "file",
                 reason,
-                bool(SCRIPTURE.search(post.get("caption") or "")),
-                bool(post.get("owners_unknown")),
+                scripture,
+                unknown,
             ),
         ).rowcount:
             return
         for n in names:
             db.execute("INSERT INTO repost_owners VALUES(?,?)", (rid, n))
-    if not reason and post.get("media_url"):
-        ingest(f, page, rid, url=post["media_url"], text=post.get("caption") or "")
+    if not reason:
+        try:
+            ingest(f, page, rid, post["media_url"], post.get("caption") or "")
+        except (ValueError, OSError, http.client.HTTPException):
+            db.execute(
+                "UPDATE repost_items SET stage='skipped',reason=? WHERE id=? AND stage='file'",
+                (NO_FILE, rid),
+            )
 
 
 def active(f, page):
@@ -473,7 +485,7 @@ def review(f, page, video):
         )
 
 
-def ingest(f, page, rid, *, url=None, upload=None, text=""):
+def ingest(f, page, rid, url, text=""):
     db = f.db
     item = db.one(
         "SELECT * FROM repost_items WHERE page_id=? AND id=? AND stage='file'", (page, rid)
@@ -484,29 +496,23 @@ def ingest(f, page, rid, *, url=None, upload=None, text=""):
     dest.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=dest.parent) as folder:
         video = Path(folder) / "video.mp4"
-        if url:
-            if not permitted(db, item):
-                raise ValueError("Permission was removed.")
-            if not instagram._download(url, video, instagram.MAX_VIDEO_BYTES):
-                return
-        else:
-            with video.open("wb") as out:
-                while chunk := upload.read(262144):
-                    if out.tell() + len(chunk) > instagram.MAX_VIDEO_BYTES:
-                        raise ValueError("Use an MP4 up to 80 MB.")
-                    out.write(chunk)
+        if not permitted(db, item):
+            raise ValueError("Permission was removed.")
+        if not instagram._download(url, video, instagram.MAX_VIDEO_BYTES):
+            raise ValueError(NO_FILE)
         with video.open("rb") as src:
             if src.read(8)[4:] != b"ftyp":
-                raise ValueError("Choose an MP4 video.")
+                raise ValueError(NO_FILE)
         digest = sha256_file(video)
         if not active(f, page) or not permitted(db, item):
             return
         islam = faith.applies(f.pages.require(page))
         result = None
-        if islam and not item["scripture"]:
-            # A missing budget, provider failure or ambiguity requires a person.
+        if islam:
+            # A missing budget, provider failure or ambiguity means it isn't posted.
             with suppress(Exception):
                 result = review(f, page, video)
+        checked = bool(result)
         cleared = bool(result and result.scripture == "no" and not SCRIPTURE.search(result.caption))
         if (
             islam
@@ -532,17 +538,17 @@ def ingest(f, page, rid, *, url=None, upload=None, text=""):
                 or not db.scalar("SELECT 1 FROM repost_items WHERE id=? AND stage='file'", (rid,))
             ):
                 return
-            video.replace(dest)
-            why = [SHARED] if item["owners_unknown"] else []
-            why += [LOOK] if islam and not cleared else []
+            why = "" if cleared or not islam else LOOK if checked else UNCHECKED
+            if not why:
+                video.replace(dest)
             db.execute(
                 "UPDATE repost_items SET stage=?,reason=?,digest=?,caption=?,cleared=? WHERE id=?",
                 (
-                    "review" if why else "ready",
-                    " ".join(why),
+                    "skipped" if why else "ready",
+                    why,
                     digest,
                     caption,
-                    cleared and not why,
+                    cleared,
                     rid,
                 ),
             )
@@ -595,15 +601,20 @@ def can_send(f, job):
         return False
     if (item["owners_unknown"] or faith.applies(f.pages.require(page))) and not item["cleared"]:
         db.execute(
-            "UPDATE repost_items SET stage='review',reason=? WHERE id=?",
+            "UPDATE repost_items SET stage='skipped',reason=? WHERE id=?",
             (SHARED if item["owners_unknown"] else LOOK, item["id"]),
+        )
+        db.execute(
+            "DELETE FROM instagram_posts WHERE reel_id=? AND state IN ('queued','retry')",
+            (item["id"],),
         )
         return False
     cutoff = (datetime.now(UTC) - timedelta(days=7)).isoformat()
     used = db.scalar(
         """SELECT count(*) FROM instagram_posts WHERE page_id=? AND kind='repost'
-        AND (state IN ('sending','check') OR (state='posted' AND julianday(posted_at)>julianday(?)))""",
-        (page, cutoff),
+        AND (state='sending' OR (state='check' AND julianday(scheduled)>julianday(?))
+        OR (state='posted' AND julianday(posted_at)>julianday(?)))""",
+        (page, cutoff, cutoff),
     )
     return used < options(db, page)["weekly"]
 
@@ -676,10 +687,7 @@ def check_due(f):
                 for post, multiple in standouts(posts, datetime.now(UTC)):
                     if not active(f, page) or not allowed(db, page, h):
                         break
-                    try:
-                        intake(f, page, h, post, multiple)
-                    except (ValueError, OSError, http.client.HTTPException):
-                        continue  # stays under Needs the file
+                    intake(f, page, h, post, multiple)
             except Exception as exc:
                 message = (
                     str(exc)

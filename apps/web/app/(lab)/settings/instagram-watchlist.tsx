@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import { Field, Notice, inputClass } from '@/components/lab/ui';
+import { ConnectReading } from '@/components/lab/connect-reading';
 import { Button } from '@/components/ui/button';
 import { sendJson, useFactory } from '@/lib/factory';
 
@@ -35,8 +36,6 @@ const root = '/eyes/watchlist';
 
 export function InstagramWatchlist() {
   const { data, error, reload } = useFactory<Watchlist>(root);
-  const [id, setId] = useState<string | null>(null);
-  const [token, setToken] = useState('');
   const [handle, setHandle] = useState('');
   const [topic, setTopic] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,10 +49,6 @@ export function InstagramWatchlist() {
     try {
       await sendJson(root + path, method, body);
       setMessage(success);
-      if (path === '/connection') {
-        setToken('');
-        setId(null);
-      }
       if (path === '/pages') setHandle('');
       reload();
     } catch (err) {
@@ -63,7 +58,6 @@ export function InstagramWatchlist() {
     }
   }
 
-  const account = id ?? data?.account_id ?? '';
   const ready = Boolean(data?.token_set && data.account_id);
   return (
     <Section title="Instagram watchlist" hint={ready ? 'Business Discovery' : 'Optional'}>
@@ -72,73 +66,9 @@ export function InstagramWatchlist() {
           Follow public business and creator pages. While the factory is running it checks each page
           once a day, using Meta’s official API.
         </p>
-        <details>
-          <summary className="cursor-pointer font-semibold text-fg">
-            Set up Business Discovery
-          </summary>
-          <ol className="my-3 list-decimal space-y-2 pl-5">
-            <li>Link your professional Instagram account to a Facebook Page you manage.</li>
-            <li>
-              In{' '}
-              <a
-                className="underline"
-                href="https://developers.facebook.com/apps/"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Meta for Developers
-              </a>
-              , create a business app and add the Instagram API with Facebook Login.
-            </li>
-            <li>
-              Request instagram_basic, instagram_manage_insights, pages_show_list and
-              pages_read_engagement. Keep the app at Standard Access: watching from your own account
-              doesn’t need App Review.
-            </li>
-            <li>
-              Use Meta’s Graph API Explorer to get a long-lived access token with those permissions
-              and paste it below. The app finds your account ID from it.
-            </li>
-          </ol>
-          <p>Never paste your Instagram password. Renew the token here when it expires.</p>
-        </details>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Your Instagram account ID (found for you)">
-            <input
-              className={inputClass}
-              inputMode="numeric"
-              value={account}
-              onChange={(e) => setId(e.target.value)}
-            />
-          </Field>
-          <Field label="Meta access token">
-            <input
-              type="password"
-              autoComplete="off"
-              className={inputClass}
-              placeholder={data?.token_set ? 'Saved · leave blank to keep' : 'Paste token'}
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-            />
-          </Field>
-        </div>
+        <ConnectReading place="settings" onChange={reload} key={message} />
         <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="glass"
-            disabled={busy || (!token.trim() && !(account.trim() && data?.token_set))}
-            onClick={() =>
-              change(
-                '/connection',
-                'PUT',
-                { account_id: account, token: token.trim() || undefined },
-                'Saved. Add a page and check it below.',
-              )
-            }
-          >
-            Save connection
-          </Button>
-          {ready && (
+          {data?.token_set && (
             <Button
               size="sm"
               variant="ghost"

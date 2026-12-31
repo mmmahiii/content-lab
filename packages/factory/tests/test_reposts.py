@@ -1,5 +1,4 @@
 from datetime import UTC, datetime, timedelta
-from io import BytesIO
 from unittest.mock import Mock
 
 import pytest
@@ -85,7 +84,8 @@ def test_permission_gate(board):
     reposts.intake(f, page, "owner", media(2, media_url="https://a.cdninstagram.com/2"), 8)
     instagram._download.assert_called_once()
     with pytest.raises(ValueError):
-        reposts.ingest(f, page, rid, upload=BytesIO(VIDEO))
+        reposts.ingest(f, page, rid, "https://a.cdninstagram.com/1")
+    instagram._download.assert_called_once()
     change(board, "block", handle="owner")
     assert (
         api.post("/reposts/" + page, json={"action": "add", "handle": "owner"}).status_code == 422
@@ -126,12 +126,9 @@ def test_check_due(board, monkeypatch):
     instagram._request.assert_called_once()
     items = reposts.view(f, page)["items"]
     assert len(items) == 5 and all(i["multiple"] == 8 for i in items)
-    assert sum(i["stage"] == "skipped" for i in items) == 3
+    assert sum(i["stage"] == "skipped" for i in items) == 4
     assert sum(i["state"] == "queued" for i in items) == 1
-    pending = next(i for i in items if i["stage"] == "file")
-    url = f"/reposts/{page}/{pending['id']}/file"
-    assert api.post(url, files={"file": ("original.mp4", VIDEO)}).status_code == 200
-    assert api.post(url, files={"file": ("original.mp4", VIDEO)}).status_code == 422
+    assert sum(i["reason"] == reposts.NO_FILE for i in items) == 1
     assert not list(reposts.standouts(posts[:5], datetime.now(UTC)))
 
 
@@ -169,9 +166,14 @@ def test_faith(board, monkeypatch, result):
         assert data["cost"] > 0
     item = data["items"][0]
     if result != "no":
-        assert item["stage"] == "review" and not item["state"]
-        change(board, "check", item=item["id"])
-        reposts.enqueue(f, page)
+        assert item["stage"] == "skipped" and not item["state"]
+        assert item["reason"] == (reposts.LOOK if result else reposts.UNCHECKED)
+        assert not reposts.path(f, item["id"]).exists()
+        # What was found stays out for good. A check that couldn't run is tried again.
+        reposts.intake(f, page, "owner", media(7, media_url="file"), 3)
+        again = reposts.view(f, page)["items"]
+        assert len(again) == 1 and (again[0]["id"] == item["id"]) == bool(result)
+        return
     assert publish.row(f.db, item["id"])["state"] == "queued"
 
 
@@ -187,17 +189,16 @@ def test_suggestions_stay_locked(board, monkeypatch):
     instagram._download.assert_not_called()
 
 
-def test_upload_keeps_original_warning(board, monkeypatch):
+def test_scripture_in_the_caption_is_never_downloaded(board, monkeypatch):
     f, page, _ = board
     setup(board)
     f.db.set_setting("page_niche:" + page, "islam")
     probe = Mock(side_effect=AssertionError)
     monkeypatch.setattr(reposts, "review", probe)
-    reposts.intake(f, page, "owner", media(20, caption="Quran 94:5"), 3)
-    rid = reposts.view(f, page)["items"][0]["id"]
-    reposts.ingest(f, page, rid, upload=BytesIO(VIDEO))
+    reposts.intake(f, page, "owner", media(20, caption="Quran 94:5", media_url="file"), 3)
     probe.assert_not_called()
-    assert reposts.view(f, page)["items"][0]["stage"] == "review"
+    instagram._download.assert_not_called()
+    assert reposts.view(f, page)["items"][0]["reason"] == reposts.LOOK
 
 
 def test_disabled_and_duplicate_files(board):
@@ -323,7 +324,7 @@ def test_large_video_is_checked_from_a_small_copy(board, monkeypatch, tmp_path):
     assert small != video and small.stat().st_size < len(before) and video.read_bytes() == before
 
 
-def test_unknown_collaborators_wait_for_the_owner(board):
+def test_unknown_collaborators_are_left_out(board):
     f, page, _ = board
     setup(board)
     refused = {"error": {"code": 100}}
@@ -334,7 +335,22 @@ def test_unknown_collaborators_wait_for_the_owner(board):
     reposts.intake(f, page, "owner", seen, 3)
     reposts.enqueue(f, page)
     item = reposts.view(f, page)["items"][0]
-    assert item["stage"] == "review" and item["reason"] == reposts.SHARED and not item["state"]
-    change(board, "check", item=item["id"])
+    assert item["stage"] == "skipped" and item["reason"] == reposts.SHARED and not item["state"]
+    instagram._download.assert_not_called()
+    del post["owners_unknown"]  # Instagram answers the next day
+    reposts.intake(f, page, "owner", post, 3)
     reposts.enqueue(f, page)
-    assert publish.row(f.db, item["id"])["state"] == "queued"
+    assert reposts.view(f, page)["items"][0]["state"] == "queued"
+
+
+def test_a_failed_download_moves_on_and_comes_back(board, monkeypatch):
+    f, page, _ = board
+    setup(board)
+    post = media(1, media_url="file")
+    monkeypatch.setattr(instagram, "_download", Mock(side_effect=OSError))
+    reposts.intake(f, page, "owner", post, 3)
+    assert reposts.view(f, page)["items"][0]["reason"] == reposts.NO_FILE
+    monkeypatch.setattr(instagram, "_download", lambda url, path, limit: path.write_bytes(VIDEO))
+    reposts.intake(f, page, "owner", post, 3)
+    reposts.enqueue(f, page)
+    assert [i["state"] for i in reposts.view(f, page)["items"]] == ["queued"]

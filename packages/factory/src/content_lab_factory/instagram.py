@@ -24,6 +24,8 @@ from content_lab_factory.factory import Factory
 
 HANDLE = re.compile(r"[a-z0-9_](?:[a-z0-9_.]{0,28}[a-z0-9_])?")
 ACCOUNT = re.compile(r"[0-9]{1,32}")
+VERSION = "v24.0"
+EXPIRY_SETTING = "instagram_reading_expires"
 ACCOUNT_SETTING = "instagram_account_id"
 BASE_FIELDS = "id,caption,permalink,timestamp,media_type,like_count,comments_count"
 METRICS = ("likes", "comments", "views")
@@ -52,7 +54,7 @@ class DiscoveryError(Exception):
 def _request(account: str, token: str, fields: str) -> dict[str, Any]:
     conn = http.client.HTTPSConnection("graph.facebook.com", timeout=20)
     try:
-        path = f"/v24.0/{account}?" + urlencode({"fields": fields})
+        path = f"/{VERSION}/{account}?" + urlencode({"fields": fields})
         conn.request("GET", path, headers={"Authorization": f"Bearer {token}"})
         return json.loads(conn.getresponse().read())
     finally:
@@ -82,7 +84,7 @@ def discover(
         error = payload.get("error") or {}
         code = error.get("code")
         if code == 190:
-            raise DiscoveryError("Meta rejected the token. Save a fresh access token.")
+            raise DiscoveryError("Facebook access expired or was refused. Log in again in Settings.")
         if code in (4, 17, 32, 613):
             raise DiscoveryError("Meta's daily limit was reached. We'll check again tomorrow.")
         if extra and code in (100, 10):
@@ -98,6 +100,14 @@ def discover(
     raise DiscoveryError("Meta could not read this page.")
 
 
+class NoPages(DiscoveryError):
+    pass
+
+
+class NoLinkedAccount(DiscoveryError):
+    pass
+
+
 def find_account(token: str) -> str:
     """The Instagram account linked to the token's Facebook Page, so nobody hunts for its ID."""
 
@@ -106,14 +116,16 @@ def find_account(token: str) -> str:
     except Exception as exc:
         raise DiscoveryError("Could not reach Meta. Try again in a minute.") from exc
     if payload.get("error"):
-        raise DiscoveryError("Meta rejected the token. Make a fresh one and paste it again.")
-    for page in payload.get("data") or []:
+        raise DiscoveryError("Facebook refused access. Log in again and allow access to your Page.")
+    if not payload.get("data"):
+        raise NoPages("Choose a Facebook Page you manage and log in again.")
+    for page in payload["data"]:
         account = str((page.get("instagram_business_account") or {}).get("id") or "")
         if ACCOUNT.fullmatch(account):
             return account
-    raise DiscoveryError(
+    raise NoLinkedAccount(
         "No linked Instagram account found. Link your Instagram to a Facebook Page you manage,"
-        " then make a new token."
+        " then log in again."
     )
 
 
@@ -312,6 +324,9 @@ def _save(db: Database, page: dict[str, Any], items: list[dict[str, Any]]) -> bo
 
 
 def account_id(f: Factory) -> str:
+    expiry = f.db.get_setting(EXPIRY_SETTING)
+    if expiry and datetime.fromisoformat(expiry) <= datetime.now(UTC):
+        return ""
     return f.db.get_setting(ACCOUNT_SETTING, f.config.env.get("INSTAGRAM_ACCOUNT_ID", ""))
 
 
