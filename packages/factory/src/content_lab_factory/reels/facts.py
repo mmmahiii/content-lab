@@ -465,8 +465,9 @@ def _source_of(words: str, sources: dict[str, list[str]]) -> str:
 def _unlabelled(part: str, sources: dict[str, list[str]]) -> str:
     part = part.strip()
     for name in sorted(sources, key=len, reverse=True):
-        if part.casefold().startswith(name.casefold()):
-            return part[len(name) :].lstrip(" :,-–—")
+        # Without a colon or an opening quote after it, the name is one of the quoted words.
+        if part.casefold().startswith(name.casefold()) and (m := re.match(r"\s*(?::|(?=[\"“]))\s*", part[len(name) :])):
+            return part[len(name) + m.end() :]
     return part
 
 

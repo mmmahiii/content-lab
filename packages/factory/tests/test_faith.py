@@ -108,6 +108,8 @@ def test_quotations_with_their_book_in_front_are_found():
     deed, shoe = "Allah thanked him for that deed and forgave him.", "So he went down the well (again) and filled his shoe (with water)"
     assert facts._source_of(f'Sahih al-Bukhari 2466: "{deed}"', sources) == "Sahih al-Bukhari 2466"
     assert facts._source_of(f'Sahih al-Bukhari 6009: "{shoe}"\nSahih al-Bukhari 2466: “{deed}”', sources) == "Sahih al-Bukhari 6009"
+    mars = {"Mars": ["Unlike Mars, Earth is the third planet from the Sun."]}
+    assert not facts._source_of("Mars is the third planet from the Sun.", mars)  # its subject is not a label
     assert not facts._source_of('Sahih al-Bukhari 6009: "he carried the dog home and fed it"', sources)
     assert not facts._source_of(f'Sahih al-Bukhari 2466: "{deed}"\nSahih al-Bukhari 6009: "and nobody saw him"', sources)
 
