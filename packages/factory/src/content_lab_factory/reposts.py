@@ -722,12 +722,12 @@ def tidy(f):
     # A restored backup has no repost videos, so what was waiting is fetched again.
     for item in db.all(
         """SELECT i.id FROM repost_items i LEFT JOIN instagram_posts p ON p.reel_id=i.id
-        WHERE i.stage='ready' AND (p.state IS NULL OR p.state IN ('queued','retry'))"""
+        WHERE i.stage='ready' AND (p.state IS NULL OR p.state IN ('queued','retry','failed'))"""
     ):
         if not path(f, item["id"]).exists():
             with db.tx():
                 db.execute(
-                    "DELETE FROM instagram_posts WHERE reel_id=? AND state IN ('queued','retry')",
+                    "DELETE FROM instagram_posts WHERE reel_id=? AND state IN ('queued','retry','failed')",
                     (item["id"],),
                 )
                 db.execute(

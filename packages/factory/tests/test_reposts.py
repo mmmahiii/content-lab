@@ -469,11 +469,16 @@ def test_only_waiting_videos_are_kept_and_the_record_stays(board, tmp_path):
 
     # Backups leave these out. After a restore, waiting ones are fetched again.
     copies = Backups(f.db, f.config.data_dir)
-    saved = copies.folder / copies.save()[0] / "files"
+    name = copies.save()[0]
+    saved = copies.folder / name / "files"
     assert not (saved / "reposts").exists() and (saved / "reels/REEL_1/reel.mp4").exists()
-    kept["3"].unlink()
+    copies.restore(name)
+    assert publish.row(f.db, ids["3"])["state"] == "failed" and not kept["3"].exists()
     reposts.tidy(f)
     assert not publish.row(f.db, ids["3"])
+    assert publish.row(f.db, ids["1"]) and publish.row(f.db, ids["2"])["state"] == "check"
+    f.db.set_setting("stop_posting", False)
+    change(board, "settings", enabled=True, weekly=7)
     reposts.intake(f, page, "owner", media(3, media_url="3"), 6)
     again = f.db.one("SELECT * FROM repost_items WHERE original='3'")
     assert again["stage"] == "ready" and reposts.path(f, again["id"]).exists()
