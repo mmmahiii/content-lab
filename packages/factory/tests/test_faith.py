@@ -414,3 +414,9 @@ def test_a_village_there_has_no_church():
     made = {"set": [{"thing": "church"}, {"thing": "well"}]}
     faith.set_right({"scenes": [{"background": {"made": made}}]})
     assert made["set"] == [{"thing": "well"}]
+
+
+def test_a_drawing_picked_from_the_narration_isnt_one_either():
+    scenes = [{"said": "You passed by the church today.", "seconds": 4.0, "lines": ["You passed by the church today."]}]
+    church = json.dumps(neon._bare("building-church"))
+    assert church in json.dumps(neon.plain(scenes)) and church not in json.dumps(neon.plain(scenes, None, faith.fitting))

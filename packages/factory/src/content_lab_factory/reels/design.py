@@ -1304,10 +1304,11 @@ def design_reel(
     """
 
     seed = creative_seed(reel_id, recent_looks, kind)
+    fitting = faith.fitting if faith.applies(page) else None
     if board and _glows(script):
         # Planned and paid for already, by the reel this one reads out again.
-        icons = neon.draw_icons(neon.names(board), db=getattr(props, "db", None), writer=None, model=None, reel_id=reel_id, fitting=faith.fitting if faith.applies(page) else None)  # fmt: skip
-        return neon.to_document(board, scenes, icons, script.get("line_look")) | {"board": board}, "kept", seed  # fmt: skip
+        icons = neon.draw_icons(neon.names(board), db=getattr(props, "db", None), writer=None, model=None, reel_id=reel_id, fitting=fitting)  # fmt: skip
+        return neon.to_document(board, scenes, icons, script.get("line_look"), fitting) | {"board": board}, "kept", seed  # fmt: skip
     reason = "writer disabled or missing"
     if writer is not None and getattr(writer, "enabled", False):
         from content_lab_factory.providers.openai_llm import OpenAIWriter
@@ -1366,9 +1367,9 @@ def design_reel(
                 if guarded and (gone := faith.cover(document, [str(s.get("said") or "") for s in scenes])):
                     seed["left_out"] = ", ".join(gone)
                 if kind == "animation" and _glows(script):
-                    icons = neon.draw_icons(neon.names(document), db=getattr(props, "db", None), writer=writer, model=model, reel_id=reel_id, fitting=faith.fitting if guarded else None)  # fmt: skip
+                    icons = neon.draw_icons(neon.names(document), db=getattr(props, "db", None), writer=writer, model=model, reel_id=reel_id, fitting=fitting)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
-                    return neon.to_document(document, scenes, icons, script.get("line_look")) | {"board": document}, provider, seed  # fmt: skip
+                    return neon.to_document(document, scenes, icons, script.get("line_look"), fitting) | {"board": document}, provider, seed  # fmt: skip
                 if kind == "animation" and _explains(script):
                     filled = copy.deepcopy(document)
                     look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
@@ -1413,7 +1414,7 @@ def design_reel(
         "Reel %s using built-in procedural_design fallback: %s", reel_id, reason
     )
     if kind == "animation" and _glows(script):
-        return neon.plain(scenes, script.get("line_look")), "built-in", seed
+        return neon.plain(scenes, script.get("line_look"), fitting), "built-in", seed
     fallback_design = _themed(
         procedural_design(
             scenes,
