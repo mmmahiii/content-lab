@@ -180,6 +180,22 @@ function Board({ page }: { page: string }) {
                   {i.state === 'check' ? 'It’s not there, try again' : 'Try again'}
                 </Button>
               )}
+              {i.reason.startsWith('Instagram wouldn’t say') && (
+                <Button
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        'Open the original first. If only @' +
+                          i.handle +
+                          ' shows at the top, press OK. Content Lab then does its other checks.',
+                      )
+                    )
+                      void change('unshared', { item: i.id });
+                  }}
+                >
+                  Only this page shares it
+                </Button>
+              )}
               {i.stage === 'ready' && (i.state ?? 'queued') === 'queued' && (
                 <Button
                   onClick={() => {

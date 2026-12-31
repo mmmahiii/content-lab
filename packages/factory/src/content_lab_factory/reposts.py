@@ -70,6 +70,7 @@ class Change(BaseModel):
         "retry",
         "live",
         "now",
+        "unshared",
     ]
     handle: str = ""
     notes: dict[str, str] = Field(default_factory=dict, max_length=100)
@@ -147,6 +148,9 @@ def change(f, page, c):
     db = f.db
     if c.action == "suggest":
         suggest(f, page)
+        return
+    if c.action == "unshared":
+        unshared(f, page, c.item)
         return
     with db.tx():
         if c.action == "settings":
@@ -247,7 +251,50 @@ def post_now(f, page, rid):
         raise ValueError("Already in the posting history.")
     if not job:
         publish.insert(f.line, item, page, "repost", item["caption"])
-    publish.update(db, rid, scheduled=now_iso())
+    # "retry" means due now. A queued job that is a minute late would move to the next free time.
+    now = now_iso()
+    publish.update(db, rid, scheduled=now, state="retry", retry_at=now)
+
+
+def unshared(f, page, rid):
+    """The owner looked at this one post: no other page shares it. Every other check still runs."""
+    db = f.db
+    item = db.one("SELECT * FROM repost_items WHERE page_id=? AND id=?", (page, rid))
+    if not item or item["stage"] != "skipped" or item["reason"] != SHARED:
+        raise ValueError("This item is no longer waiting.")
+    if not active(f, page) or not permitted(db, item):
+        raise ValueError("Turn on reposts and check permission first.")
+    # Media addresses run out after a while, so ask for a fresh one.
+    posts = instagram.discover(
+        instagram.account_id(f),
+        f.config.env["INSTAGRAM_ACCESS_TOKEN"],
+        item["handle"],
+        ownership=True,
+    )
+    post = next((p for p in posts if str(p.get("id")) == item["original"]), None)
+    if not post:
+        raise ValueError("Instagram no longer lists this post.")
+    reason = ownership(post, item["handle"])
+    if not reason and post.get("collaborators"):
+        reason = COLLAB
+    if not reason and SCRIPTURE.search(post.get("caption") or ""):
+        reason = LOOK if faith.applies(f.pages.require(page)) else ""
+    if not reason and not post.get("media_url"):
+        reason = NO_FILE
+    if not db.execute(
+        "UPDATE repost_items SET stage=?,reason=?,owners_unknown=0 WHERE id=? AND stage='skipped' AND reason=?",
+        ("skipped" if reason else "file", reason, rid, SHARED),
+    ).rowcount:
+        raise ValueError("This item is no longer waiting.")
+    if reason:
+        return
+    try:
+        ingest(f, page, rid, post["media_url"], post.get("caption") or "")
+    except (ValueError, OSError, http.client.HTTPException):
+        db.execute(
+            "UPDATE repost_items SET stage='skipped',reason=? WHERE id=? AND stage='file'",
+            (NO_FILE, rid),
+        )
 
 
 def already_posted(db, item):

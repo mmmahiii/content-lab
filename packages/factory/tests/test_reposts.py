@@ -356,7 +356,7 @@ def test_a_failed_download_moves_on_and_comes_back(board, monkeypatch):
     assert [i["state"] for i in reposts.view(f, page)["items"]] == ["queued"]
 
 
-def test_post_now_keeps_every_check(board):
+def test_post_now_keeps_every_check(board, monkeypatch):
     f, page, api = board
     setup(board)
     reposts.intake(f, page, "owner", media(1, media_url="file"), 3)
@@ -379,8 +379,25 @@ def test_post_now_keeps_every_check(board):
             reposts.enqueue(f, page)
         change(board, "now", item=rid)
         job = publish.row(f.db, rid)
-        assert job["kind"] == "repost" and job["state"] == "queued"
-        assert job["scheduled"] <= datetime.now(UTC).isoformat()
+        assert job["kind"] == "repost" and job["scheduled"] <= datetime.now(UTC).isoformat()
+    # An older late post and a busy worker don't push it back to a normal time.
+    late = (datetime.now(UTC) - timedelta(minutes=5)).isoformat(timespec="seconds")
+    publish.update(f.db, rid, scheduled=late, retry_at=late)
+    f.db.execute(
+        """INSERT INTO repost_items(id,page_id,handle,original,link,multiple,stage)
+        VALUES('older',?,'owner','6','',3,'ready')""",
+        (page,),
+    )
+    publish.insert(f.line, {"id": "older"}, page, "repost", "")
+    older = (datetime.now(UTC) - timedelta(minutes=9)).isoformat(timespec="seconds")
+    publish.update(f.db, "older", scheduled=older)
+    sent = Mock()
+    monkeypatch.setattr(publish, "process", sent)
+    publish.tick(f)
+    assert sent.call_args.args[1]["reel_id"] == "older"
+    f.db.execute("DELETE FROM instagram_posts WHERE reel_id='older'")
+    publish.tick(f)
+    assert sent.call_args.args[1]["reel_id"] == rid
     publish.update(f.db, rid, state="posted", posted_at=datetime.now(UTC).isoformat())
     assert refused()
     f.db.execute(
@@ -392,3 +409,54 @@ def test_post_now_keeps_every_check(board):
     change(board, "settings", enabled=True, weekly=2)
     change(board, "revoke", handle="owner")
     assert refused("next") and not publish.row(f.db, "next")
+
+
+@pytest.mark.parametrize("scripture", ["no", "yes"])
+def test_owner_can_say_nobody_else_shares_one_post(board, monkeypatch, scripture):
+    f, page, api = board
+    setup(board)
+    f.db.set_setting("page_niche:" + page, "islam")
+    watcher = Mock()
+    watcher.ask.return_value = (
+        reposts.Review(scripture=scripture, caption="A moment of calm."),
+        {"input": 1000, "output": 50, "thought": 0},
+    )
+    monkeypatch.setattr(reposts.feed, "watcher_for", lambda f: watcher)
+    post = media(1, media_url="fresh", owners_unknown=True)
+    find = Mock(return_value=[post])
+    monkeypatch.setattr(instagram, "discover", find)
+    f.config.env["INSTAGRAM_ACCESS_TOKEN"] = "fake"
+    reposts.intake(f, page, "owner", post, 3)
+    [item] = reposts.view(f, page)["items"]
+    assert item["reason"] == reposts.SHARED
+    body = {"action": "unshared", "item": item["id"]}
+
+    change(board, "settings", enabled=False)
+    assert api.post("/reposts/" + page, json=body).status_code == 422
+    change(board, "settings", enabled=True, weekly=1)
+    find.return_value = []
+    assert api.post("/reposts/" + page, json=body).status_code == 422
+    find.return_value = [post]
+    instagram._download.assert_not_called()
+
+    change(board, "unshared", item=item["id"])
+    watcher.ask.assert_called_once()
+    [now] = reposts.view(f, page)["items"]
+    assert (now["stage"], now["reason"]) == (
+        ("ready", "") if scripture == "no" else ("skipped", reposts.LOOK)
+    )
+    assert api.post("/reposts/" + page, json=body).status_code == 422
+    reposts.enqueue(f, page)
+    assert bool(publish.row(f.db, item["id"])) == (scripture == "no")
+
+
+def test_owner_cannot_wave_through_a_named_partner(board, monkeypatch):
+    f, page, _ = board
+    setup(board)
+    reposts.intake(f, page, "owner", media(1, media_url="file", owners_unknown=True), 3)
+    f.config.env["INSTAGRAM_ACCESS_TOKEN"] = "fake"
+    told = media(1, media_url="file", collaborators=[{"username": "partner"}])
+    monkeypatch.setattr(instagram, "discover", lambda *a, **k: [told])
+    [item] = change(board, "unshared", item=reposts.view(f, page)["items"][0]["id"])["items"]
+    assert item["stage"] == "skipped" and item["reason"] == reposts.COLLAB
+    instagram._download.assert_not_called()
