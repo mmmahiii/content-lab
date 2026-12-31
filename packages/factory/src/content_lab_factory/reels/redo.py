@@ -131,17 +131,24 @@ def drawn_again(line: ReelLine, reels: list[dict[str, Any]]) -> list[dict[str, A
 
 
 def redo(line: ReelLine, reel_ids: list[str], *, run: bool = True, more_gbp: float = 0.0) -> dict[str, Any]:
-    """Queue each reel again. Two presses at once can't make the same redo twice. ``more_gbp`` finishes
-    one stopped clip reel over its limit, when a person has said yes to that."""
+    """Queue each reel again. Two presses at once can't make the same redo twice. ``more_gbp`` gives
+    one stopped or weak clip reel another go at its pictures for that much and no more, when a person has said
+    yes to it, whatever is left of its limit."""
 
     made: list[dict[str, str]] = []
     with line.db.tx():
         ready, skipped = sort_out(line, reel_ids)
         if more_gbp:
-            if len(ready) != 1 or ready[0]["status"] != "failed" or not ready[0]["plan"] or not films(line.db.get_setting(f"reel_brief:{ready[0]['id']}")):
-                raise ReelError("Only one stopped Real clips reel at a time can be finished with more money")
-            line.db.set_setting(f"more_for:{ready[0]['id']}", more_gbp)
+            old = ready[0]["id"] if len(ready) == 1 else ""
+            line.db.set_setting(f"finish_paid:{old}", True)
+            if not old or not films(line.db.get_setting(f"reel_brief:{old}")) or not only_the_pictures_failed(line.db, ready[0]):
+                raise ReelError("Only one stopped or weak Real clips reel at a time can be finished with more money")
+            spend = line.maker.spend
+            spent = spend.spent_on(old) + spend.spent_before(old)
+            line.db.set_setting(f"more_for:{old}", round(spent + more_gbp - spend.cap_for(line.db.get_setting(f"reel_brief:{old}")), 6))
         for reel in ready:
+            if not more_gbp and line.db.get_setting(f"finish_paid:{reel['id']}"):
+                line.db.set_setting(f"finish_paid:{reel['id']}", False)  # that yes was for one go
             brief = line.db.get_setting(f"reel_brief:{reel['id']}")
             template = line.templates.get(reel["template_id"]) if reel["template_id"] else None
             if brief and brief.get("card_template") and template and template["status"] == "active":

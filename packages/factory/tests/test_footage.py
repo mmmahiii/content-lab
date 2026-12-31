@@ -488,10 +488,24 @@ def test_a_reel_its_clips_stopped_keeps_its_script_and_one_limit(factory, make, 
     cap = factory.spend.reel_cap_of(made["id"])
     [more] = redo.redo(line, [made["id"]], run=False, more_gbp=0.02)["made"]
     assert line._script_to_draw_again(more["id"])
-    assert factory.spend.reel_left_gbp(more["id"]) == pytest.approx(cap + 0.02 - 0.0726)
-    line._set(more["id"], status="needs_look")
-    with pytest.raises(ReelError, match="stopped"):
+    # Exactly what was said yes to, whatever was left.
+    assert factory.spend.reel_left_gbp(more["id"]) == pytest.approx(0.02)
+    # That yes was for one go: the next plain redo writes a new script, with its own limit.
+    line._set(more["id"], status="failed", plan=line.get(old)["plan"])
+    assert not redo.drawn_again(line, [line.get(more["id"])])
+    line._set(more["id"], status="ready")
+    with pytest.raises(ReelError, match="stopped or weak"):
         redo.redo(line, [more["id"]], run=False, more_gbp=0.02)
+    # A finished one whose pictures were weak can have another go too, over the limit, and no further.
+    line._set(more["id"], status="needs_look")
+    factory.db.log_event(more["id"], "pictures_poor", {})
+    monkeypatch.setattr(factory.spend, "spent_on", lambda s, *a: {old: 0.0726, more["id"]: 0.05}.get(s, 0.0) if not a else 0.0)
+    [last] = redo.redo(line, [more["id"]], run=False, more_gbp=0.03)["made"]
+    assert line._script_to_draw_again(last["id"])
+    assert factory.spend.reel_left_gbp(last["id"]) == pytest.approx(0.03) and cap < 0.0726 + 0.05
+    # Redone once more without a yes, it isn't given that money again.
+    [plain] = redo.redo(line, [more["id"]], run=False)["made"]
+    assert line._script_to_draw_again(plain["id"]) is None
 
 
 def test_without_a_library_key_nothing_is_paid_for(make) -> None:

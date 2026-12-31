@@ -215,13 +215,14 @@ def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
     if reel["status"] == "needs_look":
         if (((reel.get("recipe") or {}).get("design") or {}).get("opening_check") or {}).get("words_clear") is False:
             return False  # another picture can't cure a first line that says nothing
-        return "pictures_poor" in kinds and "drawn_again" not in kinds
+        paid = bool(db.get_setting(f"finish_paid:{reel['id']}"))
+        return "pictures_poor" in kinds and (paid or "drawn_again" not in kinds)
     if reel["status"] != "failed":
         return False
     if "voice_lost" in kinds:
         return True  # stopped before any picture was planned
     if telling.films(db.get_setting(f"reel_brief:{reel['id']}")) and "plan_rejected" not in kinds:
-        if db.get_setting(f"more_for:{reel['id']}"):
+        if db.get_setting(f"finish_paid:{reel['id']}"):
             return True  # somebody paid for finishing it
         return "drawn_again" not in kinds  # its clips were the trouble: REEL_0103, 7p of script and voice
     return "not_understood" in kinds and "drawn_again" not in kinds
@@ -3274,7 +3275,11 @@ class ReelLine:
             for i, line in enumerate(lines)
         ]
         page_id = page["id"] if page else None
-        recent = self.bank.uses_in_reels(self.bank.recent_reels_on_page(page_id, footage.RECENT_REELS))
+        before, at = set(), reel_id  # the goes this one replaces: what fitted there may be used again
+        while (at := str(self.db.get_setting(f"redo_of:{at}") or "")) and at not in before:
+            before.add(at)
+        used = self.bank.recent_reels_on_page(page_id, footage.RECENT_REELS + len(before))
+        recent = self.bank.uses_in_reels([r for r in used if r not in before][: footage.RECENT_REELS])
         avoid = set()
         for asset_id in recent:
             made = (self.bank.get(asset_id) or {}).get("provenance") or {}
