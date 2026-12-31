@@ -53,6 +53,7 @@ from content_lab_factory.reels import (
     faith,
     film,
     frame_check,
+    good_enough,
     history,
     intent,
     looks,
@@ -207,9 +208,11 @@ def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
         return False
     if ((reel.get("recipe") or {}).get("design") or {}).get("designer") == "built-in":
         return reel["status"] in ("needs_look", "failed")  # nobody could be asked: REEL_0080
+    kinds = {e["kind"] for e in db.events_for(reel["id"])}
+    if reel["status"] == "needs_look":
+        return "pictures_poor" in kinds and "drawn_again" not in kinds
     if reel["status"] != "failed":
         return False
-    kinds = {e["kind"] for e in db.events_for(reel["id"])}
     if "voice_lost" in kinds:
         return True  # stopped before any picture was planned
     return "not_understood" in kinds and "drawn_again" not in kinds
@@ -1105,6 +1108,10 @@ class ReelLine:
             missed = (intent.last(design_record) or {}).get("lands") == 0
             needs_look = needs_look or missed
             findings.append(Finding("intention", "blocker" if missed else "warning", unclear))
+        if short := good_enough.warning(design_record.pop("not_good_enough", None) or []):
+            needs_look = True
+            findings.append(Finding("pictures", "warning", short))
+            self.db.log_event(reel_id, "pictures_poor", {"why": short})
         sharing = sum(
             any(d.get("reason") == SHARED_FOR_BUDGET for d in v.decisions) for v in visuals
         )
@@ -3104,6 +3111,8 @@ class ReelLine:
             if stop:
                 self._keep_stopped(folder, made, reel_id, stop)
                 raise NotUnderstood(stop)
+            if explains:
+                made["record"]["not_good_enough"] = good_enough.faults(made["design"], made["record"])
             if previews is not None:
                 previews[:] = [seen] if seen else []
             design, props, plates, key = made["design"], made["props"], made["plates"], made["key"]

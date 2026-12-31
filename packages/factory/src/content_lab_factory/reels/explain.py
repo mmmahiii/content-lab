@@ -26,6 +26,7 @@ from content_lab_factory.reels import (
     propmaker,
     sheet,
     staging,
+    stock,
 )
 from content_lab_factory.reels.form import Text, _Box, _one_of
 
@@ -318,10 +319,11 @@ def ready(scenes: list[dict[str, Any]], *also: str) -> str:
     said = " ".join([*also, *(f"{s.get('said') or ''} {s.get('action') or ''}" for s in scenes)]).lower()
     words = {w for w in re.findall(r"[a-z]{3,}", said)}
     words |= {w[:-1] for w in words if w.endswith("s")}
-    fits = [t for t in staging.THINGS if words & {p for p in t.split("-") if len(p) > 2}]
+    every = {*staging.THINGS, *stock.names()}
+    fits = [t for t in every if words & {p for p in t.split("-") if len(p) > 2}]
     stars = fandom.told_of(said)
     dressed = f"READY DRESSED in their own costume, use exactly these names in `cast`: {', '.join(stars)}.\n" if stars else ""  # fmt: skip
-    return dressed + "READY DRAWN and close to this script (leave `looks` empty for them): " + (", ".join(sorted(fits)[:70]) or "none") + f". There are {len(staging.THINGS)} in all, most objects found in a home, a street, an office or a kitchen among them."  # fmt: skip
+    return dressed + "READY DRAWN and close to this script (leave `looks` empty for them): " + (", ".join(sorted(fits)[:90]) or "none") + f". There are {len(every)} in all, most objects found in a home, a street, an office or a kitchen among them."  # fmt: skip
 
 
 def _colours(looks: str) -> list[str]:
@@ -498,6 +500,8 @@ def _same_things(document: dict[str, Any]) -> None:
         if it["kind"] == "thing" and it["looks"].strip() and head and not _WRECK.search(f"{it['name']} {it['looks']}".lower()):  # fmt: skip
             told.setdefault(head[-1], it)
 
+
+_SALON = re.compile(r"\b(?:salon|barber(?:'?s)?|hairdress\w*(?:'s)?|haircut|cutting|styling) (?:cape|cloak)\b", re.IGNORECASE)
 
 #: Costumes.tsx draws a robe with this belt without the stars.
 PLAIN_BELT = "#7a5a3a"
@@ -719,6 +723,8 @@ def to_document(
             listed.add(staging.key(it["name"]))
             members.append({"name": it["name"], "look": it["looks"], "hair_color": "", "top_color": ""})
     for m in members:
+        # The sheet round a customer's neck was a superhero's red cape (REEL_0086).
+        m = m | {"look": _SALON.sub("apron", m.get("look") or "")}
         cast[staging.key(m["name"])] = _bodily(m, reel_id)
         if casting.a_man(m["look"]) or casting.a_woman(m["look"]):
             cast[staging.key(m["name"])]["lashes"] = casting.a_woman(m["look"])
@@ -1003,7 +1009,7 @@ ALONE = 1.2
 
 
 def _go_closer(pictures: list[dict[str, Any]], seconds: float, timed: list[tuple[str, float]]) -> list[dict[str, Any]]:  # fmt: skip
-    """Halfway through a picture that stays too long we see the face of whoever is in it."""
+    """Halfway through a picture that stays too long we see the face of whoever is in it, or the thing from nearer by."""
 
     out = []
     for p, end in zip(pictures, [*(q["at"] for q in pictures[1:]), seconds], strict=True):
@@ -1011,6 +1017,8 @@ def _go_closer(pictures: list[dict[str, Any]], seconds: float, timed: list[tuple
         whole = [it for it in p["items"] if it["is"] == "person" and not it.get("close") and not it["who"].get("perch")
                  and it["who"]["actions"][0]["action"] not in _DOWN]  # fmt: skip
         if end - p["at"] <= LONGEST or p["how"] not in ("one", "together") or not whole:
+            if end - p["at"] > LONGEST and (near := _nearer(p, end, timed)):
+                out.append(near)
             continue
         middle = (p["at"] + end) / 2
         # Whatever comes in later has been seen by then too.
@@ -1025,6 +1033,32 @@ def _go_closer(pictures: list[dict[str, Any]], seconds: float, timed: list[tuple
         face = {k: v for k, v in it.items() if k in ("is", "who")} | {"at": round(word - EARLY, 2), "close": True}
         out.append({"at": round(word - EARLY, 2), "how": "one", "items": [face]})
     return out
+
+
+def _nearer(p: dict[str, Any], end: float, timed: list[tuple[str, float]]) -> dict[str, Any] | None:
+    """The same thing closer up, or the one of two that is being talked about by then: an offer sign stood
+    there for seven seconds (REEL_0087), two tubs side by side for as long (REEL_0081)."""
+
+    drawn = [it for it in p["items"] if it["is"] in ("thing", "animal", "person") and not it.get("close")]
+    if p.get("contact") or p.get("line") or not drawn or p["how"] not in ("one", "together", "side-by-side", "leads-to"):
+        return None
+    if len(p["items"]) == 1 and drawn[0]["is"] == "person":
+        return None  # lying down, from nearer by, loses a hand
+    since = max([p["at"], *(it["at"] for it in p["items"]), *(m["at"] for it in p["items"] for m in it.get("does") or [])])
+    middle = (p["at"] + end) / 2
+    word = min((t for _, t in timed if since + 1.5 < t < end - 1.2), key=lambda t: abs(t - middle), default=None)
+    if word is None:
+        return None
+    at = round(word - EARLY, 2)
+    told = " ".join(w for w, t in timed if t >= word - 0.6).lower()
+    named = [it for it in drawn if any(re.search(rf"\b{re.escape(w)}", told) for w in re.findall(r"[a-z]{4,}", f"{it.get('label') or ''} {it.get('name') or ''}".lower()))]  # fmt: skip
+    it = copy.deepcopy((named or drawn)[-1]) | {"at": at}
+    for k in ("does", "scale", "row", "others"):
+        it.pop(k, None)
+    if len(p["items"]) > 1:
+        return {"at": at, "how": "one", "items": [it]}
+    it.pop("label", None)  # it would slide down into the words
+    return {"at": at, "how": "one", "items": [it], "zoom": 1.15}
 
 
 def _others(who: dict[str, Any], name: str) -> list[dict[str, Any]]:
@@ -1185,6 +1219,12 @@ def _plain(items: list[dict[str, Any]], looks: dict[str, str]) -> list[str]:
     return sorted((n for n in seen if n not in kept_as_is), key=lambda n: -seen[n])
 
 
+def _only_ours(it: dict[str, Any]) -> bool:
+    """Written on, switched on or coloured for this reel, or a famous character's own: not an everyday one."""
+
+    return bool(it.get("says") or it.get("colors") or it.get("theirs")) or any(m["do"] in ("on", "off", "open", "close") for m in it.get("does") or [])  # fmt: skip
+
+
 def _better_drawn(items: list[dict[str, Any]], looks: dict[str, str], shelf: Any) -> dict[str, str]:
     """Those that an earlier reel's sheet drew already."""
 
@@ -1218,6 +1258,11 @@ def furnish(document: dict[str, Any], *, looks: dict[str, str], shelf: Any, writ
         left = [it["thing"] for it in items if not it.get("markup")]
         return [n for n in dict.fromkeys(left) if n in looks or not staging.thing_name(n)]
 
+    for it in items:
+        # An everyday thing, shown as it is: the ready drawing is right every time and costs nothing.
+        plain = it["thing"] not in looks or stock.says_no_more(it["name"], looks[it["thing"]])
+        if plain and not _only_ours(it) and (art := stock.drawing(it["name"])):
+            it |= art
     looks = {**looks, **_better_drawn(items, looks, shelf)}
     # A few at a time, side by side, and whatever came back broken once more.
     names = undrawn()[:MOST_DRAWN]
@@ -1235,6 +1280,11 @@ def furnish(document: dict[str, Any], *, looks: dict[str, str], shelf: Any, writ
     looks |= (more := {n: both[n] for n in spare if n in came})
     names += list(more)
     base |= {n: n for n in more}
+    for it in items:
+        # The sheet didn't come: the right thing, plainly, before shapes typed out by a text model.
+        if not it.get("markup") and it["thing"] in new and it["thing"] not in came and (art := stock.drawing(it["name"], looks.get(it["thing"], ""))):  # fmt: skip
+            it |= art
+    names = [n for n in names if any(it["thing"] == n and not it.get("markup") for it in items)]
     for again in (False, True):
         names = names if not again else [n for n in undrawn() if n in names]
         parts: list[list[str]] = []
@@ -1328,7 +1378,7 @@ def repaint(
             _put_in(design, n, shelf.get(propmaker._shelf_name(n, painted)))
         return again
     # Shapes typed out by a text model would be a step down from what the image model drew.
-    sheet_drawn = {q["thing"] for _, _, q in _things(design) if sheet.MARK in q["markup"]}
+    sheet_drawn = {q["thing"] for _, _, q in _things(design) if sheet.MARK in q["markup"] or stock.MARK in q["markup"]}
     left = [n for n in left if n not in sheet_drawn]
     names = left[:MOST_REPAINTED]
     while names and writer.estimate_gbp(input_tokens=1300, output_tokens=room(len(names)), model=model) > budget - KEPT_GBP:  # fmt: skip
