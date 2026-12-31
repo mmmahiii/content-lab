@@ -355,3 +355,16 @@ def test_a_ticked_line_is_the_line_already_there() -> None:
     assert items[1]["ticked"] > 0 and "ticked" not in items[0]
     fig = {"at": 0.0, "out": 6.0, "held": True, "still": 4.0, "items": [{"at": -9.0, "ticked": 4.9}]}
     assert neon._still_for(fig) == 1.1  # a tick is news: the card may carry on
+
+
+def test_an_icon_that_is_there_is_not_paid_for_again() -> None:
+    """REEL_0102 paid 0.3p for a "torii gate", couldn't use it and showed the ready one."""
+
+    assert neon.find("torii gate") == "torii" and neon.find("coffee shop") != "coffee"
+    assert neon.find("gate") == "door-open"
+
+
+def test_a_drawing_given_as_one_path_is_used() -> None:
+    one = neon.LineDrawing(name="arch", paths=["M4 4h16 M6 4v16 M18 4v16"])
+    assert neon._sound(one)["d"] == ["M4 4h16", "M6 4v16", "M18 4v16"]
+    assert neon._sound(neon.LineDrawing(name="arch", paths=["M4 4h16"])) is None
