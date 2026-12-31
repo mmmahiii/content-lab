@@ -243,6 +243,7 @@ def test_nobody_is_up_while_a_prophet_or_companion_is_spoken_of() -> None:
     assert [w for w, quiet in zip(said, faith.nobody_during(said), strict=True) if quiet] == said[3:15]
     assert not any(faith.nobody_during(["Allah", "is", "with", "the", "patient.", "The", "Prophet's", "mosque", "is", "in", "Madinah."]))
     assert faith.nobody_during(["He", "smiled."], True) == [True, True]
+    assert all(faith.nobody_during(["Aisha", "taught", "the", "people.", "She", "shared", "it."]))
 
 
 def test_an_islam_page_looks_at_every_shot_and_replaces_what_breaks_a_rule(tmp_path: Path) -> None:

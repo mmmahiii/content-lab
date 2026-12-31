@@ -479,7 +479,7 @@ def nobody_during(words: list[str], before: bool = False) -> list[bool]:
         sentence.append(word)
         if word.rstrip("\"'”’)")[-1:] in (".", "!", "?") or n == len(words) - 1:
             said = " ".join(sentence)
-            before = bool(_somebody_holy(said) or _of_a_prophet(said)) or (before and bool(re.search(r"\b(?:he|him|his)\b", said, re.IGNORECASE)))
+            before = bool(_somebody_holy(said) or _of_a_prophet(said)) or (before and bool(re.search(r"\b(?:he|him|his|she|her|hers|they|them|their)\b", said, re.IGNORECASE)))
             out += [before] * len(sentence)
             sentence = []
     return out
