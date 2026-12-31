@@ -1,6 +1,7 @@
 """Private Facebook Login for the watchlist and Reposts. No posting permissions."""
 
 import json
+import logging
 import re
 import secrets
 from dataclasses import dataclass
@@ -11,6 +12,8 @@ from weakref import WeakKeyDictionary
 from content_lab_factory import delivery, instagram, instagram_login
 from content_lab_factory.keys import write_private
 
+log = logging.getLogger(__name__)
+
 PATH = "/read-pages"
 TARGET = "http://127.0.0.1:8000/reading/login/back"
 # The existing Business Discovery scopes plus listing the user's Pages.
@@ -20,11 +23,16 @@ SCOPES = (
     "pages_read_engagement",
     "pages_show_list",
 )
+# Meta leaves Pages owned by a business portfolio out of the list without this one.
+# Only used to find the Page: nothing here ever writes to a portfolio.
+PORTFOLIO = "business_management"
 TEST_PAGE = "instagram"
 EXPIRED = "This login is old or already used. Log in again from Content Lab."
 PERMISSION = (
     "Log in again, select the linked Facebook Page and leave every requested permission ticked."
 )
+NO_PAGE = "Facebook didn’t share a Page with Content Lab. Log in again, press Edit settings if Facebook shows it, and tick your Page, its business portfolio and your Instagram account."
+NO_PORTFOLIO = "Facebook didn’t let Content Lab see your business portfolio, so your Page is hidden. Log in again and leave every permission ticked, including managing your business."
 ADDRESS = "In Facebook Login for Business → Settings, add the exact private address to Valid OAuth Redirect URIs. Save and try again."
 SECRET = "Check the App ID and App Secret in Meta’s App settings → Basic. Use the Meta app values, not the Instagram ones."
 RETRY = "Could not complete the connection. Check your internet connection and log in again."
@@ -127,7 +135,8 @@ def start(f):
             "redirect_uri": back,
             "state": attempt.state,
             "response_type": "code",
-            "scope": ",".join(SCOPES),
+            "scope": ",".join((*SCOPES, PORTFOLIO)),
+            "auth_type": "rerequest",  # ask again for anything refused last time
         }
         return {
             "url": f"https://www.facebook.com/{instagram.VERSION}/dialog/oauth?"
@@ -163,7 +172,33 @@ def _exchange(app, back, code):
     return long["access_token"], datetime.now(UTC) + lasts
 
 
-def _verify(token):
+def _shared_account(app, token):
+    """The account behind the ticked Page, when Meta leaves that Page out of the user's list."""
+    payload = instagram_login._send(
+        "graph.facebook.com",
+        "GET",
+        f"/{instagram.VERSION}/debug_token",
+        {"input_token": token, "access_token": f"{app['id']}|{app['secret']}"},
+    )
+    ticked = {}
+    for row in (payload.get("data") or {}).get("granular_scopes") or []:
+        ids = [str(i) for i in row.get("target_ids") or []]
+        ticked[row.get("scope")] = [i for i in ids if instagram.ACCOUNT.fullmatch(i)]
+    pages = dict.fromkeys(
+        ticked.get("pages_show_list", []) + ticked.get("pages_read_engagement", [])
+    )
+    accounts = ticked.get("instagram_basic", [])
+    log.info("Facebook login: %d Pages and %d accounts ticked", len(pages), len(accounts))
+    for page in pages:
+        found = instagram._request(page, token, "id,name,instagram_business_account")
+        account = str((found.get("instagram_business_account") or {}).get("id") or "")
+        if instagram.ACCOUNT.fullmatch(account):
+            return account, True
+    # Ticked Instagram accounts are named directly too. The test read below still has to pass.
+    return (accounts[0] if accounts else None), bool(pages)
+
+
+def _verify(app, token):
     response = instagram._request("me/permissions", token, "permission,status")
     granted = {
         row["permission"] for row in response.get("data", []) if row.get("status") == "granted"
@@ -172,14 +207,22 @@ def _verify(token):
         raise ReadingError(PERMISSION)
     try:
         account = instagram.find_account(token)
-    except instagram.NoPages:
-        raise ReadingError(
-            "No Facebook Page was shared. Create or select a Page you manage, then log in again."
-        ) from None
-    except instagram.NoLinkedAccount:
-        raise ReadingError(
-            "No linked professional account found. If Instagram is personal, switch to Creator or Business. Link it in your Facebook Page’s Linked accounts and log in again."
-        ) from None
+    except (instagram.NoPages, instagram.NoLinkedAccount) as exc:
+        listed = isinstance(exc, instagram.NoLinkedAccount)
+        log.info(
+            "Facebook login: %s, portfolio permission %s",
+            "no listed Page is linked" if listed else "no Page listed",
+            "granted" if PORTFOLIO in granted else "not granted",
+        )
+        account, ticked = _shared_account(app, token)
+        if not account:
+            if PORTFOLIO not in granted:
+                raise ReadingError(NO_PORTFOLIO) from None
+            if not (listed or ticked):
+                raise ReadingError(NO_PAGE) from None
+            raise ReadingError(
+                "No linked professional account found. If Instagram is personal, switch to Creator or Business. Link it in your Facebook Page’s Linked accounts and log in again."
+            ) from None
     except instagram.DiscoveryError:
         raise ReadingError(PERMISSION) from None
     try:
@@ -234,7 +277,7 @@ def finish(f, query):
         if "error" in params or len(codes) != 1:
             raise ReadingError(PERMISSION)
         token, expiry = _exchange(app, attempt.address, codes[0])
-        account = _verify(token)
+        account = _verify(app, token)
         with f.db.tx():
             if _attempts.get(f.db) is not attempt or datetime.now(UTC) >= attempt.deadline:
                 raise ReadingError(EXPIRED)
