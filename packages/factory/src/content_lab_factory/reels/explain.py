@@ -1039,7 +1039,8 @@ def _nearer(p: dict[str, Any], end: float, timed: list[tuple[str, float]]) -> di
     """The same thing closer up, or the one of two that is being talked about by then: an offer sign stood
     there for seven seconds (REEL_0087), two tubs side by side for as long (REEL_0081)."""
 
-    drawn = [it for it in p["items"] if it["is"] in ("thing", "animal", "person") and not it.get("close")]
+    drawn = [it for it in p["items"] if it["is"] in ("thing", "animal", "person") and not it.get("close")
+             and not any(m["do"] in _GOES for m in it.get("does") or [])]  # fmt: skip
     if p.get("contact") or p.get("line") or not drawn or p["how"] not in ("one", "together", "side-by-side", "leads-to"):
         return None
     if len(p["items"]) == 1 and drawn[0]["is"] == "person":
@@ -1053,7 +1054,7 @@ def _nearer(p: dict[str, Any], end: float, timed: list[tuple[str, float]]) -> di
     told = " ".join(w for w, t in timed if t >= word - 0.6).lower()
     named = [it for it in drawn if any(re.search(rf"\b{re.escape(w)}", told) for w in re.findall(r"[a-z]{4,}", f"{it.get('label') or ''} {it.get('name') or ''}".lower()))]  # fmt: skip
     it = copy.deepcopy((named or drawn)[-1]) | {"at": at}
-    for k in ("does", "scale", "row", "others"):
+    for k in ("scale", "row", "others"):  # what it did stays done: an opened door is still open
         it.pop(k, None)
     if len(p["items"]) > 1:
         return {"at": at, "how": "one", "items": [it]}

@@ -98,3 +98,14 @@ def test_of_two_side_by_side_the_one_being_talked_about_is_left() -> None:
     both = {"at": 0.0, "how": "side-by-side", "items": [_thing("a", label="dated"), _thing("b", label="undated")]}
     out = explain._go_closer([both], 6.6, timed)
     assert [it["label"] for it in out[1]["items"]] == ["undated"]
+
+
+def test_a_door_that_opened_is_still_open_from_nearer_by() -> None:
+    door = {"at": 0.0, "how": "one", "items": [_thing("door", does=[{"at": 0.55, "do": "open"}])]}
+    near = explain._go_closer([door], 7.1, TIMED)[1]
+    assert near["items"][0]["does"] == [{"at": 0.55, "do": "open"}]
+
+
+def test_what_has_gone_does_not_come_back_from_nearer_by() -> None:
+    dust = {"at": 0.0, "how": "one", "items": [_thing("statue", does=[{"at": 0.55, "do": "crumble"}])]}
+    assert len(explain._go_closer([dust], 7.1, TIMED)) == 1
