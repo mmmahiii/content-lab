@@ -133,7 +133,7 @@ def insert(line, reel, page, kind, text):
         if (
             not saved
             or not reposts.permitted(line.db, saved)
-            or not reposts.options(line.db, page)["enabled"]
+            or not (saved["demand"] or reposts.options(line.db, page)["enabled"])
         ):
             raise PostingError("Reposting needs current permission.")
         text = saved["caption"]

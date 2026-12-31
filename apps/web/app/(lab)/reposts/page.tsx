@@ -43,6 +43,7 @@ type Data = {
   weekly: number;
   connected: boolean;
   posting: boolean;
+  one: { looking: boolean; message: string };
   sources: Source[];
   items: Item[];
   history: Done[];
@@ -84,6 +85,7 @@ function Board({ page }: { page: string }) {
         notify('Permission saved', 'success');
       }
       if (values.handle) setTicked((old) => old.filter((n) => n !== values.handle));
+      if (action === 'now') notify('On its way. It takes a few minutes', 'success');
       if (action === 'suggest') notify('Pages added to your list', 'success');
       reload();
     } catch (err) {
@@ -104,10 +106,30 @@ function Board({ page }: { page: string }) {
       });
     }
   }
+  const sending = data.items.some((i) => ['retry', 'fetching', 'sending'].includes(i.state ?? ''));
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm disabled:opacity-75">
       {error && <Notice tone="danger">{error}</Notice>}
       <ConnectReading place="reposts" onChange={reload} />
+      <Card>
+        <div>
+          <Button
+            variant="accent"
+            disabled={data.one.looking || sending}
+            onClick={() => {
+              if (window.confirm('Repost one reel on this page now? The app picks the best one.'))
+                void change('one');
+            }}
+          >
+            {data.one.looking ? 'Looking for one…' : sending ? 'On its way…' : 'Repost one now'}
+          </Button>
+        </div>
+        <p className="mt-2 text-fg-muted">
+          Picks the best reel from your confirmed pages that you haven’t reposted yet. Works with
+          automatic reposts off, and at any time.
+        </p>
+        {data.one.message && <p className="mt-2">{data.one.message}</p>}
+      </Card>
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <label className="flex min-h-11 items-center gap-3 font-semibold">
@@ -170,6 +192,7 @@ function Board({ page }: { page: string }) {
             {i.reason && <p>{i.reason}</p>}
             {i.error && <Notice tone="danger">{i.error}</Notice>}
             {i.caption && !i.permalink && <p className="break-words text-fg-muted">{i.caption}</p>}
+            {['retry', 'fetching', 'sending'].includes(i.state ?? '') && <p>On its way</p>}
             {i.state === 'queued' && i.scheduled && <p>Scheduled for {formatWhen(i.scheduled)}</p>}
             {i.state === 'posted' ? (
               <div className="flex flex-wrap gap-2">
@@ -195,7 +218,7 @@ function Board({ page }: { page: string }) {
                       void change('now', { item: i.id });
                   }}
                 >
-                  Post now
+                  Post this one now
                 </Button>
               )}
               {i.stage !== 'skipped' && !['posted', 'sending', 'check'].includes(i.state ?? '') && (
