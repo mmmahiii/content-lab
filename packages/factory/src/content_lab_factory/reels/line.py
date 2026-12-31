@@ -228,6 +228,18 @@ def only_the_voice_failed(db: Database, reel: dict[str, Any]) -> bool:
     return reel["status"] == "needs_look" and silent and "narration_failed" in kinds
 
 
+def only_the_facts_failed(db: Database, reel: dict[str, Any]) -> bool:
+    """An Islam page's script that stopped at one line the Quran or hadith doesn't back (REEL_0099). The
+    rest is paid for and checked. Once: stopped there twice, the next redo writes a new one."""
+
+    if reel["status"] != "failed" or not reel["plan"]:
+        return False
+    if not faith.applies(db.one("SELECT * FROM pages WHERE id = ?", (reel["page_id"],))):
+        return False
+    stops = {f["check"] for f in (reel.get("qa") or {}).get("findings", []) if f["severity"] == "blocker"}
+    return stops == {"facts"} and not db.get_setting(f"script_from:{reel['id']}")
+
+
 #: What a reel in the queue says when it will carry on by itself with what it has paid for.
 WAITING = (gemini.RETRY_MESSAGE, connection.MESSAGE)
 
@@ -476,6 +488,17 @@ class ReelLine:
             at = old
         return None
 
+    def _script_to_check_again(self, reel_id: str) -> dict[str, Any] | None:
+        old = self.db.get_setting(f"redo_of:{reel_id}")
+        row = self.get(old) if old else None
+        if row is None or not only_the_facts_failed(self.db, row):
+            return None
+        # What it cost so far counts towards this reel's limit too (spend.py).
+        self.db.set_setting(f"script_from:{reel_id}", row["id"])
+        self.db.log_event(reel_id, "script_reused", {"from": row["id"]})
+        plan = dict(row["plan"])
+        return plan | {"facts": None, "captions": faith.uncredited(plan["captions"])}
+
     def _script_to_draw_again(self, reel_id: str) -> dict[str, Any] | None:
         """The finished script and voices of the reel this one redoes, when only its pictures failed.
 
@@ -554,13 +577,14 @@ class ReelLine:
             ctx.learned = [item["guide"] for item in patterns.get_patterns(page, "all", 4)]
             retrying = reel["error"] in WAITING and reel["plan"]
             again = self._script_to_draw_again(reel_id) if template.freeform and not retrying else None  # fmt: skip
-            if again:
+            recheck = self._script_to_check_again(reel_id) if template.freeform and not retrying and not again else None  # fmt: skip
+            if again or recheck:
                 # It passed these when it was written; now it would be too close to its own first go
                 # (REEL_0094, stopped as a copy of the silent reel it was finishing).
                 ctx.previous, ctx.recent_hooks = {}, []
-            if retrying or again:
+            if retrying or again or recheck:
                 # A picture retry should not buy a second script.
-                saved = again or dict(reel["plan"])
+                saved = again or recheck or dict(reel["plan"])
                 source = saved.pop("source")
                 plan = ReelPlan.model_validate(saved)
             else:

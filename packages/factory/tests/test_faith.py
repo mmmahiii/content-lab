@@ -10,7 +10,7 @@ from test_facts import Writer, shelf
 
 from content_lab_factory import server
 from content_lab_factory.providers.llm import NoConnection, WriterUnavailable
-from content_lab_factory.reels import design, explain, facts, faith
+from content_lab_factory.reels import design, explain, facts, faith, redo
 from content_lab_factory.reels.facts import Claim, Claims, Rewrite, Rewrites, Verdict, Verdicts
 from content_lab_factory.reels.planner import PlanContext, draft_plan, plan_prompt, police
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
@@ -231,3 +231,65 @@ def test_the_page_is_real_set_up_once_and_only_narrated(store, factory):
             store.make(page_id=page["id"], count=1, topic="patience", kind="animation", dry_run=True, **choice)
     assert store.make(page_id=page["id"], count=1, topic="patience", kind="animation", dry_run=True)["count"] == 1
     assert faith.applies(SimpleNamespace(**PAGE).__dict__) and not faith.applies(None)
+
+
+DOG = 'So, he went down the well, filled his shoe with water, caught hold of it with his teeth and climbed up and watered the dog. Allah thanked him for his (good) deed and forgave him.'  # fmt: skip
+
+
+def test_words_between_the_quotation_marks_are_enough_from_a_hadith_only():
+    """REEL_0099: one mark of punctuation, or The man for He, and a right quotation was refused."""
+
+    said = 'The man said to himself "This dog is suffering from the same state of thirst as I did." He replied: "Yes, there is a reward for serving any animate (living being)."'  # fmt: skip
+    asked = 'He replied, "Yes, there is a reward for serving any animate (living being)."\nHe said to himself "This dog is suffering from the same state of thirst as I did."'  # fmt: skip
+    assert facts._source_of(asked, {"Sahih al-Bukhari 6009": [said]}) == "Sahih al-Bukhari 6009"
+    assert not facts._source_of(asked, {"Some article": [said]})  # there, who said it matters too
+    quoted = '"This dog is suffering from the same state of thirst as I did."'
+    for added in ("He had no bucket. He said ", "The Prophet said ", "He said, with no bucket, "):
+        assert not facts._source_of(added + quoted, {"Sahih al-Bukhari 6009": [said]}), added
+    assert not facts._source_of(f"He said {quoted} Then he carried it home.", {"Sahih al-Bukhari 6009": [said]})
+    assert not facts._source_of('He said "This dog is suffering and he had no bucket at all"', {"Sahih al-Bukhari 6009": [said]})
+
+
+def test_a_script_stopped_at_one_line_is_put_right_and_not_bought_again(store, factory, monkeypatch):
+    dog = faith.Texts([faith.Passage("Sahih al-Bukhari 2363", DOG)])
+    monkeypatch.setattr(faith, "texts", lambda *_a, **_k: dog)
+    page = next(p for p in store.pages.list() if p["niche"] == "islam")
+    bad = "So he went back down. He had no bucket, so he filled his shoe with water and climbed up."
+    good = "So he went back down. He filled his shoe with water and climbed up."
+    say = ["He was already out of the well.", "But then he saw a dog, licking mud.", bad, "The dog drank."]
+    plan = {
+        "hook": "", "concept": "A man waters a dog.", "subject": "thirsty dog", "subject_visuals": ["a dog"],
+        "music_mood": "no music", "voice_style": "warm", "hashtags": ["#a", "#b", "#c"], "cover_text": "The dog",
+        "captions": ["a\n\nSources: Sahih al-Bukhari 2363", "b", "c"], "alt_text": "a well", "source": "brief",
+        "beats": [
+            {"role": f"scene {i}", "say": s, "text": "", "seconds": 4.0,
+             "shot": {"action": "a well at dusk", "camera": "push_in", "setting": "desert"}}
+            for i, s in enumerate(say)
+        ],
+    }  # fmt: skip
+    [old] = factory.line.queue(template_id=None, page_id=page["id"], run=False, brief={"kind": "animation", "topic": "dog"})
+    stop = {"findings": [{"check": "facts", "severity": "blocker", "message": "x"}]}
+    factory.db.execute("UPDATE reels SET status='failed', plan=?, qa=? WHERE id=?", (json.dumps(plan), json.dumps(stop), old))
+    factory.maker.spend.record(provider="anthropic", model="m", purpose="plan_reel", cost_usd=0.08, subject=old)
+    paid = factory.maker.spend.spent_on(old)
+    assert paid and redo.most_gbp(factory.line, factory.line.require(old)) == pytest.approx(factory.maker.spend.reel_cap_of(old) - paid)
+    [made] = redo.redo(factory.line, [old], run=False)["made"]
+
+    bucket = Claims(claims=[Claim(line=3, claim="he had no bucket", serious=True, look_up=[])])
+    fine = Claims(claims=[])
+    writer = Writer(bucket, ruled("unsure"), Rewrites(correct_after_all=[], rewrites=[Rewrite(line=3, instead=good)]), fine)
+    heard = []
+
+    def lost(plan, page, reel_id, *_):
+        heard.extend(b.say for b in plan.beats)
+        heard.extend(plan.captions)
+        factory.line._voice_failed[reel_id] = "still busy"
+        return [None] * len(plan.beats)
+
+    monkeypatch.setattr(factory.line, "writer", writer)
+    monkeypatch.setattr(factory.line, "_narrate", lost)
+    row = factory.line.make(made["id"])
+    assert "could not record" in row["error"], row["error"]
+    assert good in heard and bad not in heard and "a" in heard
+    left = factory.maker.spend.reel_left_gbp(made["id"])
+    assert left == pytest.approx(factory.maker.spend.reel_cap_of(made["id"]) - paid)  # one limit for both
