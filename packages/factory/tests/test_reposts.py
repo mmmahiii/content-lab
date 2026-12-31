@@ -128,7 +128,7 @@ def test_check_due(board, monkeypatch):
     assert len(items) == 5 and all(i["multiple"] == 8 for i in items)
     assert sum(i["stage"] == "skipped" for i in items) == 4
     assert sum(i["state"] == "queued" for i in items) == 1
-    assert sum(i["reason"] == reposts.NO_FILE for i in items) == 1
+    assert sum(i["reason"] == reposts.NO_FILE for i in items) == 2
     assert not list(reposts.standouts(posts[:5], datetime.now(UTC)))
 
 
@@ -324,7 +324,7 @@ def test_large_video_is_checked_from_a_small_copy(board, monkeypatch, tmp_path):
     assert small != video and small.stat().st_size < len(before) and video.read_bytes() == before
 
 
-def test_unknown_collaborators_are_left_out(board):
+def test_sharing_with_another_page_does_not_stop_a_post(board):
     f, page, _ = board
     setup(board)
     refused = {"error": {"code": 100}}
@@ -333,14 +333,29 @@ def test_unknown_collaborators_are_left_out(board):
     instagram._request.side_effect = [refused, refused, found]
     [seen] = instagram.discover("123", "fake", "owner", ownership=True)
     reposts.intake(f, page, "owner", seen, 3)
+    [first] = reposts.view(f, page)["items"]
+    # Left out under the old rule: tried again.
+    f.db.execute("UPDATE repost_items SET stage='skipped',reason=?", (reposts.SHARED,))
+    reposts.intake(f, page, "owner", seen, 3)
+    [item] = reposts.view(f, page)["items"]
+    assert item["stage"] == "ready" and item["id"] != first["id"]
     reposts.enqueue(f, page)
-    item = reposts.view(f, page)["items"][0]
-    assert item["stage"] == "skipped" and item["reason"] == reposts.SHARED and not item["state"]
-    instagram._download.assert_not_called()
-    del post["owners_unknown"]  # Instagram answers the next day
-    reposts.intake(f, page, "owner", post, 3)
+    assert publish.row(f.db, item["id"])
+
+
+@pytest.mark.parametrize("extra", [{"collaborators": ["rival"]}, {"username": "rival"}])
+def test_a_blocked_page_still_stops_a_shared_post(board, extra):
+    f, page, _ = board
+    setup(board)
+    change(board, "add", handle="rival")
+    reposts.intake(f, page, "owner", media(1, media_url="file", **extra), 3)
     reposts.enqueue(f, page)
-    assert reposts.view(f, page)["items"][0]["state"] == "queued"
+    assert f.db.scalar("SELECT 1 FROM instagram_posts")
+    change(board, "block", handle="rival")
+    assert not f.db.scalar("SELECT 1 FROM instagram_posts")
+    reposts.intake(f, page, "owner", media(1, media_url="file", **extra), 3)
+    [item] = reposts.view(f, page)["items"]
+    assert item["stage"] == "skipped" and item["reason"] == reposts.BLOCKED
 
 
 def test_a_failed_download_moves_on_and_comes_back(board, monkeypatch):
@@ -354,3 +369,69 @@ def test_a_failed_download_moves_on_and_comes_back(board, monkeypatch):
     reposts.intake(f, page, "owner", post, 3)
     reposts.enqueue(f, page)
     assert [i["state"] for i in reposts.view(f, page)["items"]] == ["queued"]
+
+
+def test_post_now_keeps_every_check(board, monkeypatch):
+    f, page, api = board
+    setup(board)
+    reposts.intake(f, page, "owner", media(1, media_url="file"), 3)
+    rid = f.db.scalar("SELECT id FROM repost_items")
+
+    def refused(item=rid):
+        body = {"action": "now", "item": item}
+        return api.post("/reposts/" + page, json=body).status_code == 422
+
+    assert refused("other")
+    change(board, "settings", enabled=False)
+    assert refused()
+    change(board, "settings", enabled=True, weekly=1)
+    publish.configure(f, page, "off", publish.DEFAULT, False)
+    assert refused() and not publish.row(f.db, rid)
+    publish.configure(f, page, "approve", publish.DEFAULT, False)
+    for queued in (False, True):
+        f.db.execute("DELETE FROM instagram_posts")
+        if queued:
+            reposts.enqueue(f, page)
+        change(board, "now", item=rid)
+        job = publish.row(f.db, rid)
+        assert job["kind"] == "repost" and job["scheduled"] <= datetime.now(UTC).isoformat()
+    # An older late post and a busy worker don't push it back to a normal time.
+    late = (datetime.now(UTC) - timedelta(minutes=5)).isoformat(timespec="seconds")
+    publish.update(f.db, rid, scheduled=late, retry_at=late)
+    f.db.execute(
+        """INSERT INTO repost_items(id,page_id,handle,original,link,multiple,stage)
+        VALUES('older',?,'owner','6','',3,'ready')""",
+        (page,),
+    )
+    publish.insert(f.line, {"id": "older"}, page, "repost", "")
+    older = (datetime.now(UTC) - timedelta(minutes=9)).isoformat(timespec="seconds")
+    publish.update(f.db, "older", scheduled=older)
+    sent = Mock()
+    monkeypatch.setattr(publish, "process", sent)
+    publish.tick(f)
+    assert sent.call_args.args[1]["reel_id"] == "older"
+    f.db.execute("DELETE FROM instagram_posts WHERE reel_id='older'")
+    publish.tick(f)
+    assert sent.call_args.args[1]["reel_id"] == rid
+    publish.update(f.db, rid, state="posted", posted_at=datetime.now(UTC).isoformat())
+    assert refused()
+    f.db.execute(
+        """INSERT INTO repost_items(id,page_id,handle,original,link,multiple,stage)
+        VALUES('next',?,'owner','5','',3,'ready')""",
+        (page,),
+    )
+    assert refused("next")  # this week's one is used
+    change(board, "settings", enabled=True, weekly=2)
+    change(board, "revoke", handle="owner")
+    assert refused("next") and not publish.row(f.db, "next")
+
+
+def test_turning_reposts_on_looks_straight_away(board):
+    f, page, _ = board
+    setup(board)
+    f.db.execute("UPDATE repost_sources SET last_day='2099-01-01'")
+    change(board, "settings", enabled=True, weekly=3)
+    assert f.db.scalar("SELECT last_day FROM repost_sources")
+    change(board, "settings", enabled=False)
+    change(board, "settings", enabled=True)
+    assert not f.db.scalar("SELECT last_day FROM repost_sources")
