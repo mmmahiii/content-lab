@@ -206,14 +206,22 @@ def test_the_planner_is_told_and_its_answer_is_covered():
 
 
 def test_what_allah_does_gets_no_prize_for_a_picture():
-    drink = {"how": "one", "items": [{"kind": "animal", "name": "dog"}]}
-    star = {"how": "one", "items": [{"kind": "thing", "name": "gold star"}]}
-    sky = {"how": "one", "items": [{"kind": "thing", "name": "starry sky"}]}
-    document = {"cast": [], "scenes": [{"pictures": [drink, star, sky]}, {"pictures": [dict(star), drink]}]}
-    assert faith.cover(document) == ["gold star"]
-    first, second = (s["pictures"] for s in document["scenes"])
-    assert first == [drink, sky]  # the dog stays up
-    assert [len(p["items"]) for p in second] == [0, 1]  # a scene still starts with something: its place
+    def shown(name, words="", kind="thing"):
+        return {"from_words": words, "how": "one", "items": [{"kind": kind, "name": name}]}
+
+    def left(said, *pictures):
+        document = {"cast": [], "scenes": [{"beat": 0, "pictures": list(pictures)}]}
+        gone = faith.cover(document, [said])
+        return gone, [[i["name"] for i in p["items"]] for p in document["scenes"][0]["pictures"]]
+
+    said = "The dog drank. And the hadith says Allah thanked him for it, and forgave him."
+    # The dog stays up; a scene that starts with one still starts with something: its place.
+    assert left(said, shown("dog", kind="animal"), shown("gold star", "Allah thanked him")) == (["gold star"], [["dog"]])
+    assert left("Allah forgave him. The dog slept.", shown("star"), shown("dog", "The dog slept", "animal")) == (["star"], [[], ["dog"]])
+    # What is talked about, or has nothing to do with Him, is only itself.
+    assert left("Allah made the stars to guide them.", shown("stars")) == ([], [["stars"]])
+    assert left("The king put on his crown. Allah knows best.", shown("crown"), shown("palace", "Allah knows")) == ([], [["crown"], ["palace"]])
+    assert left("They walked all night.", shown("stars")) == ([], [["stars"]])
 
 
 def test_the_desert_is_an_arabian_one():

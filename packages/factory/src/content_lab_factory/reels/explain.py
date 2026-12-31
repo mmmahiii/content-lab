@@ -372,13 +372,16 @@ _BEAST_AT_IT = (
 )
 
 
+_NOT_AT_IT = re.compile(r"(?:\b(?:not|never|cannot|nothing|without|nor|nobody|unable|too \w+)|n['’]t)\b(?:\s+\w+){0,3}\s*$")
+
+
 def _at_it(items: list[dict[str, Any]], heard: list[tuple[str, float]]) -> None:
     """A lone animal does what the words say of it: REEL_0100's stood there while it "licked mud"."""
 
     if any(it["is"] == "person" for it in items) or len(beasts := [it for it in items if it["is"] == "animal"]) != 1:
         return
     said = " ".join(w for w, _ in heard).lower()
-    if beasts[0]["acts"][0]["action"] == "idle" and (act := next((a for a, rx in _BEAST_AT_IT if rx.search(said)), "")):
+    if beasts[0]["acts"][0]["action"] == "idle" and (act := next((a for a, rx in _BEAST_AT_IT for m in rx.finditer(said) if not _NOT_AT_IT.search(said[: m.start()])), "")):
         beasts[0]["acts"][0]["action"] = act
 
 

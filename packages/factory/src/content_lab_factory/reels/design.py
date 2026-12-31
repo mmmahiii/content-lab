@@ -1363,7 +1363,7 @@ def design_reel(
                 if not any(0 <= scene.beat < len(scenes) for scene in design.scenes):
                     raise WriterUnavailable("no usable scenes")
                 document = design.model_dump(by_alias=True, exclude_none=True)
-                if guarded and (gone := faith.cover(document)):
+                if guarded and (gone := faith.cover(document, [str(s.get("said") or "") for s in scenes])):
                     seed["left_out"] = ", ".join(gone)
                 if kind == "animation" and _glows(script):
                     icons = neon.draw_icons(neon.names(document), db=getattr(props, "db", None), writer=writer, model=model, reel_id=reel_id)  # fmt: skip

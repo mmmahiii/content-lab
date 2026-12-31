@@ -332,9 +332,28 @@ _SYMBOL = re.compile(
 )
 
 
-def _only_symbols(picture: dict[str, Any]) -> bool:
-    items = picture.get("items") or []
-    return bool(items) and all(i.get("kind") == "thing" and _SYMBOL.match(str(i.get("name") or "").replace("-", " ").strip()) for i in items)
+#: What only Allah does or gives, as a narrator says it.
+_HIS = re.compile(r"\b(?:allah|god|lord|forgiv\w+|forgave|merc(?:y|iful)|reward\w*|bless\w*|paradise)\b", re.IGNORECASE)
+
+
+def _symbols(shown: list[dict[str, Any]], said: str) -> list[dict[str, Any]]:
+    """The pictures with nothing but such a sign in them, up while it is about Allah. Stars that are talked
+    about are stars, and so is a king's crown."""
+
+    out = []
+    low = " ".join(said.casefold().split())
+    starts = [max(low.find(" ".join(str(p.get("from_words") or "").casefold().split())), 0) for p in shown]
+    for n, p in enumerate(shown):
+        items = p.get("items") or []
+        names = [str(i.get("name") or "").replace("-", " ").strip() for i in items]
+        if not items or not all(i.get("kind") == "thing" and _SYMBOL.match(name) for i, name in zip(items, names, strict=True)):
+            continue
+        end = next((s for s in starts[n + 1 :] if s > starts[n]), len(low))
+        # A phrase may start just after His name: "Allah / thanked him for it".
+        heard = low[max(starts[n] - 12, 0) : end]
+        if _HIS.search(heard) and not any(re.search(rf"\b{re.escape(name.split()[-1].rstrip('s').casefold())}", heard) for name in names):
+            out.append(p)
+    return out
 
 
 _FIGURE = re.compile(r"\b(?:man|woman|person|figure|silhouette|face|standing|holding|robed?|bearded|wings?|kneeling|praying)\b", re.IGNORECASE)
@@ -396,10 +415,11 @@ def set_right(document: dict[str, Any]) -> None:
             ]
 
 
-def cover(document: dict[str, Any]) -> list[str]:
+def cover(document: dict[str, Any], said: list[str] | None = None) -> list[str]:
     """Take anybody who may not be drawn out of a planned reel, and say who that was.
 
-    Words on screen stay ("Allah"), and a picture left empty shows its place."""
+    Words on screen stay ("Allah"), and a picture left empty shows its place. ``said``: what the narrator says
+    in each beat, which tells a star for Allah's thanks from a star."""
 
     gone: list[str] = []
     # A planner may call somebody "the man" in the pictures and say who he is only in the cast.
@@ -415,7 +435,9 @@ def cover(document: dict[str, Any]) -> list[str]:
     for scene in document.get("scenes") or []:
         # Without it the picture before it stays up, or a scene that starts with one shows its place.
         shown = scene.get("pictures") or []
-        symbols = [p for p in shown if _only_symbols(p)]
+        beat = scene.get("beat")
+        heard = said[beat] if said and isinstance(beat, int) and 0 <= beat < len(said) else ""
+        symbols = _symbols(shown, heard)
         gone += [str(i["name"]) for p in symbols for i in p["items"]]
         if symbols:
             if shown[0] in symbols:
