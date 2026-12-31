@@ -388,3 +388,16 @@ def test_scenes_whose_text_runs_on_into_the_rest_of_the_answer_are_read():
     fixed = reread(Repair, json.dumps(["", block]))
     assert [s.keep for s in fixed.scenes] == [1, 2] and fixed.hook == "hi" and fixed.story == "a queue"
     assert salvage(Repair, {"scenes": block["scenes"][:-9]}) is None
+
+
+def test_fields_run_together_by_their_marks_are_taken_apart():
+    from pydantic import BaseModel
+
+    class Plan(BaseModel):
+        subject: str = ""
+        seen: list[str] = []
+        hook: str = ""
+
+    ran_on = 'Tony watching footage</subject>\n<parameter name="seen">["old TV", "bunker"]'
+    plan = salvage(Plan, {"subject": ran_on, "seen": [ran_on], "hook": "a < b </i>"})
+    assert plan == Plan(subject="Tony watching footage", seen=["old TV", "bunker"], hook="a < b </i>")

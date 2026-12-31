@@ -769,3 +769,37 @@ def test_the_two_from_before_are_not_brought_back_once_somebody_else_is_there() 
     )
     last = pictures(explain.to_document(form, specs(line)))[-1]
     assert "contact" not in last and [i["is"] for i in last["items"]] == ["thing"]
+
+
+
+def test_a_first_name_is_the_hero_the_reel_was_asked_for() -> None:
+    """REEL_0097: Steve in plain blue with a wooden shield, Giant-Man an ordinary man in white."""
+
+    form = filled(
+        [
+            picture("together", item("person", "Tony"), item("person", "Steve")),
+            picture("one", item("person", "Giant-Man", size="giant"), words="and Giant-Man"),
+        ],
+        cast=[
+            {"name": "Tony", "look": "man, goatee, red and gold armour", "hair": "short", "beard": "goatee"},
+            {"name": "Steve", "look": "man, blond, blue suit with white star"},
+        ],
+    )
+    script = specs("Tony hits Steve at the airport and Giant-Man turns up")
+    about = "how Captain America and Iron Man's friendship ended"
+    doc = explain.to_document(form, script, about=about)
+    tony, steve = pictures(doc)[0]["items"]
+    assert tony["who"]["outfit"] == "armour" and tony["who"]["accessory"] == "none"
+    assert tony["who"]["beard"] == "goatee" and tony["who"]["hair"] == "short"
+    assert steve["who"]["gloves"] == "#d62828" and steve["who"]["accessory"] == "none"
+    giant = pictures(doc)[1]["items"][0]["who"]
+    assert giant["accessory"] == "closed-helmet" and giant["outfit"] == "superhero"
+    # His shield is his own: the sheet's everyday one was made of wood.
+    assert steve["holds"]["thing"] == "round-shield"
+    assert explain._plain([steve["holds"], {"is": "thing", "thing": "mug"}], {}) == ["mug"]
+    explain.furnish(doc, looks={}, shelf=propmaker.Shelf(), writer=None, reel_id="r", look="")
+    assert "theirs" not in steve["holds"]
+
+    # Nobody famous was asked for: a Steve is just a Steve.
+    plain = pictures(explain.to_document(form, specs("Tony hits Steve"), about="two flatmates"))
+    assert plain[0]["items"][1]["who"].get("gloves") != "#d62828"

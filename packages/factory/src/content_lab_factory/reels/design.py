@@ -1105,7 +1105,7 @@ def board_prompt(
     parts = [
         explain.catalogue(CHAR_HAIR, CHAR_OUTFITS) if explains else form.catalogue(hair=CHAR_HAIR, outfits=CHAR_OUTFITS),
         explain.EXAMPLE if explains else form.EXAMPLE,
-        explain.ready(scenes, script.get("subject", "")) if explains else "",
+        explain.ready(scenes, script.get("subject", ""), script.get("asked", "")) if explains else "",
         # They are for the writer, who has used them already.
         "" if explains else script.get("ideas", ""),
         explain.GUIDE if explains else KIND_GUIDE["animation"],
@@ -1368,7 +1368,7 @@ def design_reel(
                     filled = copy.deepcopy(document)
                     look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
                     settled = explain.settle_looks(document)
-                    document = explain.to_document(settled, scenes, reel_id=reel_id)
+                    document = explain.to_document(settled, scenes, reel_id=reel_id, about=str(script.get("asked") or ""))
                     sets.dress(document, settled, around, reel_id)
                     explain.furnish(document, looks=explain.special(settled), shelf=props or propmaker.Shelf(), writer=writer, reel_id=reel_id, look=look)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
