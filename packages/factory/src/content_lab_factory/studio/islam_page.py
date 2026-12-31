@@ -2,7 +2,7 @@
 to start with islam page"; asked what about, "Mix").
 
 Set up once, by hand and for free. It is a real page, not a test or demo page, because those are never
-posted. The handle is a working name until Mahi has the Instagram account. What makes the page safe is
+posted. The handle is the page's real Instagram name. What makes the page safe is
 in reels/faith.py and goes by the page's subject, so editing what is written here can't switch it off.
 """
 
@@ -14,7 +14,7 @@ from content_lab_factory.pilot.pages import MIX, PageError
 from content_lab_factory.reels.faith import NICHE
 
 SETUP = "islam_page_setup"
-HANDLE = "@small.deeds.daily"
+HANDLE = "@deenmosaic"
 
 DNA: dict[str, Any] = {
     "niche": "Islam for everyday life: short reminders, true stories from Islamic history, and what a verse or hadith means",
