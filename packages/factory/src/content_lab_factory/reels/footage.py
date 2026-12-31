@@ -804,7 +804,8 @@ def _names(words: Sequence[str]) -> set[str]:
     names, first = set(_ALWAYS), True
     for w in words:
         clean = spoken._clean(w)
-        if clean[:1].isupper() and (not first or (len(clean) > 1 and clean.isupper())):
+        holy = guard._HOLY.fullmatch(clean.removesuffix("'s").removesuffix("’s"))  # "Aisha reported that": REEL_0104
+        if clean[:1].isupper() and (not first or holy or (len(clean) > 1 and clean.isupper())):
             names.add(clean)
         first = w.rstrip("\"'”’)")[-1:] in (".", "!", "?", ":")
     return names

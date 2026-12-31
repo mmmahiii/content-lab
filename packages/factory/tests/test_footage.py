@@ -227,6 +227,8 @@ def test_a_page_about_islam_says_so_in_every_question(tmp_path: Path) -> None:
 def test_names_keep_their_capitals_and_the_first_word_of_a_sentence_does_not() -> None:
     timed, seconds = _timed(["Patience is hard. Allah is with you, and I know London is far."])
     assert " ".join(w for c in footage.caption_chunks(timed, seconds) for w, _ in c) == "patience is hard Allah is with you and I know London is far"
+    timed, seconds = _timed(["Aisha reported it. Aisha's words stayed."])
+    assert " ".join(w for c in footage.caption_chunks(timed, seconds) for w, _ in c) == "Aisha reported it Aisha's words stayed"
 
 
 def test_what_a_clip_is_filed_under_can_keep_it_off_an_islam_page() -> None:
