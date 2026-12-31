@@ -307,7 +307,8 @@ people are modestly dressed (women in a headscarf and long loose clothes) and ca
 never by a name. Allah and what He does get no picture or symbol: no star, heart, light, hand, crown or medal for a \
 reward or for forgiveness; stay with the person, the animal or the place. A story from the past has only things of \
 its time, and `looks` says so: 'plain leather slipper, no laces', 'clay jug', 'oil lamp'. Never add a thing the story \
-doesn't have, least of all one that spoils it: no bucket on the well when he has to use his shoe. No Arabic lettering and no writing on a Quran's pages: letters come out wrong."""
+doesn't have, least of all one that spoils it: no bucket on the well when he has to use his shoe. Nothing that belongs to \
+another religion, no building, sign or feast of one: a gate is a plain door, prayer is a prayer rug. No Arabic lettering and no writing on a Quran's pages: letters come out wrong."""
 
 _HOLY = re.compile(
     r"\b(?:allah|god|lord|prophets?|messengers? of|rasul\w*|muhammad|mohammed|mohammad|companions?|sahab\w*|angels?|"
@@ -368,6 +369,44 @@ def _is_holy(item: dict[str, Any]) -> bool:
         return False
     living = item.get("kind") in ("person", "animal") or "look" in item
     return living or not _THING.search(words) or bool(_FIGURE.search(words))
+
+
+#: What stands for another religion, by name. REEL_0102 showed Paradise as a Shinto shrine's gate, and was posted.
+_ANOTHERS = re.compile(
+    r"\b(?:tor+ii?|shinto|shrines?|pagodas?|temples?|church\w*|chapels?|cathedrals?|synagogues?|crucifix\w*|christian\w*|christmas|"
+    r"santa|bibles?|torah|menorah|star of david|jewish|buddh\w*|hindu\w*|ganesh\w*|krishna|shiva|yin yang|ankh|pentagrams?|zodiac|"
+    r"horoscopes?|confuci\w+|rosary|namaste|pray|hands? folded|folded hands|praying hands|hand prayer)\b|^om$|"
+    r"^(?:(?:a|the|big|old|gold(?:en)?|silver|stone|wooden|holy) )*cross$",
+    re.IGNORECASE,
+)
+#: The same, by what an icon is filed under. "temple" and "worship" are said of a mosque too.
+_FILED = re.compile(r"\b(?:christian|christianity|jesus|judaism|jewish|hinduism|buddhism|shinto|taoism|confucianism|occult|witchcraft|horoscope|pagoda|namaste)\b")  # fmt: skip
+
+
+def _instead(name: str) -> str:
+    return "door-open" if re.search(r"\b(?:tor+ii?|gate)\b", name, re.IGNORECASE) else "prayer-rug" if re.search(r"\b(?:pray\w*|namaste|hands?)\b", name, re.IGNORECASE) else ""  # fmt: skip
+
+
+def fitting(icon: str, filed: str = "") -> str:
+    """The icon a page about Islam shows for this one: itself, or one that isn't another religion's. '' = none."""
+
+    name = icon.replace("-", " ")
+    return _instead(name) if _ANOTHERS.search(name) or _FILED.search(filed) else icon
+
+
+def _of_ours(item: dict[str, Any]) -> bool:
+    """Whether this may be drawn here, as something else if need be."""
+
+    box = "icon" if item.get("icon") else "name"
+    name = str(item.get(box) or "").replace("-", " ")
+    if not _ANOTHERS.search(f"{name} {item.get('looks') or ''}") and not _ANOTHERS.search(name):
+        return True
+    if not (other := _instead(name)):
+        return False
+    item[box] = other if box == "icon" else other.replace("-", " ")
+    if "looks" in item:
+        item["looks"] = ""
+    return True
 
 
 def shown_wrongly(plan: dict[str, Any]) -> str:
@@ -466,6 +505,10 @@ def nameless(lines: list[str]) -> str:
     return ""
 
 
+#: The skull of that desert, and what our villages and halls have of a church.
+_NOT_HERE = {"skull", "church", "altar", "organ"}
+
+
 def set_right(document: dict[str, Any]) -> None:
     """The drawn desert is the American one: its cactus and its skull have no place in Arabia (REEL_0100)."""
 
@@ -473,7 +516,7 @@ def set_right(document: dict[str, Any]) -> None:
         made = (scene.get("background") or {}).get("made") or {}
         if made.get("set"):
             made["set"] = [
-                {**t, "thing": "palm"} if t.get("thing") == "saguaro" else t for t in made["set"] if t.get("thing") != "skull"
+                {**t, "thing": "palm"} if t.get("thing") == "saguaro" else t for t in made["set"] if t.get("thing") not in _NOT_HERE
             ]
 
 
@@ -498,6 +541,8 @@ def cover(document: dict[str, Any], said: list[str] | None = None) -> list[str]:
     for scene in document.get("scenes") or []:
         # Without it the picture before it stays up, or a scene that starts with one shows its place.
         shown = scene.get("pictures") or []
+        if _ANOTHERS.search(str(scene.get("place") or "")):
+            scene["place"] = ""
         beat = scene.get("beat")
         heard = said[beat] if said and isinstance(beat, int) and 0 <= beat < len(said) else ""
         symbols = _symbols(shown, heard)
@@ -518,7 +563,7 @@ def cover(document: dict[str, Any], said: list[str] | None = None) -> list[str]:
             for item in picture.get("items") or []:
                 words = item.get("kind") in ("words", "number")
                 name = str(item.get("name") or item.get("icon") or "")
-                if not words and (name.casefold() in names or _is_holy(item)):
+                if not words and (name.casefold() in names or _is_holy(item) or not _of_ours(item)):
                     gone.append(name)
                     if item.get("icon") and (item.get("label") or item.get("text")):
                         left.append({**item, "icon": ""})  # a label can stay without its drawing

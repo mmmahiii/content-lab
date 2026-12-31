@@ -158,3 +158,11 @@ def test_a_saved_format_keeps_its_own_idea():
 def test_the_idea_stage_never_asks_for_a_structure():
     for text in (ideas.THINK, ideas.PICK):
         assert "Any form and any tone are open" in text
+
+
+def test_the_pool_has_room_to_be_finished():
+    """At 3,200 tokens four pools in thirteen were cut off and paid for with nothing to show (REEL_0102)."""
+
+    writer = Writer()
+    writer.write()
+    assert writer.call("reel_ideas")["max_tokens"] >= 6000

@@ -10,7 +10,7 @@ from test_facts import Writer, shelf
 
 from content_lab_factory import server
 from content_lab_factory.providers.llm import NoConnection, WriterUnavailable
-from content_lab_factory.reels import design, explain, facts, faith, redo, staging
+from content_lab_factory.reels import design, explain, facts, faith, neon, redo, staging
 from content_lab_factory.reels.facts import Claim, Claims, Rewrite, Rewrites, Verdict, Verdicts
 from content_lab_factory.reels.planner import PlanContext, draft_plan, plan_prompt, police
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
@@ -381,3 +381,36 @@ def test_a_script_stopped_at_one_line_is_put_right_and_not_bought_again(store, f
     assert good in heard and bad not in heard and "a" in heard
     left = factory.maker.spend.reel_left_gbp(made["id"])
     assert left == pytest.approx(factory.maker.spend.reel_cap_of(made["id"]) - paid)  # one limit for both
+
+
+def test_no_other_religions_signs_on_the_islam_page():
+    icons = ["torii gate", "church", "zodiac leo", "flame", "mosque", "praying hands", "red cross mark"]
+    document = {"scenes": [
+        {"place": "old church: stained windows", "figures": [{"kind": "icons", "items": [{"icon": i, "label": i} for i in icons]}]},
+        {"pictures": [{"how": "side-by-side", "items": [
+            {"kind": "thing", "name": "temple gate", "looks": "red, wooden"}, {"kind": "thing", "name": "crucifix"}, {"kind": "thing", "name": "lamp"},
+        ]}]},
+    ]}  # fmt: skip
+    faith.cover(document)
+    first, second = document["scenes"]
+    assert first["place"] == ""
+    assert [i["icon"] for i in first["figures"][0]["items"]] == ["door-open", "", "", "flame", "mosque", "prayer-rug", "red cross mark"]
+    assert [i["name"] for i in second["pictures"][0]["items"]] == ["door open", "lamp"]
+
+
+def test_an_icon_filed_under_another_religion_is_not_shown_whatever_it_was_asked_for_as():
+    shown = lambda name, **kw: neon.draw_icons([name], db=None, writer=None, model=None, reel_id="x", **kw)
+    assert shown("om") and not shown("om", fitting=faith.fitting)
+    door, rug = neon._bare("door-open"), neon._bare("prayer-rug")
+    assert list(shown("torii", fitting=faith.fitting).values()) == [door]
+    assert list(shown("pray", fitting=faith.fitting).values()) == [rug]
+    assert shown("mosque", fitting=faith.fitting) == shown("mosque")
+    ours = {n for n, icon in neon._lines().items() if faith.fitting(n, str(icon.get("t") or "")) == n}
+    assert {"kaaba", "prayer-rug", "building-mosque", "moon", "star", "egg", "door"} <= ours
+    assert not ours & {"torii", "torri-gate", "building-church", "church-side", "cross", "bible", "menorah", "jewish-star", "yin-yang", "hands-folded", "hand-prayer", "china-temple", "fish-christianity"}  # fmt: skip
+
+
+def test_a_village_there_has_no_church():
+    made = {"set": [{"thing": "church"}, {"thing": "well"}]}
+    faith.set_right({"scenes": [{"background": {"made": made}}]})
+    assert made["set"] == [{"thing": "well"}]

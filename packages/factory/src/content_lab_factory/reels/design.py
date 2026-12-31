@@ -1306,7 +1306,7 @@ def design_reel(
     seed = creative_seed(reel_id, recent_looks, kind)
     if board and _glows(script):
         # Planned and paid for already, by the reel this one reads out again.
-        icons = neon.draw_icons(neon.names(board), db=getattr(props, "db", None), writer=None, model=None, reel_id=reel_id)  # fmt: skip
+        icons = neon.draw_icons(neon.names(board), db=getattr(props, "db", None), writer=None, model=None, reel_id=reel_id, fitting=faith.fitting if faith.applies(page) else None)  # fmt: skip
         return neon.to_document(board, scenes, icons, script.get("line_look")) | {"board": board}, "kept", seed  # fmt: skip
     reason = "writer disabled or missing"
     if writer is not None and getattr(writer, "enabled", False):
@@ -1366,7 +1366,7 @@ def design_reel(
                 if guarded and (gone := faith.cover(document, [str(s.get("said") or "") for s in scenes])):
                     seed["left_out"] = ", ".join(gone)
                 if kind == "animation" and _glows(script):
-                    icons = neon.draw_icons(neon.names(document), db=getattr(props, "db", None), writer=writer, model=model, reel_id=reel_id)  # fmt: skip
+                    icons = neon.draw_icons(neon.names(document), db=getattr(props, "db", None), writer=writer, model=model, reel_id=reel_id, fitting=faith.fitting if guarded else None)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
                     return neon.to_document(document, scenes, icons, script.get("line_look")) | {"board": document}, provider, seed  # fmt: skip
                 if kind == "animation" and _explains(script):

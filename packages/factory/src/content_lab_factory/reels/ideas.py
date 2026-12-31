@@ -28,6 +28,9 @@ POOL = 8
 # The writer asks again with three times the room when a short answer is cut off, which would
 # break the promise below about money. Answers longer than 3000 tokens are never asked for twice.
 ANSWER_TOKENS = 3200
+# The pool runs to 2,600 tokens with the thinking. Four in thirteen went over 3,200 (REEL_0093, 0098, 0099,
+# 0102): paid for in full, and not one idea came of it. Only what is written is paid for.
+POOL_TOKENS = 6000
 
 
 class Idea(BaseModel):
@@ -215,14 +218,14 @@ def choose(
     think, picking = (ways.think, ways.pick) if ways else (THINK, PICK)
     pools, picks = (ways.pool, ways.picks) if ways else (IdeaPool, IdeaPick)
 
-    def affordable(who: str, tokens_in: int) -> bool:
+    def affordable(who: str, tokens_in: int, tokens_out: int = ANSWER_TOKENS) -> bool:
         if not subject:
             return True
         script = writer.estimate_gbp(
             input_tokens=script_tokens[0], output_tokens=script_tokens[1], model=model
         )
         most = writer.estimate_gbp(
-            input_tokens=tokens_in, output_tokens=ANSWER_TOKENS, model=who
+            input_tokens=tokens_in, output_tokens=tokens_out, model=who
         )
         return bool(writer.spend.reel_left_gbp(subject) >= script + most)
 
@@ -231,7 +234,7 @@ def choose(
         pick_in = rough_in + 2500  # the pool, at its longest likely
         # Don't buy a pool nobody can afford to choose from.
         writer_picks = bool(ways and ways.writer_picks)
-        if not (affordable(cheap, rough_in) and (writer_picks or affordable(model, pick_in))):
+        if not (affordable(cheap, rough_in, POOL_TOKENS) and (writer_picks or affordable(model, pick_in))):
             return None
         common = {"subject": subject, "effort": "low"}
         rough = writer.structured(
@@ -240,7 +243,7 @@ def choose(
             prompt=brief,
             output=pools,
             model=cheap,
-            max_tokens=ANSWER_TOKENS,
+            max_tokens=POOL_TOKENS,
             estimate_input_tokens=rough_in,
             **common,
         )

@@ -21,13 +21,16 @@ import json
 import logging
 import re
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from content_lab_factory.reels import linelook, staging
 from content_lab_factory.reels.explain import _said, moment
 from content_lab_factory.reels.form import Text, Yes, _one_of
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 KINDS = ["icons", "flow", "versus", "many", "chart", "bars", "number", "card", "bubble", "ring", "timeline", "steps", "cycle"]  # fmt: skip
 SHAPES = ["falls", "rises", "takes-off", "levels-off", "peak", "dip", "wave", "flat", "slides", "climbs"]
@@ -252,7 +255,7 @@ _CALLED = {
     "crate": "package", "parcel": "package", "supermarket": "building-store", "open-door": "door-open", "firefighter": "firetruck", "fire-engine": "firetruck", "fireman": "firetruck", "frying-pan": "pan",
     "word": "typography", "words": "typography", "boat": "sailboat", "sweets": "candy", "seed": "seedling", "plant": "plant", "wind": "wind", "cold": "snowflake", "ice": "snowflake", "heat": "temperature", "thermometer": "temperature",
     "wave": "big-wave", "waves": "sea-waves", "sea": "sea-waves", "ocean": "sea-waves", "pin": "map-pin", "location": "map-pin", "lost": "map-question", "footprints": "footsteps", "footprint": "footsteps",
-    "dot": "circle-dot", "point": "circle-dot", "drop": "droplet", "tear": "droplet", "tears": "droplet", "chemical": "flask", "gas": "cloud", "wall": "wall",
+    "gate": "door-open", "dot": "circle-dot", "point": "circle-dot", "drop": "droplet", "tear": "droplet", "tears": "droplet", "chemical": "flask", "gas": "cloud", "wall": "wall",
 }  # fmt: skip
 # Words that name signs on a screen in icon sets, not things.
 _VAGUE = {"one", "two", "three", "four", "five", "six", "ten", "out", "off", "back", "full", "look", "step", "log", "ease", "zoom", "tab", "file", "text", "code", "logic", "math", "equal", "real", "work", "drag", "shut", "press", "wash", "line", "card", "user", "circle", "square", "all", "get", "always", "check", "plus", "minus", "copy", "arrow", "alert", "update", "app", "api"}  # fmt: skip
@@ -311,6 +314,11 @@ def find(name: str, *, loose: bool = False) -> str | None:
     fits = [n for n in fits if len(n.split("-")) <= len(ones) + 1 and not n.startswith("case-") and _single(n.split("-")[-1]) in (*ones, "simple", "outline", "alt")]  # fmt: skip
     if fits:
         return min(fits, key=lambda n: (len(n), n))
+    # "torii gate" is the torii: one of its words, filed under all the others. Drawing it again cost 0.3p (REEL_0102).
+    if len(ones) > 1:
+        for w in ones:
+            if w in have and w not in _SPECKS and set(ones) - {w} <= {_single(t) for t in str(have[w].get("t") or "").split()}:
+                return w
     if loose:
         for w in (ones[-1], *ones[:-1]):
             if w in _CALLED:
@@ -369,23 +377,33 @@ _D = re.compile(r"^[Mm][\d\s.,\-+eEMmLlHhVvCcSsQqTtAaZz]{3,900}$")
 
 
 def _sound(d: LineDrawing) -> dict[str, Any] | None:
-    paths = [p.strip() for p in d.paths if _D.match(p.strip())][:20]
-    if len(paths) < 2 or len(paths) < 0.7 * len(d.paths):
+    # All of it in one path is as good a drawing as one path a stroke.
+    given = [s.strip() for p in d.paths for s in re.split(r"(?=M)", p) if s.strip()]
+    paths = [p for p in given if _D.match(p)][:20]
+    if len(paths) < 2 or len(paths) < 0.7 * len(given):
         return None
     if any(abs(float(n)) > 40 for p in paths for n in re.findall(r"-?\d+\.?\d*", p)):
         return None
     return {"d": paths} | ({"a": d.red} if 0 <= d.red < len(paths) else {})
 
 
-def draw_icons(names: list[str], *, db: Any, writer: Any, model: str | None, reel_id: str) -> dict[str, dict[str, Any]]:  # fmt: skip
-    """An icon for every name: from the sets, from an earlier reel, or drawn now and kept."""
+def draw_icons(names: list[str], *, db: Any, writer: Any, model: str | None, reel_id: str, fitting: Callable[[str, str], str] | None = None) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """An icon for every name: from the sets, from an earlier reel, or drawn now and kept.
+
+    ``fitting``: told an icon's name and what it is filed under, says which one this page may show instead of it,
+    '' for none."""
+
+    def fits(own: str) -> str:
+        return fitting(own, str(_lines()[own].get("t") or "")) if fitting else own
+
 
     out: dict[str, dict[str, Any]] = {}
     missing: list[str] = []
     for name in dict.fromkeys(n for n in names if n):
         k = staging.key(name)
         if own := find(name):
-            out[k] = _bare(own)
+            if own := fits(own):
+                out[k] = _bare(own)
         elif db is not None and isinstance(kept := db.get_setting(_KEPT + k), dict) and kept.get("d"):
             out[k] = kept
         else:
@@ -414,7 +432,7 @@ def draw_icons(names: list[str], *, db: Any, writer: Any, model: str | None, ree
             logging.getLogger(__name__).warning("Reel %s: icons not drawn: %s", reel_id, exc)
     for name in missing:
         k = staging.key(name)
-        if k not in out and (near := find(name, loose=True)):
+        if k not in out and (near := find(name, loose=True)) and (near := fits(near)):
             out[k] = _bare(near)
     return out
 
