@@ -149,33 +149,30 @@ def test_collaborator_revocation_and_pause(board):
     assert not f.db.scalar("SELECT 1 FROM instagram_posts")
 
 
-@pytest.mark.parametrize("result", ["yes", "unsure", "no", None])
-def test_faith(board, monkeypatch, result):
+@pytest.mark.parametrize("written", ["A moment of calm.", "Allah says be patient.", None])
+def test_scripture_from_a_confirmed_page_is_reposted(board, monkeypatch, written):
     f, page, _ = board
     setup(board)
     f.db.set_setting("page_niche:" + page, "islam")
     watcher = Mock()
     watcher.ask.return_value = (
-        reposts.Review(scripture=result or "unsure", caption="A moment of calm."),
+        reposts.Caption(caption=written or ""),
         {"input": 1000, "output": 50, "thought": 0},
     )
-    monkeypatch.setattr(reposts.feed, "watcher_for", lambda f: watcher if result else None)
-    reposts.intake(f, page, "owner", media(7, media_url="file"), 3)
+    monkeypatch.setattr(reposts.feed, "watcher_for", lambda f: watcher if written else None)
+    post = media(7, caption="Quran 94:5 #patience", media_url="file")
+    reposts.intake(f, page, "owner", post, 3)
+    # Left out under the old rule: tried again.
+    f.db.execute("UPDATE repost_items SET stage='skipped',reason=?", (reposts.LOOK,))
+    reposts.intake(f, page, "owner", post, 3)
     reposts.enqueue(f, page)
     data = reposts.view(f, page)
-    if result:
-        assert data["cost"] > 0
-    item = data["items"][0]
-    if result != "no":
-        assert item["stage"] == "skipped" and not item["state"]
-        assert item["reason"] == (reposts.LOOK if result else reposts.UNCHECKED)
-        assert not reposts.path(f, item["id"]).exists()
-        # What was found stays out for good. A check that couldn't run is tried again.
-        reposts.intake(f, page, "owner", media(7, media_url="file"), 3)
-        again = reposts.view(f, page)["items"]
-        assert len(again) == 1 and (again[0]["id"] == item["id"]) == bool(result)
-        return
+    assert bool(data["cost"]) == bool(written)
+    [item] = data["items"]
     assert publish.row(f.db, item["id"])["state"] == "queued"
+    # Nothing religious is said in the page's own words, and nobody is asked to rate a verse.
+    assert not reposts.SCRIPTURE.search(item["caption"]) and "?" not in item["caption"]
+    assert (item["caption"] == written) == (written == "A moment of calm.")
 
 
 def test_suggestions_stay_locked(board, monkeypatch):
@@ -188,18 +185,6 @@ def test_suggestions_stay_locked(board, monkeypatch):
     change(board, "block", handle=entries[0]["handle"])
     assert change(board, "suggest")["sources"][0]["state"] == "blocked"
     instagram._download.assert_not_called()
-
-
-def test_scripture_in_the_caption_is_never_downloaded(board, monkeypatch):
-    f, page, _ = board
-    setup(board)
-    f.db.set_setting("page_niche:" + page, "islam")
-    probe = Mock(side_effect=AssertionError)
-    monkeypatch.setattr(reposts, "review", probe)
-    reposts.intake(f, page, "owner", media(20, caption="Quran 94:5", media_url="file"), 3)
-    probe.assert_not_called()
-    instagram._download.assert_not_called()
-    assert reposts.view(f, page)["items"][0]["reason"] == reposts.LOOK
 
 
 def test_disabled_and_duplicate_files(board):
