@@ -75,6 +75,7 @@ def test_only_reading_and_verified_before_install(world, caplog):
         "type": "http",
         "method": "GET",
         "path": ROOT + "/back",
+        "raw_path": (ROOT + "/back").encode(),
         "query_string": urlencode({"state": w["query"]["state"][0], "code": w["code"]}).encode(),
     }
     with caplog.at_level(logging.INFO):
@@ -111,6 +112,19 @@ def test_only_reading_and_verified_before_install(world, caplog):
     assert w["send"].call_count == 2
 
 
+def test_missing_expiry_date_still_connects(world):
+    w = world
+    w["send"].side_effect = [{"access_token": w["short"]}, {"access_token": w["long"]}]
+    assert "Connected" in back(w).text
+    ends = datetime.fromisoformat(w["client"].get(ROOT).json()["expires_at"])
+    assert timedelta(days=59) < ends - datetime.now(UTC) <= timedelta(days=60)
+
+
+def test_security_is_not_an_address_problem(world):
+    world["send"].side_effect = [{"error": {"message": "Security check failed"}}]
+    assert "App Secret" in back(world).text
+
+
 def test_expired_or_wrong_state(world):
     w = world
     assert "Not connected" in back(w, state="other").text
@@ -125,7 +139,6 @@ def test_expired_or_wrong_state(world):
     [
         ("secret", "App Secret"),
         ("redirect", "Valid OAuth"),
-        ("short", "expiry"),
         ("permission", "permission"),
         ("page", "No Facebook Page"),
         ("link", "Creator or Business"),
@@ -145,8 +158,6 @@ def test_failed_login_preserves_existing_connection(world, scenario, expected, c
     private = " ".join(w[k] for k in ("secret", "code", "long", "short", "old"))
     if scenario in ("secret", "redirect"):
         w["send"].side_effect = [{"error": {"message": scenario + " " + private}}]
-    if scenario == "short":
-        w["send"].side_effect = [{"access_token": w["short"]}, {"access_token": w["short"]}]
     if scenario == "permission":
         w["permissions"]["data"][0]["status"] = "declined"
     if scenario == "page":

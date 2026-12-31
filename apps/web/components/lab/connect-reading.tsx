@@ -7,6 +7,7 @@ import { sendJson, useFactory } from '@/lib/factory';
 import { Field, Modal, Notice, inputClass } from './ui';
 
 const root = '/reading/login';
+const API_PAGE = 'use_cases/customize/API-Setup/?use_case_enum=INSTAGRAM_BUSINESS';
 const progress = 'reading-setup-step';
 const titles = [
   'Link your Facebook Page to Instagram',
@@ -92,8 +93,9 @@ function Address({ settings, next }: { settings: string; next: () => void }) {
       )}
       <Open href={settings} title="Open Facebook Login settings" />
       <p>
-        In your app, open <b>Facebook Login → Settings</b>. Add this to{' '}
-        <b>Valid OAuth Redirect URIs</b> and save. Keep the existing Instagram address too.
+        Paste it into <b>Valid OAuth Redirect URIs</b> and save. If the link opens somewhere else,
+        choose <b>Facebook Login for Business → Settings</b> in the menu on the left. If that isn’t
+        there, add <b>Facebook Login for Business</b> to your app first.
       </p>
       <Button variant="accent" className="w-full" disabled={!address} onClick={next}>
         I’ve saved it
@@ -325,18 +327,24 @@ export function ConnectReading({
                 )}
                 {step === 1 && (
                   <>
-                    <Open href={meta('use_cases/')} title="Open Meta app use cases" />
+                    <Open href={meta(API_PAGE)} title="Open the right page on Meta" />
                     <p>
-                      Choose your existing app. In <b>Use cases</b> or <b>Products</b>, add or
-                      customise Instagram API with Facebook Login. Keep the Instagram Login setup
-                      for posting.
+                      In the menu on the left, choose <b>API setup with Facebook login</b>, then
+                      press <b>Add all required permissions</b>.
+                    </p>
+                    <p>
+                      Next open <b>Permissions and features</b> in the same menu and add{' '}
+                      <b>instagram_manage_insights</b> if it isn’t there. Leave the Instagram login
+                      setup as it is, because posting uses it.
                     </p>
                     <Button variant="accent" className="w-full" onClick={() => go(2)}>
                       I’ve set this up
                     </Button>
                   </>
                 )}
-                {step === 2 && <Address settings={meta('fb-login/settings/')} next={() => go(3)} />}
+                {step === 2 && (
+                  <Address settings={meta('business-login/settings/')} next={() => go(3)} />
+                )}
                 {step === 3 && (
                   <Credentials
                     initial={data}

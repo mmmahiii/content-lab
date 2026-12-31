@@ -2163,13 +2163,3 @@ def repost_change(page: str, body: reposts.Change):
     except Exception:
         raise HTTPException(503, "Could not check Instagram. Try again later.") from None
     return repost_list(page)
-
-
-@app.post("/reposts/{page}/{item}/file")
-def repost_upload(page: str, item: str, file: Annotated[UploadFile, File()]):
-    _page_or_404(page)
-    try:
-        reposts.ingest(factory(), page, item, upload=file.file)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return repost_list(page)

@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { ConnectReading } from '@/components/lab/connect-reading';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle, inputClass, Notice, PageHeader, Skeleton } from '@/components/lab/ui';
-import { factoryFetch, sendJson, useFactory, formatWhen } from '@/lib/factory';
+import { sendJson, useFactory, formatWhen } from '@/lib/factory';
 import { useToast } from '@/components/ui/toast';
 
 type Source = {
@@ -39,12 +39,10 @@ type Data = {
   items: Item[];
   cost: number;
 };
-const groups = ['Add credit', 'Needs checking', 'Needs the file', 'Waiting to post', 'Skipped'];
+const groups = ['Add credit', 'Waiting to post', 'Left out'];
 function group(item: Item) {
   if (item.state === 'posted') return 'Add credit';
-  if (item.stage === 'review') return 'Needs checking';
-  if (item.stage === 'file') return 'Needs the file';
-  return item.stage === 'skipped' ? 'Skipped' : 'Waiting to post';
+  return item.stage === 'skipped' ? 'Left out' : 'Waiting to post';
 }
 
 function Board({ page }: { page: string }) {
@@ -66,14 +64,10 @@ function Board({ page }: { page: string }) {
       window.prompt('Copy these names', text);
     }
   }
-  async function change(action: string, values: Record<string, unknown> = {}, file?: File) {
+  async function change(action: string, values: Record<string, unknown> = {}) {
     setBusy(true);
     try {
-      if (file) {
-        const body = new FormData();
-        body.append('file', file);
-        await factoryFetch(path + '/' + values.item + '/file', { method: 'POST', body });
-      } else await sendJson(path, 'POST', { action, ...values });
+      await sendJson(path, 'POST', { action, ...values });
       if (action === 'add') setName('');
       if (action === 'confirm') {
         setTicked([]);
@@ -136,8 +130,9 @@ function Board({ page }: { page: string }) {
         </div>
         <p className="mt-2 text-fg-muted">
           Uses your normal posting times and pauses. Confirmed pages are checked daily. Reposts go
-          live automatically. On Islam pages, Gemini can check videos for verses and hadith.
-          Anything uncertain waits for you. AI cost so far £{data.cost.toFixed(4)}.
+          live automatically. Anything the app can’t check by itself is left out, and it moves on to
+          the next best one. On Islam pages that includes Quran verses and hadith. AI cost so far £
+          {data.cost.toFixed(4)}.
         </p>
         {!data.posting && (
           <Link href={'/pages/' + page} className="mt-2 block underline">
@@ -148,77 +143,66 @@ function Board({ page }: { page: string }) {
       {groups.map((title) => {
         const items = data.items.filter((i) => group(i) === title);
         if (!items.length) return null;
+        const list = items.map((i) => (
+          <div key={i.id} className="space-y-2 border-t border-line py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="break-all">@{i.handle}</strong>
+              <span className="text-fg-muted">
+                {Number(i.multiple.toFixed(1))}x this page’s normal
+              </span>
+              <a
+                className="underline"
+                target="_blank"
+                rel="noreferrer"
+                href={i.permalink || i.link}
+              >
+                {i.permalink ? 'Open live post' : 'See original'}
+              </a>
+            </div>
+            {i.reason && <p>{i.reason}</p>}
+            {i.error && <Notice tone="danger">{i.error}</Notice>}
+            {i.caption && !i.permalink && <p className="break-words text-fg-muted">{i.caption}</p>}
+            {i.state === 'queued' && i.scheduled && <p>Scheduled for {formatWhen(i.scheduled)}</p>}
+            {i.state === 'posted' ? (
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => copy('@' + i.handle)}>Copy</Button>
+                <Button variant="accent" onClick={() => change('credit', { item: i.id })}>
+                  Credit added
+                </Button>
+              </div>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              {i.state === 'check' && (
+                <Button onClick={() => change('live', { item: i.id })}>It’s on my page</Button>
+              )}
+              {(i.state === 'failed' || i.state === 'check') && (
+                <Button onClick={() => change('retry', { item: i.id })}>
+                  {i.state === 'check' ? 'It’s not there, try again' : 'Try again'}
+                </Button>
+              )}
+              {i.stage !== 'skipped' && !['posted', 'sending', 'check'].includes(i.state ?? '') && (
+                <Button variant="ghost" onClick={() => change('skip', { item: i.id })}>
+                  Don’t post
+                </Button>
+              )}
+            </div>
+          </div>
+        ));
         return (
           <Card key={title}>
-            <CardTitle hint={String(items.length)}>{title}</CardTitle>
-            {items.map((i) => (
-              <div key={i.id} className="space-y-2 border-t border-line py-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong className="break-all">@{i.handle}</strong>
-                  <span className="text-fg-muted">
-                    {Number(i.multiple.toFixed(1))}x this page’s normal
-                  </span>
-                  <a
-                    className="underline"
-                    target="_blank"
-                    rel="noreferrer"
-                    href={i.permalink || i.link}
-                  >
-                    {i.permalink ? 'Open live post' : 'See original'}
-                  </a>
-                </div>
-                {i.reason && <p>{i.reason}</p>}
-                {i.error && <Notice tone="danger">{i.error}</Notice>}
-                {i.caption && !i.permalink && (
-                  <p className="break-words text-fg-muted">{i.caption}</p>
-                )}
-                {i.state === 'queued' && i.scheduled && (
-                  <p>Scheduled for {formatWhen(i.scheduled)}</p>
-                )}
-                {i.state === 'posted' ? (
-                  <div className="flex flex-wrap gap-2">
-                    <Button onClick={() => copy('@' + i.handle)}>Copy</Button>
-                    <Button variant="accent" onClick={() => change('credit', { item: i.id })}>
-                      Credit added
-                    </Button>
-                  </div>
-                ) : i.stage === 'review' ? (
-                  <Button onClick={() => change('check', { item: i.id })}>
-                    I checked it, post it
-                  </Button>
-                ) : i.stage === 'file' ? (
-                  <label className="block">
-                    Upload the original MP4 with all markings intact (up to 80 MB)
-                    <input
-                      className="mt-2 block w-full file:rounded-full file:bg-white/10 file:px-4 file:py-3 file:text-fg"
-                      type="file"
-                      accept="video/mp4"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) void change('upload', { item: i.id }, file);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
-                ) : null}
-                <div className="flex flex-wrap gap-2">
-                  {i.state === 'check' && (
-                    <Button onClick={() => change('live', { item: i.id })}>It’s on my page</Button>
-                  )}
-                  {(i.state === 'failed' || i.state === 'check') && (
-                    <Button onClick={() => change('retry', { item: i.id })}>
-                      {i.state === 'check' ? 'It’s not there, try again' : 'Try again'}
-                    </Button>
-                  )}
-                  {i.stage !== 'skipped' &&
-                    !['posted', 'sending', 'check'].includes(i.state ?? '') && (
-                      <Button variant="ghost" onClick={() => change('skip', { item: i.id })}>
-                        Don’t post
-                      </Button>
-                    )}
-                </div>
-              </div>
-            ))}
+            {title === 'Left out' ? (
+              <details>
+                <summary className="cursor-pointer text-fg-muted">
+                  {title} ({items.length})
+                </summary>
+                {list}
+              </details>
+            ) : (
+              <>
+                <CardTitle hint={String(items.length)}>{title}</CardTitle>
+                {list}
+              </>
+            )}
           </Card>
         );
       })}

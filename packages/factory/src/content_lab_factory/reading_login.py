@@ -25,7 +25,7 @@ EXPIRED = "This login is old or already used. Log in again from Content Lab."
 PERMISSION = (
     "Log in again, select the linked Facebook Page and leave every requested permission ticked."
 )
-ADDRESS = "In Facebook Login settings, add the exact private address to Valid OAuth Redirect URIs. Save and try again."
+ADDRESS = "In Facebook Login for Business → Settings, add the exact private address to Valid OAuth Redirect URIs. Save and try again."
 SECRET = "Check the App ID and App Secret in Meta’s App settings → Basic. Use the Meta app values, not the Instagram ones."
 RETRY = "Could not complete the connection. Check your internet connection and log in again."
 
@@ -148,7 +148,7 @@ def _exchange(app, back, code):
         if payload.get("error") or not payload.get("access_token"):
             # Never reflect Meta's text. It can contain the app secret or the login code.
             message = str(payload.get("error", "")).lower()
-            if "redirect" in message or "uri" in message:
+            if re.search(r"redirect|\buri\b", message):
                 raise ReadingError(ADDRESS)
             if "expired" in message or "already used" in message:
                 raise ReadingError(EXPIRED)
@@ -158,11 +158,9 @@ def _exchange(app, back, code):
     first = exchange(code=code, redirect_uri=back)
     long = exchange(grant_type="fb_exchange_token", fb_exchange_token=first["access_token"])
     seconds = int(long.get("expires_in") or 0)
-    if seconds <= 0:
-        raise ReadingError(
-            "Facebook didn’t give an expiry date. Log in again before replacing your connection."
-        )
-    return long["access_token"], datetime.now(UTC) + timedelta(seconds=seconds)
+    # Meta sometimes leaves the date out. These logins last about 60 days.
+    lasts = timedelta(seconds=seconds) if seconds > 0 else timedelta(days=60)
+    return long["access_token"], datetime.now(UTC) + lasts
 
 
 def _verify(token):
