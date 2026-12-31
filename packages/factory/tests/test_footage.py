@@ -465,6 +465,13 @@ def test_a_reel_its_clips_stopped_keeps_its_script_and_one_limit(factory, make, 
     assert redo.most_gbp(line, line.get(old)) == pytest.approx(factory.spend.reel_cap_of(old) - 0.0726)
     [made] = redo.redo(line, [old], run=False)["made"]
     assert line._script_to_draw_again(made["id"])["beats"] == line.get(old)["plan"]["beats"]
+    # An opening that was written again may have taken the next line's words.
+    plan = line.get(old)["plan"]
+    plan["beats"][1]["say"] = "Small deeds done every day win."
+    plan["beats"][0]["say"] = "First words. And small deeds done every day win."
+    line._set(old, plan=plan)
+    factory.db.log_event(old, "opening_read", {"looks": [{"clear": False}, {"clear": True}]})
+    assert line._script_to_draw_again(made["id"])["beats"][0]["say"] == "First words."
     left = pytest.approx(factory.spend.reel_cap_of(old) - 0.0726)
     assert factory.spend.reel_left_gbp(made["id"]) == left
     # A third go counts the first one too, not only the one just before it.
@@ -542,3 +549,24 @@ def test_when_no_stranger_can_place_an_opening_others_are_looked_for(tmp_path: P
     # The start and a second in, upright, and nothing is asked about twice.
     assert looked == [[(360, 640)] * 2] * 2
     assert "a mosque" in writer.asked[4]["prompt"] and not writer.answers
+
+
+@pytest.mark.parametrize("trouble", ["nothing found", "a bug"])
+def test_looking_for_a_better_opening_never_loses_the_reel(tmp_path: Path, monkeypatch, trouble: str) -> None:
+    """REEL_0105 had 8p of script, voice and clips, and stopped because the other openings it searched for had no clip."""
+
+    films = _library(tmp_path)
+    found = {"cheetah": [films["pancake"]], "mosque": [films["pan"]], "rest": [films["batter"]]}
+    writer = _Writer(
+        footage.Shots(shots=[footage.Shot(line=1, from_words="Your first", seen="cheetah", searches=["cheetah"]), footage.Shot(line=2, from_words="The pan", seen="rest", searches=["rest"])]),
+        footage.Fits(shots=[footage.Fit(shot=n, clips=[n], searches=[]) for n in (1, 2)]),
+        footage.Moments(shots=[_moment(1, 1), _moment(2, 2)]),
+        _open((3, 3), ideas=tuple(_ideas("mosque"))),
+        footage.Fits(shots=[footage.Fit(shot=301, clips=[], searches=[])]),
+    )  # fmt: skip
+    editor = _editor(tmp_path, writer, found)
+    if trouble == "a bug":
+        monkeypatch.setattr(editor, "find", lambda shots, real=editor.find: real(shots) if shots[0]["n"] < 300 else {}["x"])
+    timed, seconds = _timed()
+    shots = editor.choose(LINES, timed, seconds, "pancakes")
+    assert shots[0]["clip"]["url"] == "pancake" and editor.opening["clip"] == "pancake"

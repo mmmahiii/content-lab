@@ -134,3 +134,20 @@ def test_every_way_of_telling_gets_the_rule(brief):
         ):  # fmt: skip
             assert "THE OPENING SAYS WHAT THIS IS ABOUT" in prompt and words in prompt
             assert ("knows at once that it's about Islam" in prompt) == (page is ISLAM)
+
+
+def test_a_new_opening_does_not_say_the_next_line_first():
+    """Both lines of REEL_0105 gave the same answer in the same words."""
+
+    asked = "A hadith on steady small deeds: the Prophet, peace be upon him, was asked which deed Allah loves most."
+    data = {"beats": [
+        {"say": asked + " And he named the one done continuously, even if it's small."},
+        {"say": "He said it's the one done continuously, even if it is small. That's in Sahih Muslim."},
+    ]}  # fmt: skip
+    assert opening.unrepeated(data) and data["beats"][0]["say"] == asked
+    # What leads into the next line stays, and so does an only sentence.
+    assert not opening.unrepeated(data)
+    same = {"beats": [{"say": "Small deeds done every day win."}, {"say": "Small deeds done every day win."}]}
+    assert not opening.unrepeated(same)
+    paid = {"beats": [{"say": "Here is the mix-up. Alice paid Bob five pounds."}, {"say": "Bob paid Alice five pounds."}]}
+    assert not opening.unrepeated(paid)
