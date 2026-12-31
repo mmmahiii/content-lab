@@ -59,10 +59,21 @@ def _request(account: str, token: str, fields: str) -> dict[str, Any]:
         conn.close()
 
 
-def discover(account: str, token: str, handle: str) -> list[dict[str, Any]]:
+def discover(
+    account: str, token: str, handle: str, *, ownership: bool = False
+) -> list[dict[str, Any]]:
     if not ACCOUNT.fullmatch(account) or not HANDLE.fullmatch(handle):
         raise DiscoveryError("Check the Instagram account ID and page name.")
-    for extra in EXTRA_FIELDS:
+    extras = EXTRA_FIELDS
+    if ownership:
+        # Some versions only expose collaborators on our own media.
+        extras = (
+            tuple(
+                ",username,collaborators{username}" + x for x in (EXTRA_FIELDS[0], EXTRA_FIELDS[2])
+            )
+            + extras
+        )
+    for extra in extras:
         fields = (
             f"business_discovery.username({handle})"
             "{username,media.limit(50){" + BASE_FIELDS + extra + "}}"
@@ -79,7 +90,11 @@ def discover(account: str, token: str, handle: str) -> list[dict[str, Any]]:
         page = payload.get("business_discovery") or {}
         if error or not page or page.get("username", "").lower() != handle:
             raise DiscoveryError("Check the page name, professional account and Meta permissions.")
-        return (page.get("media") or {}).get("data", [])
+        posts = (page.get("media") or {}).get("data", [])
+        if ownership and "collaborators" not in extra:
+            for post in posts:  # Meta wouldn't say who shares these, so nobody may assume
+                post["owners_unknown"] = True
+        return posts
     raise DiscoveryError("Meta could not read this page.")
 
 
