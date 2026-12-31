@@ -21,13 +21,19 @@ import json
 import logging
 import re
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from content_lab_factory.reels import linelook, staging
 from content_lab_factory.reels.explain import _said, moment
 from content_lab_factory.reels.form import Text, Yes, _one_of
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    #: Told an icon's name and what it is filed under, says which one this page may show instead, '' for none.
+    Fitting = Callable[[str, str], str]
 
 KINDS = ["icons", "flow", "versus", "many", "chart", "bars", "number", "card", "bubble", "ring", "timeline", "steps", "cycle"]  # fmt: skip
 SHAPES = ["falls", "rises", "takes-off", "levels-off", "peak", "dip", "wave", "flat", "slides", "climbs"]
@@ -252,7 +258,7 @@ _CALLED = {
     "crate": "package", "parcel": "package", "supermarket": "building-store", "open-door": "door-open", "firefighter": "firetruck", "fire-engine": "firetruck", "fireman": "firetruck", "frying-pan": "pan",
     "word": "typography", "words": "typography", "boat": "sailboat", "sweets": "candy", "seed": "seedling", "plant": "plant", "wind": "wind", "cold": "snowflake", "ice": "snowflake", "heat": "temperature", "thermometer": "temperature",
     "wave": "big-wave", "waves": "sea-waves", "sea": "sea-waves", "ocean": "sea-waves", "pin": "map-pin", "location": "map-pin", "lost": "map-question", "footprints": "footsteps", "footprint": "footsteps",
-    "dot": "circle-dot", "point": "circle-dot", "drop": "droplet", "tear": "droplet", "tears": "droplet", "chemical": "flask", "gas": "cloud", "wall": "wall",
+    "gate": "door-open", "dot": "circle-dot", "point": "circle-dot", "drop": "droplet", "tear": "droplet", "tears": "droplet", "chemical": "flask", "gas": "cloud", "wall": "wall",
 }  # fmt: skip
 # Words that name signs on a screen in icon sets, not things.
 _VAGUE = {"one", "two", "three", "four", "five", "six", "ten", "out", "off", "back", "full", "look", "step", "log", "ease", "zoom", "tab", "file", "text", "code", "logic", "math", "equal", "real", "work", "drag", "shut", "press", "wash", "line", "card", "user", "circle", "square", "all", "get", "always", "check", "plus", "minus", "copy", "arrow", "alert", "update", "app", "api"}  # fmt: skip
@@ -311,6 +317,11 @@ def find(name: str, *, loose: bool = False) -> str | None:
     fits = [n for n in fits if len(n.split("-")) <= len(ones) + 1 and not n.startswith("case-") and _single(n.split("-")[-1]) in (*ones, "simple", "outline", "alt")]  # fmt: skip
     if fits:
         return min(fits, key=lambda n: (len(n), n))
+    # "torii gate" is the torii: one of its words, filed under all the others. Drawing it again cost 0.3p (REEL_0102).
+    if len(ones) > 1:
+        for w in ones:
+            if w in have and w not in _SPECKS and set(ones) - {w} <= {_single(t) for t in str(have[w].get("t") or "").split()}:
+                return w
     if loose:
         for w in (ones[-1], *ones[:-1]):
             if w in _CALLED:
@@ -369,23 +380,31 @@ _D = re.compile(r"^[Mm][\d\s.,\-+eEMmLlHhVvCcSsQqTtAaZz]{3,900}$")
 
 
 def _sound(d: LineDrawing) -> dict[str, Any] | None:
-    paths = [p.strip() for p in d.paths if _D.match(p.strip())][:20]
-    if len(paths) < 2 or len(paths) < 0.7 * len(d.paths):
+    # All of it in one path is as good a drawing as one path a stroke.
+    given = [s.strip() for p in d.paths for s in re.split(r"(?=M)", p) if s.strip()]
+    paths = [p for p in given if _D.match(p)][:20]
+    if len(paths) < 2 or len(paths) < 0.7 * len(given):
         return None
     if any(abs(float(n)) > 40 for p in paths for n in re.findall(r"-?\d+\.?\d*", p)):
         return None
     return {"d": paths} | ({"a": d.red} if 0 <= d.red < len(paths) else {})
 
 
-def draw_icons(names: list[str], *, db: Any, writer: Any, model: str | None, reel_id: str) -> dict[str, dict[str, Any]]:  # fmt: skip
+def _fits(icon: str, fitting: Fitting | None) -> str:
+    return fitting(icon, str(_lines()[icon].get("t") or "")) if fitting else icon
+
+
+def draw_icons(names: list[str], *, db: Any, writer: Any, model: str | None, reel_id: str, fitting: Fitting | None = None) -> dict[str, dict[str, Any]]:  # fmt: skip
     """An icon for every name: from the sets, from an earlier reel, or drawn now and kept."""
+
 
     out: dict[str, dict[str, Any]] = {}
     missing: list[str] = []
     for name in dict.fromkeys(n for n in names if n):
         k = staging.key(name)
         if own := find(name):
-            out[k] = _bare(own)
+            if own := _fits(own, fitting):
+                out[k] = _bare(own)
         elif db is not None and isinstance(kept := db.get_setting(_KEPT + k), dict) and kept.get("d"):
             out[k] = kept
         else:
@@ -414,7 +433,7 @@ def draw_icons(names: list[str], *, db: Any, writer: Any, model: str | None, ree
             logging.getLogger(__name__).warning("Reel %s: icons not drawn: %s", reel_id, exc)
     for name in missing:
         k = staging.key(name)
-        if k not in out and (near := find(name, loose=True)):
+        if k not in out and (near := find(name, loose=True)) and (near := _fits(near, fitting)):
             out[k] = _bare(near)
     return out
 
@@ -874,14 +893,14 @@ def figures(spec: dict[str, Any], filled: list[dict[str, Any]], icons: dict[str,
     return out
 
 
-def _nearest(spec: dict[str, Any]) -> list[dict[str, Any]]:
+def _nearest(spec: dict[str, Any], fitting: Fitting | None = None) -> list[dict[str, Any]]:
     """A drawing for a scene that came without: the plain things its own line names, or none.
 
     Only everyday names known to be a thing: a keyboard key for "show up" is worse than words alone."""
 
     found: list[str] = []
     for w in re.findall(r"[a-z]{3,}", str(spec.get("said") or "").lower()):
-        if w not in ("lost", "wave", "waves", "location", "pin", "point", "word", "words") and (name := _CALLED.get(w) or _CALLED.get(_single(w))) and name not in found:
+        if w not in ("lost", "wave", "waves", "location", "pin", "point", "word", "words") and (name := _CALLED.get(w) or _CALLED.get(_single(w))) and (name := _fits(name, fitting)) and name not in found:
             found.append(name)
     if not found:
         return []
@@ -923,21 +942,21 @@ def _place(pages_: list[dict[str, Any]], figs: list[dict[str, Any]], *, under: b
             p["scale"] = round(p["scale"] * grow, 3)
 
 
-def to_document(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[str, dict[str, Any]], look: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
+def to_document(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[str, dict[str, Any]], look: dict[str, Any] | None = None, fitting: Fitting | None = None) -> dict[str, Any]:  # fmt: skip
     """The form as scenes, one per beat of the script, whatever was left out of it. ``look``: None is
     Glowing lines."""
 
     if look is None:
-        return _laid_out(filled, scenes, icons, "always", "mix")
+        return _laid_out(filled, scenes, icons, "always", "mix", fitting)
     sizes = {k: (v["size"], round(v["size"] * v["high"]), v["wide"]) for k, v in linelook.types(look).items()}
     token = _SIZES.set(sizes)
     try:
-        return _laid_out(filled, scenes, icons, look["drawings"], look["words"]) | {"look": look}
+        return _laid_out(filled, scenes, icons, look["drawings"], look["words"], fitting) | {"look": look}
     finally:
         _SIZES.reset(token)
 
 
-def _laid_out(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[str, dict[str, Any]], drawings: str, words_at: str) -> dict[str, Any]:  # fmt: skip
+def _laid_out(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[str, dict[str, Any]], drawings: str, words_at: str, fitting: Fitting | None = None) -> dict[str, Any]:  # fmt: skip
     by_beat = {sc["beat"]: sc for sc in reversed(filled.get("scenes") or [])}
     said = " ".join(str(s.get("said") or "") for s in scenes)
     out = []
@@ -954,7 +973,7 @@ def _laid_out(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[
         asked = counted(sc.get("figures") or [], str(spec.get("said") or ""), sheet)
         figs = figures(spec, asked, icons, before, said) if drawings != "never" else []
         if not figs and not sc.get("figures") and drawings == "always":
-            plain = _nearest(spec)
+            plain = _nearest(spec, fitting)
             figs = figures(spec, plain, {it["icon"]: _bare(it["icon"]) for f in plain for it in f["items"]}, None, said)  # fmt: skip
         if drawings == "always" and before is not None and (not figs or figs[0]["at"] > 0.8):
             # Never an empty screen while somebody talks: the last drawing waits for the next one.
@@ -962,7 +981,7 @@ def _laid_out(filled: dict[str, Any], scenes: list[dict[str, Any]], icons: dict[
             stale = until + _still_for(before) > STILL
             if stale:
                 # It has said what it had to say. Something the narrator names now, or the words alone, large.
-                near = _nearest({**spec, "said": " ".join(w for w, at in timed if at < until - 0.8)})
+                near = _nearest({**spec, "said": " ".join(w for w, at in timed if at < until - 0.8)}, fitting)
                 near = [f for f in near if {it["icon"] for it in f["items"]}.isdisjoint(it.get("name") for it in before["items"])]
                 new = figures({**spec, "seconds": until}, near, {it["icon"]: _bare(it["icon"]) for f in near for it in f["items"]}, before, said) if until > 1.2 else []  # fmt: skip
                 if new:
@@ -1087,10 +1106,10 @@ def names(filled: dict[str, Any]) -> list[str]:
     return [it["icon"] for sc in filled.get("scenes") or [] for f in sc.get("figures") or [] for it in f["items"] if it["icon"]]  # fmt: skip
 
 
-def plain(scenes: list[dict[str, Any]], look: dict[str, Any] | None = None) -> dict[str, Any]:
+def plain(scenes: list[dict[str, Any]], look: dict[str, Any] | None = None, fitting: Fitting | None = None) -> dict[str, Any]:
     """The reel in this style with no planner to ask: its words, and the plain things they name."""
 
-    return to_document({}, scenes, {}, look)
+    return to_document({}, scenes, {}, look, fitting)
 
 
 def police(document: dict[str, Any], scenes: list[dict[str, Any]]) -> dict[str, Any]:
