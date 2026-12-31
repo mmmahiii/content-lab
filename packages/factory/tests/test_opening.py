@@ -149,3 +149,5 @@ def test_a_new_opening_does_not_say_the_next_line_first():
     assert not opening.unrepeated(data)
     same = {"beats": [{"say": "Small deeds done every day win."}, {"say": "Small deeds done every day win."}]}
     assert not opening.unrepeated(same)
+    paid = {"beats": [{"say": "Here is the mix-up. Alice paid Bob five pounds."}, {"say": "Bob paid Alice five pounds."}]}
+    assert not opening.unrepeated(paid)

@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Sequence
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -287,11 +288,13 @@ def unrepeated(data: dict[str, Any]) -> bool:
     if len(beats) < 2:
         return False
     said = re.split(r"(?<=[.!?])\s+", beats[0]["say"].strip())
-    next_words = set(re.findall(r"\w+", beats[1]["say"].casefold()))
+    after = re.findall(r"\w+", beats[1]["say"].casefold())
     cut = False
     while len(said) > 1:
         words = re.findall(r"\w+", said[-1].casefold())
-        if len(words) < 5 or sum(w in next_words for w in words) < 0.75 * len(words):
+        # The same words in the same order: "Alice paid Bob" isn't "Bob paid Alice".
+        same = [m.size for m in SequenceMatcher(None, words, after, autojunk=False).get_matching_blocks()]
+        if max(same) < 5 or sum(same) < 0.7 * len(words):
             break
         said.pop()
         cut = True
