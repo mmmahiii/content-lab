@@ -1228,11 +1228,12 @@ class ReelLine:
         own = (self.get(reel_id) or {}).get("page_id")
         # A queued retry already has a script. Keep its hook reserved.
         recent = self.db.all(
-            "SELECT plan FROM reels WHERE (page_id IS ? OR page_id IS ?) AND id != ?"
+            "SELECT id, plan FROM reels WHERE (page_id IS ? OR page_id IS ?) AND id != ?"
             " AND status NOT IN ('failed', 'killed') AND plan != '{}'"
             " ORDER BY created_at DESC LIMIT 40",
             (page["id"] if page else None, own, reel_id),
         )
+        redone = self._goes_before(reel_id)
         from .outcomes import ideas
         from .variety import history
 
@@ -1250,17 +1251,28 @@ class ReelLine:
             recent_hooks=[
                 r["plan"].get("hook", "")
                 for r in recent
-                if isinstance(r["plan"], dict) and r["plan"].get("hook")
+                if r["id"] not in redone and isinstance(r["plan"], dict) and r["plan"].get("hook")
             ],
             feed_hooks=self._feed_hooks(template, reel_id) if template else [],
             feed_openings=self._feed_openings(template, reel_id),
             feed_lessons=[*scrollers.standouts(self.db, own)[:5], *scrollers.advice(self.db, own)],
             brief=storyline.with_history(self.db, brief, reel_id),
             seed=reel_id,
-            previous=history(self.db, own, reel_id),
+            previous={k: v for k, v in history(self.db, own, reel_id).items() if k not in redone},
             # Fetched the first time, before a script is paid for: without them none is written.
             texts=faith.texts(self.config.data_dir) if faith.applies(page) else None,
         )
+
+    def _goes_before(self, reel_id: str) -> set[str]:
+        """The reels this one is made again from. It is asked for on the same topic, so being like them is
+        not repeating: held against them it would be sent back, and paid for, until it was another story."""
+
+        out: set[str] = set()
+        old = self.db.get_setting(f"redo_of:{reel_id}")
+        while old and old not in out:
+            out.add(str(old))
+            old = self.db.get_setting(f"redo_of:{old}")
+        return out
 
     def _known_cast(
         self, ctx: PlanContext, page: dict[str, Any] | None, reel_id: str, kind: str
