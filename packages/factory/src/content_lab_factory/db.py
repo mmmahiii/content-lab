@@ -149,6 +149,7 @@ CREATE TABLE IF NOT EXISTS repost_items (
   original TEXT NOT NULL, link TEXT NOT NULL, multiple REAL NOT NULL,
   stage TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', caption TEXT DEFAULT '',
   scripture INTEGER DEFAULT 0, cleared INTEGER DEFAULT 0, credited INTEGER DEFAULT 0, digest TEXT,
+  owners_unknown INTEGER DEFAULT 0,
   UNIQUE(page_id,original)
 );
 CREATE TABLE IF NOT EXISTS repost_owners (

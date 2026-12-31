@@ -41,6 +41,8 @@ SEEDS = {
     },
 }
 COLLAB = "A collaborator hasn’t given permission."
+LOOK = "Check for Quran verses and hadith."
+SHARED = "Open the original and check that no other page shares it. Instagram wouldn’t say."
 REVIEW_BYTES = 14_000_000
 LINK = re.compile(r"https://(?:www\.)?instagram\.com/(?:[\w.]+/)?(?:reels?|p)/[\w-]+/?")
 SCRIPTURE = re.compile(
@@ -384,8 +386,8 @@ def intake(f, page, h, post, multiple):
             db.execute("DELETE FROM repost_owners WHERE item=?", (old["id"],))
             db.execute("DELETE FROM repost_items WHERE id=?", (old["id"],))
         if not db.execute(
-            """INSERT OR IGNORE INTO repost_items(id,page_id,handle,original,link,multiple,stage,reason,scripture)
-            VALUES(?,?,?,?,?,?,?,?,?)""",
+            """INSERT OR IGNORE INTO repost_items(id,page_id,handle,original,link,multiple,stage,reason,scripture,owners_unknown)
+            VALUES(?,?,?,?,?,?,?,?,?,?)""",
             (
                 rid,
                 page,
@@ -396,6 +398,7 @@ def intake(f, page, h, post, multiple):
                 "skipped" if reason else "file",
                 reason,
                 bool(SCRIPTURE.search(post.get("caption") or "")),
+                bool(post.get("owners_unknown")),
             ),
         ).rowcount:
             return
@@ -530,15 +533,16 @@ def ingest(f, page, rid, *, url=None, upload=None, text=""):
             ):
                 return
             video.replace(dest)
-            hold = islam and not cleared
+            why = [SHARED] if item["owners_unknown"] else []
+            why += [LOOK] if islam and not cleared else []
             db.execute(
                 "UPDATE repost_items SET stage=?,reason=?,digest=?,caption=?,cleared=? WHERE id=?",
                 (
-                    "review" if hold else "ready",
-                    "Check for Quran verses and hadith." if hold else "",
+                    "review" if why else "ready",
+                    " ".join(why),
                     digest,
                     caption,
-                    cleared,
+                    cleared and not why,
                     rid,
                 ),
             )
@@ -589,10 +593,10 @@ def can_send(f, job):
         or not publish.connected(f, page)
     ):
         return False
-    if faith.applies(f.pages.require(page)) and not item["cleared"]:
+    if (item["owners_unknown"] or faith.applies(f.pages.require(page))) and not item["cleared"]:
         db.execute(
-            "UPDATE repost_items SET stage='review',reason='Check for Quran verses and hadith.' WHERE id=?",
-            (item["id"],),
+            "UPDATE repost_items SET stage='review',reason=? WHERE id=?",
+            (SHARED if item["owners_unknown"] else LOOK, item["id"]),
         )
         return False
     cutoff = (datetime.now(UTC) - timedelta(days=7)).isoformat()

@@ -321,3 +321,20 @@ def test_large_video_is_checked_from_a_small_copy(board, monkeypatch, tmp_path):
     monkeypatch.setattr(reposts, "REVIEW_BYTES", len(before) - 1)
     small = reposts.small_copy(f, video)
     assert small != video and small.stat().st_size < len(before) and video.read_bytes() == before
+
+
+def test_unknown_collaborators_wait_for_the_owner(board):
+    f, page, _ = board
+    setup(board)
+    refused = {"error": {"code": 100}}
+    post = media(1, media_url="file")
+    found = {"business_discovery": {"username": "owner", "media": {"data": [post]}}}
+    instagram._request.side_effect = [refused, refused, found]
+    [seen] = instagram.discover("123", "fake", "owner", ownership=True)
+    reposts.intake(f, page, "owner", seen, 3)
+    reposts.enqueue(f, page)
+    item = reposts.view(f, page)["items"][0]
+    assert item["stage"] == "review" and item["reason"] == reposts.SHARED and not item["state"]
+    change(board, "check", item=item["id"])
+    reposts.enqueue(f, page)
+    assert publish.row(f.db, item["id"])["state"] == "queued"

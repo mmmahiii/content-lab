@@ -90,7 +90,11 @@ def discover(
         page = payload.get("business_discovery") or {}
         if error or not page or page.get("username", "").lower() != handle:
             raise DiscoveryError("Check the page name, professional account and Meta permissions.")
-        return (page.get("media") or {}).get("data", [])
+        posts = (page.get("media") or {}).get("data", [])
+        if ownership and "collaborators" not in extra:
+            for post in posts:  # Meta wouldn't say who shares these, so nobody may assume
+                post["owners_unknown"] = True
+        return posts
     raise DiscoveryError("Meta could not read this page.")
 
 
