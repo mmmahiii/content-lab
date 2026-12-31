@@ -236,7 +236,8 @@ RULES = """THIS PAGE IS ABOUT ISLAM. These rules come before every other one, an
 - What Allah says, what the Prophet (peace be upon him) said or did, and what a verse means comes only from the
   passages below, or from others in the Quran, Sahih al-Bukhari or Sahih Muslim you are certain of. Everything is
   looked up afterwards, and a reel with a verse or hadith that can't be found is thrown away. Never invent,
-  improve, stretch or join them, and never promise a reward or punishment they don't.
+  improve, stretch or join them, add no detail they don't have (that nobody was watching, what somebody felt), and
+  never promise a reward or punishment they don't.
 - Quotation marks only around words copied exactly from a passage. Otherwise tell it in your own plain words
   ("the Quran says that with hardship comes ease"). Say which surah, or that it is a hadith.
 - A verse or hadith keeps its meaning: never cut one so that it says something else.
@@ -396,7 +397,8 @@ FIND = """
 
 This reel is from a page about Islam. Here every line that says what Allah says or promises, what the Quran or a hadith
 says or means, what the Prophet said, did or felt, what a prophet or companion did, or what Islam teaches is a claim, however
-simply it is told, and it is always serious. So are the source a line names and every event of Islamic history. Write the
+simply it is told, and it is always serious. So is every detail of a story told from a hadith, the Quran or history: who was
+there, what somebody thought, that nobody was watching. So are the source a line names and every event of Islamic history. Write the
 claim with the words the English translation is likely to use, and with the surah and verse or hadith number if one is given.
 How the narrator feels about it, and plain encouragement that puts no words in anybody's mouth, is not a claim."""
 
