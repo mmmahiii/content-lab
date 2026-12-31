@@ -25,11 +25,11 @@ def world(factory, monkeypatch):
     command = Mock(return_value=json.dumps({"Self": {"DNSName": "Machine.example.ts.net."}}))
     monkeypatch.setattr(delivery, "command", command)
     secret, code, short, long, old = (secrets.token_hex(24) for _ in range(5))
-    send = Mock(
-        side_effect=[{"access_token": short}, {"access_token": long, "expires_in": 5184000}]
-    )
+    tokens = [{"access_token": short}, {"access_token": long, "expires_in": 5184000}]
+    send = Mock(side_effect=tokens)
     monkeypatch.setattr(instagram_login, "_send", send)
-    permissions = {"data": [{"permission": s, "status": "granted"} for s in reading_login.SCOPES]}
+    asked = (*reading_login.SCOPES, reading_login.PORTFOLIO)
+    permissions = {"data": [{"permission": s, "status": "granted"} for s in asked]}
     pages = {"data": [{"instagram_business_account": {"id": "765"}}]}
     test = {"business_discovery": {"username": "instagram", "media": {"data": [{"id": "88"}]}}}
     get = Mock(side_effect=[permissions, pages, test])
@@ -61,7 +61,9 @@ def test_only_reading_and_verified_before_install(world, caplog):
         "instagram_manage_insights",
         "pages_show_list",
         "pages_read_engagement",
+        "business_management",
     }
+    assert w["query"]["auth_type"] == ["rerequest"]
     assert urlsplit(w["start"]["url"]).hostname == "www.facebook.com"
     assert all(c.args[0] in ("status", "serve") for c in w["command"].call_args_list)
     w["command"].assert_called_with(
@@ -120,6 +122,47 @@ def test_missing_expiry_date_still_connects(world):
     assert timedelta(days=59) < ends - datetime.now(UTC) <= timedelta(days=60)
 
 
+def ticked(w, **scopes):
+    rows = [{"scope": s, "target_ids": ids} for s, ids in scopes.items()]
+    w["send"].side_effect = [*w["tokens"], {"data": {"granular_scopes": rows}}]
+    w["pages"]["data"] = []
+
+
+@pytest.mark.parametrize("scope", ["pages_show_list", "pages_read_engagement"])
+def test_page_in_a_business_portfolio_is_found_from_the_ticked_ids(world, scope, caplog):
+    w = world
+    ticked(w, **{scope: ["me/accounts", "444", "555"]})
+    linked = {"id": "555", "name": "Mine", "instagram_business_account": {"id": "765"}}
+    w["get"].side_effect = [w["permissions"], w["pages"], {"error": {}}, linked, w["test"]]
+    with caplog.at_level(logging.INFO):
+        page = back(w).text
+    assert "Connected" in page
+    host, method, path, form = w["send"].call_args.args
+    assert (host, method) == ("graph.facebook.com", "GET") and path.endswith("/debug_token")
+    assert form == {"input_token": w["long"], "access_token": "123456|" + w["secret"]}
+    asked = [c.args[0] for c in w["get"].call_args_list]
+    assert asked == ["me/permissions", "me/accounts", "444", "555", "765"]
+    assert w["get"].call_args_list[3].args[2] == "id,name,instagram_business_account"
+    assert instagram.account_id(w["factory"]) == "765"
+    assert "no Page listed" in caplog.text
+    # The test client logs its own request, so only this module's lines are checked.
+    lines = " ".join(r.getMessage() for r in caplog.records if r.name == reading_login.__name__)
+    assert all(w[k] not in page + lines for k in ("secret", "long", "short", "code"))
+
+
+def test_ticked_instagram_account_still_has_to_pass_the_test_read(world):
+    w = world
+    ticked(w, instagram_basic=["765"])
+    w["test"]["error"] = {"message": "no"}
+    assert "Could not read" in back(w).text
+    assert not reposts.connected(w["factory"])
+
+
+def test_portfolio_permission_is_not_needed_when_the_page_is_listed(world):
+    world["permissions"]["data"][-1]["status"] = "declined"
+    assert "Connected" in back(world).text
+
+
 def test_security_is_not_an_address_problem(world):
     world["send"].side_effect = [{"error": {"message": "Security check failed"}}]
     assert "App Secret" in back(world).text
@@ -140,7 +183,8 @@ def test_expired_or_wrong_state(world):
         ("secret", "App Secret"),
         ("redirect", "Valid OAuth"),
         ("permission", "permission"),
-        ("page", "No Facebook Page"),
+        ("page", "share a Page"),
+        ("portfolio", "business portfolio, so"),
         ("link", "Creator or Business"),
         ("test", "Could not read"),
         ("network", "internet connection"),
@@ -160,8 +204,12 @@ def test_failed_login_preserves_existing_connection(world, scenario, expected, c
         w["send"].side_effect = [{"error": {"message": scenario + " " + private}}]
     if scenario == "permission":
         w["permissions"]["data"][0]["status"] = "declined"
-    if scenario == "page":
+    if scenario in ("page", "portfolio", "link"):
+        w["send"].side_effect = [*w["tokens"], {"error": {"message": private}}]
+    if scenario in ("page", "portfolio"):
         w["pages"]["data"] = []
+    if scenario == "portfolio":
+        w["permissions"]["data"][-1]["status"] = "declined"
     if scenario == "link":
         w["pages"]["data"] = [{"id": "555"}]
     if scenario == "test":

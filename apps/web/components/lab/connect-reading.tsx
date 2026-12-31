@@ -334,8 +334,8 @@ export function ConnectReading({
                     </p>
                     <p>
                       Next open <b>Permissions and features</b> in the same menu and add{' '}
-                      <b>instagram_manage_insights</b> if it isn’t there. Leave the Instagram login
-                      setup as it is, because posting uses it.
+                      <b>instagram_manage_insights</b> and <b>business_management</b> if they aren’t
+                      there. Leave the Instagram login setup as it is, because posting uses it.
                     </p>
                     <Button variant="accent" className="w-full" onClick={() => go(2)}>
                       I’ve set this up
@@ -358,9 +358,10 @@ export function ConnectReading({
                 {step === 4 && (
                   <>
                     <p>
-                      Use the Facebook account that manages your Page. Select the linked Page and
-                      leave all requested permissions ticked. We’ll test a public post from
-                      @instagram before changing your connection.
+                      Use the Facebook account that manages your Page. Select the linked Page, its
+                      business portfolio if Facebook shows one, and your Instagram account. Leave
+                      every permission ticked. We’ll test a public post from @instagram before
+                      changing your connection.
                     </p>
                     {problem && <Notice tone="danger">{problem}</Notice>}
                     {error && <Notice tone="danger">{error}</Notice>}
@@ -376,7 +377,8 @@ export function ConnectReading({
                     )}
                     <p>
                       If Facebook says the address isn’t allowed, copy the return address again in
-                      step 3. Keep Tailscale on during login.
+                      step 3. If it says <b>Invalid Scopes</b>, add the permission it names in step
+                      2. Keep Tailscale on during login.
                     </p>
                     <Button variant="ghost" disabled={busy} onClick={() => go(0)}>
                       Check setup steps
