@@ -286,7 +286,7 @@ def test_an_islam_page_looks_at_every_shot_and_replaces_what_breaks_a_rule(tmp_p
 
 def test_a_shot_that_was_not_looked_at_is_not_used(tmp_path: Path) -> None:
     films = _library(tmp_path)
-    editor = _editor(tmp_path, _Writer(footage.Looked(rows=[]), footage.Looked(rows=[])), {}, faith=True)
+    editor = _editor(tmp_path, _Writer(footage.Looked(rows=[]), footage.Looked(rows=rows)), {}, faith=True)
     shots = _placed([2.0, 2.0], {0: 6.0, 1: 6.0})
     for s in shots:
         s.update(says="x", clip=s["clip"] | {"url": "pan"})
@@ -652,3 +652,30 @@ def test_the_longest_shot_can_be_covered_by_a_shorter_moment_twice() -> None:
     # Only the frames that were looked at, the second time closer.
     assert [p["from"] for p in parts] == [shots[0]["from"]] * 2 and all(p["seconds"] == 1.5 for p in parts)
     assert [p["close"] for p in parts] == [1.0, 1.22]
+
+
+def test_openings_left_over_go_where_no_clip_fits(tmp_path: Path) -> None:
+    """REEL_0107 had a minaret, a Quran and a lit window to hand, and showed the same water and plant twice."""
+
+    editor = _editor(tmp_path, _Writer(), {}, faith=True)
+    tags = {"used": "", "man": "man, praying", "minaret": "mosque", "gone": "mosque", "quran": "book", "brief": "mosque"}
+    editor.clips = {k: {"source": "pixabay", "url": k, "tags": v, "duration": 1.0 if k == "brief" else 9.0} for k, v in tags.items()}
+    editor.of_subject = [{"key": k, "from": 8.0, "across": 0.4, "seen": k} for k in tags]
+    editor.refused = {"gone"}
+    shots = [{"seconds": 2.0, "clip": {"key": "used"}}, {"seconds": 2.0, "nobody": True}, {"seconds": 2.0}, {"seconds": 2.0}, {"seconds": 2.0}]
+    editor.borrow(shots[1:], shots)
+    assert [(s.get("clip") or {}).get("key") for s in shots] == ["used", "minaret", "man", "quran", None]
+    assert shots[1]["from"] == pytest.approx(6.9) and not shots[1].get("loose")
+    # Who said it can't be filmed, so a mosque is right there. Over other words it is only about the subject.
+    assert footage.shown(shots) == pytest.approx(2 / 5)
+
+
+def test_words_that_cannot_be_filmed_do_not_lose_their_picture(tmp_path: Path) -> None:
+    films = _library(tmp_path)
+    rows = [footage.Seen(row=n, person=False, wrong="", shows=0) for n in (1, 2)]
+    editor = _editor(tmp_path, _Writer(footage.Looked(rows=rows), footage.Looked(rows=rows)), {}, faith=True)
+    shots = _placed([2.0, 2.0], {0: 6.0, 1: 6.0})
+    for n, s in enumerate(shots, 1):
+        s.update(n=n, says="x", nobody=n == 1, clip=s["clip"] | {"url": f"clip {n}"})
+    gone = editor.check(shots, {k: Path(films["pan"]["file"].removeprefix("file://")) for k in "01"})
+    assert gone == ["clip 2: doesn't show what is said"] and shots[0].get("carries") is None

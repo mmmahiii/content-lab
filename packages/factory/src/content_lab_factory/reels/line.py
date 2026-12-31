@@ -3321,7 +3321,7 @@ class ReelLine:
                     ("Too many of the free clips break this page's rules" if editor.faith else "Too few of the free clips show what is said")
                     + f", so it was stopped instead of using them: {'; '.join((bare or refused)[:3])}. Try Informative for this topic."
                 )
-            missing = [s["says"] for s in shots if s.get("carries") is not None]
+            missing = [s["says"] for s in shots if s.get("carries") is not None or s.get("loose")]
             total = sum(seconds)
             base, _ = mix.result()
             sound = self._score_sound(reel_id, {}, base, voice_only=True)
@@ -3337,7 +3337,7 @@ class ReelLine:
             "shots": [
                 {"at": round(s["at"], 2), "seconds": round(s["seconds"], 2), "says": s["says"], "see": s["seen"],
                  "searches": s["searches"], "clip": s["clip"]["url"], "from": round(s["from"], 2), "across": round(s["across"], 2)}
-                | ({"carries_on": True} if s.get("carries") is not None else {})
+                | ({"carries_on": True} if s.get("carries") is not None else {}) | ({"loose": True} if s.get("loose") else {})
                 for s in shots
             ],
         }
@@ -3350,7 +3350,7 @@ class ReelLine:
                 record["opening_check"] = editor.opening["read"]
         if share < footage.LOOK_UNDER:
             record["not_good_enough"] = [
-                "No free clip fits these words, so the one beside them stays up: " + "; ".join(missing[:4])
+                "No free clip fits these words, so another one of the reel or its subject is shown: " + "; ".join(missing[:4])
             ]
         (folder / "design.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
         return record
