@@ -80,7 +80,7 @@ function Board({ page }: { page: string }) {
         notify('Permission saved', 'success');
       }
       if (values.handle) setTicked((old) => old.filter((n) => n !== values.handle));
-      if (action === 'suggest') notify('Checked for matching pages', 'success');
+      if (action === 'suggest') notify('Pages added to your list', 'success');
       reload();
     } catch (err) {
       notify((err as Error).message, 'danger');
@@ -105,11 +105,11 @@ function Board({ page }: { page: string }) {
       {error && <Notice tone="danger">{error}</Notice>}
       {!data.connected && (
         <Notice>
-          Business Discovery is not connected yet.{' '}
+          You can choose pages and ask for permission now. Finding their best posts needs one more
+          connection, because the login that posts for you can’t read other people’s pages.{' '}
           <Link href="/settings" className="underline">
-            Set up the Instagram watchlist in Settings
-          </Link>{' '}
-          to find pages and read posts.
+            Instagram watchlist in Settings
+          </Link>
         </Notice>
       )}
       <Card>
@@ -191,7 +191,7 @@ function Board({ page }: { page: string }) {
                   </div>
                 ) : i.stage === 'review' ? (
                   <Button onClick={() => change('check', { item: i.id })}>
-                    I checked this post
+                    I checked it, post it
                   </Button>
                 ) : i.stage === 'file' ? (
                   <label className="block">
@@ -208,6 +208,22 @@ function Board({ page }: { page: string }) {
                     />
                   </label>
                 ) : null}
+                <div className="flex flex-wrap gap-2">
+                  {i.state === 'check' && (
+                    <Button onClick={() => change('live', { item: i.id })}>It’s on my page</Button>
+                  )}
+                  {(i.state === 'failed' || i.state === 'check') && (
+                    <Button onClick={() => change('retry', { item: i.id })}>
+                      {i.state === 'check' ? 'It’s not there, try again' : 'Try again'}
+                    </Button>
+                  )}
+                  {i.stage !== 'skipped' &&
+                    !['posted', 'sending', 'check'].includes(i.state ?? '') && (
+                      <Button variant="ghost" onClick={() => change('skip', { item: i.id })}>
+                        Don’t post
+                      </Button>
+                    )}
+                </div>
               </div>
             ))}
           </Card>
@@ -233,19 +249,25 @@ function Board({ page }: { page: string }) {
             aria-label="Instagram page"
             placeholder="@name"
           />
-          <Button type="submit" disabled={!name.trim()}>
+          <Button type="submit" className="shrink-0" disabled={!name.trim()}>
             Add
           </Button>
         </form>
         <div className="my-3 flex flex-wrap gap-2">
-          <Button disabled={!data.connected} onClick={() => change('suggest')}>
-            Suggest pages
-          </Button>
+          <Button onClick={() => change('suggest')}>Suggest pages</Button>
           <Button
             disabled={!ask.length}
             onClick={() => copy(ask.map((s) => '@' + s.handle).join('\n'))}
           >
             Copy all
+          </Button>
+          <Button
+            disabled={!ask.length}
+            onClick={() =>
+              setTicked(selected.length === ask.length ? [] : ask.map((s) => s.handle))
+            }
+          >
+            {ask.length > 0 && selected.length === ask.length ? 'Untick all' : 'Tick all'}
           </Button>
         </div>
         {['ask', 'confirmed', 'blocked'].map((state) => {

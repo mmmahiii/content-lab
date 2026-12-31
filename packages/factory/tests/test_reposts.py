@@ -233,3 +233,91 @@ def test_unconfirmed_source_cannot_queue_or_send(board):
         publish.send(f, {"reel_id": "bad", "page_id": page, "kind": "repost"}, "123", "fake")
     reposts.enqueue(f, page)
     assert not f.db.scalar("SELECT 1 FROM instagram_posts")
+
+
+def test_real_instagram_time_counts_towards_the_week(board, monkeypatch):
+    f, page, _ = board
+    setup(board)
+    for n in (1, 2):
+        monkeypatch.setattr(
+            instagram, "_download", lambda url, path, limit: path.write_bytes(VIDEO + url.encode())
+        )
+        reposts.intake(f, page, "owner", media(n, media_url=str(n)), 3)
+    reposts.enqueue(f, page)
+    rid = f.db.scalar("SELECT reel_id FROM instagram_posts")
+    stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S+0000")
+    link = "https://www.instagram.com/reel/abc/"
+    monkeypatch.setattr(publish, "get", lambda *a: {"permalink": link, "timestamp": stamp})
+    publish.receipt(f, rid, "9", "fake")
+    reposts.enqueue(f, page)
+    assert f.db.scalar("SELECT count(*) FROM instagram_posts") == 1
+
+
+def test_stuck_and_unwanted_items(board):
+    f, page, api = board
+    setup(board)
+    reposts.intake(f, page, "owner", media(1, media_url="file"), 3)
+    reposts.enqueue(f, page)
+    rid = f.db.scalar("SELECT reel_id FROM instagram_posts")
+    # Instagram already has it, so it must never be sent again.
+    publish.update(f.db, rid, state="check", media_id="5")
+    for action in ("retry", "skip"):
+        body = {"action": action, "item": rid}
+        assert api.post("/reposts/" + page, json=body).status_code == 422
+    publish.update(f.db, rid, media_id=None)
+    change(board, "retry", item=rid)
+    reposts.enqueue(f, page)
+    job = publish.row(f.db, rid)
+    assert job["state"] == "queued"
+    change(board, "skip", item=rid)
+    reposts.enqueue(f, page)
+    assert not publish.row(f.db, rid) and publish.stopped(f, job)
+
+
+def test_permission_given_back_starts_clean(board):
+    f, page, _ = board
+    setup(board)
+    post = media(1, media_url="file")
+    reposts.intake(f, page, "owner", post, 3)
+    change(board, "revoke", handle="owner")
+    reposts.intake(f, page, "owner", post, 3)
+    assert not reposts.view(f, page)["items"]
+    change(board, "confirm", notes={"owner": ""})
+    reposts.intake(f, page, "owner", post, 3)
+    reposts.enqueue(f, page)
+    rid = f.db.scalar("SELECT reel_id FROM instagram_posts")
+    publish.update(f.db, rid, state="posted", posted_at="2020-01-01T00:00:00+00:00")
+    change(board, "revoke", handle="owner")
+    change(board, "confirm", notes={"owner": ""})
+    reposts.intake(f, page, "owner", post, 3)
+    reposts.enqueue(f, page)
+    assert f.db.scalar("SELECT count(*) FROM repost_items") == 1
+
+
+def test_list_before_connecting(board):
+    f, page, _ = board
+    f.db.set_setting("page_niche:" + page, "islam")
+    data = change(board, "suggest")
+    assert not data["connected"] and len(data["sources"]) >= 8
+    assert all(s["state"] == "ask" and not s["confirmed"] for s in data["sources"])
+
+
+@pytest.mark.parametrize(
+    "text", ["The Prophet ﷺ said", "Allah says in", "this verse", "Surah Yusuf"]
+)
+def test_scripture_words(text):
+    assert reposts.SCRIPTURE.search(text)
+
+
+def test_large_video_is_checked_from_a_small_copy(board, monkeypatch, tmp_path):
+    f, _, _ = board
+    video = tmp_path / "video.mp4"
+    reposts.subprocess.run(
+        [f.config.ffmpeg_bin, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=720x1280:d=2"]
+        + ["-f", "lavfi", "-i", "sine=d=2", "-c:v", "libx264", str(video)],
+        check=True,
+    )
+    before = video.read_bytes()
+    monkeypatch.setattr(reposts, "REVIEW_BYTES", len(before) - 1)
+    small = reposts.small_copy(f, video)
+    assert small != video and small.stat().st_size < len(before) and video.read_bytes() == before

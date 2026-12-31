@@ -322,9 +322,9 @@ def receipt(f, rid, media, token):
         raise ValueError
     with f.db.tx():
         if row(f.db, rid)["kind"] == "repost":
-            update(
-                f.db, rid, state="posted", posted_at=data["timestamp"], permalink=link, error=None
-            )
+            # Instagram writes +0000, which SQLite can't read, so the weekly limit would miss it.
+            at = datetime.fromisoformat(data["timestamp"]).astimezone(UTC).isoformat()
+            update(f.db, rid, state="posted", posted_at=at, permalink=link, error=None)
             return
         f.pilot.mark_posted(rid, post_url=link, posted_at=data["timestamp"])
 
