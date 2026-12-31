@@ -203,6 +203,8 @@ hands do to a thing is one illustration of the thing, seen close: 'two hands wip
 kitchen roll'. So are objects that touch: 'wooden spoon scraping the crust in a pan'.
 - What happens to a body or a head is shown on the person: thrown back is `fall`, dazed is `close` with a \
 `feeling`, pain is `hands-on-head`. `close` shows a face, so whoever is `close` isn't falling or lying down.
+- How big somebody or something is only shows beside something of ordinary size: a giant stands `together` with an \
+ordinary person, a car or a house, never alone.
 - Who a person is goes in `cast`, once, their `look` starting with man, woman, boy or girl, with their build (skinny, \
 muscled, giant), any mask or hood they are known for, and 'shirtless' for a bare chest. Their `looks` stays empty; what \
 makes them who they are (a shield, a wand) is what they are `holding`.
@@ -572,16 +574,25 @@ def _tones(palette: list[str]) -> list[str]:
 
 
 def to_document(
-    filled: dict[str, Any], scenes: list[dict[str, Any]], *, reel_id: str = ""
+    filled: dict[str, Any], scenes: list[dict[str, Any]], *, reel_id: str = "", about: str = ""
 ) -> dict[str, Any]:
-    """The scene document the renderer draws (schema.ts, ExplainLayer)."""
+    """The scene document the renderer draws (schema.ts, ExplainLayer).
+
+    ``about``: what was asked for, which may name in full whom the script calls by a first name."""
 
     settle_looks(filled)
     cast: dict[str, dict[str, Any]] = {}
     holds: dict[str, str] = {}
-    told = " ".join([*(m["name"] for m in filled.get("cast") or []), *(str(s.get("said") or "") for s in scenes)])
+    told = " ".join([about, *(m["name"] for m in filled.get("cast") or []), *(str(s.get("said") or "") for s in scenes)])
     heroes = bool(fandom.told_of(told))
-    for m in filled.get("cast") or []:
+    members = list(filled.get("cast") or [])
+    listed = {staging.key(m["name"]) for m in members}
+    for it in [q for sc in filled.get("scenes") or [] for p in sc["pictures"] for q in p["items"]]:
+        # Giant-Man, in one picture of REEL_0097 and not in its cast, was a man in a white top.
+        if it["kind"] == "person" and staging.key(it["name"]) not in listed and fandom.costume(it["name"], it["looks"], heroes=heroes, told=told):  # fmt: skip
+            listed.add(staging.key(it["name"]))
+            members.append({"name": it["name"], "look": it["looks"], "hair_color": "", "top_color": ""})
+    for m in members:
         person = {k: v for k, v in m.items() if v and k not in ("name", "back", "animal", "thing")}
         for field in ("hair_color", "top_color"):  # "dark red" isn't a colour the renderer knows
             if colour.lum(person.get(field) or "") is None:
@@ -607,7 +618,7 @@ def to_document(
                 cast[staging.key(m["name"])]["top_color"] = casting.COLOURS[two[1]]
         if size := _size(m["look"]):
             cast[staging.key(m["name"])]["size"] = size
-        if known := fandom.costume(m["name"], m["look"], heroes=heroes):
+        if known := fandom.costume(m["name"], m["look"], heroes=heroes, told=told):
             holds.update({staging.key(m["name"]): known.pop("holds")} if "holds" in known else {})
             cast[staging.key(m["name"])] |= known
     palette = list((filled.get("direction") or {}).get("palette") or [])
@@ -660,7 +671,7 @@ def to_document(
                     step = own[1]
                 when = max(at, own[0] - EARLY) if own else at
                 theirs = holds.get(staging.key(it["name"])) if it["kind"] == "person" and not it["holding"] else ""
-                if theirs and not any(theirs in q["name"].lower() for q in p["items"]):
+                if theirs and not any(theirs.split("-")[-1] in q["name"].lower() for q in p["items"]):
                     it = {**it, "holding": theirs}
                 item = _an_item(it, when, cast, reel_id)
                 if item and it["kind"] == "person" and it["name"] not in met:
@@ -717,6 +728,9 @@ def to_document(
             if made:
                 made.pop("undrawn", None)
                 bg["made"] = places.police(made)
+        for q in (q for p in layer["pictures"] for it in p["items"] for q in (it, it.get("holds"))):
+            if q and q.get("is") == "thing" and q["thing"] in holds.values():
+                q["theirs"] = True  # the hero's own, for `furnish`
         out.append({"beat": i, "background": bg, "layers": [layer]})
     return {"direction": dict(filled.get("direction") or {}), "scenes": out, "explain": True}
 
@@ -1045,7 +1059,8 @@ def _plain(items: list[dict[str, Any]], looks: dict[str, str]) -> list[str]:
             continue
         seen[n] = seen.get(n, 0) + 1
         # Something written on it, moving in it or coloured for this reel is what the library can do.
-        if it.get("says") or it.get("does") or it.get("colors"):
+        # And what a famous character is known by isn't an everyday one: Captain America got a wooden shield.
+        if it.get("says") or it.get("does") or it.get("colors") or it.get("theirs"):
             kept_as_is.add(n)
     return sorted((n for n in seen if n not in kept_as_is), key=lambda n: -seen[n])
 
@@ -1118,6 +1133,7 @@ def furnish(document: dict[str, Any], *, looks: dict[str, str], shelf: Any, writ
                     drawn += got
     for it in items:
         it.pop("id", None)
+        it.pop("theirs", None)
         if it.get("markup"):
             it.pop("colors", None)  # painted as described
             continue

@@ -10,6 +10,7 @@ import base64
 import functools
 import json
 import mimetypes
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, TypeVar
@@ -499,6 +500,29 @@ def _unwrapped(output: type[BaseModel], data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+_NEXT_FIELD = re.compile(r'\s*</[\w-]+>\s*<parameter name="(\w+)">\s*')
+
+
+def _untangled(output: type[BaseModel], data: dict[str, Any]) -> dict[str, Any]:
+    """Fields run together by the marks between them, taken apart: REEL_0097's subject read
+    'Tony watching footage</subject> <parameter name="subject_visuals">["old CRT TV", ...'."""
+
+    out = dict(data)
+    for name, value in data.items():
+        text = value[0] if isinstance(value, list) and len(value) == 1 else value
+        if not isinstance(text, str) or not _NEXT_FIELD.search(text):
+            continue
+        first, *rest = _NEXT_FIELD.split(text)
+        for key, said in [(name, first), *zip(rest[::2], rest[1::2], strict=True)]:
+            said = re.sub(r"\s*</[\w-]+>\s*$", "", said)
+            if key in output.model_fields and (key == name or not data.get(key) or _NEXT_FIELD.search(str(data[key]))):  # fmt: skip
+                try:
+                    out[key] = json.loads(said) if said[:1] in "[{" else said
+                except ValueError:
+                    out[key] = said
+    return out
+
+
 def salvage(output: type[T], data: dict[str, Any], *, rounds: int = 40) -> T | None:
     """Validate, dropping each invalid piece (or the item that holds a missing field).
 
@@ -506,7 +530,7 @@ def salvage(output: type[T], data: dict[str, Any], *, rounds: int = 40) -> T | N
     name should cost that one value, not the whole design: the police repairs the rest.
     """
 
-    data = json.loads(json.dumps(data))
+    data = _untangled(output, json.loads(json.dumps(data)))
     for _ in range(rounds):
         try:
             return output.model_validate(data)

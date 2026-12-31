@@ -37,8 +37,14 @@ KNOWN: dict[str, dict[str, Any]] = {
     "black panther|t'challa": _hero(_BLACK, _BLACK, _BLACK, "full-mask", skin=_BROWN),
     "wolverine|logan": _hero(_GOLD, _BLUE, _BLUE, "cowl"),
     "daredevil": _hero("#a31621", "#a31621", "#a31621", "eye-mask", hair="short", hair_color="#7a2e1a"),
-    "captain america|steve rogers": _hero(_BLUE, _BLUE, _BLUE, "helmet", hair="short", hair_color="#e0bd6a", gloves=_RED, shoe_color=_RED, holds="shield"),
+    "captain america|steve rogers": _hero(_BLUE, _BLUE, _BLUE, "helmet", hair="short", hair_color="#e0bd6a", gloves=_RED, shoe_color=_RED, holds="round-shield"),
     "iron man|tony stark": {"outfit": "armour", "top_color": _RED, "bottom_color": _RED, "accent": _GOLD, "accessory": "closed-helmet", "gloves": _GOLD, "hair": "bald", "beard": None},
+    "war machine|james rhodes|rhodey": {"outfit": "armour", "top_color": "#4b5563", "bottom_color": "#4b5563", "accent": _GREY, "accessory": "closed-helmet", "gloves": _GREY, "hair": "bald", "beard": None},
+    "giant-man": _hero(_RED, _BLACK, _GREY, "closed-helmet", size="giant"),
+    "ant-man|scott lang": _hero(_RED, _BLACK, _GREY, "closed-helmet"),
+    "winter soldier|bucky barnes|bucky": _plain("jacket", _BLACK, _BLACK, "long", "#3a2418"),
+    "hawkeye|clint barton": _hero(_BLACK, _BLACK, _PURPLE, hair="short", hair_color="#8a6a3f", badge=False),
+    "captain marvel|carol danvers": _hero(_BLUE, _BLUE, _RED, hair="long", hair_color="#e6c265", **_SHE),
     "thor": _hero("#33405c", "#33405c", _RED, cape=True, hair="long", hair_color="#e6c265", beard="beard", build="mighty", badge=False, holds="hammer"),
     "loki": _hero(_GREEN, _BLACK, _GOLD, "horned-helmet", cape=True, hair="long", hair_color=_BLACK, badge=False),
     "hulk": {"outfit": "shorts", "top_color": "#5aa64b", "bottom_color": _PURPLE, "shoe_color": "#5aa64b", "skin": "#5aa64b", "hair": "short", "hair_color": _BLACK, "build": "mighty", "accessory": "none", "beard": None, "size": "giant"},
@@ -80,12 +86,39 @@ _IN_COSTUME = re.compile(r"\b(?:mask|costume|suit|cowl|cape|hero|web\w*|armou?r)
 _UNDER = {"peter parker": "spider-man", "peter": "spider-man"}
 
 
-def costume(name: str, look: str = "", *, heroes: bool = False) -> dict[str, Any] | None:
+_MASKED = re.compile(r"\b(?:mask(?:ed)?|helmet|cowl|faceplate|hood(?:ed)?)\b")
+
+
+def first_names(told: str) -> dict[str, str]:
+    """{"steve": "captain america"}: whom a plain first name means in a reel that tells of them.
+
+    REEL_0097 was asked for Captain America and Iron Man and told of "Steve" and "Tony", and Steve
+    came out in plain blue. Without the full name anywhere, a Steve is just a Steve."""
+
+    out: dict[str, set[str]] = {}
+    for names in KNOWN:
+        first, *also = names.split("|")
+        if first in told_of(told):
+            for real in also:
+                if len(parts := real.split()) == 2 and parts[0] not in ("the", "dr"):
+                    out.setdefault(parts[0], set()).add(first)
+    return {k: v.pop() for k, v in out.items() if len(v) == 1 and k not in _BY_NAME}
+
+
+def costume(name: str, look: str = "", *, heroes: bool = False, told: str = "") -> dict[str, Any] | None:
     """What this character is known to wear. None for everybody else, who are dressed from their look.
 
-    ``heroes``: the reel is about such characters, so its Robin isn't somebody's flatmate."""
+    ``heroes``: the reel is about such characters, so its Robin isn't somebody's flatmate.
+    ``told``: what the reel is about and says, for whoever it calls by a first name alone."""
 
     k = _key(name).replace("spider man", "spider-man")
+    if told and (whose := first_names(told).get(k)):
+        known = dict(_BY_NAME[whose])
+        if not _MASKED.search(look.lower()):
+            # Called by their own name, we see their face: hair and beard are as described.
+            known["accessory"] = "none"
+            known = {f: v for f, v in known.items() if f != "beard" and (f, v) != ("hair", "bald")}
+        return known
     if k in _UNDER and _IN_COSTUME.search(look.lower()):
         k = _UNDER[k]
     if k in _UNSURE and not heroes and k == _key(name):
