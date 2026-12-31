@@ -241,7 +241,7 @@ def test_what_a_clip_is_filed_under_can_keep_it_off_an_islam_page() -> None:
     def clip(tags: str) -> dict:
         return {"tags": tags, "url": "https://pixabay.com/videos/x-1/"}
 
-    assert all(faith.clip_fits(clip(t)) for t in ("rain, window, water", "man, walking, street", "mosque, minaret, sky", "woman, hijab, reading"))
+    assert all(faith.clip_fits(clip(t)) for t in ("rain, window, water", "man, walking, street", "mosque, minaret, sky", "mosque, window, light, temple", "salat, mosque, meditation", "woman, hijab, reading"))
     assert not any(faith.clip_fits(clip(t)) for t in ("church, sky", "buddhist, temple", "wine, glass", "woman, beach", "dancing, people", "cross-necklace, christian"))  # fmt: skip
     assert not faith.clip_fits({"tags": "sky", "url": "https://pixabay.com/videos/church-tower-clouds-12/"})
 
@@ -480,3 +480,65 @@ def test_without_a_library_key_nothing_is_paid_for(make) -> None:
 def test_its_price_is_kept_apart_from_drawn_reels() -> None:
     assert history._kind({"rendered": True, "kind": "animation", "footage": True}) == history.CLIPS
     assert history._kind({"rendered": True, "kind": "animation"}) == "animation"
+
+
+def test_an_opening_a_stranger_cannot_place_loses_to_one_they_can(tmp_path):
+    asked = []
+
+    def stranger(paths):
+        asked.append(paths)
+        return {"clear": len(asked) == 2, "took_it_as": "sport", "saw": "a cheetah", "missing": "the Quran"}
+
+    editor = footage.Editor(
+        writer=None, search=lambda _: [], reel_id="r", work=tmp_path, ffmpeg="ffmpeg", left=lambda: 1.0, stranger=stranger
+    )
+    cheetah, book, other = {"key": "a"}, {"key": "b"}, {"key": "c"}
+    frames = {n: [Image.new("RGB", (36, 64))] * 4 for n in (1, 2, 3)}
+    rated = [cheetah, book, other]
+    assert editor._told(rated, tmp_path, frames, rated) is book
+    assert len(asked) == 2 and "read" not in other
+    # What was already asked isn't paid for twice.
+    assert editor._told(rated, tmp_path, frames, rated) is book and len(asked) == 2
+
+
+def test_other_openings_that_cannot_be_paid_for_keep_the_strongest(tmp_path):
+    from content_lab_factory.spend import SpendBlocked
+
+    editor = footage.Editor(writer=None, search=lambda _: [], reel_id="r", work=tmp_path, ffmpeg="ffmpeg", left=lambda: 0.0)
+
+    def ask(*_, **__):
+        raise SpendBlocked("no money", reason="reel_cap")
+
+    editor.ask = ask
+    assert editor._other_openings({"says": "x"}, "y", {"missing": "", "saw": "", "took_it_as": ""}) == []
+
+
+def test_when_no_stranger_can_place_an_opening_others_are_looked_for(tmp_path: Path) -> None:
+    """The cheetah of REEL_0104 had the best marks, and nobody could tell that the video was about Islam."""
+
+    films = _library(tmp_path)
+    found = {"cheetah": [films["pancake"]], "mosque": [films["pan"]], "rest": [films["batter"]]}
+    writer = _Writer(
+        footage.Shots(shots=[footage.Shot(line=1, from_words="Your first", seen="cheetah", searches=["cheetah"]), footage.Shot(line=2, from_words="The pan", seen="rest", searches=["rest"])]),
+        footage.Fits(shots=[footage.Fit(shot=n, clips=[n], searches=[]) for n in (1, 2)]),
+        footage.Moments(shots=[_moment(1, 1), _moment(2, 2)]),
+        _open((9, 9)),
+        footage.Shots(shots=[], openings=_ideas("mosque")),
+        footage.Fits(shots=[footage.Fit(shot=301, clips=[3], searches=[])]),
+        footage.Moments(shots=[_moment(301, 1)]),
+        _open((9, 9), (7, 9)),
+    )  # fmt: skip
+    looked = []
+
+    def stranger(paths: list[Path]) -> dict:
+        looked.append([Image.open(p).size for p in paths])
+        clear = len(looked) > 1
+        return {"clear": clear, "words_clear": True, "took_it_as": "animals", "saw": "a cheetah", "missing": "a mosque", "picture_helps": clear}
+
+    editor = _editor(tmp_path, writer, found, stranger=stranger)
+    timed, seconds = _timed()
+    shots = editor.choose(LINES, timed, seconds, "faith")
+    assert shots[0]["clip"]["url"] == "pan" and editor.opening["read"]["clear"]
+    # The start and a second in, upright, and nothing is asked about twice.
+    assert looked == [[(360, 640)] * 2] * 2
+    assert "a mosque" in writer.asked[4]["prompt"] and not writer.answers

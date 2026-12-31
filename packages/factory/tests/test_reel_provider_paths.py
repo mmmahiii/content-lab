@@ -138,7 +138,8 @@ def test_kitchen_provider_paths(providers, monkeypatch, kind):
     plan_call.assert_called_once()
     # Free-form (animation) scripts start from ideas, then get a stranger's blind read before the critic, and a
     # last look for flat lines after it. The finished words then go to the facts check.
-    assert parse.call_count == 5 + 3 * (kind == "animation")
+    # One is a stranger naming what the opening is about; a drawn reel is also asked about as a script.
+    assert parse.call_count == 6 + 4 * (kind == "animation")
     assert reel["qa"]["frames"]["frames"] == 6
     assert reel["qa"]["frames"]["vision"] is True
     for request in parse.call_args_list:

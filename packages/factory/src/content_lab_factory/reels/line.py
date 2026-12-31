@@ -60,6 +60,7 @@ from content_lab_factory.reels import (
     looks,
     modelled,
     neon,
+    opening,
     patterns,
     propmaker,
     qa,
@@ -85,6 +86,7 @@ from content_lab_factory.reels.planner import (
     fact_findings,
     plan_reel,
     police,
+    settle_opening,
 )
 from content_lab_factory.reels.report import StepTimer
 from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
@@ -211,6 +213,8 @@ def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
         return reel["status"] in ("needs_look", "failed")  # nobody could be asked: REEL_0080
     kinds = {e["kind"] for e in db.events_for(reel["id"])}
     if reel["status"] == "needs_look":
+        if (((reel.get("recipe") or {}).get("design") or {}).get("opening_check") or {}).get("words_clear") is False:
+            return False  # another picture can't cure a first line that says nothing
         return "pictures_poor" in kinds and "drawn_again" not in kinds
     if reel["status"] != "failed":
         return False
@@ -617,6 +621,13 @@ class ReelLine:
                     return self.require(reel_id)
                 if template_row is None and source == "claude":
                     source = "brief"  # written from the brief alone, no saved format
+            if template.freeform and not retrying and not again and source != "built-in":
+                # Whoever wrote it knows the page. Somebody who doesn't has to be able to place it.
+                plan, looks_at = timer.run(
+                    "Opening", settle_opening, plan, template, ctx, writer=self.writer, subject=reel_id
+                )
+                if looks_at:
+                    self.db.log_event(reel_id, "opening_read", {"looks": looks_at})
             canvas_template = template
             template = canvas.fit(canvas_template, plan)
             plan, findings = police(plan, template, ctx)
@@ -1115,6 +1126,11 @@ class ReelLine:
             missed = (intent.last(design_record) or {}).get("lands") == 0
             needs_look = needs_look or missed
             findings.append(Finding("intention", "blocker" if missed else "warning", unclear))
+        if "opening_check" not in design_record and self.writer.enabled:
+            design_record["opening_check"] = self._opening_of(folder, plan, reel)
+        if untold := opening.warning(design_record.get("opening_check"), plan.subject):
+            needs_look = True
+            findings.append(Finding("opening", "warning", untold))
         if short := good_enough.warning(design_record.pop("not_good_enough", None) or []):
             needs_look = True
             findings.append(Finding("pictures", "warning", short))
@@ -1217,6 +1233,22 @@ class ReelLine:
         return self.require(reel_id)
 
     # ---- parts -------------------------------------------------------------------------
+    def _opening_of(self, folder: Path, plan: ReelPlan, reel: dict[str, Any]) -> dict[str, Any] | None:
+        """The finished video's first second, for a kind of reel that wasn't looked at on the way."""
+
+        page = self.db.one("SELECT * FROM pages WHERE id = ?", (reel["page_id"],)) if reel["page_id"] else None
+        with tempfile.TemporaryDirectory(prefix="opening-") as tmp:
+            frames = [
+                out
+                for n, at in enumerate((0.1, 0.9))
+                if first_frame_jpeg(folder / "reel.mp4", out := Path(tmp) / f"{n}.jpg", ffmpeg=self.config.ffmpeg_bin, at=at)
+            ]
+            if not frames:
+                return None
+            return opening.of_pictures(
+                self.writer, plan, page, frames, reel_id=reel["id"], budget=self.maker.spend.reel_left_gbp(reel["id"])
+            )
+
     def _context(
         self, template: TemplateSpec | None, page: dict[str, Any] | None, reel_id: str
     ) -> PlanContext:
@@ -3020,11 +3052,18 @@ class ReelLine:
                     if asks and self.writer.enabled
                     else []
                 )
+                starts = [round(0.1 * fps), round(0.9 * fps)] if self.writer.enabled else []
                 self._bundle.wait()
                 with self._browser:
                     paths = timer.run(
-                        "Preview", draw_frames, props, made["plates"], [*marks, *look_at],
+                        "Preview", draw_frames, props, made["plates"], [*marks, *look_at, *starts],
                         made["plates"] / "look",
+                    )
+                if starts:
+                    paths, first_second = paths[: -len(starts)], paths[-len(starts) :]
+                    made["opens"] = timer.run(
+                        "Preview", opening.of_pictures, self.writer, plan, page, first_second,
+                        reel_id=reel_id, budget=self.maker.spend.reel_left_gbp(reel_id),
                     )
                 made["times"] = [m / fps for m in marks]
                 if look_at:
@@ -3078,15 +3117,19 @@ class ReelLine:
                     or art.strong_again(self.writer, self.maker.spend.reel_left_gbp(reel_id))
                 ),
             )
-            if seen is not None and (seen.problems or lost):
+            astray = opening.misdrawn(made.get("opens"))
+            if seen is not None and (seen.problems or lost or astray):
                 wrong = [f.as_dict() for f in seen.problems]
                 self.db.log_event(
-                    reel_id, "preview_redesign", {"problems": wrong, "not_understood": lost}
+                    reel_id, "preview_redesign",
+                    {"problems": wrong, "not_understood": lost, "opening": made.get("opens") if astray else None},
                 )
                 again = None
                 try:
                     if self.maker.spend.reel_left_gbp(reel_id) >= 0.01:
                         said = [intent.feedback(plan.intention, first)] if lost and first else []
+                        if astray:
+                            said.append("The first scene's picture. " + opening.feedback(made["opens"]))
                         if seen.problems:
                             said.append(frame_check.feedback(seen.problems, made["times"], seconds))
                         again = draft(
@@ -3109,8 +3152,8 @@ class ReelLine:
                         again["record"]["intention_check"] = first
                         again["record"]["intention_redesign"] = understood or {"lands": None}
                     if second is None or (
-                        len(second.problems) + intent.doubt(understood)
-                        <= len(seen.problems) + intent.doubt(first)
+                        len(second.problems) + intent.doubt(understood) + opening.doubt(again.get("opens"))
+                        <= len(seen.problems) + intent.doubt(first) + opening.doubt(made.get("opens"))
                     ):
                         made, seen, kept = again, second, "second design"
                     elif first:
@@ -3125,6 +3168,8 @@ class ReelLine:
             if stop:
                 self._keep_stopped(folder, made, reel_id, stop)
                 raise NotUnderstood(stop)
+            if made.get("opens"):
+                made["record"]["opening_check"] = made["opens"]
             if explains:
                 made["record"]["not_good_enough"] = good_enough.faults(made["design"], made["record"])
             if previews is not None:
@@ -3234,9 +3279,12 @@ class ReelLine:
             editor = footage.Editor(
                 writer=self.writer, search=library.find, reel_id=reel_id, work=work, ffmpeg=ffmpeg,
                 left=lambda: self.maker.spend.reel_left_gbp(reel_id), avoid=avoid, faith=faith.applies(page),
+                stranger=lambda frames: opening.of_pictures(
+                    self.writer, plan, page, frames, reel_id=reel_id, budget=self.maker.spend.reel_left_gbp(reel_id)
+                ),
             )
             try:
-                shots = timer.run("Choosing clips", editor.choose, lines, timed, seconds, plan.subject)
+                shots = timer.run("Choosing clips", editor.choose, lines, timed, seconds, opening.about(page, plan))
             except (WriterUnavailable, SpendBlocked) as exc:
                 raise ReelError(f"The clips could not be chosen: {exc}") from exc
             sources = timer.run("Downloading clips", footage.fetch_full, shots, work)
@@ -3289,6 +3337,9 @@ class ReelLine:
             record["refused"] = refused
         if editor.opening:
             record["opening"] = editor.opening
+            # A clip taken out again by the page's rules is judged on the finished video instead.
+            if editor.opening.get("read") and shots[0]["clip"]["url"] == editor.opening.get("clip"):
+                record["opening_check"] = editor.opening["read"]
         if share < footage.LOOK_UNDER:
             record["not_good_enough"] = [
                 "No free clip fits these words, so the one beside them stays up: " + "; ".join(missing[:4])
