@@ -30,6 +30,9 @@ function messageFrom(detail: unknown, fallback: string): { message: string; reas
   return { message: fallback };
 }
 
+/** The laptop swaps the app over for a minute or two after each update. */
+const RESTARTING = 'Content Lab is restarting after an update. Try again in a couple of minutes.';
+
 export async function factoryFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${FACTORY_BASE}${path}`, {
     ...init,
@@ -44,6 +47,9 @@ export async function factoryFetch<T>(path: string, init?: RequestInit): Promise
     body = text ? JSON.parse(text) : null;
   } catch {
     body = text;
+  }
+  if ([502, 503, 504].includes(response.status) && !(body as { detail?: unknown } | null)?.detail) {
+    throw new FactoryError(RESTARTING, response.status);
   }
   if (!response.ok) {
     const { message, reason } = messageFrom(

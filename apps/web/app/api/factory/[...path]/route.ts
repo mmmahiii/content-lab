@@ -51,8 +51,7 @@ async function forward(request: Request, { params }: Params): Promise<Response> 
   } catch {
     return NextResponse.json(
       {
-        detail:
-          'The Content Lab service is not running. Start it (see the README), then try again.',
+        detail: 'Content Lab is restarting after an update. Try again in a couple of minutes.',
       },
       { status: 503 },
     );
