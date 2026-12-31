@@ -59,6 +59,8 @@ RECENT_REELS = 12
 #: Kept back for the last look at every clip, and for one round of others in place of what it refuses.
 #: REEL_0106 spent it on more searching, and stopped with 0.1p left for a check of up to 0.2p.
 KEEP_GBP = 0.006
+#: From this mark on, an opening that wasn't used still shows what the video is about.
+OF_SUBJECT = 6
 #: The most one more round of searching, looking and cutting costs.
 ROUND_GBP = 0.005
 CAPTION_FONT = "ArchivoBlack.ttf"
@@ -73,7 +75,8 @@ or the same person twice."""
 
 PICTURES = """THE PICTURES are real clips that change with the words, about every one to three seconds. A scene is one
 step of the telling, usually 3 to 7 seconds, and its `action` lists what we see in it, in order, phrase by phrase:
-"batter poured into a pan; then, on 'too hot', smoke coming off a pan". Each is one plain thing people do or have,
+"batter poured into a pan; then, on 'too hot', smoke coming off a pan". That is a different picture for about every six
+words, so a line of twenty words lists three or four. Each is one plain thing people do or have,
 seen close, the way it would be filmed. Tell it in things that can be filmed: not "your confidence drops" but
 "you put the phone face down". What can't be filmed is said over something that can. Never the same
 person again, and nothing that has to match from one clip to the next.
@@ -85,7 +88,9 @@ back then is meant, and nothing that stands for Allah: use a place, nature or an
 person in it at all, no hand and no shadow either. Women only in a headscarf and long loose clothes; without one that
 is, use a man, a place or a thing. No idols, crosses, statues,
 other faiths' buildings or worship, alcohol, gambling, pork, dancing, music, or anybody immodestly dressed. A mosque
-is a mosque."""
+is a mosque. "Peace be upon him" stays in one shot with the name before it. A line that only says who said or reported something can't
+be filmed: it goes with something of Islam, seen close (a page of the Quran, a mosque's arches or lamps, prayer beads, a
+minaret), another one each time. A good deed is giving, praying, reciting, feeding or helping somebody, not housework."""
 
 
 # ---- what the models fill in ----------------------------------------------------------------------
@@ -167,6 +172,8 @@ library show what is said. You get the narrator's lines. Split them into shots a
 - `seen`: one plain thing that is happening, the way somebody would have filmed it: "batter poured into a hot pan".
   It shows what these words mean here, at a glance, with the sound off. Think of the whole video: "it's
   rubbish" about a pancake is a pancake going in a bin, not a landfill.
+- A line may come with the pictures its writer had in mind. The writer knows what the video means: use those first, on the
+  words they belong to, and only think of others where there are too few. Those stay in the same world as the rest.
 - What can't be filmed (an opinion, a number, a joke) gets what the person in it would be doing or looking at.
 - Every shot shows something different, and none is up longer than 3 seconds: a long sentence gets two or three pictures.
 - Every shot is about these words, not only about the mood. "You get tired" is somebody tired, not clouds.
@@ -684,6 +691,7 @@ class Editor:
         self.small: dict[str, Path] = {}
         self.refused: set[str] = set()
         self.opening: dict[str, Any] = {}
+        self.of_subject: list[dict[str, Any]] = []  # openings that weren't used but show what the video is about
 
     def ask(self, purpose: str, system: str, prompt: str, output: type[BaseModel], images: Sequence[Path] = (), *, best: str = THINKER, room: int = 6000) -> Any:  # fmt: skip
         """The better model while the reel's money lasts, the cheap one after that."""
@@ -695,10 +703,19 @@ class Editor:
             asked["model"] = best if price <= self.left() - KEEP_GBP else SPOTTER
             if asked["model"] == SPOTTER:
                 room = min(room, 3000)  # it answers in a few hundred: holding more back stops a reel short of money
-        return self.writer.structured(
-            purpose=purpose, system=system + self.extra, prompt=prompt, output=output, images=list(images),
-            subject=self.reel_id, max_tokens=room, effort="low", **asked,
-        )
+        for last in (False, True):
+            try:
+                return self.writer.structured(
+                    purpose=purpose, system=system + self.extra, prompt=prompt, output=output, images=list(images),
+                    subject=self.reel_id, max_tokens=room, effort="low", **asked,
+                )
+            except NoConnection:
+                raise
+            except WriterUnavailable:
+                # One answer that can't be read must not end a reel whose script and voice are paid for.
+                if last:
+                    raise
+        raise AssertionError
 
     def spare(self) -> bool:
         """Whether there is money to look for something better, beyond what the last check needs."""
@@ -878,6 +895,7 @@ class Editor:
         self.opening.setdefault("considered", []).extend(
             {"clip": self.clips[p["key"]]["url"], "sees": p["sees"], "stops": p["stops"], "fits": p["fits"]} for p in rated
         )
+        self.of_subject += [p for p in rated if p["fits"] >= OF_SUBJECT]
         top = self._told(rated, folder, {n: f for n, f, _ in rows}, maybe)
         # Kept before anything more is tried: a search that fails must not lose it (REEL_0105).
         self._opened = {
@@ -961,11 +979,13 @@ class Editor:
             image.paste(said, (0, round(CAPTION_TOP / HEIGHT * 640)), said)
         return frames, moves
 
-    def choose(self, lines: Sequence[str], timed: Sequence[Sequence[tuple[str, float]]], seconds: Sequence[float], about: str) -> list[dict[str, Any]]:  # fmt: skip
-        """Every shot of the reel with its clip, its moment and what stood in where nothing fitted."""
+    def choose(self, lines: Sequence[str], timed: Sequence[Sequence[tuple[str, float]]], seconds: Sequence[float], about: str, pictures: Sequence[str] = ()) -> list[dict[str, Any]]:  # fmt: skip
+        """Every shot of the reel with its clip, its moment and what stood in where nothing fitted. ``pictures`` is what
+        the writer wanted seen in each line: REEL_0107's had a charity box, and got a mop bucket nobody had asked for."""
 
         prompt = f"The video: {about}\n\n" + "\n".join(
-            f"Line {i + 1} ({s:.1f} s): {text}" for i, (text, s) in enumerate(zip(lines, seconds, strict=True))
+            f"Line {i + 1} ({s:.1f} s): {text}" + (f"\n  The writer's pictures: {pictures[i][:400]}" if i < len(pictures) and pictures[i].strip() else "")
+            for i, (text, s) in enumerate(zip(lines, seconds, strict=True))
         )
         asked = self.ask("plan_shots", SPLIT, prompt, Shots)
         shots = plan_shots(asked, lines, timed, seconds)
@@ -998,6 +1018,8 @@ class Editor:
                 held.add(free["key"])
                 s.update(clip=self.clips[free["key"]] | {"key": free["key"]}, across=free["across"], people=guard.has_people(self.clips[free["key"]]))
                 s["from"] = free["from"]
+        # Who said it can't be filmed: another picture of the subject is what belongs there.
+        self.borrow([s for s in shots[1:] if s.get("nobody")], shots)
         # What nothing fitted is asked for again in other words before it settles for the clip beside it.
         for _ in range(TRIES - 1):
             bare = [s for s in shots if not s.get("clip") and s.get("again")]
@@ -1005,7 +1027,28 @@ class Editor:
                 break
             self.other_words(bare)
             self.hunt(bare, {s["clip"]["key"] for s in shots if s.get("clip")})
+        self.borrow(shots[1:], shots)
         return shots
+
+    def borrow(self, some: Sequence[dict[str, Any]], shots: Sequence[dict[str, Any]]) -> None:
+        """For shots without a clip, the openings that weren't used: REEL_0107 left a minaret, a Quran and a lit window
+        lying there and showed the same water and plant again."""
+
+        held = {s["clip"]["key"] for s in shots if s.get("clip")}
+        for s in some:
+            if s.get("clip"):
+                continue
+            for p in self.of_subject:
+                clip = self.clips[p["key"]]
+                latest = clip["duration"] - s["seconds"] - 0.1
+                if p["key"] in held or p["key"] in self.refused or latest < 0 or (s.get("nobody") and guard.has_people(clip)):
+                    continue
+                held.add(p["key"])
+                s.update(clip=clip | {"key": p["key"]}, across=p["across"], people=guard.has_people(clip), seen=p["seen"])
+                s["from"] = min(p["from"], latest)
+                if not s.get("nobody"):
+                    s["loose"] = True  # about the subject, not about these very words
+                break
 
     @staticmethod
     def other_words(shots: Sequence[dict[str, Any]]) -> None:
@@ -1061,7 +1104,7 @@ class Editor:
                     why = "not looked at" if last and not seen else ""
                 # The opening was already chosen against others, by eye and with its words on it.
                 # The second time round there is nothing better to be had, and only a rule still counts.
-                if not why and not last and r is not None and r.shows < 1 and not (s["n"] == 1 and self.opening):
+                if not why and not last and r is not None and r.shows < 1 and not (s["n"] == 1 and self.opening) and not s.get("nobody") and not s.get("loose"):
                     why = "doesn't show what is said"
                 if why:
                     gone.append(f"{s['clip']['url']}: {why}")
@@ -1073,6 +1116,7 @@ class Editor:
             for s in todo:
                 s.update(clip=None, wish=None)
                 s.pop("carries", None)
+                s.pop("loose", None)
             if last or not bad:
                 break
             self.replace(todo, shots, sources)
@@ -1098,6 +1142,7 @@ class Editor:
                 raise
             except (WriterUnavailable, SpendBlocked):
                 pass  # no money for others: moments that passed cover for them, and a spare is still fetched
+        self.borrow(bad, shots)
         fresh = [s for s in bad if s.get("clip") and s["clip"]["key"] not in sources]
         if fresh:
             sources.update(fetch_full(fresh, self.work))
@@ -1147,7 +1192,7 @@ def shown(shots: Sequence[dict[str, Any]]) -> float:
     """The share of the reel whose picture shows what is being said."""
 
     total = sum(s["seconds"] for s in shots) or 1.0
-    return sum(s["seconds"] for s in shots if s.get("clip") and s.get("carries") is None) / total
+    return sum(s["seconds"] for s in shots if s.get("clip") and s.get("carries") is None and not s.get("loose")) / total
 
 
 #: Always written with a capital here, wherever they stand.

@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from test_narration import _speaker
 
 from content_lab_factory.providers import voice
+from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import faith, footage, history, planner, redo, telling
 from content_lab_factory.reels.clips import ClipSource, _other_sizes
 from content_lab_factory.reels.line import NotUnderstood, ReelError
@@ -558,7 +559,8 @@ def test_when_no_stranger_can_place_an_opening_others_are_looked_for(tmp_path: P
 
     editor = _editor(tmp_path, writer, found, stranger=stranger)
     timed, seconds = _timed()
-    shots = editor.choose(LINES, timed, seconds, "faith")
+    shots = editor.choose(LINES, timed, seconds, "faith", ["a hand putting a coin in a charity box", ""])
+    assert writer.asked[0]["prompt"].count("The writer's pictures: a hand putting a coin") == 1 == writer.asked[0]["prompt"].count("writer's")
     assert shots[0]["clip"]["url"] == "pan" and editor.opening["read"]["clear"]
     # The start and a second in, upright, and nothing is asked about twice.
     assert looked == [[(360, 640)] * 2] * 2
@@ -652,3 +654,47 @@ def test_the_longest_shot_can_be_covered_by_a_shorter_moment_twice() -> None:
     # Only the frames that were looked at, the second time closer.
     assert [p["from"] for p in parts] == [shots[0]["from"]] * 2 and all(p["seconds"] == 1.5 for p in parts)
     assert [p["close"] for p in parts] == [1.0, 1.22]
+
+
+def test_openings_left_over_go_where_no_clip_fits(tmp_path: Path) -> None:
+    """REEL_0107 had a minaret, a Quran and a lit window to hand, and showed the same water and plant twice."""
+
+    editor = _editor(tmp_path, _Writer(), {}, faith=True)
+    tags = {"used": "", "man": "man, praying", "minaret": "mosque", "gone": "mosque", "quran": "book", "brief": "mosque"}
+    editor.clips = {k: {"source": "pixabay", "url": k, "tags": v, "duration": 1.0 if k == "brief" else 9.0} for k, v in tags.items()}
+    editor.of_subject = [{"key": k, "from": 8.0, "across": 0.4, "seen": k} for k in tags]
+    editor.refused = {"gone"}
+    shots = [{"seconds": 2.0, "clip": {"key": "used"}}, {"seconds": 2.0, "nobody": True}, {"seconds": 2.0}, {"seconds": 2.0}, {"seconds": 2.0}]
+    editor.borrow(shots[1:], shots)
+    assert [(s.get("clip") or {}).get("key") for s in shots] == ["used", "minaret", "man", "quran", None]
+    assert shots[1]["from"] == pytest.approx(6.9) and not shots[1].get("loose")
+    # Who said it can't be filmed, so a mosque is right there. Over other words it is only about the subject.
+    assert footage.shown(shots) == pytest.approx(2 / 5)
+
+
+def test_words_that_cannot_be_filmed_do_not_lose_their_picture(tmp_path: Path) -> None:
+    films = _library(tmp_path)
+    rows = [footage.Seen(row=n, person=False, wrong="", shows=0) for n in (1, 2)]
+    editor = _editor(tmp_path, _Writer(footage.Looked(rows=rows), footage.Looked(rows=rows)), {}, faith=True)
+    shots = _placed([2.0, 2.0], {0: 6.0, 1: 6.0})
+    for n, s in enumerate(shots, 1):
+        s.update(n=n, says="x", nobody=n == 1, clip=s["clip"] | {"url": f"clip {n}"})
+    gone = editor.check(shots, {k: Path(films["pan"]["file"].removeprefix("file://")) for k in "01"})
+    assert gone == ["clip 2: doesn't show what is said"] and shots[0].get("carries") is None
+
+
+def test_one_unreadable_answer_does_not_end_the_reel(tmp_path: Path) -> None:
+    asked = []
+
+    class Garbled:
+        def structured(self, **_: object) -> object:
+            asked.append(1)
+            if len(asked) != 2:
+                raise WriterUnavailable("not an answer")
+            return "fine"
+
+    editor = _editor(tmp_path, Garbled(), {})
+    assert editor.ask("spot_clips", "", "", footage.Fits) == "fine"
+    with pytest.raises(WriterUnavailable):
+        editor.ask("spot_clips", "", "", footage.Fits)
+    assert len(asked) == 4
