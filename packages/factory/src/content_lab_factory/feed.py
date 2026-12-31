@@ -662,6 +662,8 @@ class Watcher:
         text: str,
         output: type[Seen],
         pool: ThreadPoolExecutor | None = None,
+        *,
+        inline_mp4: str | None = None,
     ) -> tuple[Seen, dict[str, int]]:
         result = gemini.request(
             lambda: self.client.interactions.create(
@@ -669,7 +671,11 @@ class Watcher:
                 input=[
                     {
                         "type": "video",
-                        "uri": f"https://www.youtube.com/watch?v={video_id}",
+                        **(
+                            {"data": inline_mp4, "mime_type": "video/mp4"}
+                            if inline_mp4
+                            else {"uri": f"https://www.youtube.com/watch?v={video_id}"}
+                        ),
                         "resolution": "low",
                     },
                     {"type": "text", "text": text},

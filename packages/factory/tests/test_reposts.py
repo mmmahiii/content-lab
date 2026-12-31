@@ -1,0 +1,235 @@
+from datetime import UTC, datetime, timedelta
+from io import BytesIO
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from content_lab_factory import instagram, publish, reposts, server
+
+VIDEO = b"0000ftypvideo"
+
+
+def media(n, age=12, **kw):
+    return {
+        "id": str(n),
+        "media_type": "VIDEO",
+        "permalink": f"https://www.instagram.com/reel/{n}/",
+        "caption": "A little idea #dinner",
+        "like_count": 10,
+        "comments_count": 2,
+        "view_count": 50,
+        "timestamp": (datetime.now(UTC) - timedelta(days=age)).isoformat(),
+        **kw,
+    }
+
+
+@pytest.fixture
+def board(factory, monkeypatch):
+    f = factory
+    page = f.pages.create("@destination")["id"]
+    monkeypatch.setattr(server, "factory", lambda: f)
+    monkeypatch.setattr(publish, "connected", lambda *a: True)
+    monkeypatch.setattr(instagram, "_request", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(
+        instagram, "_download", Mock(side_effect=lambda url, path, limit: path.write_bytes(VIDEO))
+    )
+    publish.configure(f, page, "approve", publish.DEFAULT, False)
+    return f, page, TestClient(server.app)
+
+
+def change(board, action, **kw):
+    _, page, api = board
+    response = api.post("/reposts/" + page, json={"action": action, **kw})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def setup(board):
+    change(board, "settings", enabled=True, weekly=1)
+    change(board, "add", handle="@owner")
+    return change(board, "confirm", notes={"owner": "By email"})
+
+
+def test_permission_gate(board):
+    f, page, api = board
+    assert not change(board, "add", handle="@Owner")["enabled"]
+    change(board, "settings", enabled=True)
+    post = media(1, media_url="https://a.cdninstagram.com/1")
+    reposts.intake(f, page, "owner", post, 8)
+    assert not reposts.view(f, page)["items"]
+    instagram._download.assert_not_called()
+    assert (
+        api.post(
+            "/reposts/" + page, json={"action": "confirm", "notes": {"owner": "", "missing": ""}}
+        ).status_code
+        == 422
+    )
+    assert not reposts.allowed(f.db, page, "owner")
+    source = change(board, "confirm", notes={"owner": "Yes"})["sources"][0]
+    assert source["confirmed"] and source["note"] == "Yes"
+    change(board, "add", handle="later")
+    assert not reposts.allowed(f.db, page, "later")
+    reposts.intake(f, page, "owner", post, 8)
+    rid = reposts.view(f, page)["items"][0]["id"]
+    reposts.enqueue(f, page)
+    job = publish.row(f.db, rid)
+    assert job["state"] == "queued" and "owner" not in job["caption"]
+    change(board, "revoke", handle="owner")
+    reposts.enqueue(f, page)
+    assert not publish.row(f.db, rid) and publish.stopped(f, job)
+    with pytest.raises(publish.PostingError):
+        publish.insert(f.line, {"id": rid}, page, "repost", "")
+    with pytest.raises(publish.PostingError):
+        publish.send(f, job, "123", "fake")
+    reposts.intake(f, page, "owner", media(2, media_url="https://a.cdninstagram.com/2"), 8)
+    instagram._download.assert_called_once()
+    with pytest.raises(ValueError):
+        reposts.ingest(f, page, rid, upload=BytesIO(VIDEO))
+    change(board, "block", handle="owner")
+    assert (
+        api.post("/reposts/" + page, json={"action": "add", "handle": "owner"}).status_code == 422
+    )
+
+
+def test_check_due(board, monkeypatch):
+    f, page, api = board
+    setup(board)
+    monkeypatch.setitem(f.config.env, "INSTAGRAM_ACCESS_TOKEN", "fake")
+    f.db.set_setting(instagram.ACCOUNT_SETTING, "123")
+    hits = [
+        media(i, like_count=80, comments_count=16, view_count=400, **extra)
+        for i, extra in enumerate(
+            [
+                {},
+                {"caption": "Repost!"},
+                {"caption": "Credit @elsewhere"},
+                {"collaborators": {"data": [{"username": "other"}]}},
+                {"media_url": "https://x.cdninstagram.com/movie"},
+            ],
+            50,
+        )
+    ]
+    posts = [
+        *hits,
+        *(media(i) for i in range(30)),
+        media(99, 1, like_count=9999),
+        media(98, 75, like_count=9999),
+        media(97, media_type="IMAGE", like_count=9999),
+    ]
+    instagram._request.side_effect = None
+    instagram._request.return_value = {
+        "business_discovery": {"username": "owner", "media": {"data": posts}}
+    }
+    reposts.check_due(f)
+    reposts.check_due(f)
+    instagram._request.assert_called_once()
+    items = reposts.view(f, page)["items"]
+    assert len(items) == 5 and all(i["multiple"] == 8 for i in items)
+    assert sum(i["stage"] == "skipped" for i in items) == 3
+    assert sum(i["state"] == "queued" for i in items) == 1
+    pending = next(i for i in items if i["stage"] == "file")
+    url = f"/reposts/{page}/{pending['id']}/file"
+    assert api.post(url, files={"file": ("original.mp4", VIDEO)}).status_code == 200
+    assert api.post(url, files={"file": ("original.mp4", VIDEO)}).status_code == 422
+    assert not list(reposts.standouts(posts[:5], datetime.now(UTC)))
+
+
+def test_collaborator_revocation_and_pause(board):
+    f, page, _ = board
+    setup(board)
+    change(board, "add", handle="friend")
+    change(board, "confirm", notes={"friend": ""})
+    reposts.intake(f, page, "owner", media(5, collaborators=["friend"], media_url="file"), 4)
+    f.pages.update(page, status="paused")
+    reposts.enqueue(f, page)
+    assert not f.db.scalar("SELECT 1 FROM instagram_posts")
+    f.pages.update(page, status="active")
+    reposts.enqueue(f, page)
+    assert f.db.scalar("SELECT 1 FROM instagram_posts")
+    change(board, "revoke", handle="friend")
+    assert not f.db.scalar("SELECT 1 FROM instagram_posts")
+
+
+@pytest.mark.parametrize("result", ["yes", "unsure", "no", None])
+def test_faith(board, monkeypatch, result):
+    f, page, _ = board
+    setup(board)
+    f.db.set_setting("page_niche:" + page, "islam")
+    watcher = Mock()
+    watcher.ask.return_value = (
+        reposts.Review(scripture=result or "unsure", caption="A moment of calm."),
+        {"input": 1000, "output": 50, "thought": 0},
+    )
+    monkeypatch.setattr(reposts.feed, "watcher_for", lambda f: watcher if result else None)
+    reposts.intake(f, page, "owner", media(7, media_url="file"), 3)
+    reposts.enqueue(f, page)
+    data = reposts.view(f, page)
+    if result:
+        assert data["cost"] > 0
+    item = data["items"][0]
+    if result != "no":
+        assert item["stage"] == "review" and not item["state"]
+        change(board, "check", item=item["id"])
+        reposts.enqueue(f, page)
+    assert publish.row(f.db, item["id"])["state"] == "queued"
+
+
+def test_suggestions_stay_locked(board, monkeypatch):
+    f, page, _ = board
+    monkeypatch.setitem(f.config.env, "INSTAGRAM_ACCESS_TOKEN", "fake")
+    f.db.set_setting(instagram.ACCOUNT_SETTING, "123")
+    monkeypatch.setattr(instagram, "discover", lambda *a: [media(n) for n in range(10)])
+    entries = change(board, "suggest")["sources"]
+    assert entries and all(s["state"] == "ask" and not s["confirmed"] for s in entries)
+    change(board, "block", handle=entries[0]["handle"])
+    assert change(board, "suggest")["sources"][0]["state"] == "blocked"
+    instagram._download.assert_not_called()
+
+
+def test_upload_keeps_original_warning(board, monkeypatch):
+    f, page, _ = board
+    setup(board)
+    f.db.set_setting("page_niche:" + page, "islam")
+    probe = Mock(side_effect=AssertionError)
+    monkeypatch.setattr(reposts, "review", probe)
+    reposts.intake(f, page, "owner", media(20, caption="Quran 94:5"), 3)
+    rid = reposts.view(f, page)["items"][0]["id"]
+    reposts.ingest(f, page, rid, upload=BytesIO(VIDEO))
+    probe.assert_not_called()
+    assert reposts.view(f, page)["items"][0]["stage"] == "review"
+
+
+def test_disabled_and_duplicate_files(board):
+    f, page, _ = board
+    setup(board)
+    for n in (1, 2):
+        reposts.intake(f, page, "owner", media(n, media_url="file"), 3)
+    reposts.enqueue(f, page)
+    change(board, "settings", enabled=False)
+    reposts.enqueue(f, page)
+    assert not f.db.scalar("SELECT 1 FROM instagram_posts")
+    change(board, "settings", enabled=True)
+    reposts.enqueue(f, page)
+    rid = f.db.scalar("SELECT reel_id FROM instagram_posts")
+    publish.update(f.db, rid, state="posted", posted_at="2020-01-01")
+    reposts.enqueue(f, page)
+    assert f.db.scalar("SELECT count(*) FROM instagram_posts") == 1
+    assert f.db.scalar("SELECT 1 FROM repost_items WHERE stage='skipped'")
+
+
+def test_unconfirmed_source_cannot_queue_or_send(board):
+    f, page, _ = board
+    change(board, "add", handle="owner")
+    change(board, "settings", enabled=True)
+    f.db.execute(
+        """INSERT INTO repost_items(id,page_id,handle,original,link,multiple,stage)
+                    VALUES('bad',?,'owner','5','',3,'ready')""",
+        (page,),
+    )
+    with pytest.raises(publish.PostingError):
+        publish.insert(f.line, {"id": "bad"}, page, "repost", "")
+    with pytest.raises(publish.PostingError):
+        publish.send(f, {"reel_id": "bad", "page_id": page, "kind": "repost"}, "123", "fake")
+    reposts.enqueue(f, page)
+    assert not f.db.scalar("SELECT 1 FROM instagram_posts")

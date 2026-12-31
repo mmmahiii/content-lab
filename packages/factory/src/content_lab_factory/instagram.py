@@ -59,10 +59,21 @@ def _request(account: str, token: str, fields: str) -> dict[str, Any]:
         conn.close()
 
 
-def discover(account: str, token: str, handle: str) -> list[dict[str, Any]]:
+def discover(
+    account: str, token: str, handle: str, *, ownership: bool = False
+) -> list[dict[str, Any]]:
     if not ACCOUNT.fullmatch(account) or not HANDLE.fullmatch(handle):
         raise DiscoveryError("Check the Instagram account ID and page name.")
-    for extra in EXTRA_FIELDS:
+    extras = EXTRA_FIELDS
+    if ownership:
+        # Some versions only expose collaborators on our own media.
+        extras = (
+            tuple(
+                ",username,collaborators{username}" + x for x in (EXTRA_FIELDS[0], EXTRA_FIELDS[2])
+            )
+            + extras
+        )
+    for extra in extras:
         fields = (
             f"business_discovery.username({handle})"
             "{username,media.limit(50){" + BASE_FIELDS + extra + "}}"

@@ -57,11 +57,11 @@ def configure(f, page, mode, slots, confirmed):
         f.db.set_setting("posting:" + page, {"mode": mode, "slots": slots})
         if before["slots"] != slots:
             rows = f.db.all(
-                "SELECT reel_id FROM instagram_posts WHERE page_id=? AND state='queued' AND kind IN ('slot','auto') ORDER BY scheduled",
+                "SELECT reel_id FROM instagram_posts WHERE page_id=? AND state='queued' AND kind IN ('slot','auto','repost') ORDER BY scheduled",
                 (page,),
             )
             f.db.execute(
-                "UPDATE instagram_posts SET scheduled='' WHERE page_id=? AND state='queued' AND kind IN ('slot','auto')",
+                "UPDATE instagram_posts SET scheduled='' WHERE page_id=? AND state='queued' AND kind IN ('slot','auto','repost')",
                 (page,),
             )
             for row in rows:
@@ -123,6 +123,20 @@ def busy(db, rid):
 
 
 def insert(line, reel, page, kind, text):
+    if kind == "repost":
+        from content_lab_factory import reposts
+
+        saved = line.db.one(
+            "SELECT * FROM repost_items WHERE id=? AND page_id=? AND stage='ready'",
+            (reel["id"], page),
+        )
+        if (
+            not saved
+            or not reposts.permitted(line.db, saved)
+            or not reposts.options(line.db, page)["enabled"]
+        ):
+            raise PostingError("Reposting needs current permission.")
+        text = saved["caption"]
     when = now_iso() if kind in ("now", "test") else next_slot(line, page)
     line.db.execute(
         "INSERT INTO instagram_posts(reel_id,page_id,kind,scheduled,caption,state) VALUES(?,?,?,?,?,'queued')",
@@ -282,6 +296,10 @@ def wait(f, job, container, token):
 
 def stopped(f, job):
     page = job["page_id"]
+    if job["kind"] == "repost":
+        from content_lab_factory import reposts
+
+        return not reposts.can_send(f, job)
     mode = settings(f.db, page)["mode"]
     reel = f.line.require(job["reel_id"])
     return (
@@ -303,6 +321,11 @@ def receipt(f, rid, media, token):
     ):
         raise ValueError
     with f.db.tx():
+        if row(f.db, rid)["kind"] == "repost":
+            update(
+                f.db, rid, state="posted", posted_at=data["timestamp"], permalink=link, error=None
+            )
+            return
         f.pilot.mark_posted(rid, post_url=link, posted_at=data["timestamp"])
 
 
@@ -330,7 +353,19 @@ def fetch(f, job, ig, token):
     limit = get(ig + "/content_publishing_limit", "quota_usage,config", token)["data"][0]
     if int(limit["quota_usage"]) >= int(limit["config"]["quota_total"]):
         raise PostingError("Instagram’s posting limit is full. Try tomorrow.")
-    path = f.config.files_dir / f.line.require(rid)["package_dir"] / "reel.mp4"
+    if job["kind"] == "repost":
+        from content_lab_factory import reposts
+
+        path = reposts.path(f, rid)
+        if (
+            stopped(f, job)
+            or not path.is_file()
+            or reposts.sha256_file(path)
+            != f.db.scalar("SELECT digest FROM repost_items WHERE id=?", (rid,))
+        ):
+            raise PostingError("Repost stopped. Check permission and the video.")
+    else:
+        path = f.config.files_dir / f.line.require(rid)["package_dir"] / "reel.mp4"
     with post_video.prepare(path, f.config) as (video, offset), delivery.expose(f.db, video) as url:
         fields = {
             "media_type": "REELS",
@@ -340,10 +375,14 @@ def fetch(f, job, ig, token):
             "thumb_offset": offset,
             "is_ai_generated": "true",
         }
+        if job["kind"] == "repost":
+            fields.pop("is_ai_generated")
         # Keep one address open while it spreads: a fresh one would start the wait again.
         end = time.monotonic() + PATIENCE
         while True:
             try:
+                if job["kind"] == "repost" and stopped(f, job):
+                    raise PostingError("Repost stopped.")
                 container = create(ig, fields, token)
                 update(f.db, rid, container_id=container)
                 job["container_id"] = container
@@ -359,6 +398,8 @@ def fetch(f, job, ig, token):
 
 def retry(f, rid, code=""):
     job = row(f.db, rid)
+    if not job:
+        return
     code = f" (Instagram code {code})" if code else ""
     if job["attempts"] >= 4:
         update(
@@ -396,6 +437,8 @@ def recover(f, job):
         except Exception:  # noqa: BLE001 - the stored state decides what is safe next
             pass
         job = row(f.db, rid)
+        if not job:
+            return
         if job["state"] == "fetching":
             retry(f, rid)
             return
@@ -425,6 +468,8 @@ def process(f, job):
         update(f.db, rid, state="check" if str(exc) == CHECK else "failed", error=str(exc))
     except Exception:  # noqa: BLE001 - the stored state decides what is safe next
         current = row(f.db, rid)
+        if not current:
+            return
         if current["state"] == "sending" or current["container_id"]:
             recover(f, current)
         else:
@@ -457,7 +502,7 @@ def _tick(f):
             if stopped(f, job):
                 continue
             if (
-                job["kind"] in ("slot", "auto")
+                job["kind"] in ("slot", "auto", "repost")
                 and job["state"] == "queued"
                 and job["scheduled"] < cutoff
             ):
@@ -487,7 +532,7 @@ def overview(f, page=None, rid=None):
             settings(f.db, page),
             can_post=bool(connected(f, page)),
             queue=f.db.all(
-                "SELECT * FROM instagram_posts WHERE page_id=? AND state!='posted' ORDER BY scheduled",
+                "SELECT * FROM instagram_posts WHERE page_id=? AND state!='posted' AND kind!='repost' ORDER BY scheduled",
                 (page,),
             ),
         )

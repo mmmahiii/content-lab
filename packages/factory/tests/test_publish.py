@@ -488,3 +488,65 @@ def test_a_long_caption_keeps_its_sources():
     end = "\nSources: Quran 94:5-6"
     text = publish.caption({"captions": ["word " * 600 + end], "hashtags": ["faith"]})
     assert len(text) <= 2200 and text.endswith(end + "\n\n#faith")
+
+
+@pytest.mark.parametrize("revoke", [True, False])
+def test_repost_delivery(setup, monkeypatch, revoke):
+    from content_lab_factory import instagram, reposts
+
+    f, page, calls = setup
+
+    publish.configure(f, page, "approve", publish.DEFAULT, False)
+    for cmd in [
+        reposts.Change(action="settings", enabled=True, weekly=1),
+        reposts.Change(action="add", handle="owner"),
+        reposts.Change(action="confirm", notes={"owner": ""}),
+    ]:
+        reposts.change(f, page, cmd)
+    monkeypatch.setattr(
+        instagram,
+        "_download",
+        lambda url, path, limit: path.write_bytes(b"0000ftyp" + url.encode()),
+    )
+
+    def add_video(n):
+        reposts.intake(
+            f,
+            page,
+            "owner",
+            {
+                "id": str(n),
+                "media_url": str(n),
+                "permalink": f"https://www.instagram.com/reel/{n}/",
+            },
+            8,
+        )
+        reposts.enqueue(f, page)
+
+    add_video(1)
+    rid = f.db.scalar("SELECT reel_id FROM instagram_posts WHERE kind='repost'")
+    publish.update(f.db, rid, scheduled=now_iso())
+    original = publish.post
+
+    def write(path, fields, token):
+        if path.endswith("/media"):
+            assert "is_ai_generated" not in fields and "owner" not in fields["caption"]
+            if revoke:
+                reposts.change(f, page, reposts.Change(action="revoke", handle="owner"))
+            return {"id": "456"}
+        return original(path, fields, token)
+
+    monkeypatch.setattr(publish, "post", write)
+    publish.tick(f)
+    publish.tick(f)
+    assert calls.count("123/media_publish") == int(not revoke)
+    if revoke:
+        assert not publish.row(f.db, rid)
+        return
+    data = reposts.view(f, page)
+    assert data["credits"] == 1 and data["items"][0]["permalink"] == LINK
+    reposts.change(f, page, reposts.Change(action="credit", item=rid))
+    assert not reposts.view(f, page)["credits"]
+    add_video(1)
+    add_video(2)
+    assert f.db.scalar("SELECT count(*) FROM instagram_posts WHERE kind='repost'") == 1
