@@ -11,6 +11,8 @@
 param(
     [string]$Root = (Split-Path -Parent $PSScriptRoot),
     [switch]$UpdateOnly,
+    # Restart without opening a browser tab (used by the automatic update after a merge).
+    [switch]$NoBrowser,
     [switch]$Stop
 )
 $ErrorActionPreference = 'Continue'
@@ -130,7 +132,7 @@ foreach ($i in 1..60) {
     # Goes through the web app to the service, so a 200 means both are up.
     $code = curl.exe -s -o NUL -w '%{http_code}' --max-time 60 http://127.0.0.1:3000/api/factory/settings/keys
     if ($code -eq '200') {
-        Start-Process 'http://127.0.0.1:3000/'
+        if (-not $NoBrowser) { Start-Process 'http://127.0.0.1:3000/' }
         exit 0
     }
     Start-Sleep -Seconds 2
