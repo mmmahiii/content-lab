@@ -402,7 +402,7 @@ How the narrator feels about it, and plain encouragement that puts no words in a
 
 JUDGE = """
 
-This reel is from a page about Islam. What Allah or the Quran says, and what the Prophet said or did, is settled only by the
+This reel is from a page about Islam. What Allah or the Quran says, and what any prophet said or did, is settled only by the
 sources named Quran, Sahih al-Bukhari and Sahih Muslim, by what the passage says and never by your memory. True needs a passage
 that says it: same meaning, nothing added, no promise made bigger, no condition left out. A plain retelling in everyday
 English is fine. A passage on the same subject that doesn't say it settles nothing: unsure. A reference that belongs to another
@@ -426,14 +426,33 @@ _SAYS = re.compile(
 _QUOTED = re.compile(r"[\"“]([^\"“”]{12,}?)[\"”]")
 
 
+#: A prophet, whose story only the texts can tell: Wikipedia also has other faiths' versions, and legends.
+_PROPHET = re.compile(
+    r"\b(?:prophets?|messengers? of (?:allah|god)|allah['’]s messengers?|muhammad|mohammed|mohammad|adam|nuh|noah|ibrahim|"
+    r"abraham|isma'?il|ishmael|ishaq|isaac|ya'?qub|jacob|yusuf|joseph|musa|moses|harun|aaron|dawu?d|david|sula[iy]man|"
+    r"solomon|ayyub|yunus|jonah|yahya|zakariy\w+|zechariah|isa|jesus|shu'?ayb|salih|idris|ilyas|elijah)\b",
+    re.IGNORECASE,
+)
+#: Named after them, or about somebody near them: ordinary history.
+_THEIRS = re.compile(
+    rf"(?:{_PROPHET.pattern}\s*)+['’]s?\s+(?:mosque|masjid|city|grave|tomb|time|era|birthday|uncles?|aunts?|wife|wives|"
+    r"family|companions?|cousins?|daughters?|sons?|grandsons?|friends?)\b",
+    re.IGNORECASE,
+)
+
+
+def _of_a_prophet(text: str) -> bool:
+    return bool(_PROPHET.search(_THEIRS.sub(" ", text)))
+
+
 def is_holy_word(text: str) -> bool:
-    return bool(_SAID.search(text))
+    return bool(_SAID.search(text)) or _of_a_prophet(text)
 
 
 def needs_text(claim: str) -> bool:
-    """Whether a claim says what the Quran or a hadith says, so that only they can settle it."""
+    """Whether a claim says what the Quran or a hadith says, or what a prophet did, so that only they can settle it."""
 
-    return bool(_SAID.search(claim) and _SAYS.search(claim)) or bool(_VERSE.search(claim) or _BOOK.search(claim))
+    return _of_a_prophet(claim) or bool(_SAID.search(claim) and _SAYS.search(claim)) or bool(_VERSE.search(claim) or _BOOK.search(claim))
 
 
 def from_texts(source: str) -> bool:

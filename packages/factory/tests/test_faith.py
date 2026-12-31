@@ -98,6 +98,17 @@ def test_a_hadith_known_only_from_memory_or_an_encyclopedia_stops_the_reel(books
     assert [level for level, _ in found.findings()] == ["blocker"]
 
 
+def test_what_a_prophet_did_needs_the_texts_as_much_as_what_he_said(books):
+    for line in ("The Prophet slept for forty days without waking", "Musa built a boat", "Allah's Messenger wept"):
+        assert faith.needs_text(line), line
+        same = Rewrites(correct_after_all=[], rewrites=[])
+        for found in (Claims(claims=[]), says(line)):  # forgotten by the list, or backed by an encyclopedia
+            writer = Writer(found, ruled("true", "Amazing Fantasy #15 (cover-dated Aug. 1962)"), same, same)
+            assert [x for x, _ in check(books, writer, [line])[1].findings()] == ["blocker"], line
+    for line in ("The Prophet’s Mosque was enlarged in 707", "Prophet Muhammad's uncle was a trader", "Baghdad had a great library"):
+        assert not faith.needs_text(line), line
+
+
 def test_invented_quotation_is_caught_without_a_model_and_put_right(books):
     line = "Allah says “I never give you more than a hustler can take”"
     writer = Writer(
