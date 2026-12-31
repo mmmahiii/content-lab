@@ -128,7 +128,7 @@ def test_check_due(board, monkeypatch):
     assert len(items) == 5 and all(i["multiple"] == 8 for i in items)
     assert sum(i["stage"] == "skipped" for i in items) == 4
     assert sum(i["state"] == "queued" for i in items) == 1
-    assert sum(i["reason"] == reposts.NO_FILE for i in items) == 1
+    assert sum(i["reason"] == reposts.NO_FILE for i in items) == 2
     assert not list(reposts.standouts(posts[:5], datetime.now(UTC)))
 
 
@@ -324,7 +324,7 @@ def test_large_video_is_checked_from_a_small_copy(board, monkeypatch, tmp_path):
     assert small != video and small.stat().st_size < len(before) and video.read_bytes() == before
 
 
-def test_unknown_collaborators_are_left_out(board):
+def test_sharing_with_another_page_does_not_stop_a_post(board):
     f, page, _ = board
     setup(board)
     refused = {"error": {"code": 100}}
@@ -333,14 +333,29 @@ def test_unknown_collaborators_are_left_out(board):
     instagram._request.side_effect = [refused, refused, found]
     [seen] = instagram.discover("123", "fake", "owner", ownership=True)
     reposts.intake(f, page, "owner", seen, 3)
+    [first] = reposts.view(f, page)["items"]
+    # Left out under the old rule: tried again.
+    f.db.execute("UPDATE repost_items SET stage='skipped',reason=?", (reposts.SHARED,))
+    reposts.intake(f, page, "owner", seen, 3)
+    [item] = reposts.view(f, page)["items"]
+    assert item["stage"] == "ready" and item["id"] != first["id"]
     reposts.enqueue(f, page)
-    item = reposts.view(f, page)["items"][0]
-    assert item["stage"] == "skipped" and item["reason"] == reposts.SHARED and not item["state"]
-    instagram._download.assert_not_called()
-    del post["owners_unknown"]  # Instagram answers the next day
-    reposts.intake(f, page, "owner", post, 3)
+    assert publish.row(f.db, item["id"])
+
+
+@pytest.mark.parametrize("extra", [{"collaborators": ["rival"]}, {"username": "rival"}])
+def test_a_blocked_page_still_stops_a_shared_post(board, extra):
+    f, page, _ = board
+    setup(board)
+    change(board, "add", handle="rival")
+    reposts.intake(f, page, "owner", media(1, media_url="file", **extra), 3)
     reposts.enqueue(f, page)
-    assert reposts.view(f, page)["items"][0]["state"] == "queued"
+    assert f.db.scalar("SELECT 1 FROM instagram_posts")
+    change(board, "block", handle="rival")
+    assert not f.db.scalar("SELECT 1 FROM instagram_posts")
+    reposts.intake(f, page, "owner", media(1, media_url="file", **extra), 3)
+    [item] = reposts.view(f, page)["items"]
+    assert item["stage"] == "skipped" and item["reason"] == reposts.BLOCKED
 
 
 def test_a_failed_download_moves_on_and_comes_back(board, monkeypatch):
@@ -411,52 +426,12 @@ def test_post_now_keeps_every_check(board, monkeypatch):
     assert refused("next") and not publish.row(f.db, "next")
 
 
-@pytest.mark.parametrize("scripture", ["no", "yes"])
-def test_owner_can_say_nobody_else_shares_one_post(board, monkeypatch, scripture):
-    f, page, api = board
-    setup(board)
-    f.db.set_setting("page_niche:" + page, "islam")
-    watcher = Mock()
-    watcher.ask.return_value = (
-        reposts.Review(scripture=scripture, caption="A moment of calm."),
-        {"input": 1000, "output": 50, "thought": 0},
-    )
-    monkeypatch.setattr(reposts.feed, "watcher_for", lambda f: watcher)
-    post = media(1, media_url="fresh", owners_unknown=True)
-    find = Mock(return_value=[post])
-    monkeypatch.setattr(instagram, "discover", find)
-    f.config.env["INSTAGRAM_ACCESS_TOKEN"] = "fake"
-    reposts.intake(f, page, "owner", post, 3)
-    [item] = reposts.view(f, page)["items"]
-    assert item["reason"] == reposts.SHARED
-    body = {"action": "unshared", "item": item["id"]}
-
-    change(board, "settings", enabled=False)
-    assert api.post("/reposts/" + page, json=body).status_code == 422
-    change(board, "settings", enabled=True, weekly=1)
-    find.return_value = []
-    assert api.post("/reposts/" + page, json=body).status_code == 422
-    find.return_value = [post]
-    instagram._download.assert_not_called()
-
-    change(board, "unshared", item=item["id"])
-    watcher.ask.assert_called_once()
-    [now] = reposts.view(f, page)["items"]
-    assert (now["stage"], now["reason"]) == (
-        ("ready", "") if scripture == "no" else ("skipped", reposts.LOOK)
-    )
-    assert api.post("/reposts/" + page, json=body).status_code == 422
-    reposts.enqueue(f, page)
-    assert bool(publish.row(f.db, item["id"])) == (scripture == "no")
-
-
-def test_owner_cannot_wave_through_a_named_partner(board, monkeypatch):
+def test_turning_reposts_on_looks_straight_away(board):
     f, page, _ = board
     setup(board)
-    reposts.intake(f, page, "owner", media(1, media_url="file", owners_unknown=True), 3)
-    f.config.env["INSTAGRAM_ACCESS_TOKEN"] = "fake"
-    told = media(1, media_url="file", collaborators=[{"username": "partner"}])
-    monkeypatch.setattr(instagram, "discover", lambda *a, **k: [told])
-    [item] = change(board, "unshared", item=reposts.view(f, page)["items"][0]["id"])["items"]
-    assert item["stage"] == "skipped" and item["reason"] == reposts.COLLAB
-    instagram._download.assert_not_called()
+    f.db.execute("UPDATE repost_sources SET last_day='2099-01-01'")
+    change(board, "settings", enabled=True, weekly=3)
+    assert f.db.scalar("SELECT last_day FROM repost_sources")
+    change(board, "settings", enabled=False)
+    change(board, "settings", enabled=True)
+    assert not f.db.scalar("SELECT last_day FROM repost_sources")

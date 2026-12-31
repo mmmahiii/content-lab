@@ -40,12 +40,21 @@ SEEDS = {
         "muftimenkofficial": "Mufti Menk’s own reminders",
     },
 }
+# Mahi settles shared posts with each page when asking, so sharing alone doesn't stop one.
+# Only a sharing page Mahi has blocked does. These two reasons are kept to retry older items.
 COLLAB = "A collaborator hasn’t given permission."
+BLOCKED = "A page you blocked shares it."
 LOOK = "It has a Quran verse or hadith, or the app couldn’t rule one out."
 SHARED = "Instagram wouldn’t say whether another page shares it."
 NO_FILE = "Instagram didn’t give the app the video."
 UNCHECKED = "The Quran and hadith check couldn’t run."
-AGAIN = (COLLAB, SHARED, NO_FILE, UNCHECKED)  # may come right by itself, so tried again each day
+AGAIN = (
+    COLLAB,
+    SHARED,
+    BLOCKED,
+    NO_FILE,
+    UNCHECKED,
+)  # may come right by itself, so tried again each day
 REVIEW_BYTES = 14_000_000
 LINK = re.compile(r"https://(?:www\.)?instagram\.com/(?:[\w.]+/)?(?:reels?|p)/[\w-]+/?")
 SCRIPTURE = re.compile(
@@ -70,7 +79,6 @@ class Change(BaseModel):
         "retry",
         "live",
         "now",
-        "unshared",
     ]
     handle: str = ""
     notes: dict[str, str] = Field(default_factory=dict, max_length=100)
@@ -122,9 +130,18 @@ def allowed(db, page, handle):
     )
 
 
+def blocked(db, page, handle):
+    return bool(
+        db.scalar(
+            "SELECT 1 FROM repost_sources WHERE page_id=? AND handle=? AND state='blocked'",
+            (page, handle),
+        )
+    )
+
+
 def permitted(db, item):
-    return allowed(db, item["page_id"], item["handle"]) and all(
-        allowed(db, item["page_id"], r["handle"])
+    return allowed(db, item["page_id"], item["handle"]) and not any(
+        blocked(db, item["page_id"], r["handle"])
         for r in db.all("SELECT handle FROM repost_owners WHERE item=?", (item["id"],))
     )
 
@@ -149,11 +166,10 @@ def change(f, page, c):
     if c.action == "suggest":
         suggest(f, page)
         return
-    if c.action == "unshared":
-        unshared(f, page, c.item)
-        return
     with db.tx():
         if c.action == "settings":
+            if c.enabled and not options(db, page)["enabled"]:  # look straight away
+                db.execute("UPDATE repost_sources SET last_day=NULL WHERE page_id=?", (page,))
             db.set_setting("reposts:" + page, dict(enabled=c.enabled, weekly=c.weekly))
             if not c.enabled:
                 db.execute(
@@ -256,47 +272,6 @@ def post_now(f, page, rid):
     publish.update(db, rid, scheduled=now, state="retry", retry_at=now)
 
 
-def unshared(f, page, rid):
-    """The owner looked at this one post: no other page shares it. Every other check still runs."""
-    db = f.db
-    item = db.one("SELECT * FROM repost_items WHERE page_id=? AND id=?", (page, rid))
-    if not item or item["stage"] != "skipped" or item["reason"] != SHARED:
-        raise ValueError("This item is no longer waiting.")
-    if not active(f, page) or not permitted(db, item):
-        raise ValueError("Turn on reposts and check permission first.")
-    # Media addresses run out after a while, so ask for a fresh one.
-    posts = instagram.discover(
-        instagram.account_id(f),
-        f.config.env["INSTAGRAM_ACCESS_TOKEN"],
-        item["handle"],
-        ownership=True,
-    )
-    post = next((p for p in posts if str(p.get("id")) == item["original"]), None)
-    if not post:
-        raise ValueError("Instagram no longer lists this post.")
-    reason = ownership(post, item["handle"])
-    if not reason and post.get("collaborators"):
-        reason = COLLAB
-    if not reason and SCRIPTURE.search(post.get("caption") or ""):
-        reason = LOOK if faith.applies(f.pages.require(page)) else ""
-    if not reason and not post.get("media_url"):
-        reason = NO_FILE
-    if not db.execute(
-        "UPDATE repost_items SET stage=?,reason=?,owners_unknown=0 WHERE id=? AND stage='skipped' AND reason=?",
-        ("skipped" if reason else "file", reason, rid, SHARED),
-    ).rowcount:
-        raise ValueError("This item is no longer waiting.")
-    if reason:
-        return
-    try:
-        ingest(f, page, rid, post["media_url"], post.get("caption") or "")
-    except (ValueError, OSError, http.client.HTTPException):
-        db.execute(
-            "UPDATE repost_items SET stage='skipped',reason=? WHERE id=? AND stage='file'",
-            (NO_FILE, rid),
-        )
-
-
 def already_posted(db, item):
     return db.scalar(
         """SELECT 1 FROM repost_items i JOIN instagram_posts p ON p.reel_id=i.id
@@ -311,10 +286,6 @@ def ownership(post, h):
         return "Caption says repost or gives credit."
     if any(n.rstrip(".").lower() != h for n in re.findall(r"@([\w.]+)", text)):
         return "Caption mentions another account."
-    if post.get("is_collab") and not post.get("collaborators"):
-        return "Could not check the collaborators."
-    if (post.get("username") or h).lower() != h:
-        return "Another page owns this post."
     return ""
 
 
@@ -440,39 +411,34 @@ def intake(f, page, h, post, multiple):
     reason = ownership(post, h)
     collaborators = post.get("collaborators") or []
     if isinstance(collaborators, dict):
-        if collaborators.get("paging", {}).get("next"):
-            reason = "Could not check every collaborator."
         collaborators = collaborators.get("data", [])
     names = {
         (x.get("username", "") if isinstance(x, dict) else x).lower().lstrip("@")
-        for x in collaborators
-    }
+        for x in [*collaborators, post.get("username") or h]
+    } - {h}
     scripture = bool(SCRIPTURE.search(post.get("caption") or ""))
-    unknown = bool(post.get("owners_unknown"))
     # Nothing waits for the owner: what can't pass by itself is left out and the next one is tried.
     if not reason and scripture and faith.applies(f.pages.require(page)):
         reason = LOOK
-    if not reason and unknown:
-        reason = SHARED
     if not reason and not post.get("media_url"):
         reason = NO_FILE
     with db.tx():
         if not allowed(db, page, h):
             return
-        if any(not allowed(db, page, n) for n in names):
-            reason = COLLAB
+        if any(blocked(db, page, n) for n in names):
+            reason = BLOCKED
         # Permission came back, a check was interrupted, or the reason may have passed.
         # Nothing with a post is touched.
         for old in db.all(
             """SELECT id FROM repost_items WHERE page_id=? AND original=? AND (stage IN ('cancelled','file')
-            OR (stage='skipped' AND reason IN (?,?,?,?))) AND id NOT IN (SELECT reel_id FROM instagram_posts)""",
+            OR (stage='skipped' AND reason IN (?,?,?,?,?))) AND id NOT IN (SELECT reel_id FROM instagram_posts)""",
             (page, str(post["id"]), *AGAIN),
         ):
             db.execute("DELETE FROM repost_owners WHERE item=?", (old["id"],))
             db.execute("DELETE FROM repost_items WHERE id=?", (old["id"],))
         if not db.execute(
-            """INSERT OR IGNORE INTO repost_items(id,page_id,handle,original,link,multiple,stage,reason,scripture,owners_unknown)
-            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            """INSERT OR IGNORE INTO repost_items(id,page_id,handle,original,link,multiple,stage,reason,scripture)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
             (
                 rid,
                 page,
@@ -483,7 +449,6 @@ def intake(f, page, h, post, multiple):
                 "skipped" if reason else "file",
                 reason,
                 scripture,
-                unknown,
             ),
         ).rowcount:
             return
@@ -678,10 +643,10 @@ def can_send(f, job):
         or not publish.connected(f, page)
     ):
         return False
-    if (item["owners_unknown"] or faith.applies(f.pages.require(page))) and not item["cleared"]:
+    if faith.applies(f.pages.require(page)) and not item["cleared"]:
         db.execute(
             "UPDATE repost_items SET stage='skipped',reason=? WHERE id=?",
-            (SHARED if item["owners_unknown"] else LOOK, item["id"]),
+            (LOOK, item["id"]),
         )
         db.execute(
             "DELETE FROM instagram_posts WHERE reel_id=? AND state IN ('queued','retry')",
