@@ -366,6 +366,22 @@ def fill_gaps(shots: list[dict[str, Any]]) -> None:
             shot["from"] = before
 
 
+def fill_with_checked(shots: list[dict[str, Any]]) -> None:
+    """The last resort on a page with rules: the very moment of another shot that was looked at and is fine.
+
+    One refused clip ended a whole reel whose script and voice were paid for (REEL_0103)."""
+
+    fine = [k for k, s in enumerate(shots) if s.get("clip")]
+    for n, shot in enumerate(shots):
+        may = [k for k in fine if shots[k]["seconds"] >= shot["seconds"] and not (shot.get("nobody") and shots[k].get("people"))]  # fmt: skip
+        if shot.get("clip") or not may:
+            continue
+        # Straight after itself the same moment looks like a fault, and three times is plain dull.
+        k = min(may, key=lambda k: (sum(s.get("carries") == k for s in shots), abs(k - n) == 1, abs(k - n)))
+        shot.update(clip=shots[k]["clip"], across=shots[k].get("across", 0.5), carries=k, people=shots[k].get("people"))
+        shot["from"] = shots[k]["from"]
+
+
 def pieces(shots: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """What is cut together: a long shot is two, the second one closer, so something changes on screen."""
 
@@ -534,6 +550,8 @@ class Editor:
             tokens = asked["estimate_input_tokens"] + 1600 * len(images)
             price = self.writer.estimate_gbp(input_tokens=tokens, output_tokens=room, model=best)
             asked["model"] = best if price <= self.left() else SPOTTER
+            if asked["model"] == SPOTTER:
+                room = min(room, 3000)  # it answers in a few hundred: holding more back stops a reel short of money
         return self.writer.structured(
             purpose=purpose, system=system + self.extra, prompt=prompt, output=output, images=list(images),
             subject=self.reel_id, max_tokens=room, effort="low", **asked,
@@ -696,7 +714,8 @@ class Editor:
 
     def check(self, shots: list[dict[str, Any]], sources: dict[str, Path]) -> list[str]:
         """What is really on screen, looked at once more for a page with rules of its own: a clip that breaks one is
-        out, and so is what replaces it if that does too. Says what was wrong; shots without a clip are left empty."""
+        out, and so is what replaces it if that does too: then a moment that passed is seen again. Says what was wrong;
+        a shot no passed moment can cover is left empty."""
 
         folder = self.work / "check"
         gone: list[str] = []
@@ -724,6 +743,7 @@ class Editor:
                 break
             fill_gaps(shots)
             todo = bad
+        fill_with_checked(shots)
         return gone
 
 

@@ -271,6 +271,16 @@ class SpendGuard:
     def is_reel(subject: str | None) -> bool:
         return bool(subject) and str(subject).startswith("REEL_")
 
+    def spent_before(self, reel_id: str) -> float:
+        """What the stopped reels this one finishes had spent, all the way back: one limit for every go."""
+
+        spent, seen = 0.0, {reel_id}
+        while (old := self.db.get_setting(f"script_from:{reel_id}")) and old not in seen:
+            seen.add(old)
+            spent += self.spent_on(str(old))
+            reel_id = str(old)
+        return spent
+
     def _reel_left(self, subject: str | None) -> float:
         """Money this reel may still spend (infinite for anything that isn't a reel)."""
 
@@ -279,8 +289,7 @@ class SpendGuard:
         assert subject is not None
         # Filming has its own limit and never eats into this one.
         spent = self.spent_on(subject) - self.spent_on(subject, FILM_PURPOSE)
-        if script := self.db.get_setting(f"script_from:{subject}"):
-            spent += self.spent_on(str(script))  # finishing a stopped reel: one limit for both goes
+        spent += self.spent_before(subject)
         held = self.reserved_gbp(subject) - self.reserved_gbp(subject, FILM_PURPOSE)
         apart = min(self._scenes_used(subject), SCENES_CAP_GBP) if self._scenes_on(subject) else 0.0
         return self.reel_cap_of(subject) - spent - held + apart

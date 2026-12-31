@@ -858,7 +858,7 @@ def _redo_price(ready: list[dict[str, Any]]) -> dict[str, float]:
         for cap, reels in by_cap.items()
         for level, plan in redo.price_plan(f.line, reels).items()
     ]
-    prices += [{"typical_gbp": redo.DRAW_AGAIN_GBP, "most_gbp": redo.most_gbp(f.line, r)} for r in kept]
+    prices += [{"typical_gbp": redo.again_gbp(f.line, r), "most_gbp": redo.most_gbp(f.line, r)} for r in kept]
     return {k: round(sum(p[k] for p in prices), 2) for k in ("typical_gbp", "most_gbp")}
 
 
