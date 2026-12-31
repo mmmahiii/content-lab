@@ -847,6 +847,8 @@ class RedoIn(BaseModel):
     reel_ids: list[str] = Field(min_length=1, max_length=50)
     #: Money on top of one stopped reel's limit, to finish it with the script and voice it paid for.
     more_gbp: float = Field(default=0.0, ge=0.0, le=MORE_GBP)
+    #: Cut finished Real clips reels again from the same script, voice and clips, free: only the timing is new.
+    same_clips: bool = False
 
 
 def _redo_price(ready: list[dict[str, Any]]) -> dict[str, float]:
@@ -896,7 +898,7 @@ def redo_reels(body: RedoIn) -> dict[str, Any]:
                 " money is left. Pick fewer.",
             )
     try:
-        return redo.redo(f.line, body.reel_ids, more_gbp=body.more_gbp)
+        return redo.redo(f.line, body.reel_ids, more_gbp=body.more_gbp, same_clips=body.same_clips)
     except ReelError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

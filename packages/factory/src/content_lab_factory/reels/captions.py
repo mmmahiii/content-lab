@@ -8,6 +8,9 @@ known after the dead air is trimmed, and each word gets a share of it by how lon
 to say (syllables, plus a beat after punctuation). The pauses heard in the take pin the
 sentences down: a narrator can hold a full stop for a tenth of a second or for a whole one,
 and guessing it put the words up to two thirds of a second ahead of the voice.
+
+That is only what is left when the recording can't be listened to. With ``wav`` each word starts
+where it is heard (hearing.py): sharing a take by length was more than a second out in REEL_0108.
 """
 
 from __future__ import annotations
@@ -15,6 +18,8 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from typing import Any
+
+from content_lab_factory.reels import hearing
 
 # Where the narration starts inside its scene (line.py _voice_track starts it 0.15 s in).
 VOICE_START = 0.15
@@ -78,7 +83,7 @@ def _heard(ends: list[tuple[int, float]], pauses: list[tuple[float, float]]) -> 
 
 
 def word_times(
-    text: str, start: float, seconds: float, pauses: Sequence[tuple[float, float]] = ()
+    text: str, start: float, seconds: float, pauses: Sequence[tuple[float, float]] = (), wav: Any = None
 ) -> list[tuple[str, float]]:
     """Each spoken word with the moment it starts, spread over the take by how long it takes.
 
@@ -89,6 +94,8 @@ def word_times(
     words = text.split()
     if not words or seconds <= 0:
         return []
+    if wav is not None and (heard := hearing.when_said(text, wav, max(0.0, start - VOICE_START), seconds)):
+        return [(word, round(start + at, 3)) for word, at in zip(words, heard, strict=True)]
     rests = [_pause(w) for w in words]
     # A voice stretches the last word before it rests.
     syllables = [_length(w) * (1.3 if rest else 1) for w, rest in zip(words, rests, strict=True)]
@@ -111,12 +118,12 @@ def word_times(
     # Silence before the first word or after the last isn't a full stop.
     inner = {i: gap for i, gap in enumerate(gaps) if 0.05 < gap[0] < talking - 0.05}
     keys = list(inner)
-    heard = {word: keys[i] for word, i in _heard(ends, list(inner.values())).items()}
+    paused = {word: keys[i] for word, i in _heard(ends, list(inner.values())).items()}
 
     times: list[float] = []
     first, begin = 0, 0.0
-    for last in [*sorted(heard), len(words) - 1]:
-        stop = gaps[heard[last]][0] if last in heard else talking
+    for last in [*sorted(paused), len(words) - 1]:
+        stop = gaps[paused[last]][0] if last in paused else talking
         per = max(0.0, stop - begin) / sum(syllables[first : last + 1])
         for syl in syllables[first : last + 1]:
             times.append(begin)
@@ -130,11 +137,11 @@ def word_times(
 
 
 def chunks(
-    text: str, start: float, seconds: float, pauses: Sequence[tuple[float, float]] = ()
+    text: str, start: float, seconds: float, pauses: Sequence[tuple[float, float]] = (), wav: Any = None
 ) -> list[dict[str, Any]]:
     """The take's words in caption chunks of 1-3 words, each up until the next one starts."""
 
-    timed = word_times(text, start, seconds, pauses)
+    timed = word_times(text, start, seconds, pauses, wav)
     groups: list[list[tuple[str, float]]] = []
     cur: list[tuple[str, float]] = []
     for w, at in timed:
@@ -167,6 +174,7 @@ def spoken_words(
     seconds: float,
     pauses: Sequence[tuple[float, float]] = (),
     turns: Sequence[dict[str, Any]] = (),
+    wav: Any = None,
 ) -> list[tuple[str, float]]:
     """Every word of a scene's take and when it is said, counted from the start of the scene."""
 
@@ -178,7 +186,7 @@ def spoken_words(
             for a, b in pauses
             if a < start + length and b > start
         ]
-        out += word_times(turn["text"], VOICE_START + start, length, own)
+        out += word_times(turn["text"], VOICE_START + start, length, own, wav)
     return out
 
 
@@ -273,6 +281,7 @@ def layer_for(
     staged: bool = False,
     pauses: Sequence[tuple[float, float]] = (),
     turns: Sequence[dict[str, Any]] = (),
+    wav: Any = None,
 ) -> dict[str, Any] | None:
     """``turns``: who says which part of it and when ({text, start, seconds, ink, lit})."""
 
@@ -284,7 +293,7 @@ def layer_for(
             for a, b in pauses
             if a < start + length and b > start
         ]
-        part = chunks(turn["text"], VOICE_START + start, length, own)
+        part = chunks(turn["text"], VOICE_START + start, length, own, wav)
         if found and part:
             found[-1]["end"] = min(found[-1]["end"], part[0]["at"])
         for chunk in part:

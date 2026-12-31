@@ -12,6 +12,7 @@ blurred clip: the good clip beside it carries on instead, and a reel with too ma
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 import time
 import urllib.error
@@ -59,6 +60,8 @@ RECENT_REELS = 12
 #: Kept back for the last look at every clip, and for one round of others in place of what it refuses.
 #: REEL_0106 spent it on more searching, and stopped with 0.1p left for a check of up to 0.2p.
 KEEP_GBP = 0.006
+#: Loosely linked shots that get a second search when there is money for one.
+MOST_LOOSE = 4
 #: From this mark on, an opening that wasn't used still shows what the video is about.
 OF_SUBJECT = 6
 #: The most one more round of searching, looking and cutting costs.
@@ -90,7 +93,8 @@ is, use a man, a place or a thing. No idols, crosses, statues,
 other faiths' buildings or worship, alcohol, gambling, pork, dancing, music, or anybody immodestly dressed. A mosque
 is a mosque. "Peace be upon him" stays in one shot with the name before it. A line that only says who said or reported something can't
 be filmed: it goes with something of Islam, seen close (a page of the Quran, a mosque's arches or lamps, prayer beads, a
-minaret), another one each time. A good deed is giving, praying, reciting, feeding or helping somebody, not housework."""
+minaret), another one each time. Where a line says NOBODY for some
+of its words, look for places, nature and things only on those words, whatever its writer had in mind, and never the same twice. A good deed is giving, praying, reciting, feeding or helping somebody, not housework."""
 
 
 # ---- what the models fill in ----------------------------------------------------------------------
@@ -111,6 +115,7 @@ class Idea(BaseModel):
 class Shots(BaseModel):
     shots: list[Shot]
     openings: list[Idea] = Field(default_factory=list, description="4 different ideas for the very first picture")
+    subject: list[Idea] = Field(default_factory=list, description="4 different things of the video's own subject, without people, that would fit any of its lines")
 
 
 class Fit(BaseModel):
@@ -145,7 +150,7 @@ class Seen(BaseModel):
     person: bool = Field(description="Whether a person, or any part or shadow of one, is in any of its frames")
     wrong: str = Field(description="Which rule it breaks, in a few words. Empty if none")
     shows: int = Field(default=2, description="Does the picture show what is said? 2 plainly, 1 loosely, 0 no")
-    searches: list[str] = Field(default_factory=list, description="When it breaks a rule or shows is 0: 2 searches for something better. Else empty")
+    searches: list[str] = Field(default_factory=list, description="When it breaks a rule or shows is 0 or 1: 2 searches for something better. Else empty")
 
 
 class Looked(BaseModel):
@@ -184,6 +189,9 @@ library show what is said. You get the narrator's lines. Split them into shots a
   to go wrong or be finished. Seen close and plain. Not a thing standing there, a texture, a view, a sky, a clock, or a
   part of something nobody could name. Never a comparison: a cheetah for "like a sprint" stops a thumb and
   tells nobody that the video is about faith. At least one is without people, and the four don't all show the same thing.
+- `subject`: pictures for where the library has nothing for the words. For each, something that belongs to what the video is
+  about and to no line in particular, without anybody in it: for a video about potatoes a pan, a sack, a field, a peeler. Four
+  that look different from each other and from the shots.
 - `searches`: how a stock library names it. 1 to 3 everyday words, the thing and what happens to it: "pouring batter",
   "frying pan smoke". The first is exact, the last is broader and sure to exist. No feelings, no camera words, no
   sentences. The library is small and mostly American: "potato chips", not "crisps"; "trash can", not "bin". Common
@@ -196,12 +204,13 @@ fits better may be used too).
 Give the clips that somebody watching with the sound off would say show it. The thing itself, doing what is said,
 beats the thing standing there. Wrong beats nothing never: a pizza is not a pancake, a posed smile at the camera is not
 somebody eating. Nobody whose face can be recognised goes with words that would insult them or say something bad or
-private about them (a thief, an illness, a bad mother): use hands, backs or things there. Leave out blurred, dark, dated-looking or animated clips, and ones with
+private about them (a thief, an illness, a bad mother): use hands, backs or things there. A clip that only has a word in common with the
+line doesn't show it: a small bird is not "something so small", a bin standing there is not "you drop it". Leave out blurred, dark, dated-looking or animated clips, and ones with
 writing or a logo on them. A protest, a flag or a uniform says something of its own: only when that is the subject.
 A clip is the first choice of one shot only. If nothing fits a shot, leave its clips empty and give 2 other searches,
 simpler and more common than the ones tried, and in `instead` another thing that would show the same words and that
 such a library surely has. A shot marked OPENING is one idea for the very first picture: take clips in which something is
-happening at once."""
+happening at once. One marked SUBJECT goes with no words in particular: it only has to look good and show what it says."""
 
 CUT = """You are cutting a short vertical video out of stock clips. Each row of the sheets is one clip, six frames in
 order of time, with its row number on the left. For each shot you get the words said over it, what we must see, and
@@ -231,8 +240,8 @@ at is wasted. When none has 7 on both, give 2 other first pictures to look for."
 LOOK = """You are the last look before a video is published. Each row of the sheets is what is really on screen during one
 shot, in order of time, with its row number on the left. For every row say whether anybody is in it, and in `shows` whether
 somebody watching with the sound off would see why this picture goes with these words: 2 plainly, 1 loosely, 0 if it is
-about something else or can't be made out. Be strict: a bench is not "worn out", clouds are not "you get tired". For a 0,
-and for a row that breaks a rule, give 2 other searches of 1 to 3 plain words."""
+about something else or can't be made out. Be strict: a bench is not "worn out", clouds are not "you get tired", and a word in common is not enough
+(a small bird for "something so small" is 1 at most). For a 0 or a 1, and for a row that breaks a rule, give 2 other searches of 1 to 3 plain words."""
 
 CHECK = """ Say too whether it breaks a rule below. Look at the background too: a church tower, a wine glass on the table, a cross on a wall, a woman
 walking past without a headscarf. Say it when you are not sure."""
@@ -249,11 +258,12 @@ def plan_shots(asked: Shots, lines: Sequence[str], timed: Sequence[Sequence[tupl
     out: list[dict[str, Any]] = []
     for i, start in enumerate(starts):
         after, here = 0, []
+        whole = _with_the_name(timed[i])
         for shot in (s for s in asked.shots if s.line == i + 1):
             found = explain.moment(shot.from_words, list(timed[i]), after)
             if not here:
                 at = start
-            elif found is None:
+            elif found is None or found[0] in whole:
                 continue
             else:
                 at = start + max(0.0, found[0] - 0.05)
@@ -276,13 +286,39 @@ def plan_shots(asked: Shots, lines: Sequence[str], timed: Sequence[Sequence[tupl
     return out
 
 
+def _with_the_name(words: Sequence[tuple[str, float]]) -> set[float]:
+    """When the words of a "peace be upon him" are said: no picture changes there, away from the name before it."""
+
+    said = [re.sub(r"\W", "", w).lower() for w, _ in words]
+    return {words[k][1] for j in range(len(said)) if said[j : j + 3] == ["peace", "be", "upon"] for k in range(j, min(j + 4, len(said)))}
+
+
+def on_the_words(was: Sequence[dict[str, Any]], timed: Sequence[Sequence[tuple[str, float]]], seconds: Sequence[float]) -> list[dict[str, Any]]:  # fmt: skip
+    """The shots of a finished reel, moved to when their words are heard."""
+
+    starts = [sum(seconds[:i]) for i in range(len(seconds))]
+    words = [(i, starts[i] + at) for i, line in enumerate(timed) for _, at in line]
+    if sum(len(s["says"].split()) for s in was) != len(words):
+        raise ValueError("the shots don't have the same words as the recording")
+    out, n = [], 0
+    for s in was:
+        line, at = words[n]
+        opens = n == 0 or words[n - 1][0] != line
+        out.append({"line": line, "at": starts[line] if opens else at - 0.05, "says": s["says"], "seen": s["see"], "searches": s["searches"],
+                    "across": s["across"], "carries": 0 if s.get("carries_on") else None})  # fmt: skip
+        n += len(s["says"].split())
+    for s, after in zip(out, [*[s["at"] for s in out[1:]], sum(seconds)], strict=True):
+        s["seconds"] = after - s["at"]
+    return out
+
+
 def _halves(shot: dict[str, Any], timed: Any, starts: Sequence[float]) -> list[dict[str, Any]]:
     """A shot that would stay up too long is two, cut on a word near its middle: a tap dripped for six seconds in REEL_0104."""
 
     if shot["seconds"] <= LONGEST:
         return [shot]
     end = shot["at"] + shot["seconds"]
-    cuts = [starts[i] + at - 0.05 for i, words in enumerate(timed) for _, at in words]
+    cuts = [starts[i] + at - 0.05 for i, words in enumerate(timed) for _, at in words if at not in _with_the_name(words)]
     cuts = [c for c in cuts if c - shot["at"] >= SHORTEST and end - c >= SHORTEST]
     if not cuts:
         return [shot]
@@ -443,6 +479,13 @@ def fill_gaps(shots: list[dict[str, Any]]) -> None:
                 m += step
         return long
 
+    def flicks(n: int, k: int) -> bool:
+        """Whether that clip was gone for one shot only: lantern, leaves, lantern, leaves in REEL_0108."""
+
+        key = shots[k]["clip"].get("key")
+        up = {m: (shots[m].get("clip") or {}).get("key") == key for m in range(n - 2, n + 3) if 0 <= m < len(shots)}
+        return (up.get(n - 2, False) and not up.get(n - 1)) or (up.get(n + 2, False) and not up.get(n + 1))
+
     own = [n for n, s in enumerate(shots) if s.get("clip")]
     uses = {n: 1 + sum(s.get("carries") == n for s in shots) for n in own}
     for n, shot in enumerate(shots):
@@ -453,12 +496,12 @@ def fill_gaps(shots: list[dict[str, Any]]) -> None:
         may = [k for k in own if not (shot.get("nobody") and shots[k].get("people"))]
         if not may:
             continue
-        for k in sorted(may, key=lambda k: (shots[k]["clip"].get("key") != wish if wish else False, round(max(0.0, stays(n, k) - MOST_STILL), 1), abs(k - n), k > n)):
+        for k in sorted(may, key=lambda k: (shots[k]["clip"].get("key") != wish if wish else False, round(max(0.0, stays(n, k) - MOST_STILL), 1), flicks(n, k), abs(k - n), k > n)):
             if uses[k] < MOST_USES and room(k) >= shot["seconds"] - 0.2:
                 break
         else:
             free = [k for k in may if room(k) >= 0.8] or may
-            k = min(free, key=lambda k: (uses[k], round(max(0.0, stays(n, k) - MOST_STILL), 1), abs(k - n)))
+            k = min(free, key=lambda k: (uses[k], round(max(0.0, stays(n, k) - MOST_STILL), 1), flicks(n, k), abs(k - n)))
         uses[k] += 1
         shot.update(clip=shots[k]["clip"], across=shots[k].get("across", 0.5), carries=k, people=shots[k].get("people"))
         first, used = shots[k]["from"], shots[k]["seconds"]
@@ -486,8 +529,8 @@ def fill_with_checked(shots: list[dict[str, Any]]) -> None:
         may = may or [k for k in free if 2 * shots[k]["seconds"] >= shot["seconds"]]
         if shot.get("clip") or not may:
             continue
-        # Straight after itself the same moment looks like a fault, and three times is plain dull.
-        k = min(may, key=lambda k: (sum(s.get("carries") == k for s in shots), abs(k - n) == 1, abs(k - n)))
+        # Straight after itself the same moment looks like a fault, back after one other shot it flickers, and three times is dull.
+        k = min(may, key=lambda k: (sum(s.get("carries") == k for s in shots), max(0, 3 - abs(k - n)), abs(k - n)))
         shot.update(clip=shots[k]["clip"], across=shots[k].get("across", 0.5), carries=k, people=shots[k].get("people"))
         shot["from"] = shots[k]["from"]
         if twice:
@@ -644,7 +687,7 @@ def _nobody_while_named(shots: Sequence[dict[str, Any]], timed: Sequence[Sequenc
 
 
 def _marks(shot: dict[str, Any]) -> str:
-    return (" OPENING" if shot.get("opening") else "") + (NOBODY if shot.get("nobody") else "")
+    return (" OPENING" if shot.get("opening") else " SUBJECT" if shot.get("subject") else "") + (NOBODY if shot.get("nobody") else "")
 
 
 def _ideas(asked: Sequence[Idea], first: dict[str, Any], after: int) -> list[dict[str, Any]]:
@@ -655,6 +698,27 @@ def _ideas(asked: Sequence[Idea], first: dict[str, Any], after: int) -> list[dic
          "searches": _searches(idea.searches), "nobody": first.get("nobody", False), "opening": True}
         for k, idea in enumerate(asked, 1) if _searches(idea.searches)
     ]  # fmt: skip
+
+
+def _of_the_subject(asked: Sequence[Idea], after: int) -> list[dict[str, Any]]:
+    """Pictures that fit any line, looked for like shots, for where nothing else does."""
+
+    return [
+        {"n": after + k, "line": 0, "at": 0.0, "seconds": LONGEST, "says": "", "seen": idea.seen,
+         "searches": _searches(idea.searches), "nobody": True, "subject": True}
+        for k, idea in enumerate(asked, 1) if _searches(idea.searches)
+    ]  # fmt: skip
+
+
+def _quiet_words(timed: Sequence[Sequence[tuple[str, float]]]) -> list[str]:
+    """For each line, the words during which nobody may be seen."""
+
+    out, still = [], False
+    for words in timed:
+        marks = guard.nobody_during([w for w, _ in words], still)
+        still = bool(marks) and marks[-1]
+        out.append(" ".join(w for (w, _), quiet in zip(words, marks, strict=True) if quiet))
+    return out
 
 
 def opening_sheet(rows: Sequence[tuple[int, Sequence[Image.Image]]], out: Path) -> Path:
@@ -848,7 +912,7 @@ class Editor:
                 start = min(max(0.0, at - 0.35 * s["seconds"]), latest)
                 # An opening is on its best moment from the first frame.
                 s["picks"].append({"key": key, "from": min(max(0.0, at - 0.1), latest), "across": min(max(across, 0), 100) / 100})
-                if s.get("opening") or s.get("clip"):
+                if s.get("opening") or s.get("subject") or s.get("clip"):
                     continue
                 if key in taken:
                     # Another shot has it. Seen again later, it still beats a clip of something else.
@@ -983,8 +1047,10 @@ class Editor:
         """Every shot of the reel with its clip, its moment and what stood in where nothing fitted. ``pictures`` is what
         the writer wanted seen in each line: REEL_0107's had a charity box, and got a mop bucket nobody had asked for."""
 
+        quiet = _quiet_words(timed) if self.faith else [""] * len(lines)
         prompt = f"The video: {about}\n\n" + "\n".join(
             f"Line {i + 1} ({s:.1f} s): {text}" + (f"\n  The writer's pictures: {pictures[i][:400]}" if i < len(pictures) and pictures[i].strip() else "")
+            + (f"\n  NOBODY while this is said: {quiet[i]}" if quiet[i] else "")
             for i, (text, s) in enumerate(zip(lines, seconds, strict=True))
         )
         asked = self.ask("plan_shots", SPLIT, prompt, Shots)
@@ -996,7 +1062,10 @@ class Editor:
         if not shots:
             return []
         ideas = _ideas(asked.openings[:4], shots[0], 100)
-        self.hunt([*shots, *ideas])
+        subject = _of_the_subject(asked.subject[:4], 200)
+        self.hunt([*shots, *ideas, *subject])
+        # One of each before a second of any.
+        self.of_subject = [s["picks"][k] | {"seen": s["seen"]} for k in range(2) for s in subject if k < len(s.get("picks") or [])]
         chunks = caption_chunks(timed, seconds)
         try:
             self.open_with(shots[0], ideas, about, [w for w, _ in chunks[0]] if chunks else [])
@@ -1078,8 +1147,9 @@ class Editor:
         folder = self.work / "check"
         gone: list[str] = []
         todo = list(shots)
+        others: list[dict[str, Any]] = []
         for last in (False, True):
-            todo = [s for s in todo if s.get("clip")]
+            todo = [s for s in [*todo, *others] if s.get("clip")]
             if not todo:
                 break
             rows = [(s["n"], frames_of(sources[s["clip"]["key"]], s["seconds"], folder / f"{last}-{s['n']}", self.ffmpeg, start=s["from"])) for s in todo]  # fmt: skip
@@ -1106,6 +1176,15 @@ class Editor:
                 # The second time round there is nothing better to be had, and only a rule still counts.
                 if not why and not last and r is not None and r.shows < 1 and not (s["n"] == 1 and self.opening) and not s.get("nobody") and not s.get("loose"):
                     why = "doesn't show what is said"
+                if s["n"] > 500:
+                    # It only takes the place of the clip that is there if it is plainly better.
+                    if not why and r is not None and r.shows >= (1 if s["again_seen"] else 2):
+                        mine = next(x for x in shots if x["n"] == s["n"] - 500)
+                        mine.update({k: s[k] for k in ("clip", "from", "across", "people")})
+                        mine.pop("carries", None)
+                    elif why:
+                        self.refused.add(s["clip"]["key"])
+                    continue
                 if why:
                     gone.append(f"{s['clip']['url']}: {why}")
                     bad.append(s)
@@ -1117,15 +1196,34 @@ class Editor:
                 s.update(clip=None, wish=None)
                 s.pop("carries", None)
                 s.pop("loose", None)
-            if last or not bad:
+            if last:
                 break
-            self.replace(todo, shots, sources)
+            others = self.others_for(shots, seen)
+            if not bad and not others:
+                break
+            self.replace(todo, shots, sources, others)
             fill_gaps(shots)
         fill_with_checked(shots)
         return gone
 
-    def replace(self, bad: Sequence[dict[str, Any]], shots: Sequence[dict[str, Any]], sources: dict[str, Path]) -> None:
-        """Other clips for these shots: the next best opening, or a new search."""
+    def others_for(self, shots: Sequence[dict[str, Any]], seen: dict[int, Seen]) -> list[dict[str, Any]]:
+        """Shots that pass but could be better, as shots of their own to search for beside them: a clip seen a second
+        time, or one only loosely about the words (a robin on "something so small" in REEL_0108)."""
+
+        if self.left() < KEEP_GBP + 2 * ROUND_GBP:
+            return []
+        out = []
+        for s in shots[1:]:
+            r = seen.get(s["n"])
+            again = s.get("carries") is not None
+            if not s.get("clip") or r is None or not _searches(r.searches) or not (again or (r.shows == 1 and not s.get("nobody") and not s.get("loose"))):
+                continue
+            out.append({k: s[k] for k in ("line", "at", "seconds", "says", "seen", "nobody", "searches") if k in s}
+                       | {"n": s["n"] + 500, "clip": None, "again": _searches(r.searches)[:2], "again_seen": again})  # fmt: skip
+        return sorted(out, key=lambda s: (not s["again_seen"], -s["seconds"]))[:MOST_LOOSE]
+
+    def replace(self, bad: Sequence[dict[str, Any]], shots: Sequence[dict[str, Any]], sources: dict[str, Path], others: Sequence[dict[str, Any]] = ()) -> None:  # fmt: skip
+        """Other clips for these shots: the next best opening, or a new search. ``others`` are looked for along the way."""
 
         for s in bad:
             for p in s.get("spare") or []:
@@ -1133,7 +1231,7 @@ class Editor:
                     s.update(clip=self.clips[p["key"]] | {"key": p["key"]}, across=p["across"], people=guard.has_people(self.clips[p["key"]]))
                     s["from"] = p["from"]
                     break
-        bare = [s for s in bad if not s.get("clip") and s.get("again")]
+        bare = [s for s in [*bad, *others] if not s.get("clip") and s.get("again")]
         if bare:
             self.other_words(bare)
             try:
@@ -1143,7 +1241,7 @@ class Editor:
             except (WriterUnavailable, SpendBlocked):
                 pass  # no money for others: moments that passed cover for them, and a spare is still fetched
         self.borrow(bad, shots)
-        fresh = [s for s in bad if s.get("clip") and s["clip"]["key"] not in sources]
+        fresh = [s for s in [*bad, *others] if s.get("clip") and s["clip"]["key"] not in sources]
         if fresh:
             sources.update(fetch_full(fresh, self.work))
 
