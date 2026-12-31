@@ -140,8 +140,7 @@ function Board({ page }: { page: string }) {
         <p className="mt-2 text-fg-muted">
           Uses your normal posting times and pauses. Confirmed pages are checked daily. Reposts go
           live automatically. Anything the app can’t check by itself is left out, and it moves on to
-          the next best one. On Islam pages that includes Quran verses and hadith. AI cost so far £
-          {data.cost.toFixed(4)}.
+          the next best one. AI cost so far £{data.cost.toFixed(4)}.
         </p>
         {!data.posting && (
           <Link href={'/pages/' + page} className="mt-2 block underline">
