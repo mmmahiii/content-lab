@@ -301,3 +301,17 @@ def test_a_silent_reel_finished_later_is_not_called_a_copy_of_itself(factory, mo
     row = factory.line.make(made["id"])
     # It got as far as its narrator, and nothing was written or paid for on the way.
     assert "could not record" in row["error"] and row["cost_gbp"] == 0
+
+
+def test_a_finished_reel_made_again_is_not_held_against_its_redo(factory):
+    page = _page(factory)
+    first = _failed(factory, page=page, kind="animation", topic="the thirsty dog")
+    other = _failed(factory, page=page, kind="animation", topic="patience")
+    for reel_id, hook in ((first, "He was already out of the well"), (other, "Wait a day")):
+        factory.line._set(reel_id, status="ready", error=None, plan={"hook": hook, "beats": []})
+    second = redo.redo(factory.line, [first], run=False)["made"][0]["id"]
+    third = redo.redo(factory.line, [other], run=False)["made"][0]["id"]
+    row = factory.pages.get(page)
+    ctx = factory.line._context(None, row, second)
+    assert set(ctx.previous) == {other} and ctx.recent_hooks == ["Wait a day"]
+    assert set(factory.line._context(None, row, third).previous) == {first}
