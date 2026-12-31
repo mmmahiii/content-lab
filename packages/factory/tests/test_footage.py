@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from itertools import pairwise
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 from PIL import Image, ImageDraw, ImageFilter
@@ -15,6 +17,7 @@ from content_lab_factory.reels import faith, footage, history, planner, redo, te
 from content_lab_factory.reels.clips import ClipSource, _other_sizes
 from content_lab_factory.reels.line import NotUnderstood, ReelError
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
+from content_lab_factory.spend import SpendBlocked
 
 LINES = ["Your first pancake is always rubbish.", "The pan is not hot yet, so the batter just sits there and soaks."]
 CLIPS = {"kind": "animation", "telling": "clips"}
@@ -570,3 +573,56 @@ def test_looking_for_a_better_opening_never_loses_the_reel(tmp_path: Path, monke
     timed, seconds = _timed()
     shots = editor.choose(LINES, timed, seconds, "pancakes")
     assert shots[0]["clip"]["url"] == "pancake" and editor.opening["clip"] == "pancake"
+
+
+class _Priced:
+    """Answers everything as badly as it can (weak openings, refused clips) and charges what REEL_0106 paid."""
+
+    cost: ClassVar = {"plan_shots": 0.0011, "spot_clips": 0.0019, "cut_clips": 0.0028, "choose_opening": 0.0009, "other_openings": 0.001, "check_clips": 0.0015}
+
+    def __init__(self, left: float) -> None:
+        self.left, self.asked = left, []
+
+    def structured(self, *, purpose: str, prompt: str, **_: object) -> object:
+        if self.left < self.cost[purpose]:
+            raise SpendBlocked("no money", reason="reel_cap")
+        self.left -= self.cost[purpose]
+        self.asked.append(purpose)
+        shots = [int(n) for n in re.findall(r"^Shot (\d+)", prompt, re.MULTILINE)]
+        rows = [int(n) for n in re.findall(r"^Row (\d+)", prompt, re.MULTILINE)]
+        if purpose == "plan_shots":
+            return footage.Shots(shots=[footage.Shot(line=n + 1, from_words=" ".join(q.split()[:2]), seen=q, searches=[q]) for n, q in enumerate(LINES)], openings=_ideas("i"))
+        if purpose == "spot_clips":
+            return footage.Fits(shots=[footage.Fit(shot=n, clips=[(n - 1) % 4 + 1], searches=["again"]) for n in shots])
+        if purpose == "cut_clips":
+            return footage.Moments(shots=[_moment(n, k) for k, n in enumerate(shots, 1)])
+        if purpose == "choose_opening":
+            return _open(*[(3, 3)] * len(rows), ideas=tuple(_ideas("another")))
+        if purpose == "other_openings":
+            return footage.Shots(shots=[], openings=_ideas("another"))
+        return footage.Looked(rows=[footage.Seen(row=n, person=False, wrong="a church" if n == rows[-1] and n > 1 else "") for n in rows])
+
+
+@pytest.mark.parametrize("left", [0.0095, 0.012, 0.0135, 0.015, 0.0165, 0.018, 0.019, 0.02, 0.022, 0.024, 0.03])
+def test_money_for_the_last_look_is_kept_back(tmp_path: Path, left: float) -> None:
+    """REEL_0106 spent 1.8p looking for better clips and stopped 0.1p short of the check its page needs."""
+
+    films = _library(tmp_path)
+    every = [films[n] for n in ("pancake", "bin", "pan", "batter")]
+    writer = _Priced(left)
+    editor = footage.Editor(writer=writer, search=lambda _: every, reel_id="r", work=tmp_path, ffmpeg="ffmpeg", left=lambda: writer.left, faith=True)
+    timed, seconds = _timed()
+    shots = editor.choose(LINES, timed, seconds, "x")
+    sources = footage.fetch_full(shots, tmp_path)
+    footage.fill_gaps(shots)
+    editor.check(shots, sources)
+    assert "check_clips" in writer.asked and all(s.get("clip") for s in shots) and writer.left >= 0
+
+
+def test_the_longest_shot_can_be_covered_by_a_shorter_moment_twice() -> None:
+    shots = _placed([2.0, 3.0], {0: 6.0})
+    footage.fill_with_checked(shots)
+    parts = footage.pieces(shots)[1:]
+    # Only the frames that were looked at, the second time closer.
+    assert [p["from"] for p in parts] == [shots[0]["from"]] * 2 and all(p["seconds"] == 1.5 for p in parts)
+    assert [p["close"] for p in parts] == [1.0, 1.22]
