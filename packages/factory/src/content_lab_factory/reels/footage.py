@@ -11,6 +11,7 @@ blurred clip: the good clip beside it carries on instead, and a reel with too ma
 
 from __future__ import annotations
 
+import logging
 import subprocess
 import time
 import urllib.error
@@ -30,6 +31,7 @@ from content_lab_factory.reels import faith as guard
 from content_lab_factory.render.text import load_font
 from content_lab_factory.spend import SpendBlocked
 
+log = logging.getLogger(__name__)
 FPS = 30
 WIDTH, HEIGHT = 1080, 1920
 THINKER, SPOTTER = "claude-sonnet-5-5", "claude-haiku-5-5"
@@ -785,7 +787,7 @@ class Editor:
         with ThreadPoolExecutor(3) as pool:
             rows = [r for r in pool.map(get, enumerate(keys, 1)) if r[2]]
         for s in shots:
-            s.update(clip=None)
+            s.update(clip=None, picks=[])
         if not rows:
             return
         row_of = {key: n for n, key, _ in rows}
@@ -800,7 +802,6 @@ class Editor:
         taken = set() if taken is None else taken
         for s in shots:
             m = by.get(s["n"])
-            s["picks"] = []
             if m is None:
                 continue
             s["again"], s["instead"] = _searches(m.searches)[:2], m.instead.strip()
@@ -862,6 +863,13 @@ class Editor:
             {"clip": self.clips[p["key"]]["url"], "sees": p["sees"], "stops": p["stops"], "fits": p["fits"]} for p in rated
         )
         top = self._told(rated, folder, {n: f for n, f, _ in rows}, maybe)
+        # Kept before anything more is tried: a search that fails must not lose it (REEL_0105).
+        self._opened = {
+            "clip": self.clips[top["key"]] | {"key": top["key"]}, "from": top["from"], "across": top["across"],
+            "seen": top["seen"], "people": guard.has_people(self.clips[top["key"]]), "spare": [p for p in rated if p is not top],
+        }  # fmt: skip
+        self.opening.update(clip=self.clips[top["key"]]["url"], stops=top["stops"], fits=top["fits"], sees=top["sees"], read=top.get("read"))
+        first.update(self._opened)
         unclear = bool(top.get("read")) and not top["read"]["clear"]
         fresh = answer.ideas[:2]
         if unclear and not fresh and tries > 0:
@@ -870,17 +878,10 @@ class Editor:
             self.find(more)
             self.spot(more)
             self.look(more)
-            keep = {"seen": first["seen"], "picks": [top, *(p for p in rated if p is not top)][:3]}
-            self.open_with(first | keep, more, about, words, tries - 1) if any(s["picks"] for s in more) else None
-            if self.opening.get("clip"):
+            if any(s["picks"] for s in more):
+                keep = {"picks": [top, *(p for p in rated if p is not top)][:3]}
+                self.open_with(first | keep, more, about, words, tries - 1)
                 first.update(self._opened)
-                return
-        self._opened = {
-            "clip": self.clips[top["key"]] | {"key": top["key"]}, "from": top["from"], "across": top["across"],
-            "seen": top["seen"], "people": guard.has_people(self.clips[top["key"]]), "spare": [p for p in rated if p is not top],
-        }  # fmt: skip
-        self.opening.update(clip=self.clips[top["key"]]["url"], stops=top["stops"], fits=top["fits"], sees=top["sees"], read=top.get("read"))
-        first.update(self._opened)
 
     def _told(self, rated: Sequence[dict[str, Any]], folder: Path, frames: dict[int, list[Image.Image]], maybe: Sequence[dict[str, Any]]) -> dict[str, Any]:  # fmt: skip
         """The strongest opening from which a stranger can say what the video is about; the strongest if none is."""
@@ -965,7 +966,9 @@ class Editor:
         except NoConnection:
             raise
         except (WriterUnavailable, SpendBlocked):
-            pass  # no money left to compare them: the first shot keeps the clip that fits it
+            pass  # no money left to compare them: the first shot keeps the best clip so far
+        except Exception as exc:  # looking for something better never loses a paid script and voice
+            log.warning("the opening was not improved further: %s", exc, exc_info=True)
         opened = (shots[0].get("clip") or {}).get("key")
         for s in shots[1:]:
             if opened and s.get("clip") and s["clip"]["key"] == opened:

@@ -532,7 +532,11 @@ class ReelLine:
             self.db.set_setting(f"script_from:{reel_id}", row["id"])  # one limit for both goes (spend.py)
         # Being drawn again counts, so that it happens once; being read out again is not that.
         self.db.log_event(reel_id, "voiced_again" if voice else "drawn_again", {"from": row["id"]})
-        return dict(row["plan"])
+        plan = json.loads(json.dumps(row["plan"]))
+        looks = [e["detail"].get("looks") or [] for e in self.db.events_for(row["id"]) if e["kind"] == "opening_read"]
+        if any(len(found) > 1 for found in looks):
+            opening.unrepeated(plan)  # its opening was written again; only that line is recorded anew
+        return plan
 
     def _drawings_kept(self, reel_id: str) -> dict[str, Any] | None:
         """The planned drawings of the reel this one reads out again. They follow the words, not the
