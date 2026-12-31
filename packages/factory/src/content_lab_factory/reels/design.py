@@ -1372,7 +1372,7 @@ def design_reel(
                 if kind == "animation" and _explains(script):
                     filled = copy.deepcopy(document)
                     look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
-                    settled = explain.settle_looks(document)
+                    settled = explain.settle_looks(document, reel_id=reel_id)
                     document = explain.to_document(settled, scenes, reel_id=reel_id, about=str(script.get("asked") or ""))
                     sets.dress(document, settled, around, reel_id)
                     if guarded:

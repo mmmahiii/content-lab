@@ -841,3 +841,25 @@ def test_a_painted_person_is_the_one_we_act_and_a_dog_is_one_dog() -> None:
     assert (dog["looks"], dog["act"], mud["kind"]) == ("thin dog", "drink", "thing")
     acted = explain.to_document(form, specs("a", "b", "c"))["scenes"][1]["layers"][0]["pictures"][0]["items"][0]["who"]
     assert acted["accent"] == explain.PLAIN_BELT
+
+
+def test_what_nobody_said_about_a_person_is_painted_as_this_reel_acts_it() -> None:
+    form = filled(
+        [picture("one", item("person", "traveller", looks="climbing out of a stone well"))],
+        [picture("one", item("person", "traveller"))],
+        cast=[{"name": "traveller", "look": "man in a robe", "hair_color": "", "top_color": ""}],
+    )
+    painted = explain.special(explain.settle_looks(form, reel_id="REEL_0101"))["traveller-at-work"]
+    acted = pictures(explain.to_document(form, specs("a", "b"), reel_id="REEL_0101"), 1)[0]["items"][0]["who"]
+    assert acted["skin"] in painted and acted["top_color"] in painted and f"{acted['hair']} hair" in painted
+
+
+@pytest.mark.parametrize(
+    "looks, act, kept",
+    [("dog lying dead on the ground", "", True), ("thin dog sleeping in the shade", "sleep", False), ("thin dog running in the sand", "run", False)],
+)
+def test_an_animals_state_is_kept_and_what_it_does_is_acted(looks: str, act: str, kept: bool) -> None:
+    made = explain.settle_looks(filled([picture("one", item("animal", "dog", looks=looks))]))
+    dog = made["scenes"][0]["pictures"][0]["items"][0]
+    assert dog["act"] == act
+    assert bool(explain.special(made)) is kept

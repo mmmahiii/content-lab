@@ -539,12 +539,13 @@ def _bodies(who: dict[str, Any], look: str) -> None:
 _HEADWEAR = re.compile(r",?\s*(?:(?:an?|with|and|white|plain|loose|simple|wrapped) )*(?:head ?(?:cloth|scarf|wrap|dress)|turban|keffiyeh|ghutra)\b", re.IGNORECASE)
 
 
-def _as_acted(member: dict[str, Any]) -> str:
+def _as_acted(member: dict[str, Any], reel_id: str) -> str:
     """Somebody for the painter, as our own actor plays them in the pictures round it. Told only "man, head
     cloth", it painted a bearded man of fifty between two pictures of a boy (REEL_0101)."""
 
     look = str(member.get("look") or "")
-    who = _bodily(member)
+    who = _bodily(member, reel_id)
+    _bodies(who, look)
     bare = _HEADWEAR.sub("", look) if who.get("hair") not in ("hijab", "cap", "beanie") else look
     traits = [
         f"skin exactly {who['skin']}" if who.get("skin") else "",
@@ -556,9 +557,17 @@ def _as_acted(member: dict[str, Any]) -> str:
     return ", ".join(q for q in (bare.strip(" ,"), "" if re.search(r"\bold\b|elder|grey|gray|aged|boy|girl|kid|child", look) else "young", "big round head, dot eyes", *traits) if q)
 
 
-def _bodily(member: dict[str, Any]) -> dict[str, Any]:
-    known = {k: v for k, v in member.items() if v and k not in ("name", "back", "animal", "thing")}
-    return casting.dress({**known, "id": staging.key(member["name"])}, reel_id="")
+def _bodily(member: dict[str, Any], reel_id: str) -> dict[str, Any]:
+    """The actor who plays them. What nobody said is picked by the reel's own id, so it must be given."""
+
+    person = {k: v for k, v in member.items() if v and k not in ("name", "back", "animal", "thing")}
+    for field in ("hair_color", "top_color"):  # "dark red" isn't a colour the renderer knows
+        if colour.lum(person.get(field) or "") is None:
+            person[field] = next(iter(_colours(member.get(field) or "")), "")
+    person = {k: v for k, v in person.items() if v}
+    if "hospital gown" in str(member.get("look") or "").lower():
+        person["outfit"] = "pyjamas"  # not a ball gown
+    return casting.dress({**person, "id": staging.key(member["name"])}, reel_id=reel_id)
 
 
 #: "thin dog licking wet mud on the ground": what it does, and what to, are not what it looks like.
@@ -569,15 +578,25 @@ _BEAST_DOING = re.compile(
 )
 
 
+#: "lying dead on the ground" is a state, not something it is doing: only a painting shows it.
+_BEAST_STATE = re.compile(r"\b(?:dead|dying|lifeless|injured|hurt|wounded|bleeding|bandaged|trapped|stuck|tied|chained|caged)\b", re.IGNORECASE)
+_BEAST_ACTS = {
+    "licking": "drink", "lapping": "drink", "drinking": "drink", "eating": "eat", "chewing": "eat",
+    "sleeping": "sleep", "resting": "lie", "lying": "lie", "sitting": "sit", "walking": "walk", "running": "run",
+}  # fmt: skip
+
+
 def _one_beast(p: dict[str, Any]) -> None:
     """An animal we draw ourselves stays that animal, and what it licks lies there as a thing of its own."""
 
     for it in list(p["items"]):
         if it["kind"] != "animal" or not staging.creature_name(it["name"]) or not (m := _BEAST_DOING.search(it["looks"])):
             continue
+        if _BEAST_STATE.search(m[0]):
+            continue
         it["looks"] = it["looks"][: m.start()].strip(" ,")
         if it["act"] in ("", "idle"):
-            it["act"] = {"licking": "drink", "lapping": "drink", "drinking": "drink", "eating": "eat", "chewing": "eat"}.get(m[1].lower(), it["act"])
+            it["act"] = _BEAST_ACTS.get(m[1].lower(), it["act"])
         what = re.sub(r"\s+(?:on|from|off|in) the (?:ground|floor|sand|road)$|^(?:an?|the|some) ", "", m[2].strip(" .,"))
         here = " ".join(f"{q['name']} {q['looks']} {q['holding']}" for q in p["items"] if q is not it).lower()
         fed = m[1].lower() in ("licking", "lapping", "drinking", "eating", "chewing") and len(p["items"]) < MOST_ITEMS
@@ -586,7 +605,7 @@ def _one_beast(p: dict[str, Any]) -> None:
             p["how"] = "together"
 
 
-def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
+def settle_looks(document: dict[str, Any], *, reel_id: str = "") -> dict[str, Any]:
     """The same thing in another state is another drawing: the pan full, then dry, then burnt.
 
     Each state gets a name of its own (`key`), so that none is drawn as the one before it."""
@@ -623,7 +642,7 @@ def settle_looks(document: dict[str, Any]) -> dict[str, Any]:
                     # Only the painter can show "a lid being lowered onto the pan".
                     who = people.get(staging.key(it["name"]), "")
                     if who and not fandom.costume(it["name"], who, heroes=True):
-                        who = _as_acted(acted[staging.key(it["name"])])
+                        who = _as_acted(acted[staging.key(it["name"])], reel_id)
                     held = it["holding"] if staging.key(it["holding"]) not in ("", "none", "nothing") else ""  # fmt: skip
                     looks = ", ".join(q for q in (f"a whole cartoon person: {who or it['name']}", looks, held and f"holding {held}") if q)  # fmt: skip
                     it.update(kind="thing", name=f"{it['name']} at work", looks=looks, does="")
@@ -687,7 +706,7 @@ def to_document(
 
     ``about``: what was asked for, which may name in full whom the script calls by a first name."""
 
-    settle_looks(filled)
+    settle_looks(filled, reel_id=reel_id)
     cast: dict[str, dict[str, Any]] = {}
     holds: dict[str, str] = {}
     told = " ".join([about, *(m["name"] for m in filled.get("cast") or []), *(str(s.get("said") or "") for s in scenes)])
@@ -700,14 +719,7 @@ def to_document(
             listed.add(staging.key(it["name"]))
             members.append({"name": it["name"], "look": it["looks"], "hair_color": "", "top_color": ""})
     for m in members:
-        person = {k: v for k, v in m.items() if v and k not in ("name", "back", "animal", "thing")}
-        for field in ("hair_color", "top_color"):  # "dark red" isn't a colour the renderer knows
-            if colour.lum(person.get(field) or "") is None:
-                person[field] = next(iter(_colours(m[field])), "")
-        person = {k: v for k, v in person.items() if v}
-        if "hospital gown" in m["look"].lower():
-            person["outfit"] = "pyjamas"  # not a ball gown
-        cast[staging.key(m["name"])] = casting.dress({**person, "id": staging.key(m["name"])}, reel_id=reel_id)  # fmt: skip
+        cast[staging.key(m["name"])] = _bodily(m, reel_id)
         if casting.a_man(m["look"]) or casting.a_woman(m["look"]):
             cast[staging.key(m["name"])]["lashes"] = casting.a_woman(m["look"])
         hat = cast[staging.key(m["name"])].get("accessory") in ("chef-hat", "sun-hat", "hard-hat")
