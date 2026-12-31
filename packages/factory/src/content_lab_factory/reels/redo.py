@@ -13,6 +13,7 @@ from content_lab_factory.db import Database
 from content_lab_factory.reels.line import (
     ReelError,
     ReelLine,
+    only_the_facts_failed,
     only_the_pictures_failed,
     only_the_voice_failed,
 )
@@ -100,13 +101,19 @@ def price_plan(line: ReelLine, reels: list[dict[str, Any]]) -> dict[str, list[tu
 DRAW_AGAIN_GBP = 0.07
 
 
+def most_gbp(line: ReelLine, reel: dict[str, Any]) -> float:
+    cap = line.maker.spend.reel_cap_of(reel["id"])
+    return max(cap - line.maker.spend.spent_on(reel["id"]), 0.0) if only_the_facts_failed(line.db, reel) else cap
+
+
 def drawn_again(line: ReelLine, reels: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The ones whose script and voices are kept, because only their pictures or their voice failed."""
+    """The ones whose script and voices are kept, because only their pictures or their voice failed,
+    or whose script is kept, because one line of it did."""
 
     return [
         r for r in reels
         if (line.db.get_setting(f"reel_brief:{r['id']}") or {}).get("kind") == "animation"
-        and (only_the_pictures_failed(line.db, r) or only_the_voice_failed(line.db, r))
+        and (only_the_pictures_failed(line.db, r) or only_the_voice_failed(line.db, r) or only_the_facts_failed(line.db, r))
     ]  # fmt: skip
 
 

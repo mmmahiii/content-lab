@@ -279,6 +279,8 @@ class SpendGuard:
         assert subject is not None
         # Filming has its own limit and never eats into this one.
         spent = self.spent_on(subject) - self.spent_on(subject, FILM_PURPOSE)
+        if script := self.db.get_setting(f"script_from:{subject}"):
+            spent += self.spent_on(str(script))  # finishing a stopped reel: one limit for both goes
         held = self.reserved_gbp(subject) - self.reserved_gbp(subject, FILM_PURPOSE)
         apart = min(self._scenes_used(subject), SCENES_CAP_GBP) if self._scenes_on(subject) else 0.0
         return self.reel_cap_of(subject) - spent - held + apart

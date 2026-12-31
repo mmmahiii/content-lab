@@ -414,7 +414,8 @@ one, is unsure."""
 FIX = """
 
 This reel is from a page about Islam. Never put a verse or hadith right from memory: say what a passage in the sources says, or
-take the claim out. Quotation marks only around words copied exactly from one."""
+take the claim out. When a passage tells the story but not one detail in the line ("he had no bucket"), keep the line and take
+only that detail out, with nothing in its place. Quotation marks only around words copied exactly from one."""
 
 #: Who says it: only their own words, never Wikipedia's, can settle this.
 _SAID = re.compile(
@@ -493,6 +494,10 @@ def sources_line(found: list[str]) -> str:
         last = max(i for i, n in enumerate(names) if n.startswith(QURAN))
         names[last] += f" ({TRANSLATION})"
     return "Sources: " + ", ".join(names)
+
+
+def uncredited(captions: list[str]) -> list[str]:
+    return [c.split("\n\nSources:")[0] for c in captions]
 
 
 def credit(captions: list[str], facts: Any) -> list[str]:
