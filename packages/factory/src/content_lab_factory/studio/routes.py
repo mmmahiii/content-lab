@@ -240,7 +240,7 @@ class MakeIn(BaseModel):
     angles: list[str] = Field(default_factory=list, max_length=60)
     style: str = Field(default="", max_length=60)  # a saved visual style; empty = automatic
     quality: str = Field(default="", max_length=20)  # how finely animation is drawn
-    telling: str = Field(default="", max_length=20)  # informative (the default) | neon | acted
+    telling: str = Field(default="", max_length=20)  # informative (the default) | neon | clips | acted
     reel_style: str = Field(default="", max_length=60)  # a style copied from an uploaded reel
     message_id: int | None = None
 
@@ -366,6 +366,14 @@ def kinds(page_id: str | None = None) -> dict[str, Any]:
             for k, v in KINDS.items()
         ],
         "templates": out,
+        # What differs by how an animation is told: its price, its time, and what it can't do without.
+        "tellings": {
+            "clips": {
+                "typical_gbp": history.typical_cost(store.db, history.CLIPS),
+                "minutes_each": history.minutes_each(store.db, history.CLIPS),
+                "ready": store.has_clips(),
+            }
+        },
         "qualities": history.levels(store.db),
         "page_kind": store.db.get_setting(f"page_kind:{page_id}") if page_id else None,
         "spend": store.spend.status().as_dict(),

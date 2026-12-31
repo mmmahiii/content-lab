@@ -9,6 +9,7 @@ And on 29 December, about samples that had turned every topic into a science les
 fine if stuff contains science. Do not restrict that or anything for that matter from the system. But I
 didn't mean make every real science based ... it just needs to be a narrator telling us stuff."
 
+CLIPS: the same narrator, over real video clips from a free library (footage.py).
 NEON: the same narrator, over glowing words and line drawings on black (neon.py).
 INFORMATIVE: one narrator tells us stuff, any stuff, and the pictures show what is being said
 (explain.py draws them). ACTED: people in the reel talk to each other (writing.FREE_STORY, form.py).
@@ -23,10 +24,10 @@ from typing import Any
 
 from pydantic import Field
 
-from content_lab_factory.reels import ideas, neon
+from content_lab_factory.reels import footage, ideas, neon
 
-INFORMATIVE, ACTED, NEON = "informative", "acted", "neon"
-WAYS = (INFORMATIVE, ACTED, NEON)
+INFORMATIVE, ACTED, NEON, CLIPS = "informative", "acted", "neon", "clips"
+WAYS = (INFORMATIVE, ACTED, NEON, CLIPS)
 
 
 def settled(brief: dict[str, Any], asked: str = "") -> dict[str, Any]:
@@ -35,7 +36,7 @@ def settled(brief: dict[str, Any], asked: str = "") -> dict[str, Any]:
     if brief.get("kind") != "animation":
         return brief
     way = next((w for w in (asked, brief.get("telling")) if w in WAYS), INFORMATIVE)
-    if way == NEON:  # it has a look of its own
+    if way in (NEON, CLIPS):  # it has a look of its own
         brief = {k: v for k, v in brief.items() if k not in ("style", "quality")}
     return {**brief, "telling": way}
 
@@ -44,13 +45,19 @@ def informs(brief: dict[str, Any] | None) -> bool:
     """One narrator tells it, however it is drawn."""
 
     brief = brief or {}
-    return brief.get("kind") == "animation" and brief.get("telling") in (INFORMATIVE, NEON)
+    return brief.get("kind") == "animation" and brief.get("telling") in (INFORMATIVE, NEON, CLIPS)
 
 
 def glows(brief: dict[str, Any] | None) -> bool:
     """It is drawn as glowing words and lines on black."""
 
     return informs(brief) and (brief or {}).get("telling") == NEON
+
+
+def films(brief: dict[str, Any] | None) -> bool:
+    """Its pictures are real video clips, and nothing is drawn."""
+
+    return informs(brief) and (brief or {}).get("telling") == CLIPS
 
 
 CAN_SHOW = """The pictures can show: any one thing, animal, place, landmark or person, big and clear;
@@ -258,6 +265,8 @@ _VOICE = """- voice: one narrator tells us something. Would a person who enjoys 
 def words(text: str, brief: dict[str, Any] | None) -> str:
     """One of the texts above for this reel: what can be drawn is another matter in glowing lines."""
 
+    if films(brief):
+        return _filmed(text)
     if not glows(brief):
         return text
     text = text.replace(CAN_SHOW, neon.CAN_SHOW)
@@ -273,12 +282,40 @@ def words(text: str, brief: dict[str, Any] | None) -> str:
     return text.replace("over simple bold drawings that change with the words", "over glowing line drawings on black, with every word on screen as it is said").replace("simple drawings show it", "line drawings show it")
 
 
+def _filmed(text: str) -> str:
+    """One of the texts above for a reel of real clips."""
+
+    text = text.replace(CAN_SHOW, footage.CAN_SHOW)
+    if "THE PICTURES change" in text:
+        start, end = text.index("THE PICTURES change"), text.index("Pick a voice_style")
+        text = text[:start] + footage.PICTURES + text[end:]
+    for drawn, real in (
+        ("over simple bold drawings that change with the words", "over real video clips that change with the words"),
+        ("while simple drawings show it", "while real video clips show it"),
+        ("This reel is drawn: a narrator tells it and the pictures show what is said.", "This reel is a narrator over real stock video clips that show what is said."),
+    ):
+        text = text.replace(drawn, real)
+    return text
+
+
+class ClipPick(FindingPick):
+    seen: str = Field(
+        default="",
+        description="What somebody would have filmed while the best part is told, and whether a free stock library"
+        " would have it. If it wouldn't, choose another. Under 30 words",
+    )
+
+
+class ClipWays(Ways):
+    think, pick, picks = _filmed(THINK), _filmed(PICK), ClipPick
+
+
 class NeonWays(Ways):
     think, pick = (t.replace(CAN_SHOW, neon.CAN_SHOW) for t in (THINK, PICK))
 
 
 def ways(brief: dict[str, Any] | None) -> type[Ways] | None:
-    return None if not informs(brief) else NeonWays if glows(brief) else Ways
+    return None if not informs(brief) else NeonWays if glows(brief) else ClipWays if films(brief) else Ways
 
 
 def critic(standard: str) -> str:

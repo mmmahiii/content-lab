@@ -47,6 +47,7 @@ PIXABAY_SEARCH = "https://pixabay.com/api/videos/"
 STOCK_CACHE_SECONDS = 24 * 3600
 CLIP_MAX_SECONDS = 8.0
 RECENT_REELS = 5
+MANY = 12
 LICENCES = {
     "pexels": "Pexels licence: free to use, no attribution required",
     "pixabay": "Pixabay Content License: free to use and modify, no attribution required",
@@ -122,6 +123,21 @@ def stock_query(caption: str, action: str, dish: str = "") -> str:
         return " ".join(w for w in search_words(text, limit=20).split() if w not in filler)
 
     return search_words(dish, search_words(terms(action), limit=2), terms(caption), terms(action))
+
+
+def _other_sizes(videos: dict[str, Any]) -> dict[str, str]:
+    """A small copy to look at, and one that stays sharp when a wide picture is cropped upright."""
+
+    files = sorted(
+        (f for f in videos.values() if isinstance(f, dict) and f.get("url") and f.get("width")),
+        key=lambda f: f["width"] * (f.get("height") or 0),
+    )
+    full = next((f for f in files if min(f["width"], f.get("height") or 0) >= 1080), files[-1] if files else None)
+    look = next((f for f in files if f["width"] >= 600), files[0] if files else None)
+    return {
+        **({"large": full["url"]} if full else {}),
+        **({"small": look["url"], "thumb": look.get("thumbnail") or ""} if look else {}),
+    }
 
 
 class ClipSource:
@@ -260,21 +276,38 @@ class ClipSource:
             )
         return None
 
-    def _search(self, source: str, query: str) -> list[dict[str, Any]]:
+    def find(self, query: str) -> list[dict[str, Any]]:
+        """What the free libraries have for this, up to a dozen clips; a library that can't be reached has none."""
+
+        found: list[dict[str, Any]] = []
+        for source in self.stock_sources():
+            try:
+                found += self._search(source, query, many=True)
+            except Exception:  # noqa: BLE001, S112 - no network or a bad key: try the next
+                continue
+        return found
+
+    def _search(self, source: str, query: str, many: bool = False) -> list[dict[str, Any]]:
         """One stock search, remembered for 24 hours (Pixabay's rule; it saves calls too)."""
-        key = f"stock_search:{source}:{query.lower()}"
+        key = f"stock_search:{source}:{'many:' if many else ''}{query.lower()}"
         cached = self.db.get_setting(key) if self.db is not None else None
         if (
             isinstance(cached, dict)
             and time.time() - float(cached.get("at", 0)) < STOCK_CACHE_SECONDS
         ):
             return list(cached.get("found") or [])
-        found = self._pexels(query) if source == "pexels" else self._pixabay(query)
+        found = (
+            self._pexels(query)
+            if source == "pexels"
+            else self._pixabay(query, MANY)
+            if many
+            else self._pixabay(query)
+        )
         if self.db is not None:
             self.db.set_setting(key, {"at": time.time(), "found": found})
         return found
 
-    def _pixabay(self, query: str) -> list[dict[str, Any]]:
+    def _pixabay(self, query: str, most: int = 6) -> list[dict[str, Any]]:
         url = (
             PIXABAY_SEARCH
             + "?"
@@ -284,7 +317,7 @@ class ClipSource:
                     "q": query[:100],
                     "video_type": "film",
                     "safesearch": "true",
-                    "per_page": 12,
+                    "per_page": max(12, most),
                 }
             )
         )
@@ -314,6 +347,7 @@ class ClipSource:
                 "image": best.get("thumbnail", ""),
                 "duration": v.get("duration") or 0,
                 "file": best["url"],
+                **_other_sizes(v.get("videos") or {}),
                 "user": v.get("user", ""),
                 "user_url": f"https://pixabay.com/users/{v.get('user', '')}-{v.get('user_id', '')}/",
             }
@@ -321,6 +355,10 @@ class ClipSource:
             (
                 portrait if (best.get("height") or 0) > (best.get("width") or 0) else landscape
             ).append(item)
+        if most > 6:
+            # Everything the library has, in its own order: how well it fits matters more than its shape.
+            best_first = {v["id"]: n for n, v in enumerate(data.get("hits", []))}
+            return sorted(portrait + landscape, key=lambda v: best_first[v["id"]])[:most]
         return (portrait + landscape)[:6]
 
     def _pexels(self, query: str) -> list[dict[str, Any]]:
@@ -441,6 +479,40 @@ class ClipSource:
                 provenance={"provider": source, "id": video["id"], "query": query},
                 attrs={"duration": length},
             )
+
+    def keep(
+        self, video: dict[str, Any], file: Path, work: Path, *, at: float, seconds: float, shows: str
+    ) -> dict[str, Any]:
+        """The moment of a clip that a reel used, in the bank, with its maker and licence."""
+
+        source = video["source"]
+        out = work / f"{source}-{video['id']}.mp4"
+        subprocess.run(
+            [
+                *(self.ffmpeg, "-y", "-v", "error", "-ss", f"{at:.3f}", "-i", str(file)),
+                *("-t", f"{seconds:.3f}", "-an", "-c:v", "libx264", "-preset", "veryfast"),
+                *("-crf", "20", "-pix_fmt", "yuv420p", str(out)),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=300,
+        )
+        return self.bank.create(
+            kind="clip",
+            title=f"Stock: {shows}"[:120],
+            file=out,
+            tags={"shot": search_words(shows).split()},
+            page_id=None,  # stock footage is useful to every page
+            rights={
+                "source": video.get("source_name", ""),
+                "licence": LICENCES[source],
+                "credit": video.get("user", ""),
+                "credit_url": video.get("user_url", ""),
+                "url": video.get("url", ""),
+            },
+            provenance={"provider": source, "id": video["id"], "from": round(at, 2)},
+            attrs={"duration": seconds},
+        )
 
     def trim(self, src: Path, out: Path, *, seconds: float = CLIP_MAX_SECONDS) -> Path:
         """Keep a short extract, no audio, 1080 wide at most: small and quick to cut."""

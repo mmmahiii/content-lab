@@ -52,6 +52,7 @@ from content_lab_factory.reels import (
     explain,
     faith,
     film,
+    footage,
     frame_check,
     good_enough,
     history,
@@ -561,6 +562,8 @@ class ReelLine:
         if world:
             page = self.db.one("SELECT * FROM pages WHERE id = ?", (world,)) or page
 
+        if telling.films(brief) and not self._clips().stock_sources():
+            raise ReelError("Real clips needs the free Pixabay key. Add it in Settings, then redo this reel.")
         self._set(reel_id, status="planning", error=None)
         if template and template.cards and template.cards.style == "cards":
             return self._make_cards(reel, template_row, template, page)
@@ -868,9 +871,9 @@ class ReelLine:
                 attempts.append([f.as_dict() for f in problems])
                 if not problems or attempt:
                     break
-                if design_record.get("film") or design_record.get("modelled"):
+                if design_record.get("film") or design_record.get("modelled") or design_record.get("footage"):
                     # Doing it again would pay for the film again, or take another hour to build
-                    # it in 3D. Mahi looks at it first.
+                    # it in 3D, or for choosing its clips. Mahi looks at it first.
                     break
                 issues = {f.check for f in problems}
                 if issues == {"frames"}:
@@ -1340,7 +1343,7 @@ class ReelLine:
         from content_lab_factory.render import designed as designed_render
         from content_lab_factory.studio.formats import kind_of
 
-        return (
+        return telling.films(ctx.brief) or (
             str(ctx.brief.get("kind") or kind_of(template)) == "animation"
             and not _still_pictures(template)
             and self.db.get_setting("designed_reels") is not False
@@ -2397,6 +2400,8 @@ class ReelLine:
         design_doc: dict[str, Any],
         base: Path | None,
         cues: list[list[dict[str, Any]]] | None = None,
+        *,
+        voice_only: bool = False,
     ) -> Path | None:
         """The sound re-scored to the art director's scenes; the first mix if that fails."""
 
@@ -2409,9 +2414,12 @@ class ReelLine:
             # fallback on this attempt gets its own sound, not the last design's.
             shutil.copyfile(classic, base)
         try:
-            scored = director.score_design(
-                state["design"], design_doc, state["total"], state["story"], cues
-            )
+            if voice_only:
+                scored = replace(state["design"], layers=[])
+            else:
+                scored = director.score_design(
+                    state["design"], design_doc, state["total"], state["story"], cues
+                )
             if copied.heard_at(copied.of_reel(self.db, reel_id)) == {}:
                 scored = replace(scored, layers=[])  # its style has no effects at all, on cuts neither
             out, used = director.mix(
@@ -2808,6 +2816,8 @@ class ReelLine:
         Any failure falls back to the classic render and is recorded, never losing the reel.
         """
 
+        if telling.films(ctx.brief):
+            return self._from_clips(plan, page, reel_id, visuals, cuts, cut_records, folder, video, mix)
         if self.db.get_setting("designed_reels") is False:
             return {"rendered": False, "why": "designed reels are switched off"}
         if _still_pictures(template):
@@ -3180,6 +3190,108 @@ class ReelLine:
             )
             self.db.log_event(reel_id, "design_failed", {"error": str(exc)[:600]})
         return record
+
+    def _from_clips(
+        self,
+        plan: ReelPlan,
+        page: dict[str, Any] | None,
+        reel_id: str,
+        visuals: list[BeatVisual],
+        cuts: list[Cut],
+        cut_records: list[list[dict[str, Any]]],
+        folder: Path,
+        video: Path,
+        mix: Future[tuple[Path | None, dict[str, Any]]],
+    ) -> dict[str, Any]:
+        """The narrator over real clips (footage.py): found, cut to the voice, with every word on screen."""
+
+        timer = StepTimer(self.db, reel_id)
+        seconds, k = [], 0
+        for records in cut_records:
+            seconds.append(round(sum(c.duration for c in cuts[k : k + len(records)]), 3))
+            k += len(records)
+        takes = list(self._voices.get(reel_id) or [])
+        lines = [talk.heard(plan, i) or plan.beats[i].text for i in range(len(plan.beats))]
+        timed = [
+            self._word_times(takes[i] if i < len(takes) else None, line, seconds[i])
+            for i, line in enumerate(lines)
+        ]
+        page_id = page["id"] if page else None
+        recent = self.bank.uses_in_reels(self.bank.recent_reels_on_page(page_id, footage.RECENT_REELS))
+        avoid = set()
+        for asset_id in recent:
+            made = (self.bank.get(asset_id) or {}).get("provenance") or {}
+            if made.get("provider") and made.get("id"):
+                avoid.add(f"{made['provider']}:{made['id']}")
+        library = self._clips()
+        ffmpeg = self.config.ffmpeg_bin
+        with tempfile.TemporaryDirectory(prefix="clips-") as tmp:
+            work = Path(tmp)
+            editor = footage.Editor(
+                writer=self.writer, search=library.find, reel_id=reel_id, work=work, ffmpeg=ffmpeg,
+                left=lambda: self.maker.spend.reel_left_gbp(reel_id), avoid=avoid, faith=faith.applies(page),
+            )
+            try:
+                shots = timer.run("Choosing clips", editor.choose, lines, timed, seconds, plan.subject)
+            except (WriterUnavailable, SpendBlocked) as exc:
+                raise ReelError(f"The clips could not be chosen: {exc}") from exc
+            sources = timer.run("Downloading clips", footage.fetch_full, shots, work)
+            share = footage.shown(shots)
+            missing = [s["says"] for s in shots if not s.get("clip")]
+            if share < footage.STOP_UNDER:
+                raise NotUnderstood(
+                    f"The free clips could only show {share:.0%} of what is said, so it was stopped instead of "
+                    f"using wrong ones. Nothing fits: {'; '.join(missing[:3])}. Try Informative for this topic."
+                )
+            footage.fill_gaps(shots)
+            total = sum(seconds)
+            base, _ = mix.result()
+            sound = self._score_sound(reel_id, {}, base, voice_only=True)
+            timer.run(
+                "Rendering", footage.build,
+                shots, sources, footage.caption_chunks(timed, seconds), sound, total, work, video, ffmpeg,
+            )
+            self._keep_scored_sound(reel_id, base)
+            self._file_clips(shots, sources, visuals, page_id, work, library)
+        record: dict[str, Any] = {
+            "rendered": True, "kind": "animation", "footage": True, "pictures": [], "still_scenes": [],
+            "name": "Real clips", "designer": "real clips", "shown": round(share, 2), "cover_at": 0.4,
+            "shots": [
+                {"at": round(s["at"], 2), "seconds": round(s["seconds"], 2), "says": s["says"], "see": s["seen"],
+                 "searches": s["searches"], "clip": s["clip"]["url"], "from": round(s["from"], 2), "side": s["side"]}
+                | ({"carries_on": True} if s.get("carries") is not None else {})
+                for s in shots
+            ],
+        }
+        if share < footage.LOOK_UNDER:
+            record["not_good_enough"] = [
+                "No free clip fits these words, so the one beside them stays up: " + "; ".join(missing[:4])
+            ]
+        (folder / "design.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
+        return record
+
+    def _file_clips(
+        self,
+        shots: list[dict[str, Any]],
+        sources: dict[str, Path],
+        visuals: list[BeatVisual],
+        page_id: str | None,
+        work: Path,
+        library: ClipSource,
+    ) -> None:
+        """Each clip in the bank with where it came from, so its licence is on record and the page's next
+        reels leave it alone."""
+
+        filed: set[str] = set()
+        for s in shots:
+            key = s["clip"]["key"]
+            if key in filed:
+                continue
+            filed.add(key)
+            asset = library.keep(s["clip"], sources[key], work, at=s["from"], seconds=s["seconds"], shows=s["seen"])
+            visuals[s["line"]].used.append(
+                {"asset_id": asset["id"], "role": "clip", "decision": "create", "transform": {}}
+            )
 
     def _painter(self, reel_id: str) -> sheet.SheetPainter:
         folder = self.config.files_dir / "reels" / reel_id
@@ -3576,7 +3688,7 @@ def hardly_pauses(brief: dict[str, Any], own: float | None) -> bool:
     A cartoon copied from a fast reel is no different from glowing words: REEL_0096 was silent for 11 of
     its 44 seconds beside an original that never stops, each scene waiting for its words to be read."""
 
-    return own >= 3 and telling.informs(brief) if own else telling.glows(brief)
+    return own >= 3 and telling.informs(brief) if own else telling.glows(brief) or telling.films(brief)
 
 
 def _still_pictures(template: TemplateSpec) -> bool:
