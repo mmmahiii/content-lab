@@ -486,10 +486,19 @@ def _holder(words: str, sources: dict[str, list[str]]) -> str:
     )
 
 
+#: A pronoun and a verb of speaking: it names nobody and adds nothing.
+_HE_SAID = re.compile(
+    r"(?:(?:and|so|then)\s+)?(?:(?:he|she|they)\s+(?:said|says|replied|answered|asked|thought)(?:\s+to\s+(?:himself|herself|themselves))?)?",
+    re.IGNORECASE,
+)
+
+
 def _spoken(part: str, sources: dict[str, list[str]]) -> str:
     """REEL_0099: He said to himself "This dog ...", where the hadith has The man said to himself. In the
-    Quran and hadith, what stands between the quotation marks is enough."""
+    Quran and hadith, what stands between the quotation marks is enough, when nothing but "he said" is around it."""
 
+    if any(not _HE_SAID.fullmatch(rest.strip(" .,:")) for rest in re.split(r"[\"“][^\"“”]+[\"”]", part)):
+        return ""
     texts = {name: parts for name, parts in sources.items() if faith.from_texts(name)}
     said = [q for q in re.findall(r"[\"“]([^\"“”]+)[\"”]", part) if len(q.split()) >= 5]
     found = [_holder(q, texts) for q in said]

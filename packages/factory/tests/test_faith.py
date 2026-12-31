@@ -243,6 +243,10 @@ def test_words_between_the_quotation_marks_are_enough_from_a_hadith_only():
     asked = 'He replied, "Yes, there is a reward for serving any animate (living being)."\nHe said to himself "This dog is suffering from the same state of thirst as I did."'  # fmt: skip
     assert facts._source_of(asked, {"Sahih al-Bukhari 6009": [said]}) == "Sahih al-Bukhari 6009"
     assert not facts._source_of(asked, {"Some article": [said]})  # there, who said it matters too
+    quoted = '"This dog is suffering from the same state of thirst as I did."'
+    for added in ("He had no bucket. He said ", "The Prophet said ", "He said, with no bucket, "):
+        assert not facts._source_of(added + quoted, {"Sahih al-Bukhari 6009": [said]}), added
+    assert not facts._source_of(f"He said {quoted} Then he carried it home.", {"Sahih al-Bukhari 6009": [said]})
     assert not facts._source_of('He said "This dog is suffering and he had no bucket at all"', {"Sahih al-Bukhari 6009": [said]})
 
 
