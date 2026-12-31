@@ -56,6 +56,11 @@ STOP_UNDER, LOOK_UNDER = 0.5, 0.8
 BLURRED = 11.0
 #: Clips the page's last reels used are left alone.
 RECENT_REELS = 12
+#: Kept back for the last look at every clip, and for one round of others in place of what it refuses.
+#: REEL_0106 spent it on more searching, and stopped with 0.1p left for a check of up to 0.2p.
+KEEP_GBP = 0.006
+#: The most one more round of searching, looking and cutting costs.
+ROUND_GBP = 0.005
 CAPTION_FONT = "ArchivoBlack.ttf"
 
 CAN_SHOW = """The pictures are real video clips out of a free stock library, a new one every one to three seconds:
@@ -467,13 +472,19 @@ def fill_with_checked(shots: list[dict[str, Any]]) -> None:
 
     fine = [k for k, s in enumerate(shots) if s.get("clip")]
     for n, shot in enumerate(shots):
-        may = [k for k in fine if shots[k]["seconds"] >= shot["seconds"] and not (shot.get("nobody") and shots[k].get("people"))]  # fmt: skip
+        free = [k for k in fine if not (shot.get("nobody") and shots[k].get("people"))]
+        may = [k for k in free if shots[k]["seconds"] >= shot["seconds"]]
+        # The longest shot of all: a shorter moment, seen twice, the second time closer.
+        twice = not may
+        may = may or [k for k in free if 2 * shots[k]["seconds"] >= shot["seconds"]]
         if shot.get("clip") or not may:
             continue
         # Straight after itself the same moment looks like a fault, and three times is plain dull.
         k = min(may, key=lambda k: (sum(s.get("carries") == k for s in shots), abs(k - n) == 1, abs(k - n)))
         shot.update(clip=shots[k]["clip"], across=shots[k].get("across", 0.5), carries=k, people=shots[k].get("people"))
         shot["from"] = shots[k]["from"]
+        if twice:
+            shot["twice"] = True
 
 
 def pieces(shots: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -481,11 +492,11 @@ def pieces(shots: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 
     out = []
     for n, s in enumerate(shots):
-        parts = 2 if s["seconds"] > LONGEST else 1
+        parts = 2 if s["seconds"] > LONGEST or s.get("twice") else 1
         each = s["seconds"] / parts
         for p in range(parts):
-            close = 1.22 if p or s.get("carries") is not None else 1.0
-            out.append({"shot": n, "at": s["at"] + p * each, "seconds": each, "from": s["from"] + p * each, "close": close})
+            close = 1.22 if p or (s.get("carries") is not None and not s.get("twice")) else 1.0
+            out.append({"shot": n, "at": s["at"] + p * each, "seconds": each, "from": s["from"] + (0 if s.get("twice") else p * each), "close": close})
     return out
 
 
@@ -681,13 +692,18 @@ class Editor:
         if str(getattr(self.writer, "model", "")).startswith("claude-"):
             tokens = asked["estimate_input_tokens"] + 1600 * len(images)
             price = self.writer.estimate_gbp(input_tokens=tokens, output_tokens=room, model=best)
-            asked["model"] = best if price <= self.left() else SPOTTER
+            asked["model"] = best if price <= self.left() - KEEP_GBP else SPOTTER
             if asked["model"] == SPOTTER:
                 room = min(room, 3000)  # it answers in a few hundred: holding more back stops a reel short of money
         return self.writer.structured(
             purpose=purpose, system=system + self.extra, prompt=prompt, output=output, images=list(images),
             subject=self.reel_id, max_tokens=room, effort="low", **asked,
         )
+
+    def spare(self) -> bool:
+        """Whether there is money to look for something better, beyond what the last check needs."""
+
+        return self.left() > KEEP_GBP + ROUND_GBP
 
     def find(self, shots: Sequence[dict[str, Any]]) -> None:
         """Search for every shot, best searches first, and number each new clip."""
@@ -872,6 +888,7 @@ class Editor:
         first.update(self._opened)
         unclear = bool(top.get("read")) and not top["read"]["clear"]
         fresh = answer.ideas[:2]
+        tries = tries if self.spare() else 0
         if unclear and not fresh and tries > 0:
             fresh = self._other_openings(first, about, top["read"])
         if (unclear or min(top["stops"], top["fits"]) < STRONG) and tries > 0 and (more := _ideas(fresh, first, 300)):
@@ -984,7 +1001,7 @@ class Editor:
         # What nothing fitted is asked for again in other words before it settles for the clip beside it.
         for _ in range(TRIES - 1):
             bare = [s for s in shots if not s.get("clip") and s.get("again")]
-            if not bare:
+            if not bare or not self.spare():
                 break
             self.other_words(bare)
             self.hunt(bare, {s["clip"]["key"] for s in shots if s.get("clip")})
@@ -1003,7 +1020,7 @@ class Editor:
         self.spot(shots)
         for _ in range(TRIES):
             poor = [s for s in shots if not s["options"] and s["again"]]
-            if not poor:
+            if not poor or not self.spare():
                 break
             self.other_words(poor)
             self.find(poor)
@@ -1026,7 +1043,14 @@ class Editor:
             listed = "\n".join(f"Row {s['n']}{NOBODY if s.get('nobody') else ''}. Said: \"{s['says']}\"" for s in todo)
             blank = {n for n, frames in rows if not frames}
             system = LOOK + CHECK if self.faith else LOOK
-            seen = {r.row: r for r in self.ask("check_clips", system, listed, Looked, row_sheets(rows, folder)).rows}
+            try:
+                seen = {r.row: r for r in self.ask("check_clips", system, listed, Looked, row_sheets(rows, folder)).rows}
+            except NoConnection:
+                raise
+            except (WriterUnavailable, SpendBlocked):
+                if not last:
+                    raise
+                seen = {}  # nobody saw the new ones, so they are out, and moments that passed cover for them
             bad = []
             for s in todo:
                 r = None if s["n"] in blank else seen.get(s["n"])
@@ -1034,7 +1058,7 @@ class Editor:
                 if self.faith:
                     why = "not looked at" if r is None else r.wrong.strip() or ("somebody is in it" if s.get("nobody") and r.person else "")
                 else:
-                    why = ""
+                    why = "not looked at" if last and not seen else ""
                 # The opening was already chosen against others, by eye and with its words on it.
                 # The second time round there is nothing better to be had, and only a rule still counts.
                 if not why and not last and r is not None and r.shows < 1 and not (s["n"] == 1 and self.opening):
@@ -1068,7 +1092,12 @@ class Editor:
         bare = [s for s in bad if not s.get("clip") and s.get("again")]
         if bare:
             self.other_words(bare)
-            self.hunt(bare, {s["clip"]["key"] for s in shots if s.get("clip")})
+            try:
+                self.hunt(bare, {s["clip"]["key"] for s in shots if s.get("clip")})
+            except NoConnection:
+                raise
+            except (WriterUnavailable, SpendBlocked):
+                pass  # no money for others: moments that passed cover for them, and a spare is still fetched
         fresh = [s for s in bad if s.get("clip") and s["clip"]["key"] not in sources]
         if fresh:
             sources.update(fetch_full(fresh, self.work))

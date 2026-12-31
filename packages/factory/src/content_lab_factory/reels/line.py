@@ -221,6 +221,8 @@ def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
     if "voice_lost" in kinds:
         return True  # stopped before any picture was planned
     if telling.films(db.get_setting(f"reel_brief:{reel['id']}")) and "plan_rejected" not in kinds:
+        if db.get_setting(f"more_for:{reel['id']}"):
+            return True  # somebody paid for finishing it
         return "drawn_again" not in kinds  # its clips were the trouble: REEL_0103, 7p of script and voice
     return "not_understood" in kinds and "drawn_again" not in kinds
 
@@ -530,6 +532,8 @@ class ReelLine:
         self.db.set_setting(f"voices_of:{reel_id}", lot)
         if telling.films(self.db.get_setting(f"reel_brief:{reel_id}")):
             self.db.set_setting(f"script_from:{reel_id}", row["id"])  # one limit for both goes (spend.py)
+            if more := self.db.get_setting(f"more_for:{row['id']}"):
+                self.db.set_setting(f"more_for:{reel_id}", more)
         # Being drawn again counts, so that it happens once; being read out again is not that.
         self.db.log_event(reel_id, "voiced_again" if voice else "drawn_again", {"from": row["id"]})
         plan = json.loads(json.dumps(row["plan"]))
