@@ -35,7 +35,7 @@ def _placed(seconds: list[float], clips: dict[int, float]) -> list[dict]:
     out, at = [], 0.0
     for n, s in enumerate(seconds):
         clip = {"duration": clips[n], "key": str(n)} if n in clips else None
-        out.append({"n": n + 1, "at": at, "seconds": s, "clip": clip, "from": 0.0, "side": "middle"})
+        out.append({"n": n + 1, "at": at, "seconds": s, "clip": clip, "from": 0.0, "across": 0.5})
         at += s
     return out
 
@@ -91,6 +91,29 @@ def test_a_clip_with_nothing_left_or_seen_twice_gives_way_to_another() -> None:
     shots = _placed([2, 2, 2, 2], {0: 20, 3: 20})
     footage.fill_gaps(shots)
     assert [shots[1]["carries"], shots[2]["carries"]] == [0, 3]
+
+
+def test_a_shot_whose_clip_is_already_used_sees_it_again_not_something_else() -> None:
+    shots = _placed([2.0, 2.0, 2.0, 2.0], {0: 9.0, 1: 9.0, 2: 9.0})
+    shots[3]["wish"] = ("0", 5.0)
+    footage.fill_gaps(shots)
+    assert shots[3]["carries"] == 0 and shots[3]["from"] == 5.0
+
+
+@pytest.mark.parametrize("across,colour", [(0.1, "red"), (0.62, "blue"), (1.0, "green")])
+def test_the_upright_cut_keeps_the_place_that_matters(tmp_path: Path, across: float, colour: str) -> None:
+    wide = Image.new("RGB", (640, 360), "black")
+    for name, x in (("red", 64), ("blue", 397), ("green", 576)):
+        wide.paste(name, (x - 40, 0, x + 40, 360))
+    wide.save(tmp_path / "wide.png")
+    ffmpeg = "ffmpeg"
+    subprocess.run([ffmpeg, "-y", "-v", "error", "-loop", "1", "-i", tmp_path / "wide.png", "-t", "1", "-pix_fmt", "yuv420p", tmp_path / "wide.mp4"], check=True)  # fmt: skip
+    footage.cut_piece(tmp_path / "wide.mp4", tmp_path / "up.mp4", start=0.0, frames=3, length=1.0, across=across, close=1.0, ffmpeg=ffmpeg)  # fmt: skip
+    subprocess.run([ffmpeg, "-y", "-v", "error", "-i", tmp_path / "up.mp4", "-frames:v", "1", tmp_path / "up.png"], check=True)
+    with Image.open(tmp_path / "up.png") as up:
+        want = {"red": 0, "green": 1, "blue": 2}[colour]
+        middle = [up.convert("RGB").getpixel((x, up.height // 2)) for x in range(0, up.width, 20)]
+    assert any(p[want] > 90 and p[want] == max(p) for p in middle)
 
 
 def test_a_long_shot_changes_on_screen() -> None:
@@ -158,7 +181,7 @@ def _editor(tmp_path: Path, writer: _Writer, found: dict[str, list[dict]], **mor
 
 
 def _moment(shot: int, row: int, second: int = 0) -> footage.Moment:
-    return footage.Moment(shot=shot, row=row, frame=6, side="left", second_row=second)
+    return footage.Moment(shot=shot, row=row, frame=6, across=20, second_row=second)
 
 
 def test_it_finds_looks_again_and_cuts_a_reel_to_the_voice(tmp_path: Path) -> None:

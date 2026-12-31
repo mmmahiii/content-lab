@@ -3258,7 +3258,7 @@ class ReelLine:
             "name": "Real clips", "designer": "real clips", "shown": round(share, 2), "cover_at": 0.4,
             "shots": [
                 {"at": round(s["at"], 2), "seconds": round(s["seconds"], 2), "says": s["says"], "see": s["seen"],
-                 "searches": s["searches"], "clip": s["clip"]["url"], "from": round(s["from"], 2), "side": s["side"]}
+                 "searches": s["searches"], "clip": s["clip"]["url"], "from": round(s["from"], 2), "across": round(s["across"], 2)}
                 | ({"carries_on": True} if s.get("carries") is not None else {})
                 for s in shots
             ],

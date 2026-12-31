@@ -96,7 +96,7 @@ class Moment(BaseModel):
     shot: int
     row: int = Field(description="The row that shows it best, 0 if none truly does")
     frame: int = Field(description=f"The frame, 1-{FRAMES}, in which it is happening")
-    side: str = Field(description="Which part of the wide picture to keep: left, middle or right")
+    across: int = Field(description="Where the thing that matters is in that frame, 0 at the left edge to 100 at the right")
     second_row: int = Field(description="The next best row that also truly shows it, 0 if there is none")
 
 
@@ -125,14 +125,16 @@ fits better may be used too).
 Give the clips that somebody watching with the sound off would say show it. The thing itself, doing what is said,
 beats the thing standing there. Wrong beats nothing never: a pizza is not a pancake, a posed smile at the camera is not
 somebody eating. Nobody whose face can be recognised goes with words that would insult them or say something bad or
-private about them (a thief, an illness, a bad mother): use hands, backs or things there. Leave out blurred, dark, dated-looking or animated clips, and ones with writing or a logo on them.
+private about them (a thief, an illness, a bad mother): use hands, backs or things there. Leave out blurred, dark, dated-looking or animated clips, and ones with
+writing or a logo on them. A protest, a flag or a uniform says something of its own: only when that is the subject.
 A clip is the first choice of one shot only. If nothing fits a shot, leave its clips empty and give 2 other searches,
 simpler and more common than the ones tried."""
 
 CUT = """You are cutting a short vertical video out of stock clips. Each row of the sheets is one clip, six frames in
 order of time, with its row number on the left. For each shot you get the words said over it, what we must see, and
 its rows. Choose the row and the frame in which it is really happening: the pour, the flip, the bite, not the moment
-before. The video is upright, so only a third of a wide picture's width is kept: say which part has it.
+before. The video is upright, so only a third of a wide picture's width is kept, around the place you give in `across`:
+the middle of the thing these words are about, the chocolate rather than whoever holds it.
 
 Be strict. A row that is out of focus, too dark to read, or shows something else is not used: say 0 and the clip next to
 it carries on, which is better than a wrong picture. Each clip is used for one shot, and shots that follow each other
@@ -318,19 +320,22 @@ def fill_gaps(shots: list[dict[str, Any]]) -> None:
     for n, shot in enumerate(shots):
         if shot.get("clip"):
             continue
-        # Beside it first, then the nearest; one that is long enough, and hasn't been seen too often.
-        for k in sorted(own, key=lambda k: (abs(k - n), k > n)):
+        # The clip it would have had, then the one beside it, then the nearest; long enough, and not seen too often.
+        wish, moment = shot.get("wish") or (None, 0.0)
+        for k in sorted(own, key=lambda k: (shots[k]["clip"].get("key") != wish if wish else False, abs(k - n), k > n)):
             if uses[k] < MOST_USES and room(k) >= shot["seconds"] - 0.2:
                 break
         else:
             free = [k for k in own if room(k) >= 0.8] or own
             k = min(free, key=lambda k: (uses[k], abs(k - n)))
         uses[k] += 1
-        shot.update(clip=shots[k]["clip"], side=shots[k]["side"], carries=k)
+        shot.update(clip=shots[k]["clip"], across=shots[k].get("across", 0.5), carries=k)
         first, used = shots[k]["from"], shots[k]["seconds"]
         length = shot["clip"]["duration"]
         after, before = first + used, first - shot["seconds"]
-        if after + shot["seconds"] <= length or before < 0:
+        if wish and shot["clip"].get("key") == wish and (moment >= after or moment + shot["seconds"] <= first):
+            shot["from"] = moment
+        elif after + shot["seconds"] <= length or before < 0:
             shot["from"] = max(0.0, min(after, length - shot["seconds"]))
         else:
             shot["from"] = before
@@ -352,18 +357,17 @@ def pieces(shots: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 # ---- putting it together ---------------------------------------------------------------------------
 
 
-def cut_piece(src: Path, out: Path, *, start: float, frames: int, length: float, side: str, close: float, ffmpeg: str) -> None:  # fmt: skip
+def cut_piece(src: Path, out: Path, *, start: float, frames: int, length: float, across: float, close: float, ffmpeg: str) -> None:  # fmt: skip
     """One piece of a clip, upright, drifting slowly closer. Never runs out of clip."""
 
     need = frames / FPS
     # A clip too short for its words is slowed a little, and its last frame held if that isn't enough.
     slow = min(1.6, max(1.0, need / max(0.2, length - start)))
-    x = {"left": 0.12, "right": 0.88}.get(side, 0.5)
     w, h = round(WIDTH * 1.5), round(HEIGHT * 1.5)
     zoom = f"zoompan=z='{close}+0.05*on/{frames}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={WIDTH}x{HEIGHT}:fps={FPS}"
     look = (
         f"setpts={slow:.4f}*(PTS-STARTPTS),fps={FPS},tpad=stop_mode=clone:stop_duration={need:.2f},"
-        f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}:(iw-ow)*{x}:(ih-oh)/2,"
+        f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}:clip(iw*{across:.2f}-ow/2\\,0\\,iw-ow):(ih-oh)/2,"
         f"{zoom},setsar=1,format=yuv420p"
     )
     _run(
@@ -601,14 +605,19 @@ class Editor:
                 continue
             for row in (m.row, m.second_row):
                 key = key_of.get(row)
-                if key is None or key in taken:
+                if key is None:
                     continue
-                taken.add(key)
                 clip = self.clips[key]
                 at = frame_times(clip["duration"])[min(max(m.frame, 1), FRAMES) - 1] if row == m.row else 0.0
                 latest = max(0.0, clip["duration"] - s["seconds"] - 0.1)
-                s.update(clip=clip | {"key": key}, side=m.side.lower().strip())
-                s["from"] = min(max(0.0, at - 0.35 * s["seconds"]), latest)
+                start = min(max(0.0, at - 0.35 * s["seconds"]), latest)
+                if key in taken:
+                    # Another shot has it. Seen again later, it still beats a clip of something else.
+                    s.setdefault("wish", (key, start))
+                    continue
+                taken.add(key)
+                s.update(clip=clip | {"key": key}, across=min(max(m.across, 0), 100) / 100)
+                s["from"] = start
                 break
 
     def choose(self, lines: Sequence[str], timed: Sequence[Sequence[tuple[str, float]]], seconds: Sequence[float], about: str) -> list[dict[str, Any]]:  # fmt: skip
@@ -667,7 +676,7 @@ def build(shots: Sequence[dict[str, Any]], sources: dict[str, Path], chunks: Any
         until = todo[n + 1]["at"] if n + 1 < len(todo) else total
         cut_piece(
             sources[shot["clip"]["key"]], parts[n], start=p["from"], length=shot["clip"]["duration"],
-            frames=max(1, round(until * FPS) - round(p["at"] * FPS)), side=shot["side"], close=p["close"], ffmpeg=ffmpeg,
+            frames=max(1, round(until * FPS) - round(p["at"] * FPS)), across=shot["across"], close=p["close"], ffmpeg=ffmpeg,
         )
 
     with ThreadPoolExecutor(3) as pool:
