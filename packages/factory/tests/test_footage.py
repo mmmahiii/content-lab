@@ -503,7 +503,8 @@ def test_a_reel_its_clips_stopped_keeps_its_script_and_one_limit(factory, make, 
     [last] = redo.redo(line, [more["id"]], run=False, more_gbp=0.03)["made"]
     assert line._script_to_draw_again(last["id"])
     assert factory.spend.reel_left_gbp(last["id"]) == pytest.approx(0.03) and cap < 0.0726 + 0.05
-    # Redone once more without a yes, it isn't given that money again.
+    # Redone once more without a yes, it isn't given that money again, and the price shown says so.
+    assert not redo.drawn_again(line, [line.get(more["id"])]) and redo.most_gbp(line, line.get(more["id"])) == cap
     line._set(last["id"], status="needs_look")
     [plain] = redo.redo(line, [more["id"]], run=False)["made"]
     assert line._script_to_draw_again(plain["id"]) is None

@@ -204,8 +204,9 @@ class PictureOrder:
     decisions: list[dict[str, Any]] = field(default_factory=list)
 
 
-def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
-    """Its script is paid for and fine: the drawings weren't understood, or were never planned."""
+def only_the_pictures_failed(db: Database, reel: dict[str, Any], paid: bool = False) -> bool:
+    """Its script is paid for and fine: the drawings weren't understood, or were never planned. Drawn again once
+    already, that no longer counts, unless somebody paid for one more go (``paid``)."""
 
     if not reel["plan"]:
         return False
@@ -215,16 +216,13 @@ def only_the_pictures_failed(db: Database, reel: dict[str, Any]) -> bool:
     if reel["status"] == "needs_look":
         if (((reel.get("recipe") or {}).get("design") or {}).get("opening_check") or {}).get("words_clear") is False:
             return False  # another picture can't cure a first line that says nothing
-        paid = bool(db.get_setting(f"finish_paid:{reel['id']}"))
         return "pictures_poor" in kinds and (paid or "drawn_again" not in kinds)
     if reel["status"] != "failed":
         return False
     if "voice_lost" in kinds:
         return True  # stopped before any picture was planned
     if telling.films(db.get_setting(f"reel_brief:{reel['id']}")) and "plan_rejected" not in kinds:
-        if db.get_setting(f"finish_paid:{reel['id']}"):
-            return True  # somebody paid for finishing it
-        return "drawn_again" not in kinds  # its clips were the trouble: REEL_0103, 7p of script and voice
+        return paid or "drawn_again" not in kinds  # its clips were the trouble: REEL_0103, 7p of script and voice
     return "not_understood" in kinds and "drawn_again" not in kinds
 
 
@@ -523,7 +521,7 @@ class ReelLine:
         if row is None:
             return None
         voice = only_the_voice_failed(self.db, row)
-        if not voice and not only_the_pictures_failed(self.db, row):
+        if not voice and not only_the_pictures_failed(self.db, row, self.db.get_setting(f"more_for:{reel_id}") is not None):
             return None
         takes = self.config.files_dir / "voice-takes"
         if (takes / row["id"]).is_dir():
@@ -533,8 +531,6 @@ class ReelLine:
         self.db.set_setting(f"voices_of:{reel_id}", lot)
         if telling.films(self.db.get_setting(f"reel_brief:{reel_id}")):
             self.db.set_setting(f"script_from:{reel_id}", row["id"])  # one limit for both goes (spend.py)
-            if more := self.db.get_setting(f"more_for:{row['id']}"):
-                self.db.set_setting(f"more_for:{reel_id}", more)
         # Being drawn again counts, so that it happens once; being read out again is not that.
         self.db.log_event(reel_id, "voiced_again" if voice else "drawn_again", {"from": row["id"]})
         plan = json.loads(json.dumps(row["plan"]))
