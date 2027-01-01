@@ -33,6 +33,7 @@ import math
 import random
 import re
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -535,6 +536,29 @@ def _strength(x: np.ndarray) -> float:
     return 10 * math.log10(max(best, 1e-9))
 
 
+def _landed(x: np.ndarray, e: dict[str, Any]) -> tuple[int, np.ndarray]:
+    """A sound at its level, moved so that its loudest moment, its beginning or its end is heard at ``at``,
+    and faded out by ``until``. Returns its first sample in the reel."""
+
+    if not len(x):
+        return 0, x
+    size = np.abs(x).max(axis=1)
+    hop = max(1, int(0.01 * SR))
+    steps = np.array([size[i : i + hop].max() for i in range(0, len(size), hop)])
+    first = int(np.argmax(steps > steps.max() * 0.05)) * hop  # files often begin with silence
+    ends = (len(steps) - int(np.argmax(steps[::-1] > steps.max() * 0.25))) * hop
+    meets = {"peak": int(np.argmax(steps)) * hop, "end": ends}.get(e["lands"], first)
+    start = int(e["at"] * SR) - (meets - first)
+    seg = x[first:] * _db(e["level"] - _strength(x))
+    if start < 0:
+        seg, start = seg[-start:], 0
+    seg = seg[: max(0, int(e["until"] * SR) - start)].copy()
+    fade = min(int(0.15 * SR), len(seg) // 2)
+    if fade:
+        seg[-fade:] *= np.linspace(1, 0, fade)[:, None]
+    return start, seg
+
+
 def _rate(x: np.ndarray, rate: float) -> np.ndarray:
     if abs(rate - 1) < 1e-3:
         return x
@@ -604,11 +628,13 @@ def mix(
     niche: str = "",
     ffmpeg: str = "ffmpeg",
     voice: list[tuple[float, Path]] | None = None,
+    extras: Sequence[dict[str, Any]] = (),
 ) -> tuple[Path | None, list[dict[str, Any]]]:
     """Render the design to a levelled WAV. Returns it and the sounds used (for the record).
 
     ``voice``: narration clips and where each starts. The narrator then sets the level and
-    everything else sits well under it."""
+    everything else sits well under it. ``extras``: sounds already chosen for what pops up over
+    a clip (pop_sounds), each with its file and the moment it lands."""
 
     if d.mode == "silent" and not voice:
         return None, []
@@ -694,6 +720,11 @@ def mix(
         if lay.duck:
             a, b = start, min(n, start + int(0.45 * SR))
             duck[a:b] = np.maximum(duck[a:b], lay.duck)
+
+    for e in extras:
+        start, seg = _landed(_load(e["file"], ffmpeg, cache), e)
+        seg = seg[: max(0, n - start)]
+        act_buf[start : start + len(seg)] += seg
 
     if music is not None and d.mode in ("music_and_sounds", "music"):
         m = _load(music, ffmpeg, cache)

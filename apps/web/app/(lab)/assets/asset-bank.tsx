@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/cn';
-import { Search, Sparkles, Upload, Wand2 } from 'lucide-react';
+import { Music2, Search, Sparkles, Upload, Wand2 } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 
@@ -13,6 +13,7 @@ import { useFactory, type Asset, type AssetKind } from '@/lib/factory';
 import { AssetCard } from './asset-card';
 import { GenerateDialog, UploadDialog } from './dialogs';
 import { ReuseCheck } from './reuse-check';
+import { AddSounds } from './add-sounds';
 
 const STATUS_FILTERS = [
   { value: 'approved', label: 'Approved' },
@@ -28,7 +29,7 @@ export function AssetBankView() {
   const kind = params.get('kind') ?? '';
   const status = params.get('status') ?? 'approved';
   const [query, setQuery] = useState(params.get('q') ?? '');
-  const [dialog, setDialog] = useState<'upload' | 'generate' | 'check' | null>(null);
+  const [dialog, setDialog] = useState<'upload' | 'generate' | 'check' | 'sounds' | null>(null);
 
   const kinds = useFactory<{ kinds: AssetKind[]; tag_groups: string[] }>('/asset-kinds');
   const qs = new URLSearchParams();
@@ -58,6 +59,9 @@ export function AssetBankView() {
           <>
             <Button size="sm" variant="ghost" onClick={() => setDialog('check')}>
               <Sparkles className="h-4 w-4" /> Reuse check
+            </Button>
+            <Button size="sm" onClick={() => setDialog('sounds')}>
+              <Music2 className="h-4 w-4" /> Add sounds
             </Button>
             <Button size="sm" onClick={() => setDialog('generate')}>
               <Wand2 className="h-4 w-4" /> Make with AI
@@ -161,6 +165,14 @@ export function AssetBankView() {
         onDone={(asset) => {
           setDialog(null);
           router.push(`/assets/${asset.id}`);
+        }}
+      />
+      <AddSounds
+        open={dialog === 'sounds'}
+        onClose={() => setDialog(null)}
+        onDone={() => {
+          setParam('kind', 'sound');
+          assets.reload();
         }}
       />
       <ReuseCheck
