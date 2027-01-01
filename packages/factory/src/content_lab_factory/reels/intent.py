@@ -260,33 +260,6 @@ def warning(design_record: dict[str, Any], intention: str) -> str:
     )[:600]
 
 
-def verdict(design_record: dict[str, Any], intention: str, *, again: bool = False, narrated: bool = False) -> str:
-    """Why this reel must not be drawn in full; empty when it may be.
-
-    REEL_0060 scored 0 twice and was still drawn for seven minutes and handed over. Only a plain
-    miss stops a reel: a fuzzy one, or a check that couldn't run, never does. ``again``: this
-    script had already been drawn and stopped once, so the next redo writes another."""
-
-    result = last(design_record)
-    if narrated:
-        # Its words were understood on their own before anything was drawn, so it is made and
-        # marked for a look: stopped here, all of its money had bought nothing.
-        return ""
-    if result is None or result.get("lands") != 0:
-        return ""
-    point = str((result.get("stranger") or {}).get("point") or "unclear").strip().rstrip(".")
-    then = (
-        "Redo it to try a new idea."
-        if again
-        else "Redo it to draw the same script again: its script and voices are already paid for."
-    )
-    return (
-        "Stopped before the full drawing, because its pictures don't make sense to somebody seeing"
-        f" them for the first time. It's meant to be: “{intention.strip()[:200]}” They took it as:"
-        f" “{point[:200]}”. {then}"
-    )
-
-
 def feedback(intention: str, result: dict[str, Any]) -> str:
     stranger = result["stranger"]
     seen = "\n".join(f"{n}. {p}" for n, p in enumerate(stranger.get("pictures") or [], start=1))

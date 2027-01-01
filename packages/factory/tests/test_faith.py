@@ -398,7 +398,7 @@ def test_a_person_can_put_the_stopped_line_right_themselves(store, factory, monk
     beats = [
         {"role": f"scene {i}", "say": s, "text": "", "seconds": 4.0,
          "shot": {"action": "a well at dusk", "camera": "push_in", "setting": "desert"}}
-        for i, s in enumerate(["The surah has 14 verses.", "It is a short one.", "Which one is next?"])
+        for i, s in enumerate(["The surah has 14 verses.", "[0.4s] It is a short one.", "Which one is next?"])
     ]  # fmt: skip
     plan = {
         "hook": "", "concept": "c", "subject": "a surah", "subject_visuals": ["a dial"], "music_mood": "no music",
@@ -429,7 +429,7 @@ def test_a_person_can_put_the_stopped_line_right_themselves(store, factory, monk
 
     monkeypatch.setattr(factory.line, "_narrate", lost)
     factory.line.make(made["id"])
-    assert mine in heard and "It is a short one." not in heard
+    assert mine in heard and not any("a short one" in h for h in heard)
     assert factory.maker.spend.reel_left_gbp(made["id"]) == pytest.approx(left + 0.03)
 
 

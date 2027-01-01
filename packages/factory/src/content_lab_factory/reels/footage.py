@@ -1312,6 +1312,31 @@ def out_of_the_dark(shots: Sequence[dict[str, Any]], sources: dict[str, Path], f
             s["clip"] = None
 
 
+#: The clip key of a picture made here, when no clip may be shown.
+PLAIN = "plain:backdrop"
+
+
+def plain_where_bare(shots: Sequence[dict[str, Any]], sources: dict[str, Path], work: Path, ffmpeg: str) -> None:
+    """Words nothing may be shown over are said over slow, dark colour: nothing wrong is shown, and the reel is made."""
+
+    bare = [s for s in shots if not s.get("clip")]
+    if not bare:
+        return
+    long = max(s["seconds"] for s in bare) + 2.0
+    path = work / "plain.mp4"
+    subprocess.run(
+        [ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi",
+         "-i", f"gradients=s=540x960:c0=0x14213d:c1=0x26445a:x0=0:y0=0:x1=540:y1=960:speed=0.01:r={FPS}:d={long:.2f}",
+         "-vf", "scale=1080:1920", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(path)],
+        capture_output=True, timeout=180, check=True,
+    )  # fmt: skip
+    sources[PLAIN] = path
+    for s in bare:
+        s.update(clip={"key": PLAIN, "url": "", "file": "", "duration": long}, across=0.5, people=False, loose=True)
+        s["from"] = 0.0
+        s.pop("carries", None)
+
+
 def build(shots: Sequence[dict[str, Any]], sources: dict[str, Path], chunks: Any, sound: Path | None, total: float, work: Path, out: Path, ffmpeg: str, pops: Sequence[dict[str, Any]] = ()) -> None:  # fmt: skip
     """The finished reel."""
 

@@ -706,7 +706,7 @@ def settle(
         # If this fails part way, the problems found still stand.
         with contextlib.suppress(Exception):
             if subject and writer.spend.reel_left_gbp(subject) < (FIX_GBP if any(p.serious for p in problems) else keep + FIX_GBP):
-                # A serious problem left in stops the reel, so its fix comes before the drawing.
+                # A serious problem is a warning on the reel if it stays in, so its fix comes before the drawing.
                 model = cheap
             read = "\n".join(p for parts in sources.values() for p in parts)
             prompt = dumps(

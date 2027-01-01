@@ -265,11 +265,9 @@ def test_static_svg_moves_without_replacing_the_scene():
     assert next(la for la in scene["layers"] if la["kind"] == "svg")["idle"] == "float"
 
 
-def test_animation_timing_cannot_override_cap_or_clip_voice():
-    import pytest
-
+def test_animation_timing_keeps_the_cap_unless_the_voice_needs_longer():
     from content_lab_factory.reels import canvas
-    from content_lab_factory.reels.line import ReelError, ReelLine
+    from content_lab_factory.reels.line import ReelLine
     from content_lab_factory.reels.planner import PlanContext, draft_plan
     from content_lab_factory.reels.spec import SOFT_LUXURY_POV
 
@@ -278,5 +276,7 @@ def test_animation_timing_cannot_override_cap_or_clip_voice():
     fitted = canvas.fit(canvas.open_canvas(canvas.blank_animation()), plan)
     _, counts = ReelLine._timing(plan, fitted, 0.5)
     assert sum(counts) * 0.5 == 90
-    with pytest.raises(ReelError, match="90 seconds"):
-        ReelLine._timing(plan, fitted, 0.5, [50, 50])
+    # A paid voice that runs past the cap is never clipped or thrown away: the reel is
+    # made at the voice's length, and the finished video's check warns about it.
+    _, counts = ReelLine._timing(plan, fitted, 0.5, [50, 50])
+    assert all(count * 0.5 >= 50 for count in counts)

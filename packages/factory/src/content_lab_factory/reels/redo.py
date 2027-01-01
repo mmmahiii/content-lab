@@ -139,6 +139,7 @@ def redo(line: ReelLine, reel_ids: list[str], *, run: bool = True, more_gbp: flo
     person's own wording into a script that stopped at a line ({old: new}); it is reported on, never rewritten."""
 
     made: list[dict[str, str]] = []
+    clips = False
     with line.db.tx():
         ready, skipped = sort_out(line, reel_ids)
         if more_gbp:
@@ -169,7 +170,7 @@ def redo(line: ReelLine, reel_ids: list[str], *, run: bool = True, more_gbp: flo
                 spent = spend.spent_on(reel["id"]) + spend.spent_before(reel["id"])
                 line.db.set_setting(f"script_from:{new}", reel["id"])  # counted from the start, whatever happens
                 # A reel stopped at a line still has its voice and pictures to pay for: on top of what is left.
-                before = spent - spend.cap_for(brief) if films(brief) else 0.0
+                before = spent - spend.cap_for(brief) if same_clips or clips else 0.0
                 line.db.set_setting(f"more_for:{new}", round(before + more_gbp, 6))
             line.db.execute(
                 "DELETE FROM instagram_posts WHERE reel_id=? AND state IN ('queued','retry','failed','tested')",
