@@ -66,7 +66,9 @@ export function tamed(source: string): string {
     return out + source.slice(at, n.end);
   };
   const children = (n: Node): Node[] =>
-    Object.entries(n).flatMap(([, v]) => (Array.isArray(v) ? v.filter(isNode) : isNode(v) ? [v] : []));
+    Object.entries(n).flatMap(([, v]) =>
+      Array.isArray(v) ? v.filter(isNode) : isNode(v) ? [v] : [],
+    );
 
   function written(n: Node): string {
     if (!ALLOWED.has(n.type)) no(n, `${n.type} isn't allowed`);
@@ -131,18 +133,26 @@ export function tamed(source: string): string {
 const MOST_STEPS = 6_000_000;
 
 const plain = {
-  Array: Object.assign((n: number) => new Array(Math.min(200_000, n || 0)), {
-    from: (a: ArrayLike<unknown>, f?: (v: unknown, i: number) => unknown) => {
-      if (Number(a?.length ?? 0) > 200_000) throw new KitError('a list of more than 200,000');
-      return f ? Array.from(a, f) : Array.from(a);
+  // Functions, not arrows: the code may write `new Array(3)`.
+  Array: Object.assign(
+    function (...of: unknown[]) {
+      if (of.length !== 1 || typeof of[0] !== 'number') return of;
+      if (of[0] > 200_000) throw new KitError('a list of more than 200,000');
+      return new Array(of[0]);
     },
-    isArray: Array.isArray,
-  }),
-  Map: function () {
-    return new Map();
+    {
+      from: (a: ArrayLike<unknown>, f?: (v: unknown, i: number) => unknown) => {
+        if (Number(a?.length ?? 0) > 200_000) throw new KitError('a list of more than 200,000');
+        return f ? Array.from(a, f) : Array.from(a);
+      },
+      isArray: Array.isArray,
+    },
+  ),
+  Map: function (of?: Iterable<[unknown, unknown]>) {
+    return new Map(of);
   },
-  Set: function () {
-    return new Set();
+  Set: function (of?: Iterable<unknown>) {
+    return new Set(of);
   },
   Object: Object.freeze({
     keys: (o: object) => Object.keys(o),
@@ -162,9 +172,7 @@ const plain = {
 };
 
 const maths = Object.freeze({
-  ...Object.fromEntries(
-    Object.getOwnPropertyNames(Math).map((k) => [k, Math[k as 'PI']]),
-  ),
+  ...Object.fromEntries(Object.getOwnPropertyNames(Math).map((k) => [k, Math[k as 'PI']])),
   random: () => {
     throw new KitError('Math.random makes every frame different: use p.rand(seed)');
   },

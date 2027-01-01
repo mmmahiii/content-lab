@@ -15,6 +15,10 @@ describe('code written by an AI', () => {
     expect(run(code, [1, 2, 3], { a: [7, 8, 9], z: 1 })).toBe('8|7|2|z|3|0,2,6|2');
   });
 
+  it('can make its own lists, maps and sets', () => {
+    expect(run(`function f() { return [new Array(3).fill(0).length, new Array(1, 2).length, new Set([1, 1, 2]).size, new Map([['a', 5]]).get('a')].join(); }`)).toBe('3,2,2,5');
+  });
+
   it.each([
     'fetch("http://localhost:3000")',
     'window.location',
@@ -80,6 +84,12 @@ describe('the check before a style is saved', () => {
       { at: 0, until: 2, kind: 'one', d: { value: '12', num: 12, label: 'hours', note: '', also: '', items: [], hit: 1, seconds: 2, index: 0, seed: 1 } },
     ],
     says: [{ words: [{ t: 'Twelve hours.', at: 0, key: false }], also: '', at: 0, seconds: 2, first: true, last: true }],
+  });
+  it('gives every frame its own copy of the picture', () => {
+    const one = kit("d.items.pop(); if (d.items.length !== 1) throw 0; p.text(d.value, 540, 900, { size: 200 });");
+    one.shows[0].d.items = ['a', 'b'] as never;
+    check(one, 2, { inter: [0.48, 0.59] });
+    expect(one.shows[0].d.items).toHaveLength(2);
   });
   const found = (shape: string) => check(kit(shape), 2, { inter: [0.48, 0.59] });
 

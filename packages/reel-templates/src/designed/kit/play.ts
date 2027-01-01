@@ -57,10 +57,11 @@ export function play(
     draw(s.kind, (p) => {
       const f = parts[s.kind];
       if (!f) throw new KitError(`there is no function ${s.kind}(p, t, d)`);
-      f(p, t - s.at, s.d);
+      // A copy: code that sorts or empties its list must not change the next frame.
+      f(p, t - s.at, structuredClone(s.d));
     });
   }
   const said = kit.says.filter((s) => t >= s.at && t < s.at + s.seconds).pop();
-  if (said) draw('words', (p) => parts.words?.(p, t, said));
+  if (said) draw('words', (p) => parts.words?.(p, t, structuredClone(said)));
   if (at.handle) draw('page', (p) => parts.page?.(p, t, at.handle));
 }
