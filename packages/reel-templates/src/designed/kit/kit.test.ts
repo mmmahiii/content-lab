@@ -105,9 +105,15 @@ describe('the check before a style is saved', () => {
     p.text('سجدة', 540, 900, { size: 50 });
     p.text('DAYS', 540, 944, { size: 26 });
     expect(seen[1]!.y0).toBeGreaterThan(seen[0]!.y1);
+    // Two in a row: the one pushed down by the number doesn't land on the next.
+    p.text('28', 540, 1400, { size: 200 });
+    p.text('فبراير', 540, 1485, { size: 50 });
+    p.text('FEBRUARY', 540, 1535, { size: 26 });
+    expect(seen[3]!.y0).toBeGreaterThan(seen[2]!.y1);
+    expect(seen[4]!.y0).toBeGreaterThan(seen[3]!.y1);
     // Far enough away already: it stays where it was put.
     p.text('FAR', 540, 1200, { size: 26 });
-    expect(seen[2]!.y1).toBeCloseTo(1200 + 26 * 0.39);
+    expect(seen[5]!.y1).toBeCloseTo(1200 + 26 * 0.39);
     expect(found(tag)).toEqual([]);
   });
 

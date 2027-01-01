@@ -225,9 +225,10 @@ export function pen({ ctx, family, weight, fonts, pictures, seen }: Surface) {
     }
   };
   /** What this part has written in this frame, on the screen. */
-  const written: Array<{ text: string; x0: number; x1: number; y0: number; y1: number; size: number }> = [];
+  const written: Array<{ text: string; x0: number; x1: number; y0: number; y1: number; size: number; moved: number }> = [];
+  let moved = 0;
   /** How far down (or up) a text has to go so that it doesn't touch what is already there. Only for a
-   * near miss: what lies mostly on top of another is meant, like one line fading into the next. */
+   * near miss: what was put mostly on top of another is meant, like one line fading into the next. */
   const apart = (text: string, x0: number, y0: number, x1: number, y1: number, size: number): number => {
     const m = ctx.getTransform();
     if (Math.abs(m.b) > 0.01 || Math.abs(m.c) > 0.01 || m.a <= 0 || m.d <= 0) return 0;
@@ -242,11 +243,13 @@ export function pen({ ctx, family, weight, fonts, pictures, seen }: Surface) {
         const [air, most] = reach(text)[1] > 0.1 || reach(o.text)[1] > 0.1 ? [0.35, 14] : [0.1, 8];
         const room = Math.min(most, air * Math.min(size * m.d, o.size));
         const over = Math.min(low + by, o.y1) - Math.max(top + by, o.y0);
-        if (over <= -room || over > 0.6 * Math.min(low - top, o.y1 - o.y0)) continue;
-        way ||= top + low >= o.y0 + o.y1 ? 1 : -1;
+        // As the two were put, before either was moved.
+        const [y0, y1] = [o.y0 - o.moved, o.y1 - o.moved];
+        const side = top + low >= y0 + y1 ? 1 : -1;
+        if (over <= -room || Math.min(low, y1) - Math.max(top, y0) > 0.6 * Math.min(low - top, y1 - y0)) continue;
         // Going on the way it was first sent, or it would be pushed back and forth.
-        if (way > 0 ? top + low + 2 * by < o.y0 + o.y1 : top + low + 2 * by > o.y0 + o.y1) continue;
-        by += way * (over + room);
+        way ||= side;
+        if (side === way) by = way > 0 ? o.y1 + room - top : o.y0 - room - low;
       }
       if (Math.abs(by - before) < 0.5) break;
     }
@@ -256,7 +259,7 @@ export function pen({ ctx, family, weight, fonts, pictures, seen }: Surface) {
     if (!text.trim()) return;
     const m = ctx.getTransform();
     if (alpha > 0.03)
-      written.push({ text, x0: m.a * x0 + m.e, x1: m.a * x1 + m.e, y0: m.d * y0 + m.f, y1: m.d * y1 + m.f, size: size * Math.hypot(m.a, m.b) });
+      written.push({ text, x0: m.a * x0 + m.e, x1: m.a * x1 + m.e, y0: m.d * y0 + m.f, y1: m.d * y1 + m.f, size: size * Math.hypot(m.a, m.b), moved: moved * m.d });
     if (!seen) return;
     const corner = (x: number, y: number) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f] as const;
     const all = [corner(x0, y0), corner(x1, y0), corner(x0, y1), corner(x1, y1)];
@@ -439,7 +442,8 @@ export function pen({ ctx, family, weight, fonts, pictures, seen }: Surface) {
       const [over, under] = reach(text);
       const W = widest - (l.space ?? 0);
       const from = x - (align === 'center' ? W / 2 : align === 'right' ? W : 0);
-      top += apart(lines[0]!, from, first - size * over, from + W, first + step * (lines.length - 1) + size * under, size);
+      moved = apart(lines[0]!, from, first - size * over, from + W, first + step * (lines.length - 1) + size * under, size);
+      top += moved;
       lines.forEach((line, i) => {
         const w = wide(line) - (l.space ?? 0);
         const left = x - (align === 'center' ? w / 2 : align === 'right' ? w : 0);
@@ -447,6 +451,7 @@ export function pen({ ctx, family, weight, fonts, pictures, seen }: Surface) {
         letters(line, left, base, l, size);
         report(line, left, base - size * over, left + w, base + size * under, size);
       });
+      moved = 0;
       return { w: widest, h, lines: lines.length, size };
     },
     measure(s: unknown, l: Letters = {}) {
