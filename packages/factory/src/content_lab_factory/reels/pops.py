@@ -43,7 +43,9 @@ YELLOW = (255, 226, 61, 255)
 _TURNS = {"however", "instead", "suddenly", "unfortunately", "surprisingly", "incredibly", "wrong", "nope", "finally", "but", "until", "except", "actually"}
 _NOT = re.compile(r"^(?:not|never|no|nobody|nothing|without|don't|doesn't|didn't|isn't|aren't|wasn't|weren't|can't|cannot|couldn't|won't|wouldn't|shouldn't|hasn't|haven't|stop|less|nor)$")
 _FIGURE = re.compile(r"^[£$€]?\d[\d,]*(?:\.\d+)?(?:%|k|m|bn)?$", re.IGNORECASE)
-_UNITS = {"percent": "%", "per": "", "million": " million", "billion": " billion", "trillion": " trillion", "thousand": ",000", "pounds": "", "times": "x"}
+_UNITS = {"percent": "%", "million": " million", "billion": " billion", "trillion": " trillion", "thousand": ",000", "times": "x"}
+#: Pounds are money only where money is talked about: "she lost 100 pounds" isn't.
+_MONEY = re.compile(r"\b(?:cost\w*|pay\w*|paid|spen[dt]\w*|sav(?:e|ed|ing|ings)|price\w*|bills?|money|cash|worth|charity|donat\w+|cheap\w*|expensive|earn\w*|sold|sell\w*|buy\w*|bought|rent|wages?|salary|fine|debt|owe\w*|tax\w*)\b")
 _BOOKS = re.compile(r"(?:^| )(?:quran|qur'an|(?:al-)?bukhari|sahih muslim)$")  # "a Muslim" is a person
 _MUHAMMAD = re.compile(r"^(?:muhammad|mohammed|mohammad)$")
 _SAID = {"said", "says", "asked", "told", "reported", "taught", "hadith", "verse", "reads"}
@@ -120,9 +122,12 @@ def _written(ws: Sequence[dict[str, Any]], n: int) -> tuple[str, int] | None:
     before = ws[n - 1]["word"] if n else ""
     if before in ("in", "since", "by", "year", "number", "chapter", "verse", "page", "muslim", "bukhari", "al-bukhari", "quran"):
         return None
-    if after in _UNITS and after != "per":
-        money = after == "pounds" and word[0].isdigit()
-        return ("£" if money else "") + word.upper().replace("BN", "bn") + _UNITS[after], 2
+    if after == "pounds" and word.replace(",", "").isdigit() and _MONEY.search(" ".join(w["word"] for w in ws if w["sentence"] == ws[n]["sentence"])):
+        return "£" + word, 2
+    if after == "thousand" and not word.isdigit():
+        return None  # "2.5,000"
+    if after in _UNITS:
+        return word.upper().replace("BN", "bn") + _UNITS[after], 2
     if re.search(r"[£$€%]|[kmn]$", word) or (re.sub(r"\D", "", word).isdigit() and int(re.sub(r"\D", "", word)) >= 100 and not re.fullmatch(r"(?:1\d|20)\d\d", word)):
         return word.upper().replace("BN", "bn"), 1
     return None

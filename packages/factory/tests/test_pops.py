@@ -79,6 +79,9 @@ def test_the_source_is_typed_only_as_the_check_found_it():
 
 def test_numbers_as_they_are_written_but_not_years_or_references():
     assert _names("It costs 100 pounds now.") == ["£100"]
+    assert _names("She lost 100 pounds since then.") == ["100"]  # a weight
+    assert _names("About 20 thousand people came.") == ["20,000"]
+    assert _names("About 2.5 thousand people came.") == []
     assert _names("About 40 percent forget it.") == ["40%"]
     assert _names("Some 3 million people came.") == ["3 million"]
     assert _names("It was built in 1925 by them.") == []
