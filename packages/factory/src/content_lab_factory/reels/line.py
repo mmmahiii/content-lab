@@ -2475,7 +2475,7 @@ class ReelLine:
             before = self.db.all("SELECT recipe FROM reels WHERE page_id = ? AND id < ? ORDER BY id DESC LIMIT 3", (state["page_id"], reel_id))
             lately = [s["asset_id"] for r in before for s in ((r["recipe"] or {}).get("sound") or {}).get("sounds") or [] if s.get("asset_id")]
             with_pops = pop_sounds.choose(
-                extras or [], self.bank, reel_id=reel_id, page_id=state["page_id"], faith=faith, said=said, lately=lately
+                extras or [], self.bank, reel_id=reel_id, page_id=state["page_id"], faith=faith, said=said, lately=lately, ffmpeg=self.config.ffmpeg_bin,
             )
             files = {s["asset_id"]: self.bank.file_path(s["asset_id"]) for s in with_pops}
             with_pops = [s | {"file": files[s["asset_id"]]} for s in with_pops if files[s["asset_id"]]]
@@ -3345,7 +3345,7 @@ class ReelLine:
             total = sum(seconds)
             base, _ = mix.result()
             extras = pops.choose(timed, seconds, shots, lines=lines, facts=_checked(plan), faith=faith.applies(page))
-            sound = self._score_sound(reel_id, {}, base, voice_only=True, extras=extras + pop_sounds.moments(timed, seconds, extras), faith=faith.applies(page), said=" ".join(lines))
+            sound = self._score_sound(reel_id, {}, base, voice_only=True, extras=extras + pop_sounds.moments(timed, seconds, extras, shots, calm=pop_sounds.grave(" ".join(lines), faith.applies(page))), faith=faith.applies(page), said=" ".join(lines))
             timer.run(
                 "Rendering", footage.build,
                 shots, sources, footage.caption_chunks(timed, seconds), sound, total, work, video, ffmpeg, extras,
@@ -3404,7 +3404,7 @@ class ReelLine:
             footage.out_of_the_dark(shots, sources, self.config.ffmpeg_bin, drop=False)
             base, _ = mix.result()
             extras = pops.choose(timed, seconds, shots, lines=lines, facts=_checked(plan), faith=faith.applies(page))
-            sound = self._score_sound(reel_id, {}, base, voice_only=True, extras=extras + pop_sounds.moments(timed, seconds, extras), faith=faith.applies(page), said=" ".join(lines))
+            sound = self._score_sound(reel_id, {}, base, voice_only=True, extras=extras + pop_sounds.moments(timed, seconds, extras, shots, calm=pop_sounds.grave(" ".join(lines), faith.applies(page))), faith=faith.applies(page), said=" ".join(lines))
             timer.run("Rendering", footage.build, shots, sources, footage.caption_chunks(timed, seconds), sound, sum(seconds), work, video, self.config.ffmpeg_bin, extras)  # fmt: skip
             self._keep_scored_sound(reel_id, base)
             self._file_clips(shots, sources, visuals, page["id"] if page else None, work, library)

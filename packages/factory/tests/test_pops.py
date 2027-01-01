@@ -80,11 +80,31 @@ def test_the_source_is_typed_only_as_the_check_found_it():
 def test_numbers_as_they_are_written_but_not_years_or_references():
     assert _names("It costs 100 pounds now.") == ["£100"]
     assert _names("She lost 100 pounds since then.") == ["100"]  # a weight
-    assert _names("About 20 thousand people came.") == ["20,000"]
-    assert _names("About 2.5 thousand people came.") == []
+    assert _names("About 20 thousand of them came.") == ["20,000"]
+    assert _names("About 2.5 thousand of them came.") == []
     assert _names("About 40 percent forget it.") == ["40%"]
     assert _names("Some 3 million people came.") == ["3 million"]
-    assert _names("It was built in 1925 by them.") == []
+    assert _names("Chapter 1925 is long.") == []
+
+
+def test_a_day_a_month_or_a_year_is_a_calendar_that_flips_to_it() -> None:
+    assert _names("It was built in 1925 by them.") == ["1925"]
+    assert _names("You may march on.") == []
+    assert _names("It opens every May and closes in August.")[:1] == ["MAY"]
+    (p,) = _choose("Allah guided us to Friday.")  # the day is no sign for Him
+    assert (p["kind"], p["name"]) == ("day", "FRIDAY")
+    assert [pops._before("SUNDAY", n) for n in (1, 6)] == ["SATURDAY", "MONDAY"] and pops._before("JANUARY", 1) == "DECEMBER"
+
+
+def test_a_small_number_is_shown_with_what_it_counts() -> None:
+    assert _names("They were gone for eight months.") == ["8 months"]
+    assert _names("It was two or three weeks.") == ["calendar"] and _names("I saw two of them.") == []
+    for part in ("twenty five", "ninety nine", "seventy two", "a hundred and six", "a hundred six"):
+        assert not any(c.isdigit() for name in _names(f"They waited {part} years.") for c in name), part
+
+
+def test_money_that_is_not_spent_is_not_shown() -> None:
+    assert _names("And it cost you nothing.") == []
 
 
 def test_a_turn_fills_the_screen_only_when_there_is_time_to_read_it():
@@ -93,11 +113,11 @@ def test_a_turn_fills_the_screen_only_when_there_is_time_to_read_it():
     assert _names("It was fine. But they left.", each=0.2) == []
 
 
-def test_there_is_room_between_them_and_none_on_the_first_picture():
+def test_there_is_room_between_them_and_the_opening_may_have_one():
     line = "coffee milk honey bread egg cheese butter salt garlic onion potato tomato carrot banana lemon rice pizza"
     timed = [[(w, n * 0.6) for n, w in enumerate(line.split())]]
     got = pops.choose(timed, [12.0], [{"at": 0.0, "seconds": 12.0}])
-    assert 2 <= len(got) <= 3 and got[0]["at"] >= pops.NOT_BEFORE
+    assert 3 <= len(got) <= 4 and got[0]["at"] < 1.5
     assert all(b["at"] - a["until"] >= pops.BETWEEN - 0.001 for a, b in itertools.pairwise(got))
 
 

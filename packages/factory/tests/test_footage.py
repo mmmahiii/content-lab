@@ -14,7 +14,16 @@ from test_narration import _speaker
 
 from content_lab_factory.providers import voice
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import faith, footage, history, planner, pops, redo, telling
+from content_lab_factory.reels import (
+    faith,
+    footage,
+    history,
+    planner,
+    pop_sounds,
+    pops,
+    redo,
+    telling,
+)
 from content_lab_factory.reels.clips import ClipSource, _other_sizes
 from content_lab_factory.reels.line import NotUnderstood, ReelError
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
@@ -443,9 +452,10 @@ def test_the_line_makes_one_without_drawing_or_buying_a_picture(factory, make) -
     assert design["rendered"] and design["footage"] and design["shown"] == 1, reel["error"]
     folder = factory.config.files_dir / "reels" / reel["id"]
     assert (folder / "reel.mp4").stat().st_size > 10_000 and (folder / "cover.jpg").exists()
-    # Only what pops up over a clip is heard: a plain cut makes no sound.
+    # What pops up is heard, and the opening and some cuts; each is on the record.
     up = {x["name"].replace("-", " ") for x in design["extras"]}
-    assert up and {x["reason"].rsplit(": ", 1)[1] for x in reel["recipe"]["sound"]["sounds"]} <= up
+    heard = {x["reason"].rsplit(": ", 1)[1] for x in reel["recipe"]["sound"]["sounds"]}
+    assert up and heard & up and "opening" in heard and heard <= up | {"opening", "the cut", "hit", *pop_sounds._listed()[1]}
     # Where each clip came from is on record, and the page's next reel leaves them alone.
     used = [a for a in factory.bank.uses_in_reels([reel["id"]]) if factory.bank.require(a)["kind"] == "clip"]
     assert {factory.bank.require(a)["rights"]["credit"] for a in used} == {"Ann"}
@@ -531,7 +541,7 @@ def test_a_finished_reel_is_cut_again_from_the_same_clips_for_nothing(factory, m
     assert again["plan"]["beats"] == first["plan"]["beats"] and factory.spend.spent_on(made["id"]) == 0
     assert (factory.config.files_dir / "reels" / made["id"] / "reel.mp4").exists()
     # What pops up is heard, and it is on the reel's record.
-    assert all(x["reason"].endswith("red heart") for x in again["recipe"]["sound"]["sounds"]) and again["recipe"]["sound"]["sounds"]
+    assert {"opening"} < {x["reason"].rsplit(": ", 1)[1] for x in again["recipe"]["sound"]["sounds"]}
     # It looks like the one it takes the place of, and that is no repeat.
     assert again["status"] == "ready", again["error"]
     line._set(made["id"], status="failed", recipe={})

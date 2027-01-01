@@ -25,7 +25,7 @@ const DRAWN = new Set(['clock', 'calendar', 'clockwise-arrows']); // these move 
   };
   const missing = [];
   for (const n of process.argv[4] ? [] : want) {
-    if (DRAWN.has(n)) continue;
+    if (DRAWN.has(n) || fs.existsSync(path.join(OUT, `${n}.webp`))) continue; // only new ones; delete one to draw it again
     const id = THEIRS[n] || n; const icon = set.icons[id] || set.icons[(set.aliases[id] || {}).parent];
     if (!icon) { missing.push(n); continue; }
     await save(n, `<svg width="600" height="600" viewBox="0 0 32 32">${icon.body}</svg>`);
