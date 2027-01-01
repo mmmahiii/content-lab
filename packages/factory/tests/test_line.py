@@ -463,3 +463,16 @@ def test_every_reel_says_what_kind_it_is() -> None:
     assert _reel_kind({**row, "recipe": {}}, {"T": "text"}) == "text"
     assert _reel_kind({**row, "recipe": {}}, {"T": "text", "R": "real"}) == "real"
     assert _reel_kind({**row, "recipe": {}, "template_id": None}, {}) is None
+
+
+def test_a_finished_video_with_a_fault_is_for_a_person_to_judge(factory, monkeypatch, short_pov_preview):
+    from content_lab_factory.reels import qa
+    from content_lab_factory.reels.planner import Finding
+
+    t = _template(factory)
+    quiet = [Finding("sound", "blocker", "sound is near silent (-60 dB)")]
+    monkeypatch.setattr(qa, "check_media", lambda *a, **k: (quiet, {"duration": 8.0}))
+    [reel_id] = factory.line.queue(template_id=t["id"], run=False)
+    reel = factory.line.make(reel_id)
+    assert reel["status"] == "needs_look" and "near silent" in reel["error"] and reel["package_dir"]
+    assert factory.line.set_status(reel_id, "ready")["status"] == "needs_look"

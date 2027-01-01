@@ -203,7 +203,6 @@ def test_the_warning_is_about_the_design_that_shipped() -> None:
 def test_a_narrated_reel_is_never_thrown_away_for_its_pictures() -> None:
     missed = {"lands": 0, "stranger": {"point": "unclear"}}
     record = {"intention_check": missed}
-    assert intent.verdict(record, "x") and not intent.verdict(record, "x", narrated=True)
     assert intent.warning(record, "x")  # it is still marked for a look
     w = Writer(1)
     intent.check(w, PLAN, PICTURES, [1.0, 4.0], subject="r", seconds=[3, 3], narrated=True)

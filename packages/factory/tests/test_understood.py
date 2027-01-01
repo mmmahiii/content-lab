@@ -3,8 +3,6 @@ the way it was meant, ordinary things look ordinary, and a reel nobody understoo
 
 from __future__ import annotations
 
-import json
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,14 +10,12 @@ import pytest
 from content_lab_factory.reels import (
     canvas,
     casting,
-    intent,
     planner,
     propmaker,
     staging,
     storyboard,
 )
 from content_lab_factory.reels import design as art
-from content_lab_factory.reels import line as reel_line
 from content_lab_factory.spend import SCENES_CAP_GBP, SCENES_MODEL, SCENES_PURPOSE, SpendBlocked
 
 LOOK = {"name": "riso", "palette": ["#f4ead2", "#e0743c", "#1d2233", "#2f6fa8"]}
@@ -79,35 +75,6 @@ def test_a_text_reel_gets_no_scene_allowance(factory):
     factory.db.set_setting("reel_brief:REEL_0009", {"kind": "text"})
     factory.spend.set_strong_scenes(True)
     assert factory.spend.scenes_left_gbp("REEL_0009") == 0
-
-
-# ---- stopping ----
-
-
-def test_only_a_plain_miss_stops_a_reel():
-    def after(lands: int | None) -> dict[str, Any]:
-        return {"intention_check": {"lands": lands, "stranger": {"point": "unclear"}}}
-
-    said = intent.verdict(after(0), "a cracked laptop held together by a peg")
-    assert "don't make sense" in said and "a cracked laptop" in said and "unclear" in said
-    assert "draw the same script again" in said
-    assert "try a new idea" in intent.verdict(after(0), "x", again=True)
-    assert not intent.verdict(after(1), "x") and not intent.verdict(after(None), "x")
-    assert not intent.verdict({}, "x")
-
-
-def test_a_stopped_reel_keeps_its_pictures(tmp_path):
-    folder = tmp_path / "REEL_0009"
-    look = folder / "plates" / "look"
-    look.mkdir(parents=True)
-    (look / "1.png").write_bytes(b"x")
-    events: list[Any] = []
-    line = SimpleNamespace(db=SimpleNamespace(log_event=lambda *a: events.append(a)))
-    made = {"board": {"scenes": []}, "design": {"a": 1}, "plates": folder / "plates", "record": {}}
-    reel_line.ReelLine._keep_stopped(line, folder, made, "REEL_0009", "why")
-    assert (folder / "stopped" / "1.png").is_file() and not (folder / "plates").exists()
-    assert json.loads((folder / "design.json").read_text()) == {"a": 1}
-    assert events[0][1] == "not_understood"
 
 
 # ---- reading the plan ----

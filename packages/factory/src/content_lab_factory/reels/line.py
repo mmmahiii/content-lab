@@ -149,10 +149,6 @@ class ReelError(RuntimeError):
     pass
 
 
-class NotUnderstood(ReelError):
-    """Both designs were shown to somebody new and neither made sense: not worth drawing in full."""
-
-
 @dataclass
 class BeatVisual:
     image: Image.Image
@@ -1251,7 +1247,10 @@ class ReelLine:
                 decision="reuse",
                 transform={"trim": music_record.get("section")},
             )
-        status = "needs_look" if needs_look else "failed" if blockers else "ready"
+        # There is a video, so whatever is wrong with it is for a person to judge; only one that can't
+        # be played is no result.
+        unplayable = not media_info and any(f.check == "format" for f in blockers)
+        status = "failed" if unplayable else "needs_look" if needs_look or blockers else "ready"
         self._set(
             reel_id,
             status=status,
@@ -2700,9 +2699,7 @@ class ReelLine:
                     )
                 ]  # fmt: skip
         lo, hi = template.min_seconds / beat, template.max_seconds / beat
-        if template.freeform and sum(floors) > hi:
-            raise ReelError("The words or cuts need more than 90 seconds. Shorten the script.")
-        if voice and any(voice):
+        if (voice and any(voice)) or template.freeform:
             hi = max(hi, sum(floors))  # never cut the narrator off
         # The template's longest length wins over reading time.
         while sum(floors) > hi and any(f > n for f, n in zip(floors, counts, strict=True)):
@@ -3271,10 +3268,6 @@ class ReelLine:
                 made["record"]["preview_redesign"] = {"problems": wrong, "kept": kept}
             if made.get("misdrawn"):
                 made, seen = self._repainted(made, seen, reel_id, timer, prepare, preview)
-            stop = intent.verdict(made["record"], plan.intention, again=any(e["kind"] == "drawn_again" for e in self.db.events_for(reel_id)), narrated=explains)  # fmt: skip
-            if stop:
-                self._keep_stopped(folder, made, reel_id, stop)
-                raise NotUnderstood(stop)
             if made.get("opens"):
                 made["record"]["opening_check"] = made["opens"]
             if explains:
@@ -3307,7 +3300,9 @@ class ReelLine:
             self._bundle.wait()
             filmed, at = None, level
             if level in quality.CLIPS:
-                if level == quality.FILMED:
+                if level == quality.FILMED and (intent.last(record) or {}).get("lands") == 0:
+                    record["not_filmed"] = "its pictures weren't understood, so it was drawn instead of paying to film it"
+                elif level == quality.FILMED:
                     filmed = self._film(props, scenes, plates, reel_id, timer, record)
                 else:
                     filmed = self._model(props, plates, level, reel_id, timer, record)
@@ -3402,29 +3397,23 @@ class ReelLine:
             footage.out_of_the_dark(shots, sources, ffmpeg)
             share = footage.shown(shots)
             missing = [s["says"] for s in shots if not s.get("clip")]
-            if share < footage.STOP_UNDER:
-                self._keep_clips(folder, reel_id, shots, [])
-                raise NotUnderstood(
-                    f"The free clips could only show {share:.0%} of what is said, so it was stopped instead of "
-                    f"using wrong ones. Nothing fits: {'; '.join(missing[:3])}. Try Informative for this topic."
-                )
             footage.fill_gaps(shots)
             refused: list[str] = []
+            doubts: list[str] = []
             try:
                 refused = timer.run("Checking clips", editor.check, shots, sources)
             except NoConnection:
                 raise
             except (WriterUnavailable, SpendBlocked) as exc:
                 if editor.faith:
-                    raise ReelError(f"The clips could not be checked against this page's rules, so it was stopped: {exc}") from exc
+                    doubts.append(f"Nobody checked its clips against this page's rules, so look at every one: {exc}")
             share = footage.shown(shots)
-            bare = [s["says"] for s in shots if not s.get("clip")]
-            if bare or share < footage.STOP_UNDER:
+            if share < footage.STOP_UNDER:
                 self._keep_clips(folder, reel_id, shots, refused)
-                raise NotUnderstood(
-                    ("Too many of the free clips break this page's rules" if editor.faith else "Too few of the free clips show what is said")
-                    + f", so it was stopped instead of using them: {'; '.join((bare or refused)[:3])}. Try Informative for this topic."
-                )
+                doubts.append(f"The free clips could only show {share:.0%} of what is said.")
+            if refused and editor.faith and any(not s.get("clip") for s in shots):
+                doubts.append("Clips that break this page's rules were left out, with a plain background there instead.")
+            footage.plain_where_bare(shots, sources, work, ffmpeg)
             missing = [s["says"] for s in shots if s.get("carries") is not None or s.get("loose")]
             total = sum(seconds)
             base, _ = mix.result()
@@ -3453,8 +3442,10 @@ class ReelLine:
             # A clip taken out again by the page's rules is judged on the finished video instead.
             if editor.opening.get("read") and shots[0]["clip"]["url"] == editor.opening.get("clip"):
                 record["opening_check"] = editor.opening["read"]
+        if share < footage.LOOK_UNDER or doubts:
+            record["not_good_enough"] = doubts
         if share < footage.LOOK_UNDER:
-            record["not_good_enough"] = [
+            record["not_good_enough"] += [
                 "No free clip fits these words, so another one of the reel or its subject is shown: " + "; ".join(missing[:4])
             ]
         (folder / "design.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -3525,7 +3516,7 @@ class ReelLine:
         filed: set[str] = set()
         for s in shots:
             key = s["clip"]["key"]
-            if key in filed:
+            if key in filed or key == footage.PLAIN:
                 continue
             filed.add(key)
             asset = library.keep(s["clip"], sources[key], work, at=s["from"], seconds=s["seconds"], shows=s["seen"])
@@ -3601,22 +3592,6 @@ class ReelLine:
         except Exception as exc:  # noqa: BLE001 - the reel as it was drawn is still there
             self.db.log_event(reel_id, "repaint_failed", {"error": str(exc)[:600]})
             return made, seen
-
-    def _keep_stopped(self, folder: Path, made: dict[str, Any], reel_id: str, why: str) -> None:
-        """What a reel looked like when it was stopped, so anybody can see whether that was right."""
-
-        for name in ("board", "design"):
-            if made.get(name):
-                (folder / f"{'storyboard' if name == 'board' else name}.json").write_text(
-                    json.dumps(made[name], indent=1, ensure_ascii=False), encoding="utf-8"
-                )
-        shots = folder / "stopped"
-        shutil.rmtree(shots, ignore_errors=True)
-        if (made["plates"] / "look").is_dir():
-            shutil.copytree(made["plates"] / "look", shots)
-        for used in ("plates", "plates-2"):
-            shutil.rmtree(folder / used, ignore_errors=True)
-        self.db.log_event(reel_id, "not_understood", {"why": why, "design": made["record"]})
 
     def _film(
         self,
@@ -3897,7 +3872,7 @@ class ReelLine:
         if status == "approved" and (reel["status"] == "failed" or blocked):
             raise ReelError("a reel that failed its checks can't be approved")
         if status == "ready" and blocked:
-            status = "needs_look" if (reel.get("qa") or {}).get("frames") else "failed"
+            status = "needs_look" if (reel.get("qa") or {}).get("media") else "failed"
         from content_lab_factory import publish
 
         with self.db.tx():

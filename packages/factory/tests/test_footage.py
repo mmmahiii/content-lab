@@ -26,7 +26,7 @@ from content_lab_factory.reels import (
     telling,
 )
 from content_lab_factory.reels.clips import ClipSource, _other_sizes
-from content_lab_factory.reels.line import NotUnderstood, ReelError
+from content_lab_factory.reels.line import ReelError
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
 from content_lab_factory.spend import SpendBlocked
 
@@ -485,16 +485,18 @@ def test_its_voice_alone_can_be_heard_without_another_reel(factory, make, monkey
         line.read_aloud(reel["id"])
 
 
-def test_it_stops_when_the_library_has_nothing_that_fits(make, monkeypatch) -> None:
+def test_it_is_still_made_when_the_library_has_nothing_that_fits(factory, make, monkeypatch) -> None:
     monkeypatch.setattr(_Everything, "fits", False)
-    with pytest.raises(NotUnderstood, match="Try Informative"):
-        make()
+    reel = make()
+    assert reel["status"] == "needs_look", reel["error"]
+    assert (factory.config.files_dir / reel["package_dir"] / "reel.mp4").exists()
+    said = [f["message"] for f in reel["qa"]["findings"] if f["check"] == "pictures"]
+    assert any("0% of what is said" in m for m in said), said
 
 
 def test_a_reel_its_clips_stopped_keeps_its_script_and_one_limit(factory, make, monkeypatch) -> None:
     monkeypatch.setattr(_Everything, "fits", False)
-    with pytest.raises(NotUnderstood):
-        make()
+    make()
     line = factory.line
     [row] = factory.db.all("SELECT id FROM reels")
     old = row["id"]
