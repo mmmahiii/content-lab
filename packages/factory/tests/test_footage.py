@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import wave
 from itertools import pairwise
 from pathlib import Path
 from typing import ClassVar
@@ -460,6 +461,28 @@ def test_the_line_makes_one_without_drawing_or_buying_a_picture(factory, make) -
     used = [a for a in factory.bank.uses_in_reels([reel["id"]]) if factory.bank.require(a)["kind"] == "clip"]
     assert {factory.bank.require(a)["rights"]["credit"] for a in used} == {"Ann"}
     assert all("Pixabay" in factory.bank.require(a)["rights"]["licence"] for a in used)
+
+
+def test_its_voice_alone_can_be_heard_without_another_reel(factory, make, monkeypatch) -> None:
+    reel = make()
+    line, folder = factory.line, factory.config.files_dir / "reels" / reel["id"]
+    takes = factory.config.files_dir / "voice-takes" / reel["id"]
+    film = (folder / "reel.mp4").read_bytes()
+    spent = line._spent(reel["id"])
+    # The recordings were kept, so it costs nothing.
+    assert line.read_aloud(reel["id"])["cost_gbp"] == 0
+    # A reel from before they were has to be read again, once.
+    for old in takes.glob("*.raw"):
+        old.unlink()
+    assert line.read_aloud(reel["id"])["cost_gbp"] > 0 and line._spent(reel["id"]) > spent
+    assert line.read_aloud(reel["id"])["cost_gbp"] == 0
+    with wave.open(str(folder / "voice.wav")) as w:
+        assert w.getnframes() / w.getframerate() > 1.5
+    assert (folder / "reel.mp4").read_bytes() == film and line.require(reel["id"])["status"] == reel["status"]
+    assert len(factory.db.all("SELECT id FROM reels")) == 1
+    monkeypatch.setattr(voice, "build_voice", lambda config: None)
+    with pytest.raises(ReelError, match="no narrator"):
+        line.read_aloud(reel["id"])
 
 
 def test_it_stops_when_the_library_has_nothing_that_fits(make, monkeypatch) -> None:

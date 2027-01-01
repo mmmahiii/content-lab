@@ -1020,7 +1020,21 @@ _REEL_FILES = {
     "video": ("reel.mp4", "video/mp4"),
     "cover": ("cover.jpg", "image/jpeg"),
     "captions": ("captions.txt", "text/plain; charset=utf-8"),
+    "voice": ("voice.wav", "audio/wav"),
 }
+
+
+@app.post("/reels/{reel_id}/voice")
+def read_aloud(reel_id: str) -> dict[str, Any]:
+    """Only the narrator of a finished reel, recorded and worked on as for a new one. The reel isn't touched."""
+
+    f = factory()
+    if f.line.get(reel_id) is None:
+        raise _not_found("reel")
+    try:
+        return f.line.read_aloud(reel_id)
+    except ReelError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.get("/reels/{reel_id}/{what}")
