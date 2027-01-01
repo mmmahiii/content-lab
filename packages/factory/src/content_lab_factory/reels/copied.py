@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from content_lab_factory.reels import linelook, neon
+from content_lab_factory.reels import kits, linelook, neon
 
 _KEY = "copied_style:"
 STUDYING, READY, FAILED = "studying", "ready", "failed"
@@ -75,6 +75,8 @@ def for_brief(style: dict[str, Any]) -> dict[str, Any]:
         out["telling"] = style["made"]
     if style["made"] in ("informative", "acted"):
         out |= {k: v for k, v in (("style", style.get("drawn_as")), ("quality", style.get("quality"))) if v}
+    if style.get("kit"):
+        out["can_show"] = kits.can_show(style["kit"])
     if manner := str(style.get("manner") or "").strip():
         out["manner"] = manner
     return out
@@ -100,7 +102,10 @@ def drawing(style: dict[str, Any] | None) -> dict[str, Any]:
 
     if not style or style["made"] != "neon":
         return {}
-    return {"line_look": linelook.clean(style.get("look")), "line_notes": str(style.get("pictures") or "")}  # fmt: skip
+    return {
+        "line_look": linelook.clean(style.get("look")), "line_notes": str(style.get("pictures") or ""),
+        **({"line_kit": style["kit"]} if style.get("kit") else {}),
+    }  # fmt: skip
 
 
 def voice(style: dict[str, Any] | None) -> dict[str, Any]:

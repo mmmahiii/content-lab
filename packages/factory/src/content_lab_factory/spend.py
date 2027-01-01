@@ -414,6 +414,8 @@ class SpendGuard:
     # Studying one uploaded reel to copy its style (studio/copycat.py): pressing its button approves
     # up to this much, for each reel.
     STYLE_GBP = 0.15
+    # The good copy, which writes drawing parts for the style and corrects them (studio/kitmaker.py).
+    GOOD_STYLE_GBP = 0.60
 
     def purse_spent(self, purse: str) -> float:
         return float(
@@ -447,7 +449,8 @@ class SpendGuard:
             limit = self.STANDOUTS_GBP if approved else 0.0
             return limit - self.purse_spent("STANDOUTS") - self._purse_held("STANDOUTS")
         if str(subject or "").startswith("COPYSTYLE-"):
-            return self.STYLE_GBP - self.purse_spent(str(subject)) - self._purse_held(str(subject))
+            limit = self.GOOD_STYLE_GBP if str(subject).startswith("COPYSTYLE-good-") else self.STYLE_GBP
+            return limit - self.purse_spent(str(subject)) - self._purse_held(str(subject))
         return None
 
     def catch_up_spent(self) -> float:

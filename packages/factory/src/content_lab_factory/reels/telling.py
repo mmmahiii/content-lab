@@ -24,7 +24,7 @@ from typing import Any
 
 from pydantic import Field
 
-from content_lab_factory.reels import footage, ideas, neon
+from content_lab_factory.reels import footage, ideas, kits, neon
 
 INFORMATIVE, ACTED, NEON, CLIPS = "informative", "acted", "neon", "clips"
 WAYS = (INFORMATIVE, ACTED, NEON, CLIPS)
@@ -269,16 +269,20 @@ def words(text: str, brief: dict[str, Any] | None) -> str:
         return _filmed(text)
     if not glows(brief):
         return text
-    text = text.replace(CAN_SHOW, neon.CAN_SHOW)
+    own = str((brief or {}).get("can_show") or "")  # a style with drawing parts of its own (kits.py)
+    shows = own or neon.CAN_SHOW
+    text = text.replace(CAN_SHOW, shows)
     if "THE PICTURES change" in text:
         start, end = text.index("THE PICTURES change"), text.index("Pick a voice_style")
         # A style copied from a reel talks the way that reel does, which can be slow and soft.
         voice = "" if (brief or {}).get("reel_style") else neon.VOICE + text[text.index("amazed.", end) + 7 :]
-        text = text[:start] + neon.OPENING + "\n\n" + neon.PICTURES + "\n" + (voice or text[end:])
+        text = text[:start] + neon.OPENING + "\n\n" + (kits.PICTURES if own else neon.PICTURES) + "\n" + (voice or text[end:])
     if not (brief or {}).get("reel_style"):
         text = text.replace("about two and a half words a second", "a little over three words a second")
-    if text.endswith(SHOWN.replace(CAN_SHOW, neon.CAN_SHOW)):
+    if text.endswith(SHOWN.replace(CAN_SHOW, shows)):
         text += neon.OPENS
+    if own:
+        return text.replace("off a black screen", "off the screen").replace("over simple bold drawings that change with the words", "over pictures in a style of its own, with every sentence on screen as it is said")
     return text.replace("over simple bold drawings that change with the words", "over glowing line drawings on black, with every word on screen as it is said").replace("simple drawings show it", "line drawings show it")
 
 
@@ -315,6 +319,8 @@ class NeonWays(Ways):
 
 
 def ways(brief: dict[str, Any] | None) -> type[Ways] | None:
+    if glows(brief) and (own := str((brief or {}).get("can_show") or "")):
+        return type("KitWays", (Ways,), {"think": THINK.replace(CAN_SHOW, own), "pick": PICK.replace(CAN_SHOW, own)})
     return None if not informs(brief) else NeonWays if glows(brief) else ClipWays if films(brief) else Ways
 
 

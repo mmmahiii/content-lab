@@ -389,6 +389,9 @@ export interface CopiedStyle {
   cost_gbp: number;
   /** Which part of the app makes its reels. */
   made: 'neon' | 'informative' | 'acted' | 'text' | 'pictures';
+  /** good: it draws with parts written for this style alone. */
+  copy?: 'cheap' | 'good';
+  kit?: object;
   /** What the app took the uploaded reel for. */
   kind?: string;
   /** The text template that makes them, for text and pictures. */
@@ -411,6 +414,8 @@ export interface CopiedStyle {
 export interface CopiedStylesResponse {
   styles: CopiedStyle[];
   price: { typical_gbp: number; most_gbp: number; minutes: number };
+  /** The good copy. */
+  good: { typical_gbp: number; from_gbp: number; most_gbp: number; minutes: number };
   ready: boolean;
   hears: boolean;
   tracks: { id: string; title: string }[];

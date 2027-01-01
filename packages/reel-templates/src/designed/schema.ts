@@ -7,6 +7,7 @@
  * treatment and motion; shapes; chats; notes; lists; counters; hand-written SVG).
  * The Python side (content_lab_factory.reels.design) writes and polices these documents.
  */
+import type { ReelKit } from './kit/types';
 
 export const FRAME_W = 1080;
 export const FRAME_H = 1920;
@@ -928,6 +929,8 @@ export interface VisualStyle {
 }
 
 export interface Direction {
+  /** A style's own drawing parts (kit/): they draw the whole reel, and the scenes only say how long it is. */
+  kit?: ReelKit;
   /** Words and line drawings only: how they look. None is Glowing lines. */
   look?: NeonLook;
   style?: VisualStyle;

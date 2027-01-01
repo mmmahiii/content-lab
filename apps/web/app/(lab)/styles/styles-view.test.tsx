@@ -44,7 +44,8 @@ const style = (extra: Partial<CopiedStyle> = {}): CopiedStyle => ({
 const show = (styles: CopiedStyle[] = []) => {
   view.data = {
     styles,
-    price: { typical_gbp: 0.07, most_gbp: 0.15, minutes: 3 },
+    price: { typical_gbp: 0.05, most_gbp: 0.15, minutes: 3 },
+    good: { typical_gbp: 0.45, from_gbp: 0.3, most_gbp: 0.6, minutes: 12 },
     ready: true,
     hears: true,
     tracks: [{ id: 'AST_1', title: 'My beat' }],
@@ -63,12 +64,44 @@ it('says the price and spends nothing until the button is pressed', async () => 
   fireEvent.change(screen.getByLabelText('Reel to study'), {
     target: { files: [new File(['x'], 'reel.mp4')] },
   });
-  expect(screen.getByText(/never more than 15p/)).toBeTruthy();
+  expect(screen.getByText(/Never more than 15p/)).toBeTruthy();
+  expect(screen.getByText(/Never more than 60p/)).toBeTruthy();
+  const none = screen.getByRole('button', { name: 'Choose one of the two first' });
+  expect(none.hasAttribute('disabled')).toBe(true);
   expect(load).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Study this reel · about 7p' }));
+  fireEvent.click(screen.getByRole('radio', { name: /Cheap copy · about 5p/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Make the cheap copy · up to 15p' }));
   await waitFor(() =>
-    expect(send).toHaveBeenCalledWith('/copied-styles', 'POST', { upload: 'up', name: '' }),
+    expect(send).toHaveBeenCalledWith('/copied-styles', 'POST', {
+      upload: 'up',
+      name: '',
+      way: 'cheap',
+    }),
   );
+});
+
+it('sends the good copy only when that was chosen', async () => {
+  show();
+  load.mockResolvedValue({ id: 'up' });
+  send.mockResolvedValue({});
+  fireEvent.change(screen.getByLabelText('Reel to study'), {
+    target: { files: [new File(['x'], 'reel.mp4')] },
+  });
+  fireEvent.click(screen.getByRole('radio', { name: /Good copy · about 30p to 60p/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Make the good copy · up to 60p' }));
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith('/copied-styles', 'POST', {
+      upload: 'up',
+      name: '',
+      way: 'good',
+    }),
+  );
+});
+
+it('offers no colours to change where the style draws with parts of its own', () => {
+  show([style({ copy: 'good', kit: {} })]);
+  expect(screen.getByText('Good copy')).toBeTruthy();
+  expect(screen.queryByLabelText('Accent colour')).toBeNull();
 });
 
 it('shows what it saw and heard, what differs, and leads to Create', () => {

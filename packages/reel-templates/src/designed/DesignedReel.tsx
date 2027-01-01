@@ -5,6 +5,7 @@ import { WordWallView } from './WordWall';
 import { CharacterView } from './Character';
 import { CaptionsView } from './Captions';
 import { ExplainView } from './Explain';
+import { KitView } from './kit/KitView';
 import { NeonView } from './Neon';
 import { DAYLIGHT } from './toon/rig';
 import { inPlace, isStaged, StageView } from './toon/Stage';
@@ -20,7 +21,7 @@ import {
   useCurrentFrame,
   type CalculateMetadataFunction,
 } from 'remotion';
-import { loadFonts } from './fonts';
+import { ARABIC, loadFonts } from './fonts';
 import { CRT_EDGES, drawGrain, FILM_GRAIN, fogBank } from './grain';
 import { backOut, clamp01, easeInOut, easeOut, lifecycle, rng } from './motion';
 import {
@@ -56,6 +57,7 @@ import { AtmosphereView } from './Worlds';
 const TRANSITION_S = 0.4;
 
 function fontsOf(props: DesignedReelProps): string[] {
+  if (props.direction.kit) return [...props.direction.kit.fonts, ARABIC];
   if (props.scenes.length && props.scenes.every((s) => s.layers.every((l) => l.kind === 'neon')))
     return [
       'inter',
@@ -873,6 +875,16 @@ export const DesignedReel: React.FC<DesignedReelProps> = (props) => {
     if (frame >= s) current = i;
   });
   if (!ready) return null;
+  if (props.direction.kit)
+    return (
+      <KitView
+        kit={props.direction.kit}
+        t={frame / props.fps}
+        seconds={props.durationInFrames / props.fps}
+        handle={props.direction.handle}
+        back={props.direction.palette[0]}
+      />
+    );
   return (
     <AbsoluteFill style={{ background: props.direction.palette[0] ?? '#000' }}>
       {props.scenes.map((scene, i) => {

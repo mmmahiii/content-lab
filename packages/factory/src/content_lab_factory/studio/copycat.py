@@ -11,7 +11,8 @@ What Claude did by hand for Glowing lines, as something the app does. In order:
 5. draw: a sample in the new look, free, held next to the original once to correct it.
 
 Each finished step is kept in the style's folder, so trying again never pays twice. All of one
-reel's calls share a purse (SpendGuard.STYLE_GBP). What the reel says, its brand, its music and its
+reel's calls share a purse (SpendGuard.STYLE_GBP). That is the cheap copy. The good copy goes on from 4 with drawing
+parts written for the style and corrected next to the original (kitmaker.py), from a purse of its own. What the reel says, its brand, its music and its
 narrator's own voice are not copied; the transcript is only used to check that.
 """
 
@@ -57,17 +58,22 @@ from content_lab_factory.reels import (
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels.spec import CardDeck, TextFont
 from content_lab_factory.spend import SpendBlocked
+from content_lab_factory.studio import kitmaker
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/copied-styles")
 MODEL = "claude-sonnet-5-5"
 LONGEST_S = 180
-TYPICAL_GBP = 0.07
+TYPICAL_GBP = 0.05
+#: The good copy (kitmaker.py), as told to Mahi before it was built.
+GOOD_GBP, GOOD_FROM_GBP, GOOD_MINUTES = 0.45, 0.30, 12
 STEPS = {
     "measure": "Taking pictures and sound from the reel",
     "sort": "Seeing what kind of reel it is",
     "listen": "Listening to it",
     "study": "Working out how it is made",
+    "write": "Writing drawing parts of its own for this style, which takes a few minutes",
+    "compare": "Holding its version next to your reel and putting right what is off",
     "draw": "Drawing a sample in the new style",
 }
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="copycat")
@@ -141,7 +147,9 @@ def _vivid(tiny: np.ndarray) -> list[dict[str, Any]]:
     ]  # fmt: skip
 
 
-def measure(movie: Path, folder: Path, ffmpeg: str) -> dict[str, Any]:
+def measure(movie: Path, folder: Path, ffmpeg: str, *, closely: bool = False) -> dict[str, Any]:
+    """``closely``: also keep pictures of all of it, for the good copy."""
+
     raw = _run([ffmpeg, *_SAFE, "-i", str(movie), "-t", str(LONGEST_S + 2), "-an", "-vf", f"fps={_FPS},{_FIT},scale={_TINY[0]}:{_TINY[1]}", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"])  # fmt: skip
     size = _TINY[0] * _TINY[1] * 3
     tiny = np.frombuffer(raw[: len(raw) // size * size], dtype=np.uint8).reshape(-1, _TINY[1], _TINY[0], 3)  # fmt: skip
@@ -190,6 +198,7 @@ def measure(movie: Path, folder: Path, ffmpeg: str) -> dict[str, Any]:
     return {
         "seconds": round(seconds, 1), "cuts": cuts[:120], "colours": _colours(tiny), "strong_colours": _vivid(tiny),
         "moving": round(float((change > 1.0).mean()), 2), **_sound(movie, folder / "sound.wav", ffmpeg),
+        **({"frame_rate": kitmaker.keep_frames(_run, movie, folder, seconds, ffmpeg)} if closely else {}),
     }  # fmt: skip
 
 
@@ -841,6 +850,67 @@ def _show(f: Any, style: dict[str, Any], folder: Path) -> None:
     style["sample"] = True
 
 
+def _own_parts(f: Any, style: dict[str, Any], folder: Path, measured: dict[str, Any], heard: Heard | None, studied: dict[str, Any], step: Any) -> bool:  # fmt: skip
+    """The good copy: drawing parts written for this style. False: none came out, so it goes on the cheap way."""
+
+    from content_lab_factory.render import designed
+
+    if style["kind"] not in kitmaker.KINDS:
+        style["cannot"].append("A good copy is only possible for moving words, drawings and text screens. This kind is always copied the cheap way, for the cheap price.")  # fmt: skip
+        return False
+    f.line._bundle.start()
+    f.line._bundle.wait()
+    facts = {k: measured[k] for k in ("seconds", "cuts", "colours", "strong_colours", "moving")}
+    prompt = (
+        "Pictures, in this order: three sheets with twenty-four moments through the whole video; three sheets that follow one moment"
+        " each, a fifth of a second apart; two moments full size.\n"
+        f"MEASURED (moving = part of the time something moves): {json.dumps(facts)}\n"
+        f"SOMEBODY WHO SAW IT: {studied['sees']} {studied['pictures']}\n"
+        f"WHAT A COPY BY CHOOSING FROM A LIST LOST: {' '.join(studied['cannot']) or 'not said'}\n"
+        f"ITS SOUND: {heard.summary if heard else 'not heard'}\n"
+        f"FONTS: {', '.join(linelook.WIDTHS)}\n"
+        f"A video is about 20 to 45 seconds long and made of scenes of 3 to 5 seconds."
+    )
+    said = f"{heard.transcript if heard else ''} {studied['readable_words']}"
+    try:
+        made = kitmaker.make(
+            f, subject=_subject(style["id"]), folder=folder, rate=measured["frame_rate"], prompt=prompt, claude=_model(f) is not None,
+            said=said, tidy=_tidy, step=step,
+        )  # fmt: skip
+        step("draw")
+        kit = made.kit
+        props, starts = kitmaker.example(kit, (style.get("voice") or {}).get("pace"))
+        reel = kitmaker.Reel(folder, measured["frame_rate"])
+        scenes = kit["scenes"]
+        some = sorted({0, len(scenes) // 2, len(scenes) - 1})
+        ends = [*starts[1:], props["durationInFrames"] / props["fps"]]
+        marks = [round((starts[n] + (ends[n] - starts[n]) * 0.72) * props["fps"]) for n in some]
+        with f.line._browser:
+            drawn = designed.draw_frames(props, folder, marks, folder / "drawn", size=(540, 960))
+        for old in folder.glob("original-?.jpg"):
+            old.unlink()
+        for n, (path, scene) in enumerate(zip(drawn, some, strict=True)):
+            path.replace(folder / f"sample-{n + 1}.jpg")
+            reel.at(scenes[scene]["like"]).resize((540, 960)).save(folder / f"original-{n + 1}.jpg", quality=90)
+        shutil.rmtree(folder / "drawn", ignore_errors=True)
+        with f.line._browser:
+            designed.render_designed(props, folder, folder / "sample.mp4", audio=None, ffmpeg=f.config.ffmpeg_bin)
+    except (kitmaker.NoKit, designed.DesignedRenderError) as exc:
+        log.warning("no good copy of %s: %s", style["id"], exc)
+        style["cannot"].append("The good copy didn't work out for this reel, so this is the cheap copy.")
+        return False
+    colours = kit["colours"]
+    ink = max(colours[1:] or ["#ffffff"], key=lambda c: contrast(colours[0], c))
+    keep = {k: v for k, v in kit.items() if k != "scenes"}
+    # Its screen or its cartoon is drawn by its own parts now, with a narrator like the others.
+    style |= {
+        "made": "neon", "kit": keep, "match": made.match, "pictures": kit["how"], "sample": True,
+        "look": linelook.clean({"back": colours[0], "ink": ink, "accent": colours[-1]}),
+        "cannot": [c for c in ([_tidy(d, said)[:200] for d in made.differs] + [c for c in style["cannot"] if re.match(r"Its (?:whoosh|music)|Nobody talks", c)]) if c],
+    }  # fmt: skip
+    return True
+
+
 def _settle(f: Any, style: dict[str, Any]) -> None:
     """Hand the finished look to the part of the app that will make its reels."""
 
@@ -861,6 +931,10 @@ def _settle(f: Any, style: dict[str, Any]) -> None:
 
 def _subject(ident: str) -> str:
     return f"COPYSTYLE-{ident}-"
+
+
+def _good(style: dict[str, Any]) -> bool:
+    return style.get("copy") == "good"
 
 
 def _folder(f: Any, ident: str) -> Path:
@@ -924,7 +998,7 @@ def study(f: Any, ident: str) -> None:
             if not movie.exists():
                 raise Failed("The upload is gone. Upload the reel again.")
             try:
-                measured = measure(movie, folder, f.config.ffmpeg_bin)
+                measured = measure(movie, folder, f.config.ffmpeg_bin, closely=_good(style))
             finally:
                 movie.unlink(missing_ok=True)
             (folder / "measured.json").write_text(json.dumps(measured), "utf-8")
@@ -957,17 +1031,22 @@ def study(f: Any, ident: str) -> None:
         style |= written(style, FORMS[kind].model_validate(studied), heard, listened["note"])
         if not first["sure"]:
             style["cannot"].append("It could also be seen as another kind of reel, so check that the sample looks right.")  # fmt: skip
-        step("draw")
-        try:
-            _show(f, style, folder)
-        except Exception:  # the style itself is finished
-            log.exception("sample of %s not drawn", ident)
+        if not _good(style) or not _own_parts(f, style, folder, measured, heard, studied, step):
+            step("draw")
+            try:
+                _show(f, style, folder)
+            except Exception:  # the style itself is finished
+                log.exception("sample of %s not drawn", ident)
         _settle(f, style)
         style |= {"status": copied.READY, "step": "", "error": ""}
-        for name in ("sound.wav", "overview.jpg", "moves.jpg", "close-1.jpg", "close-2.jpg", "beside.jpg", "first.json", "measured.json", "heard.json", "studied.json"):  # fmt: skip
+        for name in ("sound.wav", "overview.jpg", "moves.jpg", "close-1.jpg", "close-2.jpg", "beside.jpg", "first.json", "measured.json", "heard.json", "studied.json", "kit.json", "designed-job.json"):  # fmt: skip
             (folder / name).unlink(missing_ok=True)
+        for path in folder.glob("kit-*.jpg"):
+            path.unlink(missing_ok=True)
+        shutil.rmtree(folder / "frames", ignore_errors=True)
     except NotYet as exc:
         style |= {"status": copied.CANNOT, "step": "", "error": str(exc)}
+        shutil.rmtree(folder / "frames", ignore_errors=True)
         for path in folder.iterdir():
             if not path.name.startswith("original-"):
                 path.unlink(missing_ok=True)
@@ -1062,6 +1141,7 @@ def listing() -> dict[str, Any]:
     return {
         "styles": [_public(f, s) for s in copied.every(f.db)],
         "price": {"typical_gbp": TYPICAL_GBP, "most_gbp": f.spend.STYLE_GBP, "minutes": 3},
+        "good": {"typical_gbp": GOOD_GBP, "from_gbp": GOOD_FROM_GBP, "most_gbp": f.spend.GOOD_STYLE_GBP, "minutes": GOOD_MINUTES},
         "ready": bool(f.writer.enabled), "hears": bool(f.config.gemini_key), "tracks": tracks,
         "voices": [{"id": n, "what": f"{g}, {feel}"} for n, (g, feel) in copied.VOICES.items()],
     }  # fmt: skip
@@ -1080,6 +1160,7 @@ def _tell(folder: Path, kind: str) -> None:
 
 class StudyIn(BaseModel):
     upload: str = Field(max_length=64)
+    way: Literal["cheap", "good"] = "cheap"
     kind: Told | None = None
     name: str = Field(default="", max_length=40)
 
@@ -1095,7 +1176,8 @@ def begin(body: StudyIn) -> dict[str, Any]:
         job = scroll.lookup(body.upload, "upload")
         if not job.movie.exists():
             raise HTTPException(422, "The upload didn't arrive. Choose the reel again.")
-        ident = f"copy-{uuid4().hex[:10]}"
+        # Which purse pays for it goes by its name (SpendGuard.purse_left).
+        ident = f"{'good' if body.way == 'good' else 'copy'}-{uuid4().hex[:10]}"
         folder = _folder(f, ident)
         folder.mkdir(parents=True)
         shutil.move(job.movie, folder / "reel.mov")
@@ -1107,7 +1189,7 @@ def begin(body: StudyIn) -> dict[str, Any]:
         job.temp.cleanup()
     style = copied.keep(f.db, {
         "id": ident, "name": " ".join(body.name.split()), "status": copied.STUDYING, "step": STEPS["measure"],
-        "created": now_iso(), "made": "neon", "again": False, "cost_gbp": 0.0,
+        "created": now_iso(), "made": "neon", "copy": body.way, "again": False, "cost_gbp": 0.0,
     })  # fmt: skip
     _pool.submit(study, f, ident)
     return _public(f, style)
@@ -1133,7 +1215,7 @@ def again(ident: str, body: AgainIn | None = None) -> dict[str, Any]:
         if body and body.kind and body.kind != style.get("kind"):
             _tell(_folder(f, ident), body.kind)
             # What the other kind left behind would still send its reels there.
-            for old in ("quality", "drawn_as", "compared"):
+            for old in ("quality", "drawn_as", "compared", "kit"):
                 style.pop(old, None)
             style["kind"] = body.kind
         style |= {"status": copied.STUDYING, "error": "", "again": False, "step": "Carrying on"}
@@ -1185,7 +1267,7 @@ def change(ident: str, body: ChangeIn) -> dict[str, Any]:
         style |= {"voice": voice, "effects": effects, "music": music or None}
         if body.quality and style["made"] in ("informative", "acted"):
             style["quality"] = body.quality
-        redraw = style["made"] in ("neon", "text") and bool(body.accent or body.back)
+        redraw = style["made"] in ("neon", "text") and not style.get("kit") and bool(body.accent or body.back)
         if redraw:
             asked = dict(style["look"])
             if body.accent:
