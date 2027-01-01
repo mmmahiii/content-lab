@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { NpcAvatar } from '@/components/npc/avatar';
 import { HookPlanBar } from '@/components/npc/learn-report';
+import { TopicBox } from '@/components/lab/topic-box';
 import { Card, Notice, Pill, Skeleton, inputClass } from '@/components/lab/ui';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
@@ -595,14 +596,13 @@ export function BatchBuilder() {
             </Step>
 
             <Step n={3} title="What's it about?">
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  maxLength={200}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                <TopicBox
                   value={topic}
-                  onChange={(e) => typeTopic(e.target.value)}
-                  aria-label="What's it about?"
+                  onChange={typeTopic}
+                  label="What's it about?"
                   placeholder="Type your own, e.g. crispy chipotle beef tacos"
-                  className={cn(inputClass, 'min-w-0 flex-1 text-base')}
+                  className="text-base"
                 />
                 <Button onClick={chooseForMe} disabled={choosing || !pageId} className="shrink-0">
                   {choosing ? (
@@ -865,7 +865,7 @@ export function BatchBuilder() {
                 {topic ? (
                   <>
                     {' '}
-                    about <b>{topic}</b>
+                    about <b>{topic.length > 120 ? `${topic.slice(0, 120).trimEnd()}…` : topic}</b>
                   </>
                 ) : null}
                 .

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { TopicBox } from '@/components/lab/topic-box';
 import { Field, Modal, Notice, inputClass } from '@/components/lab/ui';
 import { useToast } from '@/components/ui/toast';
 import { sendJson, useFactory, type Page, type Template } from '@/lib/factory';
@@ -79,12 +80,7 @@ export function MakeReelsDialog({
         </Field>
         {needsTopic && (
           <Field label="Topic">
-            <input
-              className={inputClass}
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              maxLength={300}
-            />
+            <TopicBox value={topic} onChange={setTopic} />
           </Field>
         )}
         <Field label="For" hint="A page's reels use its couple, places and voice.">

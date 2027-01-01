@@ -56,6 +56,7 @@ from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import builder, history, pop_sounds, redo, report
+from content_lab_factory.reels.asked import TOPIC_CHARS
 from content_lab_factory.reels.imports import ImportError_, import_video
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.reels.quality import FILMED
@@ -802,7 +803,7 @@ def patch_template(template_id: str, body: TemplatePatch) -> dict[str, Any]:
 
 class BriefIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    topic: str = Field(default="", max_length=300)
+    topic: str = Field(default="", max_length=TOPIC_CHARS)
     themes: list[str] = Field(default_factory=list, max_length=12)
     kind: str = Field(default="", max_length=20)  # text | animation | real
     angles: list[str] = Field(default_factory=list, max_length=50)

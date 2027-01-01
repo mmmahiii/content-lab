@@ -472,7 +472,7 @@ function PostCard({
     <Card className="p-4">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <p className="font-semibold leading-snug">{post.topic}</p>
+          <p className="line-clamp-3 font-semibold leading-snug">{post.topic}</p>
           {post.first_picture ? (
             <p className="mt-1 text-sm text-fg-muted">Could open on: {post.first_picture}</p>
           ) : null}

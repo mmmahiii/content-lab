@@ -370,3 +370,19 @@ it('keeps what you type when a suggestion arrives late', async () => {
   await new Promise((r) => setTimeout(r, 20));
   expect(box.value).toBe('mine');
 });
+
+it('takes a long brief whole and counts near the end', () => {
+  setup();
+  const box = screen.getByLabelText("What's it about?") as HTMLTextAreaElement;
+  expect(box.maxLength).toBe(1000);
+  expect(screen.queryByText(/of 1000 characters/)).toBeNull();
+  const brief = 'a'.repeat(900);
+  fireEvent.change(box, { target: { value: brief } });
+  expect(screen.getByText('900 of 1000 characters')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Make 5 videos' }));
+  expect(send).toHaveBeenCalledWith(
+    '/studio/batch',
+    'POST',
+    expect.objectContaining({ topic: brief }),
+  );
+});

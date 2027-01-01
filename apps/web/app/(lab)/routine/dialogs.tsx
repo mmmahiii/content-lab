@@ -3,6 +3,7 @@
 import { Loader2, Wand2 } from 'lucide-react';
 import { useState } from 'react';
 
+import { TopicBox } from '@/components/lab/topic-box';
 import { Field, Modal, inputClass } from '@/components/lab/ui';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
@@ -83,13 +84,7 @@ export function PostDialog({
         }}
       >
         <Field label="What's it about?">
-          <textarea
-            rows={2}
-            maxLength={200}
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            className={inputClass}
-          />
+          <TopicBox value={topic} onChange={setTopic} />
         </Field>
         <div>
           <Button size="sm" onClick={think} disabled={thinking}>

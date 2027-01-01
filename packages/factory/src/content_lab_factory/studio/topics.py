@@ -18,6 +18,7 @@ from content_lab_factory import scrollers
 from content_lab_factory.db import dumps
 from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import faith
+from content_lab_factory.reels.asked import gist
 from content_lab_factory.reels.outcomes import ideas as result_ideas
 from content_lab_factory.studio.npcs import NpcError, NpcStore
 
@@ -124,7 +125,7 @@ def same_topic(a: str, b: str, shared: set[str] | None = None) -> bool:
     """True when two topics are the same idea in slightly different words. ``shared`` words
     (a storyline's returning character, say) are expected in both and don't count."""
 
-    x, y = _words(a) - (shared or set()), _words(b) - (shared or set())
+    x, y = _words(gist(a)) - (shared or set()), _words(gist(b)) - (shared or set())
     small = min(len(x), len(y))
     if small < 2:  # "tacos" is a whole subject: only the same words count as a repeat
         return x == y and bool(x)
@@ -150,7 +151,7 @@ def _recent(store: NpcStore, page_id: str) -> list[dict[str, str]]:
     seen: set[tuple[str, str]] = set()
     for r in rows:
         plan = r["plan"] if isinstance(r["plan"], dict) else {}
-        topic = str((store.db.get_setting(f"reel_brief:{r['id']}") or {}).get("topic") or "")
+        topic = gist(str((store.db.get_setting(f"reel_brief:{r['id']}") or {}).get("topic") or ""))
         hook = str(plan.get("hook") or "")
         if (topic or hook) and (topic, hook) not in seen:
             seen.add((topic, hook))
