@@ -574,6 +574,17 @@ def test_a_finished_reel_is_cut_again_from_the_same_clips_for_nothing(factory, m
         redo.redo(line, [made["id"]], run=False, same_clips=True)
 
 
+def test_a_plain_background_is_drawn_again_when_a_reel_is_cut_again(factory, make) -> None:
+    first = make()
+    recipe = first["recipe"]
+    recipe["design"]["shots"][1]["clip"] = ""
+    factory.line._set(first["id"], recipe=recipe)
+    [made] = redo.redo(factory.line, [first["id"]], run=False, same_clips=True)["made"]
+    again = factory.line.make(made["id"])
+    assert again["recipe"]["design"]["rendered"], again["error"]
+    assert again["recipe"]["design"]["shots"][1]["clip"] == ""
+
+
 def test_shots_move_to_where_their_words_are_heard() -> None:
     was = [{"says": q, "see": "x", "searches": [], "across": 0.5} for q in ("Your first pancake", "is always rubbish.", LINES[1])]
     timed, seconds = _timed(["Your first pancake is always rubbish.", LINES[1]])

@@ -525,7 +525,11 @@ class ReelLine:
         self.db.log_event(reel_id, "script_reused", {"from": row["id"]})
         plan = dict(row["plan"])
         plan |= {"facts": None, "captions": faith.uncredited(plan["captions"])}
-        return swap_lines(plan, self._own_lines(reel_id))
+        mine = self._own_lines(reel_id)
+        plan = swap_lines(plan, mine)
+        for beat in plan["beats"]:  # a line is reported without its pauses
+            beat["say"] = mine.get(talk.REST.sub("", beat.get("say") or "").strip(), beat.get("say") or "")
+        return plan
 
     def _own_lines(self, reel_id: str) -> dict[str, str]:
         """Lines a person put right when they asked for this redo: the old one, and what it says now."""
@@ -3464,8 +3468,12 @@ class ReelLine:
         first = self.require(str(self.db.get_setting(f"redo_of:{reel_id}")))
         design, was = first["recipe"]["design"], self.clips_of(first)
         shots = footage.on_the_words(was, timed, seconds)
-        known = library.found_before({s["clip"] for s in was}, list(dict.fromkeys(q for s in was for q in s["searches"])))
+        known = library.found_before({s["clip"] for s in was if s["clip"]}, list(dict.fromkeys(q for s in was for q in s["searches"])))
+        plain = [not old["clip"] for old in was]  # said over a plain background, drawn again here
         for s, old in zip(shots, was, strict=True):
+            if not old["clip"]:
+                s["clip"] = None
+                continue
             if old["clip"] not in known:
                 raise ReelError(f"A clip of {first['id']} can't be found any more: {old['clip']}")
             clip = known[old["clip"]]
@@ -3474,9 +3482,10 @@ class ReelLine:
         with tempfile.TemporaryDirectory(prefix="clips-") as tmp:
             work = Path(tmp)
             sources = timer.run("Downloading clips", footage.fetch_full, shots, work)
-            if any(not s["clip"] for s in shots):
+            if any(not s["clip"] and not bare for s, bare in zip(shots, plain, strict=True)):
                 raise ReelError("A clip could not be downloaded again. Try once more in a minute.")
             footage.out_of_the_dark(shots, sources, self.config.ffmpeg_bin, drop=False)
+            footage.plain_where_bare(shots, sources, work, self.config.ffmpeg_bin)
             base, _ = mix.result()
             extras = pops.choose(timed, seconds, shots, lines=lines, facts=_checked(plan), faith=faith.applies(page))
             sound = self._score_sound(reel_id, {}, base, voice_only=True, extras=extras + pop_sounds.moments(timed, seconds, extras, shots, calm=pop_sounds.grave(" ".join(lines), faith.applies(page))), faith=faith.applies(page), said=" ".join(lines))
