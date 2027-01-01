@@ -29,6 +29,7 @@ from content_lab_factory.providers.llm import NoConnection, WriterUnavailable
 from content_lab_factory.reels import captions as spoken
 from content_lab_factory.reels import explain
 from content_lab_factory.reels import faith as guard
+from content_lab_factory.reels import pops as popped
 from content_lab_factory.render.text import load_font
 from content_lab_factory.spend import SpendBlocked
 
@@ -637,8 +638,8 @@ def draw_caption(words: Sequence[str], said: int) -> Image.Image:
     return image
 
 
-def assemble(parts: Sequence[Path], states: Sequence[tuple[float, float, list[str], int]], sound: Path | None, total: float, work: Path, out: Path, ffmpeg: str) -> None:  # fmt: skip
-    """The pieces in order, the words over them and the voice under them."""
+def assemble(parts: Sequence[Path], states: Sequence[tuple[float, float, list[str], int]], sound: Path | None, total: float, work: Path, out: Path, ffmpeg: str, pops: Sequence[dict[str, Any]] = ()) -> None:  # fmt: skip
+    """The pieces in order, what pops up on them, the words over that and the voice under it all."""
 
     (work / "parts.txt").write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
     drawn: dict[tuple[tuple[str, ...], int], str] = {}
@@ -657,11 +658,19 @@ def assemble(parts: Sequence[Path], states: Sequence[tuple[float, float, list[st
     if lines:
         lines.append(lines[-1].split("\n")[0] + "\n")  # ffmpeg forgets how long the last one lasts
     (work / "words.txt").write_text("".join(lines), encoding="utf-8")
-    mixed = f"[1:v]fps={FPS},format=rgba[w];[0:v][w]overlay=0:{CAPTION_TOP}:eof_action=pass,format=yuv420p[v]"
+    under, more = "[0:v]", []
+    mixed = f"[1:v]fps={FPS},format=rgba[w];"
+    if listed := popped.draw(pops, total, work):
+        # After the words, so that the sound keeps its number.
+        more = ["-f concat -safe 0 -i", listed.name]
+        soft = popped.softened(pops)
+        mixed += f"[{3 if sound else 2}:v]fps={FPS},format=rgba[p];[0:v]{soft + ',' if soft else ''}setpts=PTS[b];[b][p]overlay=0:0:eof_action=pass[u];"
+        under = "[u]"
+    mixed += f"{under}[w]overlay=0:{CAPTION_TOP}:eof_action=pass,format=yuv420p[v]"
     voice = ["-i", sound.resolve()] if sound else []
     heard = "-map 2:a -c:a aac -b:a 192k -ar 48000" if sound else ""
     _run(
-        ffmpeg, "-f concat -safe 0 -i parts.txt -f concat -safe 0 -i words.txt", voice, "-filter_complex", [mixed],
+        ffmpeg, "-f concat -safe 0 -i parts.txt -f concat -safe 0 -i words.txt", voice, *more, "-filter_complex", [mixed],
         f"-map [v] {heard} -t {total:.3f} -c:v libx264 -preset veryfast -crf 19 -r {FPS} -movflags +faststart",
         out.resolve(), timeout=600, cwd=work,
     )  # fmt: skip
@@ -1303,7 +1312,7 @@ def out_of_the_dark(shots: Sequence[dict[str, Any]], sources: dict[str, Path], f
             s["clip"] = None
 
 
-def build(shots: Sequence[dict[str, Any]], sources: dict[str, Path], chunks: Any, sound: Path | None, total: float, work: Path, out: Path, ffmpeg: str) -> None:  # fmt: skip
+def build(shots: Sequence[dict[str, Any]], sources: dict[str, Path], chunks: Any, sound: Path | None, total: float, work: Path, out: Path, ffmpeg: str, pops: Sequence[dict[str, Any]] = ()) -> None:  # fmt: skip
     """The finished reel."""
 
     todo = pieces(shots)
@@ -1319,7 +1328,10 @@ def build(shots: Sequence[dict[str, Any]], sources: dict[str, Path], chunks: Any
 
     with ThreadPoolExecutor(3) as pool:
         list(pool.map(cut, range(len(todo))))
-    assemble(parts, caption_states(chunks, total), sound, total, work, out, ffmpeg)
+    # A word that fills the screen isn't written under itself too.
+    big = [p for p in pops if p["kind"] == "card"]
+    states = [(a, b, [], -1) if any(p["at"] - 0.05 <= a < p["until"] - 0.05 for p in big) else (a, b, w, said) for a, b, w, said in caption_states(chunks, total)]
+    assemble(parts, states, sound, total, work, out, ffmpeg, pops)
 
 
 def shown(shots: Sequence[dict[str, Any]]) -> float:

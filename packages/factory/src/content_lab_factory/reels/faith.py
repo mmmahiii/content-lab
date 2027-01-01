@@ -701,6 +701,27 @@ def _of_a_prophet(text: str) -> bool:
     return bool(_PROPHET.search(_THEIRS.sub(" ", text)))
 
 
+#: Said with the Prophet's name, these don't make it somebody else's story.
+_NOT_A_PROPHET = re.compile(
+    r"^(?:allah|god|lord|prophets?|messengers? of|rasul\w*|muhammad|mohammed|mohammad|companions?|sahab\w*|angels?|jibr\w+|gabriel|"
+    r"mika'?il|israfil|hawwa|abu bakr|umar|omar|uthman|othman|ali|khadija\w*|aisha|a'isha|fatima\w*|bilal|hamza|hasan|hussain|husayn|"
+    r"abu hurair\w+|khalid|salman|maryam|virgin mary|caliphs?|khalifas?)$",
+    re.IGNORECASE,
+)
+
+
+def other_prophets(text: str) -> set[str]:
+    """Prophets named here who aren't Muhammad: "the Prophet" may then be one of them."""
+
+    return {m[0].casefold() for m in _HOLY.finditer(text) if not _NOT_A_PROPHET.match(m[0])}
+
+
+def about_allah(text: str) -> bool:
+    """Whether this says what Allah is, does or gives, which gets no picture or sign."""
+
+    return bool(_HIS.search(text))
+
+
 def is_holy_word(text: str) -> bool:
     return bool(_SAID.search(text)) or _of_a_prophet(text)
 
