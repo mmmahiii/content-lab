@@ -203,6 +203,43 @@ def test_redo(setup):
     assert not publish.row(f.db, "R")
 
 
+def _goes(f, page, **status):
+    """A, and B and C both made again from it: the same words, and pictures that look the same."""
+
+    plan = json.dumps({"beats": [{"say": "Friday is the day", "text": ""}]})
+    for rid, state in status.items():
+        add(f, page, rid, state)
+        f.db.execute("UPDATE reels SET plan=?, qa=? WHERE id=?", (plan, json.dumps({"findings": [], "frames": {"signature": [5]}}), rid))
+        if rid != "A":
+            f.db.set_setting("redo_of:" + rid, "A")
+
+
+def test_an_earlier_go_that_never_went_out_holds_nothing_back(setup):
+    f, page, _ = setup
+    _goes(f, page, A="ready", B="ready", C="rendering")
+    assert publish.family(f.db, "C") == {"A", "B"} and publish.family(f.db, "R") == set()
+    assert f.line._recent_frames(page, "C") == [[]]  # only R, which has nothing to do with it
+    f.db.execute("UPDATE reels SET status='posted' WHERE id='B'")
+    assert [5] in f.line._recent_frames(page, "C")
+
+
+def test_the_same_reel_goes_out_once(setup):
+    f, page, _ = setup
+    publish.configure(f, page, "approve", publish.DEFAULT, False)
+    _goes(f, page, A="ready", B="ready", C="ready")
+    f.line.set_status("B", "approved")
+    with pytest.raises(redo.ReelError, match="same reel as B"):
+        f.line.set_status("C", "approved")
+    f.line.set_status("B", "ready")  # taken off again
+    f.line.set_status("C", "approved")
+    f.db.execute("UPDATE reels SET status='approved' WHERE id='B'")
+    with pytest.raises(publish.PostingError, match="same reel as C"):
+        publish.action(f, "B", page, "now", "")
+    # Made again with a new script it is another reel.
+    f.db.execute("UPDATE reels SET plan=? WHERE id='A'", (json.dumps({"beats": [{"say": "Something else"}]}),))
+    f.line.set_status("A", "approved")
+
+
 def test_only_new_clean_reels(setup):
     f, page, _ = setup
     add(f, page, "old", "ready")

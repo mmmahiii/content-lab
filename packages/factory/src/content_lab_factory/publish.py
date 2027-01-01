@@ -122,6 +122,51 @@ def busy(db, rid):
     return (row(db, rid) or {}).get("state") in ("fetching", "sending", "check", "posted")
 
 
+def family(db, rid):
+    """Every other reel made again from the same first one, or that first one itself."""
+
+    made_from = {
+        r["key"].removeprefix("redo_of:"): str(db.get_setting(r["key"]))
+        for r in db.all("SELECT key FROM settings WHERE key LIKE 'redo_of:%'")
+    }
+
+    def first(one):
+        seen = {one}
+        while (one := made_from.get(one, one)) not in seen:
+            seen.add(one)
+        return one
+
+    root = first(rid)
+    return {r for r in {*made_from, *made_from.values()} if first(r) == root} - {rid}
+
+
+def _words(plan):
+    """What a reel says and shows, to tell another go at the same script from a new one."""
+
+    beats = (plan or {}).get("beats") or []
+    return " ".join(" ".join(f"{b.get('say') or ''} {b.get('text') or ''}" for b in beats).casefold().split())
+
+
+def same_reel_out(db, rid):
+    """Another go at this very reel (a redo with the same words) that is posted or about to be, if there is one."""
+
+    words = _words((db.one("SELECT plan FROM reels WHERE id=?", (rid,)) or {}).get("plan"))
+    if not words:
+        return None
+    for other in sorted(family(db, rid)):
+        reel = db.one("SELECT plan, status FROM reels WHERE id=?", (other,))
+        if not reel or _words(reel["plan"]) != words:
+            continue
+        job = row(db, other)
+        if reel["status"] == "posted" or (job and job["state"] not in ("failed", "tested")):
+            return other
+    return None
+
+
+def already(other):
+    return f"This is the same reel as {other}, which is already posted or waiting to be. Take that one off first if you want this one instead."
+
+
 def insert(line, reel, page, kind, text):
     if kind == "repost":
         from content_lab_factory import reposts
@@ -168,6 +213,7 @@ def automatic(f):
                 and reel["qa"].get("findings") == []
                 and reel["package_dir"]
                 and not row(f.db, rid)
+                and not same_reel_out(f.db, rid)
                 and connected(f, page)
             ):
                 f.db.execute(
@@ -207,6 +253,8 @@ def action(f, rid, page, kind, text, move=False, replace=False):
             raise PostingError("Posting is paused. Turn it back on first.")
         if reel["status"] != "approved" or not reel["package_dir"]:
             raise PostingError("Approve this reel first.")
+        if kind != "edit" and (out := same_reel_out(f.db, rid)):
+            raise PostingError(already(out))
         if reel["page_id"] != page:
             if not move:
                 raise PostingError("Confirm the move first.")
