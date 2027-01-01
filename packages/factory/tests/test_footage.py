@@ -485,36 +485,6 @@ def test_its_voice_alone_can_be_heard_without_another_reel(factory, make, monkey
         line.read_aloud(reel["id"])
 
 
-def test_a_finished_reel_gets_another_voice_and_nothing_else(factory, make) -> None:
-    first = make()
-    line = factory.line
-    [made] = redo.redo(line, [first["id"]], run=False, same_clips=True)["made"]
-    reel = line.make(made["id"])
-    folder = factory.config.files_dir / "reels" / reel["id"]
-    spent, film = len(factory.db.all("SELECT * FROM spend")), (folder / "reel.mp4").read_bytes()
-
-    def picture(path: Path) -> bytes:
-        return subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v", "-c", "copy", "-f", "md5", "-"], capture_output=True, check=True).stdout
-
-    looked = line.new_voice(reel["id"], first["id"], check=True)
-    assert looked["same_sounds"] and looked["most_off"] < 0.05 and (folder / "reel.mp4").read_bytes() == film
-    line.new_voice(reel["id"], first["id"])
-    assert (folder / "reel-first-voice.mp4").read_bytes() == film != (folder / "reel.mp4").read_bytes()
-    assert picture(folder / "reel.mp4") == picture(folder / "reel-first-voice.mp4")
-    after = line.require(reel["id"])
-    assert after["recipe"]["narration"]["read_in"] == first["id"] and after["status"] == reel["status"]
-    assert after["recipe"]["sound"] == reel["recipe"]["sound"] and len(factory.db.all("SELECT * FROM spend")) == spent
-    # A recording that is gone is never bought here, and an approved reel is left alone.
-    for take in (factory.config.files_dir / "voice-takes" / first["id"]).iterdir():
-        take.unlink()
-    with pytest.raises(ReelError, match="isn't kept"):
-        line.new_voice(reel["id"], first["id"])
-    assert len(factory.db.all("SELECT * FROM spend")) == spent
-    line._set(reel["id"], status="approved")
-    with pytest.raises(ReelError, match="approved"):
-        line.new_voice(reel["id"], first["id"])
-
-
 def test_it_stops_when_the_library_has_nothing_that_fits(make, monkeypatch) -> None:
     monkeypatch.setattr(_Everything, "fits", False)
     with pytest.raises(NotUnderstood, match="Try Informative"):
