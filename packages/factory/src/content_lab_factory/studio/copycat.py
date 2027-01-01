@@ -40,6 +40,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from content_lab_factory import scroll
 from content_lab_factory.db import now_iso
 from content_lab_factory.providers import connection, gemini, listen
+from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import (
     builder,
     captions,
@@ -1052,6 +1053,9 @@ def study(f: Any, ident: str) -> None:
                 path.unlink(missing_ok=True)
     except (Failed, SpendBlocked) as exc:
         style |= {"status": copied.FAILED, "step": "", "error": str(exc)}
+    except WriterUnavailable as exc:  # such as no credit left: say so
+        log.warning("copying the style of %s stopped: %s", ident, exc)
+        style |= {"status": copied.FAILED, "step": "", "error": f"{str(exc).rstrip('.')}. Then press Try again: what is done already is kept."}  # fmt: skip
     except Exception:  # shown to the person, who can press Try again
         log.exception("copying the style of %s failed", ident)
         style |= {"status": copied.FAILED, "step": "", "error": "Something went wrong. Press Try again: what is done already is kept."}  # fmt: skip

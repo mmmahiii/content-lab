@@ -28,7 +28,7 @@ from typing import Any, ClassVar, Literal
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, ConfigDict, Field
 
-from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.providers.llm import NoConnection, WriterUnavailable
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import kits, linelook, neon
 from content_lab_factory.reels.form import Text, Yes
@@ -78,8 +78,9 @@ class Kit(_Box):
     back: str = Field(description="function back(p, t, r) { ... }")
     words: str = Field(description="function words(p, t, w) { ... }")
     page: str = Field(description="function page(p, t, name) { ... }: the page's @name, small, where the original has its own. Never the original's name or logo")  # fmt: skip
-    shapes: list[Shape] = Field(description="4 to 8 kinds of picture, as many as the video really has")
+    # Before the code: should the answer be cut short, the pictures that did arrive still have their scene.
     scenes: list[ExampleScene] = Field(description="every kind once, in the order the original shows them")
+    shapes: list[Shape] = Field(description="4 to 8 kinds of picture, as many as the video really has")
 
 
 class Part(_Box):
@@ -547,6 +548,11 @@ def make(f: Any, *, subject: str, folder: Path, rate: float, prompt: str, claude
             seen = maker.compare(draft.kit, reel)
         except SpendBlocked:
             break  # the purse is as good as empty, which is how this usually ends
+        except NoConnection:
+            raise
+        except WriterUnavailable as exc:
+            log.warning("no further corrections: %s", exc)
+            break  # what there is draws, and is paid for
         draft.match, draft.differs = seen.match, [o for o in seen.off][:3]
         draft.rounds += 1
         if seen.good_enough or not seen.parts:
