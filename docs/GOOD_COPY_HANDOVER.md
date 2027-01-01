@@ -29,8 +29,9 @@ A style gets a **kit**: drawing functions in JavaScript that the strong model (`
 - [x] Second paid try (20:10): worked, 57p in all with the 4p of the first. Clearly closer, not ready to post.
 - [x] Free fixes from it: texts that nearly touch are moved apart by the pen, lining figures in every font, a paid part is never thrown
       away because another one is broken.
-- [ ] Still unlike the original: smaller, dimmer numbers, a whiter swirl, a thinner polygon, the headline word by word.
-      No paid call is approved.
+- [x] Mahi said yes (20:37) to correcting the rest of this one style by hand, free: finer swirl, glow, double gold shape, whole headline.
+      `POST /copied-styles/{id}/parts` saves corrected parts, tried like the AI's own. The AI's kit stays in `kit-before-corrections.json`.
+- No paid call is approved.
 
 ## Rules
 Never skip or weaken a test. No wind or whoosh sounds, no computer-made music. Good copies are for the kinds `lines`, `drawn`
