@@ -63,7 +63,7 @@ from content_lab_factory.reels.quality import FILMED
 from content_lab_factory.reels.spec import CardDeck
 from content_lab_factory.reels.templates import TemplateError, draft_from_english
 from content_lab_factory.render.text_reel import FONTS, SOUNDS
-from content_lab_factory.spend import MORE_GBP, SpendBlocked
+from content_lab_factory.spend import FINISH_GBP, SpendBlocked
 from content_lab_factory.studio.formats import template_kind
 from content_lab_factory.studio.npcs import estimate
 
@@ -860,9 +860,11 @@ class RedoIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reel_ids: list[str] = Field(min_length=1, max_length=50)
     #: Money on top of one stopped reel's limit, to finish it with the script and voice it paid for.
-    more_gbp: float = Field(default=0.0, ge=0.0, le=MORE_GBP)
+    more_gbp: float = Field(default=0.0, ge=0.0, le=FINISH_GBP)
     #: Cut finished Real clips reels again from the same script, voice and clips, free: only the timing is new.
     same_clips: bool = False
+    #: Whole lines of one script that stopped at its facts, put right by a person: {old: new}.
+    lines: dict[str, str] = Field(default_factory=dict, max_length=20)
 
 
 def _redo_price(ready: list[dict[str, Any]]) -> dict[str, float]:
@@ -912,7 +914,7 @@ def redo_reels(body: RedoIn) -> dict[str, Any]:
                 " money is left. Pick fewer.",
             )
     try:
-        return redo.redo(f.line, body.reel_ids, more_gbp=body.more_gbp, same_clips=body.same_clips)
+        return redo.redo(f.line, body.reel_ids, more_gbp=body.more_gbp, same_clips=body.same_clips, lines=body.lines)
     except ReelError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

@@ -277,15 +277,14 @@ def text_reel(factory, monkeypatch, *checks):
     return rid
 
 
-def test_a_text_reel_with_a_wrong_fact_stops_before_it_is_drawn(factory, monkeypatch):
+def test_a_text_reel_with_a_wrong_fact_is_made_with_a_warning(factory, monkeypatch):
     rid = text_reel(
         factory, monkeypatch,
         Claims(claims=[spidey()]), Verdicts(verdicts=[verdict("false")]),
         Rewrites(correct_after_all=[], rewrites=[]),
     )  # fmt: skip
-    monkeypatch.setattr(builder, "card_cut", none)
     row = factory.line.make(rid)
-    assert row["status"] == "failed" and row["package_dir"] is None
+    assert row["status"] == "needs_look" and row["package_dir"]
     assert row["error"].startswith("Wrong fact")
     assert row["plan"]["facts"]["facts"][0]["status"] == "wrong"
 
@@ -478,3 +477,14 @@ def test_a_cut_line_takes_its_scene_with_it_and_a_pause_never_hides_a_line():
     assert seen["fixed"].beats[0].say == "Issue 15."
     assert [b.say for b in seen["cut"].beats] == [said[0], *said[2:]]
     assert seen["opening"] is None
+
+
+def test_a_line_backed_by_the_quran_and_an_article_together_is_backed():
+    """REEL_0115: 8.6p of script thrown away for a caption whose two halves were both confirmed."""
+
+    quran = "Indeed, Allah loves those who fight in His cause in a row as though they are a single structure joined firmly."
+    sources = {"Quran 61:4": [quran], "As-Saff": ["As-Saff is the 61st chapter of the Quran with 14 verses (āyāt)."]}
+    quoted = f"with 14 verses (āyāt)\n{quran}"
+    assert facts._source_of(quoted, sources) == "Quran 61:4"
+    assert facts._source_of("with 14 verses (āyāt)", sources) == "As-Saff"
+    assert not facts._source_of(f"with 15 verses (āyāt)\n{quran}", sources)

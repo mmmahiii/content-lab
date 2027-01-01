@@ -78,21 +78,19 @@ def test_explicit_writer_is_respected(model):
         SpendBlocked("limit", reason="reel_cap"),
     ],
 )
-def test_unapproved_script_stops_before_visuals(factory, monkeypatch, failure):
+def test_an_unapproved_script_is_made_with_the_reviewers_doubts(factory, monkeypatch, failure):
     plan = draft_plan(SPEC, PlanContext())
     writer = fake_writer(
-        plan, WEAK, plan.model_copy(deep=True), WEAK, plan.model_copy(deep=True), failure
+        plan, WEAK, plan.model_copy(deep=True), WEAK, plan.model_copy(deep=True), failure,
+        *[WriterUnavailable("offline")] * 40,
     )
+    writer.estimate_gbp = lambda **_: 0.0
     monkeypatch.setattr(factory.line, "writer", writer)
-    make = Mock(side_effect=AssertionError("bought an image"))
-    monkeypatch.setattr(factory.maker, "make", make)
     t = factory.templates.create(name="Review", spec=SPEC)
     [rid] = factory.line.queue(template_id=t["id"], run=False)
     row = factory.line.make(rid)
-    assert row["status"] == "failed" and row["package_dir"] is None
+    assert row["status"] == "needs_look" and row["package_dir"] and row["error"]
     assert any(f["check"] == "script" for f in row["qa"]["findings"])
-    assert writer.structured.call_count == 6
-    make.assert_not_called()
 
 
 def test_uncertain_claim_and_missing_citation_cannot_pass_as_trivia():

@@ -62,14 +62,17 @@ def test_second_reel_reuses_parts(factory, short_pov_preview):
     assert made_after - made_before < made_before  # far fewer new pictures the second time
 
 
-def test_plan_blockers_stop_before_render(factory):
+def test_what_a_check_says_against_a_script_is_a_warning_on_a_finished_reel(factory):
     spec = FAST.model_copy(deep=True)
     spec.avoid = ["the", "he", "i", "nobody", "thing", "his", "kept", "found"]
     t = factory.templates.create(name="Strict", spec=spec)
     [reel_id] = factory.line.queue(template_id=t["id"], run=False)
     reel = factory.line.make(reel_id)
-    assert reel["status"] == "failed" and reel["package_dir"] is None
-    assert any(f["check"] == "off_limits" for f in reel["qa"]["findings"])
+    assert reel["status"] == "needs_look" and "off-limits" in reel["error"]
+    assert (factory.config.files_dir / reel["package_dir"] / "reel.mp4").exists()
+    assert {f["severity"] for f in reel["qa"]["findings"] if f["check"] == "off_limits"} == {"warning"}
+    # Whoever reads the warning can still choose to post it.
+    assert factory.line.set_status(reel_id, "approved")["status"] == "approved"
 
 
 def test_reel_endpoints(factory, monkeypatch):
