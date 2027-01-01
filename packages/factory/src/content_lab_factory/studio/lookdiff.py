@@ -7,6 +7,7 @@ about any style: only what the original has and ours hasn't. Lengths are on the 
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 import numpy as np
@@ -187,21 +188,27 @@ def told(f: dict[str, Any]) -> str:
     return "; ".join(said)
 
 
-def words_come(frames: list[Image.Image], rate: float, band: tuple[float, float]) -> dict[str, Any] | None:
+def words_come(frames: Iterable[Image.Image], rate: float, band: tuple[float, float]) -> dict[str, Any] | None:
     """How sentences arrive in a band of the screen: all at once, or one word after the other. None: can't tell."""
 
     top, low = int(band[0] * H), int(band[1] * H)
-    if low - top < 20 or len(frames) < 8:
+    if low - top < 20:
         return None
-    a = np.stack([np.asarray(f.convert("L").resize((W, H)), dtype=np.float32)[top:low] for f in frames])
-    ink = np.abs(a - np.median(a, axis=2, keepdims=True))
-    ink[ink < 40] = 0
+    # One picture at a time, and only the band is kept: a long reel has hundreds of them.
+    rows = []
+    for f in frames:
+        a = np.asarray(f.convert("L").resize((W, H)), dtype=np.float32)[top:low]
+        off = np.abs(a - np.median(a, axis=1, keepdims=True))
+        rows.append(np.where(off < 40, 0, off).astype(np.uint8))
+    if len(rows) < 8:
+        return None
+    ink = np.stack(rows)
     step = max(2, round(1.0 * rate))
     cell_w, cell_h = 45, max(16, (low - top) // max(1, round((low - top) / 30)))
     spreads, last = [], -99
-    for i in range(1, len(a) - step - 1):
+    for i in range(1, len(ink) - step - 1):
         # A moment after which the band holds still, with something in it that wasn't there before.
-        now, later = ink[i + step], ink[min(len(a) - 1, i + step + 1)]
+        now, later = (ink[k].astype(np.float32) for k in (i + step, i + step + 1))
         full = float((now > 0).mean())
         if full < 0.015 or i - last < step or float(np.abs(now - later).mean()) > 0.06 * float(now.mean()):
             continue

@@ -511,7 +511,7 @@ class Maker:
             return None, ""
         key = (round(band[0], 2), round(band[1], 2))
         if key not in self._words:
-            seen = lookdiff.words_come([reel.at(n / reel.rate) for n in range(len(reel.paths))], reel.rate, band)
+            seen = lookdiff.words_come((reel.at(n / reel.rate) for n in range(len(reel.paths))), reel.rate, band)
             self._words[key] = "" if seen is None else (
                 f"words: in the original a sentence is there all at once, every word at the same moment ({seen['seen']} sentences measured). Ours must come the same way"
                 if seen["how"] == "whole"
