@@ -150,6 +150,7 @@ apart in the last 0.35 s. `t` runs to d.seconds and no further.
 - The narrator's sentence takes the place of the original's own sentences or captions: the same place, size, letters. It is always \
 readable, and no picture ever puts letters or busy shapes under it. Decide on that band first and keep every picture clear of it.
 - Letters are never under 26 px, and stay between x 60 and 1020 and y 90 and 1760. What people must read is clear of y over 1500.
+- No text touches another. Arabic reaches as far under its line as it is tall: what stands beneath it starts a full line lower.
 - No letters are written in the code: every word comes from the boxes. Signs like '=' or '?' may be.
 - Kinds are general: what the original uses for one thing serves for anything of that sort. Keep its construction, and lay it out from the \
 number of items so that 1 and 24 both look meant. An empty box takes no room.
@@ -172,6 +173,8 @@ class Draft(BaseModel):
     match: str = "partly"
     differs: list[str] = Field(default_factory=list)
     before: dict[str, Any] | None = None
+    # A paid correction that is still being tried: a stop in between doesn't buy it again.
+    next: dict[str, Any] | None = None
 
 
 # ---- the reel, as pictures -------------------------------------------------------------------------
@@ -431,14 +434,15 @@ class Maker:
                 log.warning("kit not mended: %s", exc)
                 break
             found = faults(kit, self.folder)
-        for name in {f["part"] for f in found if f["kind"] == "broken"}:
-            if name not in kit["shapes"]:
-                raise NoKit(f"its {name} doesn't run")
-            kit = _without(kit, name)
-        if not kit["shapes"]:
-            raise NoKit("none of its pictures run")
-        if any(f["kind"] == "broken" for f in tried(kit, self.folder)):
-            raise NoKit("its parts don't run together")
+        # One part that can't even be read hides what is wrong with the others, so look again after each.
+        while broken := {f["part"] for f in found if f["kind"] == "broken"}:
+            for name in broken:
+                if name not in kit["shapes"]:
+                    raise NoKit(f"its {name} doesn't run")
+                kit = _without(kit, name)
+            if not kit["shapes"]:
+                raise NoKit("none of its pictures run")
+            found = tried(kit, self.folder)
         return kit
 
     # ---- 3. compare
@@ -542,25 +546,33 @@ def make(f: Any, *, subject: str, folder: Path, rate: float, prompt: str, claude
     if not draft.rounds and not draft.done:
         draft.kit = maker.mended(draft.kit, faults(draft.kit, folder))
         keep(draft)
-    while not draft.done and draft.rounds < ROUNDS:
+    while not draft.done and (draft.next is not None or draft.rounds < ROUNDS):
         step("compare")
-        try:
-            seen = maker.compare(draft.kit, reel)
-        except SpendBlocked:
-            break  # the purse is as good as empty, which is how this usually ends
-        except NoConnection:
-            raise
-        except WriterUnavailable as exc:
-            log.warning("no further corrections: %s", exc)
-            break  # what there is draws, and is paid for
-        draft.match, draft.differs = seen.match, [o for o in seen.off][:3]
-        draft.rounds += 1
-        if seen.good_enough or not seen.parts:
-            draft.done = True
+        if draft.next is None:
+            try:
+                seen = maker.compare(draft.kit, reel)
+            except SpendBlocked:
+                break  # the purse is as good as empty, which is how this usually ends
+            except NoConnection:
+                raise
+            except WriterUnavailable as exc:
+                log.warning("no further corrections: %s", exc)
+                break  # what there is draws, and is paid for
+            draft.match, draft.differs = seen.match, [o for o in seen.off][:3]
+            draft.rounds += 1
+            if seen.good_enough or not seen.parts:
+                draft.done = True
+                keep(draft)
+                break
+            try:
+                draft.next = changed(draft.kit, [p.model_dump() for p in seen.parts])
+            except NoKit as exc:
+                log.warning("a correction that can't be used is dropped: %s", exc)
+                keep(draft)
+                continue
             keep(draft)
-            break
+        new, draft.next = draft.next, None
         try:
-            new = changed(draft.kit, [p.model_dump() for p in seen.parts])
             new = maker.mended(new, faults(new, folder))
         except NoKit as exc:
             log.warning("a correction that doesn't run is dropped: %s", exc)
