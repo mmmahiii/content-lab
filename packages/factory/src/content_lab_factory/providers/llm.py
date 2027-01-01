@@ -304,9 +304,18 @@ class ClaudeWriter:
 
 
     def _streamed(self, asked: dict[str, Any]) -> Any:
+        import anthropic
+
         client = self.client.with_options(max_retries=0)
         with client.beta.messages.stream(**asked) as stream:
-            return stream.get_final_message()
+            try:
+                return stream.get_final_message()
+            except (anthropic.AnthropicError, ValidationError):
+                raise
+            except Exception as exc:
+                # The line dropped half way: the SDK lets the network's own error through here.
+                lost = anthropic.APIConnectionError(request=stream.response.request)
+                raise lost from exc
 
     def _keep_unreadable(
         self, response: Any, output: type[BaseModel], purpose: str, subject: str | None

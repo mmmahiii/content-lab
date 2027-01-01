@@ -72,6 +72,21 @@ def test_an_answer_that_never_came_is_sent_once_and_counted(factory, error):
     assert row["status"] == "failed" and row["cost_gbp"] > 0.28
 
 
+@pytest.mark.parametrize("error", [NET.ReadTimeout, NET.ReadError])
+def test_a_line_that_drops_half_way_is_counted(factory, error):
+    class Half(NET.SyncByteStream):
+        def __iter__(self):
+            kind, data = next(iter(_events("", "")))
+            yield f"event: {kind}\ndata: {json.dumps({'type': kind, **data})}\n\n".encode()
+            raise error("gone")
+
+    sent, ask = _ask(factory, lambda _: NET.Response(200, headers={"content-type": "text/event-stream"}, stream=Half()))  # fmt: skip
+    with pytest.raises(llm.WriterUnavailable):
+        ask()
+    assert len(sent) == 1 and factory.spend.reserved_gbp() == 0
+    assert factory.db.one("SELECT SUM(cost_gbp) AS c FROM spend")["c"] > 0.28
+
+
 def test_a_refused_request_costs_nothing(factory):
     body = {"type": "error", "error": {"type": "invalid_request_error", "message": "Your credit balance is too low to access the Anthropic API."}}  # fmt: skip
     sent, ask = _ask(factory, lambda _: NET.Response(400, json=body))
