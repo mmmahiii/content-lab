@@ -67,6 +67,7 @@ from content_lab_factory.reels import (
     propmaker,
     qa,
     quality,
+    revoice,
     sheet,
     storyline,
     styles,
@@ -2159,11 +2160,12 @@ class ReelLine:
         look: dict[str, Any] | None = None,
         quick: bool = False,
         afresh: bool = False,
+        buy: bool = True,
     ) -> list[dict[str, Any] | None]:
         """Record each beat's spoken line. Any failure leaves the reel unnarrated (captions
         still tell the story), never half-narrated. ``look``: the visual style the reel is
         heading for, which the narrator's tone follows. ``afresh``: a take whose recording
-        wasn't kept is bought again."""
+        wasn't kept is bought again. ``buy`` off: only what is kept, or it fails."""
 
         self._voice_failed.pop(reel_id, None)
         silent: list[dict[str, Any] | None] = [None] * len(plan.beats)
@@ -2225,6 +2227,8 @@ class ReelLine:
             if kept is not None and not afresh:
                 shutil.copyfile(takes / f"{key}.wav", path)
                 return {"path": str(path), "text": text, **kept, "reused": True}
+            if not buy:
+                raise voice_provider.VoiceError("that line's recording is gone")
             token = spend.authorize(
                 provider="gemini",
                 model=speaker.models[0],
@@ -2340,6 +2344,101 @@ class ReelLine:
             self._reading.release()
         self.db.log_event(reel_id, "read_aloud", {"cost_gbp": round(spent - before, 4)})
         return {"seconds": round(sum(per) * beat, 1), "cost_gbp": round(spent - before, 4)}
+
+    def new_voice(self, reel_id: str, read_in: str, *, check: bool = False) -> dict[str, Any]:
+        """Put the reading kept with ``read_in`` (read_aloud) into a finished Real clips reel with the same words.
+        Its picture is copied as it is and its sounds are the same ones at the same moments: free, and nobody is
+        asked anything. ``check``: only say how near each word comes to where the old voice said it."""
+
+        reel, other = self.require(reel_id), self.require(read_in)
+        design, sound = (reel.get("recipe") or {}).get("design") or {}, (reel.get("recipe") or {}).get("sound") or {}
+        if not self.clips_of(reel) or not reel.get("package_dir") or reel["status"] in ("approved", "posted"):
+            raise ReelError("Only a finished Real clips reel that isn't approved yet can get another voice.")
+        if sound.get("layers") or sound.get("music_style") or sound.get("track"):
+            raise ReelError("This reel has more under its voice than can be put back.")
+        saved = {k: v for k, v in reel["plan"].items() if k != "source"}
+        plan = ReelPlan.model_validate(saved)
+        theirs = ReelPlan.model_validate({k: v for k, v in (other.get("plan") or {}).items() if k != "source"})
+        lines = [talk.heard(plan, i) or plan.beats[i].text for i in range(len(plan.beats))]
+        if lines != [talk.heard(theirs, i) or theirs.beats[i].text for i in range(len(theirs.beats))]:
+            raise ReelError(f"{read_in} doesn't say the same words.")
+        page = self.db.one("SELECT * FROM pages WHERE id = ?", (reel["page_id"],)) if reel["page_id"] else None
+        seconds = [round(sum(c["seconds"] for c in b["cuts"]), 3) for b in reel["recipe"]["beats"]]
+        starts, total = [sum(seconds[:i]) for i in range(len(seconds))], sum(seconds)
+        folder = self.config.files_dir / reel["package_dir"]
+        ffmpeg = self.config.ffmpeg_bin
+        if not self._reading.acquire(blocking=False):
+            raise ReelError("Another reel is being read aloud. Try again in a minute.")
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+
+                def read(rid: str) -> list[dict[str, Any]]:
+                    (work / rid).mkdir(exist_ok=True)
+                    got = self._narrate(plan, page, rid, "animation", work / rid, str(reel["plan"].get("source")), None, True, buy=False)
+                    if (lost := self._voice_failed.pop(rid, None)) or not all(got):
+                        raise ReelError(f"The recording of {rid} isn't kept any more: {lost or 'no narrator'}")
+                    return [v for v in got if v]
+
+                # What is on screen goes by the first voice, whatever has been put in since.
+                first = self.db.get_setting(f"words_at:{reel_id}")
+                if not first:
+                    first = [self._word_times(v, line, s) for v, line, s in zip(read(reel_id), lines, seconds, strict=True)]
+                timed = [[(str(w), float(at)) for w, at in line] for line in first]
+                parts = []
+                for v, line, then, begins, s in zip(read(read_in), lines, timed, starts, seconds, strict=True):
+                    now = [at - spoken_captions.VOICE_START for _, at in self._word_times(v, line, s)]
+                    if len(now) != len(then):
+                        raise ReelError("The two readings don't have the same words.")
+                    parts += revoice.pieces(Path(v["path"]), now, [begins + at for _, at in then])
+                revoice.place(parts, total)
+                off = [o for p in parts for o in p["off"]]
+                words = [w for line in timed for w, _ in line]
+                worst = max(range(len(off)), key=lambda n: abs(off[n]))
+                result = {
+                    "words": len(words), "usually_off": round(sorted(map(abs, off))[len(off) // 2], 3), "most_off": round(abs(off[worst]), 3),
+                    "late": [f"{w} {o:+.2f}" for w, o in zip(words, off, strict=True) if abs(o) > 0.15],
+                    "stretched": [round(p["stretch"], 3) for p in parts], "pieces": len(parts),
+                }  # fmt: skip
+                faithful, said = faith.applies(page), " ".join(lines)
+                extras = design.get("extras") or []
+                shots = footage.on_the_words(self.clips_of(reel), timed, seconds)
+                moments = pop_sounds.moments(timed, seconds, extras, shots, calm=pop_sounds.grave(said, faithful))
+                sounds = self._pop_sounds(reel_id, reel["page_id"], extras + moments, faithful, said)
+                heard = [(x["asset_id"], x["reason"]) for x in pop_sounds.heard(sounds)]
+                result["same_sounds"] = _same_sounds(heard, [(x["asset_id"], x["reason"]) for x in sound.get("sounds") or []])
+                if check:
+                    return result | {"sounds": heard}
+                if not result["same_sounds"]:
+                    raise ReelError("Its sounds can't be put back as they were, so it was left alone.")
+                if result["most_off"] > MOST_OFF:
+                    raise ReelError(f"The new voice doesn't fit this picture: '{words[worst]}' would be {abs(off[worst]):.1f} s off.")
+                mixed, _ = director.mix(
+                    director.Design("silent"), total=total, shelf=self.shelf, music=None, out=work / "sound.wav",
+                    page_id=reel["page_id"], reel_id=reel_id, ffmpeg=ffmpeg, voice=revoice.cut(parts, work, ffmpeg), extras=sounds,
+                )
+                if mixed is None:
+                    raise ReelError("The new sound could not be put together.")
+                made = work / "reel.mp4"
+                remux(folder / "reel.mp4", mixed, made, total, ffmpeg)
+                if not (folder / "reel-first-voice.mp4").exists():
+                    shutil.copyfile(folder / "reel.mp4", folder / "reel-first-voice.mp4")
+                try:
+                    shutil.copyfile(made, folder / "reel.new.mp4")
+                    (folder / "reel.new.mp4").replace(folder / "reel.mp4")
+                except OSError as exc:
+                    raise ReelError("The reel is being played or sent somewhere. Close it and try again.") from exc
+            self.db.set_setting(f"words_at:{reel_id}", timed)
+            takes = self.config.files_dir / "voice-takes"
+            shutil.copytree(takes / read_in, takes / reel_id, dirs_exist_ok=True)  # cut again, it keeps this voice
+        finally:
+            self._reading.release()
+        recipe = reel["recipe"] | {"narration": (reel["recipe"].get("narration") or {}) | {"read_in": read_in}}
+        (folder / "recipe.json").write_text(json.dumps(recipe, indent=1, ensure_ascii=False), encoding="utf-8")
+        self._set(reel_id, recipe=recipe)
+        self._zip(folder, reel_id)
+        self.db.log_event(reel_id, "new_voice", result | {"from": read_in})
+        return result
 
     def _spoken(self, reel_id: str) -> list[float] | None:
         voices = self._voices.get(reel_id)
@@ -2531,13 +2630,7 @@ class ReelLine:
                 )
             if copied.heard_at(copied.of_reel(self.db, reel_id)) == {}:
                 scored, extras = replace(scored, layers=[]), None  # its style has no effects at all, on cuts neither
-            before = self.db.all("SELECT recipe FROM reels WHERE page_id = ? AND id < ? ORDER BY id DESC LIMIT 3", (state["page_id"], reel_id))
-            lately = [s["asset_id"] for r in before for s in ((r["recipe"] or {}).get("sound") or {}).get("sounds") or [] if s.get("asset_id")]
-            with_pops = pop_sounds.choose(
-                extras or [], self.bank, reel_id=reel_id, page_id=state["page_id"], faith=faith, said=said, lately=lately, ffmpeg=self.config.ffmpeg_bin,
-            )
-            files = {s["asset_id"]: self.bank.file_path(s["asset_id"]) for s in with_pops}
-            with_pops = [s | {"file": files[s["asset_id"]]} for s in with_pops if files[s["asset_id"]]]
+            with_pops = self._pop_sounds(reel_id, state["page_id"], extras or [], faith, said)
             out, used = director.mix(
                 scored,
                 total=state["total"],
@@ -2559,6 +2652,13 @@ class ReelLine:
             return base
         state["scored"] = (out, scored, used)
         return out
+
+    def _pop_sounds(self, reel_id: str, page_id: str | None, extras: list[dict[str, Any]], faith: bool, said: str) -> list[dict[str, Any]]:
+        before = self.db.all("SELECT recipe FROM reels WHERE page_id = ? AND id < ? ORDER BY id DESC LIMIT 3", (page_id, reel_id))
+        lately = [s["asset_id"] for r in before for s in ((r["recipe"] or {}).get("sound") or {}).get("sounds") or [] if s.get("asset_id")]
+        chosen = pop_sounds.choose(extras, self.bank, reel_id=reel_id, page_id=page_id, faith=faith, said=said, lately=lately, ffmpeg=self.config.ffmpeg_bin)
+        files = {s["asset_id"]: self.bank.file_path(s["asset_id"]) for s in chosen}
+        return [s | {"file": files[s["asset_id"]]} for s in chosen if files[s["asset_id"]]]
 
     def _keep_scored_sound(self, reel_id: str, base: Path | None) -> None:
         """The designed render used the re-scored sound: make it the reel's sound."""
@@ -3921,6 +4021,21 @@ def _still_pictures(template: TemplateSpec) -> bool:
 
 
 TAKE_DAYS = 3  # how long a paid narration take is kept for retries of its reel
+
+
+#: How far from where the old voice said it a word may be, in seconds, in a reel that gets a new voice.
+MOST_OFF = 0.4
+
+
+def _same_sounds(now: list[tuple[str, str]], was: list[tuple[str, str]]) -> bool:
+    """The same sounds on the same things, at the same moments (they are written down to a tenth of a second)."""
+
+    def told(x: tuple[str, str]) -> tuple[str, str, float]:
+        at = re.search(r" at (-?[\d.]+) s: (.*)$", x[1])
+        return (x[0], at[2], float(at[1])) if at else (*x, 0.0)
+
+    pairs = list(zip(map(told, now), map(told, was), strict=False))
+    return len(now) == len(was) and all(a[:2] == b[:2] and abs(a[2] - b[2]) < 0.16 for a, b in pairs)
 
 
 def _kept_take(folder: Path, key: str) -> dict[str, Any] | None:

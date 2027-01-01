@@ -1024,6 +1024,26 @@ _REEL_FILES = {
 }
 
 
+class NewVoiceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: The reel whose kept reading it is: the same words.
+    read_in: str = Field(max_length=40)
+    check: bool = False
+
+
+@app.post("/reels/{reel_id}/new-voice")
+def new_voice(reel_id: str, body: NewVoiceIn) -> dict[str, Any]:
+    """Another reading in a finished reel, free: the picture and the sounds stay exactly as they are."""
+
+    f = factory()
+    if f.line.get(reel_id) is None or f.line.get(body.read_in) is None:
+        raise _not_found("reel")
+    try:
+        return f.line.new_voice(reel_id, body.read_in, check=body.check)
+    except ReelError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @app.post("/reels/{reel_id}/voice")
 def read_aloud(reel_id: str) -> dict[str, Any]:
     """Only the narrator of a finished reel, recorded and worked on as for a new one. The reel isn't touched."""
