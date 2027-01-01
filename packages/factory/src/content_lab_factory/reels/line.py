@@ -3690,17 +3690,24 @@ class ReelLine:
 
     def _recent_frames(self, page_id: str | None, reel_id: str) -> list[list[int]]:
         """What the page's last four finished reels looked like, for spotting a repeat. A redo may look like the
-        reel it takes the place of."""
+        reel it takes the place of, and like any other go at that one that never went out: REEL_0114 was held back
+        for looking like the first try at itself. The same one twice on a page is stopped when it's approved."""
+
+        from content_lab_factory import publish
 
         before = self._goes_before(reel_id)
+        tries = publish.family(self.db, reel_id) - before
         rows = self.db.all(
-                "SELECT id, qa FROM reels WHERE page_id IS ? AND id != ? "
+                "SELECT id, qa, status FROM reels WHERE page_id IS ? AND id != ? "
                 "AND (status IN ('ready','posted','approved') OR "
                 "(status='rendering' AND json_extract(qa, '$.frames.signature') IS NOT NULL)) "
                 "ORDER BY created_at DESC LIMIT ?",
-                (page_id, reel_id, 4 + len(before)),
+                (page_id, reel_id, 4 + len(before) + len(tries)),
         )
-        return [(row["qa"] or {}).get("frames", {}).get("signature", []) for row in rows if row["id"] not in before][:4]
+        return [
+            (row["qa"] or {}).get("frames", {}).get("signature", [])
+            for row in rows if row["id"] not in before and not (row["id"] in tries and row["status"] != "posted")
+        ][:4]
 
     def _keep_style(
         self,
@@ -3874,6 +3881,8 @@ class ReelLine:
             previous = self.require(reel_id)
             if previous["status"] == "posted":
                 raise ReelError("This reel is already posted.")
+            if status == "approved" and (out := publish.same_reel_out(self.db, reel_id)):
+                raise ReelError(publish.already(out))
             self.db.execute("DELETE FROM auto_candidates WHERE reel_id=?", (reel_id,))
             self.db.execute(
                 "UPDATE reels SET status=?, updated_at=? WHERE id=?", (status, now_iso(), reel_id)
