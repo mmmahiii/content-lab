@@ -99,6 +99,8 @@ def test_a_day_a_month_or_a_year_is_a_calendar_that_flips_to_it() -> None:
 def test_a_small_number_is_shown_with_what_it_counts() -> None:
     assert _names("They were gone for eight months.") == ["8 months"]
     assert _names("It was two or three weeks.") == ["calendar"] and _names("I saw two of them.") == []
+    for part in ("twenty five", "ninety nine", "seventy two", "a hundred and six", "a hundred six"):
+        assert not any(c.isdigit() for name in _names(f"They waited {part} years.") for c in name), part
 
 
 def test_money_that_is_not_spent_is_not_shown() -> None:

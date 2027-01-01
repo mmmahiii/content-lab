@@ -55,6 +55,8 @@ _COUNTS = {w: str(n) for n, w in enumerate(["two", "three", "four", "five", "six
 _COUNTS |= {"thirty": "30", "forty": "40", "fifty": "50", "sixty": "60", "ninety": "90"}
 _COUNTED = {"seconds", "minutes", "hours", "days", "nights", "weeks", "months", "years", "times", "steps", "degrees", "inches", "feet", "miles", "metres", "cm", "km", "kilos", "grams",
             "litres", "lines", "words", "people", "prayers", "verses", "slices", "calories", "pages", "rules", "things", "reasons"}  # fmt: skip
+#: After one of these it is only the end of a number: "two or three", "twenty five", "a hundred and six".
+_PART = {"or", "to", "and", "hundred", "thousand", "million", "point", "minus", "seventy", "eighty"}
 #: Pounds are money only where money is talked about: "she lost 100 pounds" isn't.
 _MONEY = re.compile(r"\b(?:cost\w*|pay\w*|paid|spen[dt]\w*|sav(?:e|ed|ing|ings)|price\w*|bills?|money|cash|worth|charity|donat\w+|cheap\w*|expensive|earn\w*|sold|sell\w*|buy\w*|bought|rent|wages?|salary|fine|debt|owe\w*|tax\w*)\b")
 _DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -134,7 +136,7 @@ def _written(ws: Sequence[dict[str, Any]], n: int) -> tuple[str, int] | None:
     after = ws[n + 1]["word"] if n + 1 < len(ws) and ws[n + 1]["sentence"] == ws[n]["sentence"] else ""
     before = ws[n - 1]["word"] if n else ""
     many = _COUNTS.get(word) or (word if word.isdigit() and 2 <= int(word) < 1000 else "")
-    if many and after in _COUNTED and before not in ("or", "to", "and"):  # "two or three weeks"
+    if many and after in _COUNTED and not (before in _PART or before in _COUNTS or before[-1:].isdigit()):
         return f"{many} {after}", 2
     if not _FIGURE.match(word):
         return None
