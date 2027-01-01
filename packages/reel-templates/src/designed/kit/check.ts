@@ -1,7 +1,7 @@
 /**
  * Tries a style's own parts without a browser, before anything is drawn or saved: every part at many
- * moments, on a canvas that only measures. Finds what fails, text off the screen, too small, or under
- * the narrator's words. Widths are each font's average, so only clear cases count.
+ * moments, on a canvas that only measures. Finds what fails, text off the screen, too small, on other
+ * text or under the narrator's words. Widths are each font's average, so only clear cases count.
  */
 import { play, ready } from './play';
 import type { Drawn } from './pen';
@@ -107,6 +107,16 @@ export function check(kit: ReelKit, seconds: number, widths: Record<string, [num
         add(d.part, 'broken', `writes "${short}", which is in none of its boxes: no words in the code`);
       if (d.size < 24 && d.part !== 'page') add(d.part, 'look', `"${short}" is only ${Math.round(d.size)} px high`);
     }
+    // What the pen couldn't move apart.
+    texts.forEach((d, i) => {
+      for (const o of texts.slice(0, i)) {
+        if (o.text === d.text || o.part === 'words' || d.part === 'words' || Math.min(o.alpha, d.alpha) < 0.5) continue;
+        const across = Math.min(o.x1, d.x1) - Math.max(o.x0, d.x0);
+        const down = Math.min(o.y1, d.y1) - Math.max(o.y0, d.y0);
+        if (across > 0.3 * Math.min(o.x1 - o.x0, d.x1 - d.x0) && down > 0.3 * Math.min(o.y1 - o.y0, d.y1 - d.y0))
+          add(d.part, 'look', `"${d.text.slice(0, 30)}" is written on top of "${o.text.slice(0, 30)}"`);
+      }
+    });
     const said = texts.filter((d) => d.part === 'words');
     for (const d of texts) {
       if (d.part === 'words') continue;

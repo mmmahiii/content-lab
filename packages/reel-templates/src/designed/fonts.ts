@@ -40,6 +40,8 @@ export function loadFonts(base: string, ids: string[]): Promise<void> {
         const face = new FontFace(`cl-${id}`, `url(${base}/fonts/${id}.woff2)`, {
           weight: f.min === f.max ? String(f.min) : `${f.min} ${f.max}`,
           style: 'normal',
+          // Figures that all stand on the line: some fonts come with old ones, whose 12 reads as "I2".
+          featureSettings: '"lnum"',
         });
         p = face
           .load()

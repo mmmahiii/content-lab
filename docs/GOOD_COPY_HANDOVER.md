@@ -21,13 +21,16 @@ A style gets a **kit**: drawing functions in JavaScript that the strong model (`
   `render/kit-check.mjs` tries every part without a browser and finds errors, text off screen, too small or under the words.
 - `props.direction.kit` (type `ReelKit` in `kit/types.ts`) makes `DesignedReel` draw the whole reel with the kit.
 
-## State (1 January, 20:05)
+## State (1 January, 20:30)
 - [x] Built and merged (PR 265), and on the laptop.
 - [x] First paid try on the gold numbers reel (19:44): failed. The app gave the AI three minutes to write the parts, asked again from
       the start, and the Claude credit ran out. Style `good-55bddfe4cd` keeps what was paid for (looking and listening, 4p).
 - [x] Fix: long answers arrive piece by piece, are sent once, and a lost answer counts at its most (`providers/llm.py`, `LONG`).
-- [ ] Mahi adds Claude credit and says yes to one more try, up to 60p. **Claude only**, with "Try again" on `good-55bddfe4cd`.
-      What is unknown until then: how good the parts are that the real AI writes, and what they cost.
+- [x] Second paid try (20:10): worked, 57p in all with the 4p of the first. Clearly closer, not ready to post.
+- [x] Free fixes from it: texts that nearly touch are moved apart by the pen, lining figures in every font, a paid part is never thrown
+      away because another one is broken.
+- [ ] Still unlike the original: smaller, dimmer numbers, a whiter swirl, a thinner polygon, the headline word by word.
+      No paid call is approved.
 
 ## Rules
 Never skip or weaken a test. No wind or whoosh sounds, no computer-made music. Good copies are for the kinds `lines`, `drawn`

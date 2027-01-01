@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { check } from './check';
-import { said } from './pen';
+import { pen, said } from './pen';
 import { compiled, tamed } from './safe';
 import type { ReelKit } from './types';
 
@@ -92,6 +92,28 @@ describe('the check before a style is saved', () => {
     expect(one.shows[0].d.items).toHaveLength(2);
   });
   const found = (shape: string) => check(kit(shape), 2, { inter: [0.48, 0.59] });
+
+  it('moves text apart that would just touch', () => {
+    const tag = "p.text(d.also, 540, 900, { size: 50 }); p.text(d.label, 540, 944, { size: 26 });";
+    const seen: Array<{ y0: number; y1: number }> = [];
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (o, k) =>
+        o[k as string] ??
+        (k === 'getTransform' ? () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) : k === 'measureText' ? () => ({ width: 100 }) : () => undefined),
+    }) as unknown as CanvasRenderingContext2D;
+    const p = pen({ ctx, family: (f) => f, weight: () => 400, fonts: ['inter'], seen: (d) => seen.push(d) });
+    p.text('سجدة', 540, 900, { size: 50 });
+    p.text('DAYS', 540, 944, { size: 26 });
+    expect(seen[1]!.y0).toBeGreaterThan(seen[0]!.y1);
+    // Far enough away already: it stays where it was put.
+    p.text('FAR', 540, 1200, { size: 26 });
+    expect(seen[2]!.y1).toBeCloseTo(1200 + 26 * 0.39);
+    expect(found(tag)).toEqual([]);
+  });
+
+  it('finds text on top of other text', () => {
+    expect(found("p.text(d.value, 540, 900, { size: 60 }); p.text(d.label, 540, 900, { size: 60 });").map((f) => f.what).join()).toContain('on top of');
+  });
 
   it('passes what is fine', () => {
     expect(found('p.text(p.count(d, t), 540, 1000, { size: 200 }); p.text(d.label, 540, 1200, { caps: true });')).toEqual([]);

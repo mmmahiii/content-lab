@@ -244,6 +244,20 @@ def test_a_part_that_never_runs_is_left_out(app) -> None:
     assert set(app.upload()["kit"]["shapes"]) == {"bigNumber"}
 
 
+def test_one_unreadable_part_does_not_hide_another(app, monkeypatch) -> None:
+    """Found in a rehearsal: the second one came to light after the first was left out, and everything was thrown away."""
+    from content_lab_factory.studio.kitmaker import Maker, sorted_out
+
+    kit = sorted_out(kitmaker.Kit.model_validate(RAW).model_dump())
+    a, b = [*kit["shapes"]][:2]
+    kit["shapes"]["c"] = kit["shapes"][a]
+    left = [[{"part": b, "kind": "broken", "what": "now seen"}], []]
+    monkeypatch.setattr(kitmaker, "tried", lambda kit, folder, **kw: left.pop(0))
+    maker = Maker(None, "x", None, claude=True, said="", tidy=None)
+    monkeypatch.setattr(maker, "ask", lambda *a, **k: (_ for _ in ()).throw(SpendBlocked("no more", reason="reel_cap")))
+    assert [*maker.mended(kit, [{"part": a, "kind": "broken", "what": "unreadable"}])["shapes"]] == ["c"]
+
+
 def test_a_restart_never_pays_for_the_parts_twice(app, factory, monkeypatch) -> None:
     compare = kitmaker.Maker.compare
 
