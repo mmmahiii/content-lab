@@ -276,6 +276,7 @@ class ReelLine:
         self._sound_state: dict[str, dict[str, Any]] = {}
         # Per reel being made: each beat's narration ({"path", "seconds", ...} or None).
         self._voices: dict[str, list[dict[str, Any] | None]] = {}
+        self._reading = threading.Lock()
         self._voice_failed: dict[str, str] = {}
         self._quick: set[str] = set()  # reels whose narrator hardly pauses
         self._voice_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice")
@@ -2157,10 +2158,12 @@ class ReelLine:
         source: str = "claude",
         look: dict[str, Any] | None = None,
         quick: bool = False,
+        afresh: bool = False,
     ) -> list[dict[str, Any] | None]:
         """Record each beat's spoken line. Any failure leaves the reel unnarrated (captions
         still tell the story), never half-narrated. ``look``: the visual style the reel is
-        heading for, which the narrator's tone follows."""
+        heading for, which the narrator's tone follows. ``afresh``: a take whose recording
+        wasn't kept is bought again."""
 
         self._voice_failed.pop(reel_id, None)
         silent: list[dict[str, Any] | None] = [None] * len(plan.beats)
@@ -2208,8 +2211,18 @@ class ReelLine:
             key = hashlib.sha256(
                 json.dumps([models, name, style, text]).encode()
             ).hexdigest()[:32]
+            hurry = not turn.who or (len(text.split()) > 4 and not turn.how)
+
+            def ready(raw: bytes) -> bytes:
+                return voice_provider.tighten(raw, text, ffmpeg=self.config.ffmpeg_bin, hurry=hurry, pace=theirs["pace"], quick=quick)
+
             kept = _kept_take(takes, key)
-            if kept is not None:
+            if kept is not None and (takes / f"{key}.raw").is_file():
+                # Worked on again from the recording itself, so a fix to that reaches it too.
+                wav = ready((takes / f"{key}.raw").read_bytes())
+                path.write_bytes(wav)
+                return {"path": str(path), "text": text, **kept, "seconds": voice_provider.wav_seconds(wav), "reused": True}
+            if kept is not None and not afresh:
                 shutil.copyfile(takes / f"{key}.wav", path)
                 return {"path": str(path), "text": text, **kept, "reused": True}
             token = spend.authorize(
@@ -2235,11 +2248,10 @@ class ReelLine:
             )
             # Dead air trimmed and a slow read brought up to a brisk pace (pitch kept).
             # Somebody told how to say it ("slowly, not believing it") takes the time that takes.
-            hurry = not turn.who or (len(text.split()) > 4 and not turn.how)
-            wav = voice_provider.tighten(said.wav, text, ffmpeg=self.config.ffmpeg_bin, hurry=hurry, pace=theirs["pace"], quick=quick)
+            wav = ready(said.wav)
             seconds = voice_provider.wav_seconds(wav)
             path.write_bytes(wav)
-            _keep_take(takes, key, wav, {"seconds": seconds, "model": said.model})
+            _keep_take(takes, key, wav, raw=said.wav, meta={"seconds": seconds, "model": said.model})
             return {"path": str(path), "seconds": seconds, "text": text, "model": said.model}
 
         try:
@@ -2281,6 +2293,53 @@ class ReelLine:
                 }
             )  # fmt: skip
         return voices
+
+    def read_aloud(self, reel_id: str) -> dict[str, Any]:
+        """A finished reel's narration alone, through every step a new reel's goes through, as
+        ``voice.wav`` beside its video, which stays as it is. Only lines whose recording wasn't
+        kept are paid for, inside the reel's own limit."""
+
+        reel = self.require(reel_id)
+        brief = self.db.get_setting(f"reel_brief:{reel_id}") or {}
+        design = (reel.get("recipe") or {}).get("design") or {}
+        if not reel.get("package_dir") or design.get("kind") != "animation" or not reel.get("plan"):
+            raise ReelError("Only a finished narrated reel can be read aloud again.")
+        if not self._reading.acquire(blocking=False):
+            raise ReelError("Another reel is being read aloud. Try again in a minute.")
+        try:
+            saved = dict(reel["plan"])
+            source = saved.pop("source", "claude")
+            plan = ReelPlan.model_validate(saved)
+            page = self.db.one("SELECT * FROM pages WHERE id = ?", (reel["page_id"],)) if reel["page_id"] else None
+            quick = hardly_pauses(brief, copied.voice(copied.of_reel(self.db, reel_id))["pace"])
+            look = None if quick else styles.get(self.db, brief.get("style")) or styles.home(self.db, page)
+            before = self._spent(reel_id)
+            with tempfile.TemporaryDirectory() as tmp:
+                voices = self._narrate(plan, page, reel_id, "animation", Path(tmp), source, look, quick, afresh=True)
+                spent = self._spent(reel_id)
+                self._set(reel_id, cost_gbp=spent)
+                if lost := self._voice_failed.pop(reel_id, None):
+                    raise ReelError(f"The narrator could not record: {lost}")
+                if not any(voices):
+                    raise ReelError("This reel has no narrator.")
+                beat = 0.1
+                _, per = self._timing(
+                    plan, canvas.open_canvas(canvas.blank_animation()), beat,
+                    [v["seconds"] if v else 0.0 for v in voices], talk.rests(plan, quick=quick),
+                )
+                starts = [sum(per[:i]) * beat + 0.15 for i in range(len(per))]
+                out, _ = director.mix(
+                    director.Design("silent"), total=sum(per) * beat, shelf=self.shelf, music=None,
+                    out=Path(tmp) / "voice-alone.wav", page_id=reel["page_id"], reel_id=reel_id, ffmpeg=self.config.ffmpeg_bin,
+                    voice=[(at, Path(v["path"])) for at, v in zip(starts, voices, strict=True) if v],
+                )
+                if out is None:
+                    raise ReelError("The voice could not be put together.")
+                shutil.copyfile(out, self.config.files_dir / reel["package_dir"] / "voice.wav")
+        finally:
+            self._reading.release()
+        self.db.log_event(reel_id, "read_aloud", {"cost_gbp": round(spent - before, 4)})
+        return {"seconds": round(sum(per) * beat, 1), "cost_gbp": round(spent - before, 4)}
 
     def _spoken(self, reel_id: str) -> list[float] | None:
         voices = self._voices.get(reel_id)
@@ -3874,14 +3933,17 @@ def _kept_take(folder: Path, key: str) -> dict[str, Any] | None:
     return None
 
 
-def _keep_take(folder: Path, key: str, wav: bytes, meta: dict[str, Any]) -> None:
-    """Keep a paid take for a few days (never needed for the reel to work)."""
+def _keep_take(folder: Path, key: str, wav: bytes, meta: dict[str, Any], *, raw: bytes | None = None) -> None:
+    """Keep a paid take for a few days (never needed for the reel to work), and ``raw``, as it was recorded."""
 
     try:
         folder.mkdir(parents=True, exist_ok=True)
         tmp = folder / f".{key}.{threading.get_ident()}"
         tmp.write_bytes(wav)
         tmp.replace(folder / f"{key}.wav")
+        if raw:
+            tmp.write_bytes(raw)
+            tmp.replace(folder / f"{key}.raw")
         (folder / f"{key}.json").write_text(json.dumps(meta), encoding="utf-8")
         cutoff = datetime.now(UTC).timestamp() - TAKE_DAYS * 86400
         for old in folder.parent.iterdir():

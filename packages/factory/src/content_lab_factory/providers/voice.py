@@ -60,6 +60,8 @@ QUICK_PACE = "quick and sure, about 3.3 words a second, only a short breath betw
 QUICK_WPS = 3.3
 QUICK_BAND = 0.05  # how far a take may be from it, either way
 QUICK_PAUSE = 0.25
+# What counts as silence in a take (dBFS), and how much of a silence next to a word is never touched.
+SILENT_AT_LEAST, SILENT_AT_MOST, LEFT = -62.0, -46.0, 0.08
 MAX_SLOWDOWN = 0.8
 SLOWEST_WPS = 2.7
 TARGET_WPS = 3.0
@@ -316,6 +318,54 @@ def _input_tokens(result: Any) -> int:
     return int(getattr(usage, "total_input_tokens", 0) or 0)
 
 
+def without_dead_air(wav: bytes, *, pauses: float | None = None) -> bytes:
+    """The take without the silence around it, and with no silence in it longer than ``pauses``.
+
+    ffmpeg's silenceremove did this until 1 January 2027. Older ffmpegs cut into the words with it: a take began in the
+    middle of its first sound, and words stopped dead with a click ("the prophetspth", Mahi on REEL_0114). Here only
+    what is silent for long is touched, never the first or last ``LEFT`` of a silence, and every join is blended.
+    """
+
+    import numpy as np
+
+    with wave.open(io.BytesIO(wav)) as w:
+        rate, channels, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
+        frames = w.readframes(w.getnframes())
+    if width != 2:
+        return wav
+    x = np.frombuffer(frames[: len(frames) // (2 * channels) * 2 * channels], dtype="<i2").astype(np.float64)
+    if channels > 1:
+        x = x.reshape(-1, channels).mean(axis=1)
+    hop = max(1, rate // 100)
+    n = len(x) // hop
+    if n < 3:
+        return wav
+    loud = 10 * np.log10(np.mean((x[: n * hop] / 32768).reshape(n, hop) ** 2, axis=1) + 1e-9)
+    # Silence is what is about as quiet as the quietest parts. An "f" or an "s" at the edge of a word is soft, not silent.
+    limit = min(SILENT_AT_MOST, max(SILENT_AT_LEAST, float(np.percentile(loud, 5)) + 8))
+    on = np.flatnonzero(loud > limit)
+    if not len(on):
+        return wav
+    first, last = max(0, on[0] * hop - int(0.05 * rate)), min(len(x), (on[-1] + 1) * hop + int(0.08 * rate))
+    parts, at = [], first
+    if pauses:
+        keep = max(int(pauses * rate / 2), int(LEFT * rate))
+        for a, b in zip(on[:-1] + 1, on[1:], strict=True):  # a silence between two sounds
+            if (b - a) * hop > 2 * keep + rate // 50:
+                parts.append(x[at : a * hop + keep])
+                at = b * hop - keep
+    parts.append(x[at:last])
+    blend = rate // 100
+    out = parts[0].copy()
+    for part in parts[1:]:
+        up = np.linspace(0, 1, blend)
+        out = np.concatenate([out[:-blend], out[-blend:] * (1 - up) + part[:blend] * up, part[blend:]])
+    edge = min(rate // 200, len(out) // 2)
+    out[:edge] *= np.linspace(0, 1, edge)
+    out[len(out) - edge :] *= np.linspace(1, 0, edge)
+    return _wav(np.clip(np.round(out), -32768, 32767).astype("<i2").tobytes(), rate)
+
+
 def tighten(
     wav: bytes, text: str, *, ffmpeg: str = "ffmpeg", hurry: bool = True, pace: float | None = None,
     quick: bool = False,
@@ -335,25 +385,11 @@ def tighten(
     seconds = wav_seconds(wav)
     if not words or seconds <= 0:
         return wav
-    trim = (
-        "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05,"
-        "areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.08,"
-        "areverse"
-    )
-    if quick:
-        trim += f",silenceremove=stop_periods=-1:stop_threshold=-40dB:stop_duration={QUICK_PAUSE / 2}:stop_silence={QUICK_PAUSE / 2}"
     # Measure the pace on the speech itself, not on leading/trailing silence.
     try:
-        trimmed = subprocess.run(
-            [ffmpeg, "-v", "error", "-i", "pipe:0", "-af", trim, "-f", "wav", "pipe:1"],
-            input=wav,
-            capture_output=True,
-            check=True,
-            timeout=60,
-        ).stdout
-        trimmed = _plain_wav(trimmed) if trimmed[:4] == b"RIFF" else b""
-        speech = wav_seconds(trimmed) if trimmed else 0.0
-    except (OSError, subprocess.SubprocessError, wave.Error, EOFError):
+        trimmed = without_dead_air(wav, pauses=QUICK_PAUSE if quick else None)
+        speech = wav_seconds(trimmed)
+    except (wave.Error, EOFError, ValueError):
         return wav
     if speech <= 0.3:
         return wav
