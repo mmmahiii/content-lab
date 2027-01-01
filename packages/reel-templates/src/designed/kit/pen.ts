@@ -560,6 +560,13 @@ export function pen({ ctx, family, weight, fonts, pictures, seen }: Surface) {
     spring: elasticOut,
     bounce: bounceOut,
     noise,
+    /** Which way a smooth current goes at a place. It turns in closed whorls and never runs together. */
+    flow(x: number, y: number, o: { scale?: number; time?: number; seed?: number } = {}) {
+      const k = 0.5 / Math.max(8, num(o.scale ?? 160, 'flow scale'));
+      const [u, v, z] = [num(x, 'flow') * k, num(y, 'flow') * k, num(o.time ?? 0, 'flow') + num(o.seed ?? 0, 'flow') * 7.3];
+      const here = noise(u, v, z);
+      return Math.atan2(here - noise(u + 0.01, v, z), noise(u, v + 0.01, z) - here);
+    },
     /** Its own run of numbers from 0 to 1, always the same for the same seed. */
     rand: (seed: string | number) => rng(`kit-${String(seed)}`),
     alpha(c: string, a: number) {

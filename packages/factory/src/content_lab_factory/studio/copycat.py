@@ -851,6 +851,9 @@ def _show(f: Any, style: dict[str, Any], folder: Path) -> None:
     style["sample"] = True
 
 
+_ABOUT_SOUND = re.compile(r"Its (?:whoosh|music)|Nobody talks")
+
+
 def _draw_kit(f: Any, style: dict[str, Any], kit: dict[str, Any], folder: Path) -> list[int]:
     """The sample of a style with its own parts, still and moving. Gives back which scenes the stills show."""
 
@@ -917,7 +920,7 @@ def _own_parts(f: Any, style: dict[str, Any], folder: Path, measured: dict[str, 
     style |= {
         "made": "neon", "kit": keep, "match": made.match, "pictures": kit["how"], "sample": True,
         "look": linelook.clean({"back": colours[0], "ink": ink, "accent": colours[-1]}),
-        "cannot": [c for c in ([_tidy(d, said)[:200] for d in made.differs] + [c for c in style["cannot"] if re.match(r"Its (?:whoosh|music)|Nobody talks", c)]) if c],
+        "cannot": [c for c in ([_tidy(d, said)[:200] for d in made.differs] + [c for c in style["cannot"] if _ABOUT_SOUND.match(c)]) if c],
     }  # fmt: skip
     return True
 
@@ -1301,6 +1304,8 @@ class PartsIn(BaseModel):
     parts: dict[str, Annotated[str, Field(max_length=40_000)]] = Field(min_length=1, max_length=20)
     # What the sample shows: a style keeps its parts, not the scenes of its example.
     scenes: list[dict[str, Any]] = Field(min_length=1, max_length=12)
+    # What a viewer would still miss, instead of what was said about the AI's version.
+    differs: list[Annotated[str, Field(max_length=200)]] | None = Field(default=None, max_length=5)
 
 
 @router.post("/{ident}/parts")
@@ -1331,6 +1336,8 @@ def correct(ident: str, body: PartsIn) -> dict[str, Any]:
         if not before.exists():  # the AI's own, to go back to
             before.write_text(json.dumps(style["kit"]), "utf-8")
         style |= {"kit": {k: v for k, v in kit.items() if k != "scenes"}, "by_hand": True, "drawing": True}
+        if body.differs is not None:
+            style["cannot"] = body.differs + [c for c in style.get("cannot", []) if _ABOUT_SOUND.match(c)]
         copied.keep(f.db, style)
     _pool.submit(_redraw_kit, f, ident, kit)
     return _public(f, style)

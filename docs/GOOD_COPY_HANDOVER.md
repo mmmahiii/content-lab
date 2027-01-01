@@ -31,6 +31,9 @@ A style gets a **kit**: drawing functions in JavaScript that the strong model (`
       away because another one is broken.
 - [x] Mahi said yes (20:37) to correcting the rest of this one style by hand, free: finer swirl, glow, double gold shape, whole headline.
       `POST /copied-styles/{id}/parts` saves corrected parts, tried like the AI's own. The AI's kit stays in `kit-before-corrections.json`.
+- [x] Mahi said yes (20:51) to building that checking into the app for every style: `studio/lookdiff.py` measures glow, colours, thickness,
+      size, fine detail and how words come in, free. The numbers and close-ups go to the AI before it writes and each time it compares.
+      It holds nothing of the gold style. Not proven with the real AI: that needs a paid good copy of another reel, which Mahi hasn't approved.
 - No paid call is approved.
 
 ## Rules
