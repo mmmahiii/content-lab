@@ -79,6 +79,9 @@ export function check(kit: ReelKit, seconds: number, widths: Record<string, [num
     add('shared', 'broken', `the parts together: ${(e as Error).message}`);
     return [...found.values()];
   }
+  // Every word on screen comes from the reel: none is the uploaded video's, left behind in the code.
+  const given = JSON.stringify([kit.shows, kit.says, '@yourpage']).toLowerCase().replace(/\s+/g, ' ');
+  const sentences = kit.says.map((s) => s.words.map((w) => w.t).join(' ').toLowerCase()).join(' | ');
   for (let t = 0.02; t < seconds; t += each) {
     const texts: Array<Drawn & { part: string }> = [];
     play(
@@ -95,6 +98,9 @@ export function check(kit: ReelKit, seconds: number, widths: Record<string, [num
       const short = d.text.slice(0, 30);
       if (d.x0 < 20 || d.x1 > 1060 || d.y0 < 60 || d.y1 > 1860)
         add(d.part, 'look', `"${short}" runs off the screen (x ${Math.round(d.x0)} to ${Math.round(d.x1)}, y ${Math.round(d.y0)} to ${Math.round(d.y1)})`);
+      const says = d.text.toLowerCase().trim();
+      if (/\p{L}{2}/u.test(says) && !given.includes(JSON.stringify(says).slice(1, -1)) && !sentences.includes(says))
+        add(d.part, 'broken', `writes "${short}", which is in none of its boxes: no words in the code`);
       if (d.size < 24 && d.part !== 'page') add(d.part, 'look', `"${short}" is only ${Math.round(d.size)} px high`);
     }
     const said = texts.filter((d) => d.part === 'words');

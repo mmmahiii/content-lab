@@ -41,6 +41,7 @@ from content_lab_factory.reels import (
     explain,
     faith,
     form,
+    kits,
     neon,
     places,
     propmaker,
@@ -1060,6 +1061,22 @@ def _glows(script: dict[str, Any]) -> bool:
     return bool(script.get("glows"))
 
 
+def _told(script: dict[str, Any]) -> str:
+    notes = script.get("line_notes", "")
+    kit = script.get("line_kit")
+    return kits.told(kit, notes) if kit else neon.told(script.get("line_look"), notes)
+
+
+def _glowing(filled: dict[str, Any], scenes: list[dict[str, Any]], script: dict[str, Any], fitting: Any, **who: Any) -> dict[str, Any]:  # fmt: skip
+    """The planned words and drawings, in Glowing lines, a copied look, or a style's own parts."""
+
+    kit = script.get("line_kit")
+    icons = neon.draw_icons((kits if kit else neon).names(filled), fitting=fitting, **who)
+    if kit:
+        return kits.to_document(filled, scenes, kit, icons, fitting)
+    return neon.to_document(filled, scenes, icons, script.get("line_look"), fitting)
+
+
 def _who_talks(script: dict[str, Any], scenes: list[dict[str, Any]]) -> str:
     names = list(dict.fromkeys(t["who"] for s in scenes for t in s.get("talk") or [] if t["who"]))
     if not names:
@@ -1085,18 +1102,21 @@ def board_prompt(
     """What the director of an animation reel is given: the script, and what can be drawn."""
 
     if _glows(script):
+        kit = script.get("line_kit")
         return "\n\n".join(
             p
             for p in (
-                neon.EXAMPLE,
-                neon.ready(scenes, script.get("subject", "")),
+                kits.menu(kit) if kit else neon.EXAMPLE,
+                "" if kit else neon.ready(scenes, script.get("subject", "")),
                 script.get("ideas", ""),
                 f"What it tells: {script.get('story', '')}",
                 _point(script),
                 str(script.get("drawing_feedback") or ""),
                 f"The subject is {script.get('subject', '')}. Opening: {script.get('first_frame', '')}",
                 "Scenes, one per beat, same order:\n" + _beat_rows(scenes, "animation"),
-                "Fill in the form: direction, and for every beat its marks and figures in the order of the words.",
+                "Fill in the form: direction, and for every beat its marks and pictures in the order of the words."
+                if kit
+                else "Fill in the form: direction, and for every beat its marks and figures in the order of the words.",
             )
             if p
         )
@@ -1307,8 +1327,7 @@ def design_reel(
     fitting = faith.fitting if faith.applies(page) else None
     if board and _glows(script):
         # Planned and paid for already, by the reel this one reads out again.
-        icons = neon.draw_icons(neon.names(board), db=getattr(props, "db", None), writer=None, model=None, reel_id=reel_id, fitting=fitting)  # fmt: skip
-        return neon.to_document(board, scenes, icons, script.get("line_look"), fitting) | {"board": board}, "kept", seed  # fmt: skip
+        return _glowing(board, scenes, script, fitting, db=getattr(props, "db", None), writer=None, model=None, reel_id=reel_id) | {"board": board}, "kept", seed  # fmt: skip
     reason = "writer disabled or missing"
     if writer is not None and getattr(writer, "enabled", False):
         from content_lab_factory.providers.openai_llm import OpenAIWriter
@@ -1328,7 +1347,8 @@ def design_reel(
         )
         if guarded := faith.applies(page):
             prompt += "\n\n" + faith.DRAW
-        plan, answer = (neon, neon.Neon) if _glows(script) else (explain, explain.Explained) if _explains(script) else (form, form.Form)  # fmt: skip
+        kit = script.get("line_kit")
+        plan, answer = (kits, kits.Planned) if kit and _glows(script) else (neon, neon.Neon) if _glows(script) else (explain, explain.Explained) if _explains(script) else (form, form.Form)  # fmt: skip
         around = sets.of(looks) if _explains(script) else None
         if around:
             answer = sets.HostExplained
@@ -1352,7 +1372,7 @@ def design_reel(
             try:
                 design = writer.structured(
                     purpose="design_reel",
-                    system=(neon.told(script.get("line_look"), script.get("line_notes", "")) if _glows(script) else plan.SYSTEM) if kind == "animation" else SYSTEM,
+                    system=(_told(script) if _glows(script) else plan.SYSTEM) if kind == "animation" else SYSTEM,
                     prompt=prompt,
                     output=answer if kind == "animation" else ReelDesign,
                     subject=reel_id,
@@ -1367,9 +1387,9 @@ def design_reel(
                 if guarded and (gone := faith.cover(document, [str(s.get("said") or "") for s in scenes])):
                     seed["left_out"] = ", ".join(gone)
                 if kind == "animation" and _glows(script):
-                    icons = neon.draw_icons(neon.names(document), db=getattr(props, "db", None), writer=writer, model=model, reel_id=reel_id, fitting=fitting)  # fmt: skip
+                    made = _glowing(document, scenes, script, fitting, db=getattr(props, "db", None), writer=writer, model=model, reel_id=reel_id)  # fmt: skip
                     seed["model"] = model or str(getattr(writer, "model", ""))
-                    return neon.to_document(document, scenes, icons, script.get("line_look"), fitting) | {"board": document}, provider, seed  # fmt: skip
+                    return made | {"board": document}, provider, seed
                 if kind == "animation" and _explains(script):
                     filled = copy.deepcopy(document)
                     look = str(((document.get("direction") or {}).get("style") or {}).get("look") or "")  # fmt: skip
@@ -1414,6 +1434,8 @@ def design_reel(
         "Reel %s using built-in procedural_design fallback: %s", reel_id, reason
     )
     if kind == "animation" and _glows(script):
+        if script.get("line_kit"):
+            return kits.to_document({}, scenes, script["line_kit"], {}, fitting), "built-in", seed
         return neon.plain(scenes, script.get("line_look"), fitting), "built-in", seed
     fallback_design = _themed(
         procedural_design(
@@ -1933,6 +1955,8 @@ def police_design(
     """Repair a design so it always renders and always shows the script. Returns notes."""
 
     notes: list[str] = []
+    if design.get("kit"):
+        return kits.police(design, scenes), notes
     if design.get("neon"):
         return neon.police(design, scenes), notes
     explained = kind == "animation" and bool(design.get("explain"))
