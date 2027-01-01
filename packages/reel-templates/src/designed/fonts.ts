@@ -10,6 +10,9 @@ export interface FontEntry {
 
 export const FONTS: FontEntry[] = catalog as FontEntry[];
 const BY_ID = new Map(FONTS.map((f) => [f.id, f]));
+/** Letters the others don't have. Never a choice: a style's own parts fall back to it (kit/). */
+export const ARABIC = 'amiri';
+BY_ID.set(ARABIC, { id: ARABIC, family: 'Amiri', min: 400, max: 400, vibe: 'Arabic' });
 
 /** CSS family name used inside the render page (prefixed so system fonts never win). */
 export function cssFamily(id: string): string {
