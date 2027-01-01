@@ -59,6 +59,10 @@ class AnswerUnreadable(WriterUnavailable):
 # end it (REEL_0046).
 SCRIPTS = ("plan_reel", "rewrite_script")
 KEPT_CHARS = 20_000
+# Answers that take the AI longer to write than the three minutes a silent call is given. They
+# arrive piece by piece and are sent once: the first good copy of a style was cut off after three
+# minutes, asked again from the start twice, and used up the credit without the app counting it.
+LONG = ("copy_style_kit",)
 
 # Claude thinks before it answers and the thinking counts towards max_tokens, so a short
 # answer can still be cut off. Reel 38's video check and reel 42's "does it get the point
@@ -211,25 +215,29 @@ class ClaudeWriter:
         }
         # Claude rejects the nested reel plan even below its optional-field limits.
         by_tool = purpose in SCRIPTS or too_complex(output)
+        if by_tool:
+            asked = {
+                **common,
+                "system": system + ANSWER_RULE,
+                "tools": [
+                    {
+                        "name": ANSWER_TOOL,
+                        "description": "Give the whole answer in this one call.",
+                        "input_schema": answer_schema(output, purpose),
+                    }
+                ],
+                "tool_choice": {"type": "auto"},
+            }
+        else:
+            asked = {**common, "output_format": output}
+        long = purpose.startswith(LONG)
         try:
-            if by_tool:
-                response = connection.reach(
-                    lambda: self.client.beta.messages.create(
-                        **{**common, "system": system + ANSWER_RULE},
-                        tools=[
-                            {
-                                "name": ANSWER_TOOL,
-                                "description": "Give the whole answer in this one call.",
-                                "input_schema": answer_schema(output, purpose),
-                            }
-                        ],
-                        tool_choice={"type": "auto"},
-                    )
-                )
+            if long:
+                response = connection.reach(lambda: self._streamed(asked))
+            elif by_tool:
+                response = connection.reach(lambda: self.client.beta.messages.create(**asked))
             else:
-                response = connection.reach(
-                    lambda: self.client.beta.messages.parse(**common, output_format=output)
-                )
+                response = connection.reach(lambda: self.client.beta.messages.parse(**asked))
         except ValidationError:
             # The SDK can fail parsing a truncated response before returning usage.
             # It still ran the model. Keep the reserved amount against the reel.
@@ -247,11 +255,16 @@ class ClaudeWriter:
             if not isinstance(exc, anthropic.AnthropicError):
                 self.spend.release(reservation)
                 raise
+            # No answer in time, or a line that dropped half way: Claude may have written it and
+            # charged for it all the same. Counted at its most, so that the limit really holds.
+            lost = isinstance(exc, anthropic.APITimeoutError) or (
+                long and not isinstance(exc, anthropic.APIStatusError)
+            )
             self.spend.record(
                 provider="anthropic",
                 model=model,
                 purpose=purpose,
-                cost_usd=0.0,
+                cost_usd=estimated_usd if lost and not connection.never_left(exc) else 0.0,
                 subject=subject,
                 status="failed",
                 reservation=reservation,
@@ -289,6 +302,11 @@ class ClaudeWriter:
             raise AnswerUnreadable("Claude returned no usable answer")
         return parsed  # type: ignore[no-any-return]
 
+
+    def _streamed(self, asked: dict[str, Any]) -> Any:
+        client = self.client.with_options(max_retries=0)
+        with client.beta.messages.stream(**asked) as stream:
+            return stream.get_final_message()
 
     def _keep_unreadable(
         self, response: Any, output: type[BaseModel], purpose: str, subject: str | None
