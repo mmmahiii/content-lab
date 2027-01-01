@@ -246,6 +246,12 @@ def test_the_same_icon_does_not_always_sound_the_same(factory) -> None:
     assert len(ways) > 6
 
 
+def test_a_thing_is_only_silent_where_another_was_just_heard(factory) -> None:
+    things = [_pop("icon", name, "rise", 2.0 + 2 * n, 3.6 + 2 * n) for n, name in enumerate(("bread", "scroll", "house", "dog", "tooth", "clock", "compass"))]
+    for n in range(15):
+        assert {s["with"] for s in pop_sounds.choose(things, factory.bank, reel_id=f"R{n}")} == {p["name"] for p in things}
+
+
 def test_what_the_pages_last_reels_used_is_picked_less(factory) -> None:
     book = [_pop("icon", "bread", "rise")]
 

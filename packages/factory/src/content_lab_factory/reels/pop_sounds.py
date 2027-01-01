@@ -47,7 +47,7 @@ BUILD_LASTS, STRONGEST_AFTER = 1.0, 0.6
 #: Other moments of the story with a sound of their own in one reel, and how far they keep from what pops up.
 MOST, APART = 2, 1.0
 #: The opening is over by then, and a cut is heard only where nothing else was for so long.
-OPENING, QUIET = 2.2, 2.6
+OPENING, QUIET, CLOSE = 2.2, 2.6, 1.5
 #: No boing, no record scratch and no party popper in a reel about any of this.
 _SERIOUS = re.compile(r"\b(?:die[ds]?|dead|death|kill\w*|murder\w*|funeral|grief|griev\w*|mourn\w*|suicid\w*|cancer|war|abus\w*|assault\w*|crash victims|disaster|earthquake|tragedy|depress\w*|goodbye|orphan\w*|genocide|refugees?|miscarriage)\b")
 _MOVES = {"~type": "a source being typed", "~card": "a big word on paper", "~slam": "a name landing", "~plus": "plus signs and ticks", "~count": "numbers",
@@ -354,8 +354,10 @@ def choose(
             continue  # the hit is its sound
         comes, own, small = _wanted(pop, light)
         must = any(m.must for m in own)
+        # Left out only where another was just heard: reel 113 was silent for five seconds around a scroll.
+        close = any(0 <= pop["at"] - s["at"] < CLOSE for s in out)
         hushed = pop["move"] != "!build" and any(a - 0.2 < pop["at"] < b - 0.25 for a, b in builds)
-        if (hushed and pop["kind"] not in ("typed", "name", "open")) or (not must and loud >= 4 and rng.random() < 0.5):
+        if (hushed and pop["kind"] not in ("typed", "name", "open")) or (not must and loud >= 4 and close and rng.random() < 0.5):
             loud = 0
             continue
         loud += pop["kind"] != "story"
