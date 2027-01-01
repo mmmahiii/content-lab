@@ -536,20 +536,31 @@ def _strength(x: np.ndarray) -> float:
     return 10 * math.log10(max(best, 1e-9))
 
 
+def shape(x: np.ndarray) -> tuple[float, float, float]:
+    """When a sound can first be heard, when it is strongest and when it is over, in seconds into its file."""
+
+    size = np.abs(x).max(axis=1)
+    hop = max(1, int(0.01 * SR))
+    steps = np.array([size[i : i + hop].max() for i in range(0, len(size), hop)])
+    first = int(np.argmax(steps > steps.max() * 0.05))  # files often begin with silence
+    over = len(steps) - int(np.argmax(steps[::-1] > steps.max() * 0.25))
+    return first * hop / SR, int(np.argmax(steps)) * hop / SR, over * hop / SR
+
+
 def _landed(x: np.ndarray, e: dict[str, Any]) -> tuple[int, np.ndarray]:
     """A sound at its level, moved so that its loudest moment, its beginning or its end is heard at ``at``,
     and faded out by ``until``. Returns its first sample in the reel."""
 
     if not len(x):
         return 0, x
-    size = np.abs(x).max(axis=1)
-    hop = max(1, int(0.01 * SR))
-    steps = np.array([size[i : i + hop].max() for i in range(0, len(size), hop)])
-    first = int(np.argmax(steps > steps.max() * 0.05)) * hop  # files often begin with silence
-    ends = (len(steps) - int(np.argmax(steps[::-1] > steps.max() * 0.25))) * hop
-    meets = {"peak": int(np.argmax(steps)) * hop, "end": ends}.get(e["lands"], first)
+    begins, strongest, over = shape(x)
+    first = round(begins * SR)
+    meets = round({"peak": strongest, "end": over}.get(e["lands"], begins) * SR)
     start = int(e["at"] * SR) - (meets - first)
-    seg = x[first:] * _db(e["level"] - _strength(x))
+    strong = _strength(x)
+    if e["lands"] == "start":  # only the part that is heard counts: a minute of typing may begin softly
+        strong = max(strong - 8, _strength(x[first : first + max(1, int((e["until"] - e["at"]) * SR))]))
+    seg = x[first:] * _db(e["level"] - strong)
     if start < 0:
         seg, start = seg[-start:], 0
     seg = seg[: max(0, int(e["until"] * SR) - start)].copy()

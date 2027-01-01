@@ -29,10 +29,16 @@ FPS = 30
 WIDTH, HEIGHT = 1080, 1920
 #: Where they stand: under the app's own buttons, over the words being said.
 MIDDLE, SIZE = 700, 620
-#: Nothing before this: the first picture has to say what the reel is about by itself.
-NOT_BEFORE = 1.5
-#: One for about every so many seconds, and the clip alone for a moment between two.
-EVERY, BETWEEN = 4.0, 0.9
+#: The opening is where people decide to stay, so something may come up from the first word. Mahi, 1 January 2027: "why is
+#: your app blocking the first 1.5 seconds?"
+FIRST = 0.1
+#: One for about every so many seconds, and the clip alone for a moment between two. Mahi on reel 112, which had one in
+#: 23 seconds: "it barely used any icons". The reel they showed has six in 27, two of them right after each other.
+EVERY, BETWEEN = 2.7, 0.35
+#: The same one may come back after so many seconds.
+AGAIN = 9.0
+#: Letters a second when a source is typed: slow enough to be seen and heard.
+TYPED = 24
 #: How long one is up, and how long before its word it starts to move, so that it lands on it.
 SHORTEST, USUAL, LONGEST = 1.0, 1.5, 2.4
 LEAD = 0.18
@@ -44,8 +50,17 @@ _TURNS = {"however", "instead", "suddenly", "unfortunately", "surprisingly", "in
 _NOT = re.compile(r"^(?:not|never|no|nobody|nothing|without|don't|doesn't|didn't|isn't|aren't|wasn't|weren't|can't|cannot|couldn't|won't|wouldn't|shouldn't|hasn't|haven't|stop|less|nor)$")
 _FIGURE = re.compile(r"^[£$€]?\d[\d,]*(?:\.\d+)?(?:%|k|m|bn)?$", re.IGNORECASE)
 _UNITS = {"percent": "%", "million": " million", "billion": " billion", "trillion": " trillion", "thousand": ",000", "times": "x"}
+#: "Eight months", "six weeks": a small number is worth showing with what it counts.
+_COUNTS = {w: str(n) for n, w in enumerate(["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"], 2)}
+_COUNTS |= {"thirty": "30", "forty": "40", "fifty": "50", "sixty": "60", "ninety": "90"}
+_COUNTED = {"seconds", "minutes", "hours", "days", "nights", "weeks", "months", "years", "times", "steps", "degrees", "inches", "feet", "miles", "metres", "cm", "km", "kilos", "grams",
+            "litres", "lines", "words", "people", "prayers", "verses", "slices", "calories", "pages", "rules", "things", "reasons"}  # fmt: skip
 #: Pounds are money only where money is talked about: "she lost 100 pounds" isn't.
 _MONEY = re.compile(r"\b(?:cost\w*|pay\w*|paid|spen[dt]\w*|sav(?:e|ed|ing|ings)|price\w*|bills?|money|cash|worth|charity|donat\w+|cheap\w*|expensive|earn\w*|sold|sell\w*|buy\w*|bought|rent|wages?|salary|fine|debt|owe\w*|tax\w*)\b")
+_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+#: Signs that would stand for Allah or for what He gives, when a line is about Him. A mountain or a book doesn't.
+_SIGNS = re.compile(r"heart|star|sun|moon|light|crown|medal|trophy|gem|candle|fire|shield|eye|ear|mouth|hand|bulb|gift|money|coin|king")
 _BOOKS = re.compile(r"(?:^| )(?:quran|qur'an|(?:al-)?bukhari|sahih muslim)$")  # "a Muslim" is a person
 _MUHAMMAD = re.compile(r"^(?:muhammad|mohammed|mohammad)$")
 _SAID = {"said", "says", "asked", "told", "reported", "taught", "hadith", "verse", "reads"}
@@ -116,10 +131,13 @@ def _written(ws: Sequence[dict[str, Any]], n: int) -> tuple[str, int] | None:
     """A number worth its own picture, as it is written, and how many words it takes."""
 
     word = ws[n]["word"]
-    if not _FIGURE.match(word):
-        return None
     after = ws[n + 1]["word"] if n + 1 < len(ws) and ws[n + 1]["sentence"] == ws[n]["sentence"] else ""
     before = ws[n - 1]["word"] if n else ""
+    many = _COUNTS.get(word) or (word if word.isdigit() and 2 <= int(word) < 1000 else "")
+    if many and after in _COUNTED and before not in ("or", "to", "and"):  # "two or three weeks"
+        return f"{many} {after}", 2
+    if not _FIGURE.match(word):
+        return None
     if before in ("in", "since", "by", "year", "number", "chapter", "verse", "page", "muslim", "bukhari", "al-bukhari", "quran"):
         return None
     if after == "pounds" and word.replace(",", "").isdigit() and _MONEY.search(" ".join(w["word"] for w in ws if w["sentence"] == ws[n]["sentence"])):
@@ -131,6 +149,20 @@ def _written(ws: Sequence[dict[str, Any]], n: int) -> tuple[str, int] | None:
     if re.search(r"[£$€%]|[kmn]$", word) or (re.sub(r"\D", "", word).isdigit() and int(re.sub(r"\D", "", word)) >= 100 and not re.fullmatch(r"(?:1\d|20)\d\d", word)):
         return word.upper().replace("BN", "bn"), 1
     return None
+
+
+def _leaf_of(ws: Sequence[dict[str, Any]], n: int) -> str:
+    """The day, month or year said here, as it is printed on a calendar."""
+
+    word = ws[n]["word"].removesuffix("'s")
+    before = ws[n - 1]["word"] if n else ""
+    if (day := word.removesuffix("s")) in _DAYS:
+        return day.upper()
+    if word in _MONTHS and (word not in ("march", "may", "august") or before in ("in", "last", "every", "since", "until", "by") and ws[n]["as"][:1].isupper()):
+        return word.upper()
+    if re.fullmatch(r"(?:1\d|20)\d\d", word) and before in ("in", "since", "from", "until", "by", "year", "back"):
+        return word
+    return ""
 
 
 def choose(
@@ -161,30 +193,36 @@ def choose(
             want(n, 1, 10, kind="name", name="muhammad", move="slam")
         elif faith and lines and (books[n] if any(books) else word in _SAID) and (source := _source_for(w["line"], lines, facts)):
             want(n, 1, 9, kind="typed", name=source, move="type")
+        elif leaf := _leaf_of(ws, n):
+            want(n, 1, 7.5, kind="day", name=leaf, move="flip")
         elif word in _TURNS and w["first"] and nexts - w["at"] >= BIG_WORD:
             want(n, 1, 8, kind="card", name=w["as"].strip(" .,;:!?…\"'“”").upper(), move="card", until=nexts)
         elif number := _written(ws, n):
-            want(n, number[1], 7, kind="number", name=number[0], move="count")
+            want(n, number[1], 7 if re.match(r"\D|\d[\d,.]*(?:%| \w*illion|$|[,x])", number[0]) else 5.2, kind="number", name=number[0], move="count")
             step = number[1]
         elif found := _found(words, n):
             step, (icon, move, marks) = found
             same = all(x["sentence"] == w["sentence"] for x in ws[n : n + step])
             denied = "idea" in marks and any(_NOT.match(x["word"]) and x["sentence"] == w["sentence"] for x in ws[max(0, n - 4) : n])
             # What Allah loves, gives or does gets no sign (faith.DRAW).
-            holy = faith and ("worldly" in marks or guard.about_allah(said) or not guard.fitting(icon))
+            his = guard.about_allah(said) and ("idea" in marks or _SIGNS.search(icon))
+            holy = faith and ("worldly" in marks or his or not guard.fitting(icon))
+            free = re.match(r"money|receipt|coin|credit|shopping", icon) and any(x["word"] in ("nothing", "free") for x in ws[n + step : n + step + 3])
             in_view = "idea" not in marks and _in_view(ws[n : n + step], icon, shots)
-            if same and not denied and not holy and not in_view:
+            if same and not denied and not holy and not in_view and not free:
                 want(n, step, 4 + ("idea" not in marks) + 0.5 * (step > 1), kind="icon", name=icon, move=move, **({"good": True} if "good" in marks else {}))
         n += step
 
     out: list[dict[str, Any]] = []
     cuts = [s["at"] for s in shots] + [total]
     for p in sorted(wanted, key=lambda p: (-p["weight"], p["said"])):
-        at = max(0.0, p["said"] - (0.0 if p["kind"] == "card" else LEAD))
+        at = max(FIRST, p["said"] - (0.0 if p["kind"] == "card" else LEAD))
         until = p.pop("until", 0.0) or _until(at, p["last"], cuts, total, p["kind"])
-        if p["kind"] != "card" and until - at < SHORTEST or at < NOT_BEFORE or len(out) >= max(1, round(total / EVERY)):
+        if p["kind"] != "card" and until - at < SHORTEST or len(out) >= max(1, round(total / EVERY)):
             continue
-        if any(p["name"] == o["name"] or p["kind"] == o["kind"] != "icon" and p["kind"] != "number" for o in out):
+        # What a reel is about may come back later.
+        again = [o for o in out if p["name"] == o["name"] and not (p["kind"] != "name" and abs(o["at"] - at) > AGAIN)]
+        if again or any(p["kind"] == o["kind"] and p["kind"] in ("name", "typed", "card") for o in out):
             continue
         if any(at < o["until"] + BETWEEN and until > o["at"] - BETWEEN for o in out):
             continue
@@ -291,6 +329,54 @@ def _calendar(t: float) -> Image.Image:
     return page.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
 
 
+@lru_cache(maxsize=32)
+def _leaf(text: str) -> Image.Image:
+    """One leaf of a calendar with a day, a month or a year on it."""
+
+    s, k = 2 * SIZE, 2 * SIZE / 560
+    page = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(page)
+    d.rounded_rectangle((10, 60 * k, s - 10, s - 30 * k), 46 * k, fill=(250, 249, 246, 255))
+    d.rounded_rectangle((10, 60 * k, s - 10, 190 * k), 46 * k, fill=(226, 54, 54, 255))
+    d.rectangle((10, 140 * k, s - 10, 190 * k), fill=(226, 54, 54, 255))
+    size = 400
+    while load_font("ArchivoBlack.ttf", size).getlength(text) > s - 150 and size > 60:
+        size -= 6
+    d.text((s / 2, 358 * k), text, font=load_font("ArchivoBlack.ttf", size), fill=(28, 30, 36, 255), anchor="mm")
+    return page.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+
+
+def _before(text: str, n: int) -> str:
+    """What the leaf ``n`` before this one says."""
+
+    for names in (_DAYS, _MONTHS):
+        if text.casefold() in names:
+            return names[(names.index(text.casefold()) - n) % len(names)].upper()
+    return str(int(text) - n)
+
+
+def _flipped(text: str, t: float) -> Image.Image:
+    """Three leaves are turned over, and the one that is meant stays."""
+
+    gone = min(3.0, max(0.0, t - 0.06) / 0.1)
+    n = 3 - int(gone)
+    if not n:
+        out, turn = _leaf(text).copy(), 0.0
+    else:
+        out, turn = _leaf(_before(text, n - 1)).copy(), gone - int(gone)
+    if n:
+        # The leaf on top folds up at its upper edge.
+        top, edge = _leaf(_before(text, n)), round(SIZE * 190 / 560)
+        sheet = top.crop((0, edge, SIZE, SIZE))
+        high = max(1, round(sheet.height * (1 - turn)))
+        out.alpha_composite(sheet.resize((SIZE, high), Image.Resampling.BILINEAR), (0, edge))
+    d = ImageDraw.Draw(out)
+    k = SIZE / 560
+    for x in (150, 410):
+        d.rounded_rectangle(((x - 15) * k, 22 * k, (x + 15) * k, 112 * k), 15 * k, fill=(60, 62, 70, 255))
+    return out
+
+
 @lru_cache(maxsize=1)
 def _arrows() -> Image.Image:
     """Two arrows going round."""
@@ -360,7 +446,7 @@ def _typed(text: str, t: float) -> Image.Image:
     art = Image.new("RGBA", (w, high * len(rows) + 84), (0, 0, 0, 0))
     d = ImageDraw.Draw(art)
     d.rounded_rectangle((0, 0, w - 1, art.height - 1), 62, fill=(8, 8, 10, 222))
-    left = max(0, int((t - 0.06) * 34))
+    left = max(0, int((t - 0.06) * TYPED))
     for n, row in enumerate(rows):
         row = row.upper()
         x = (w - font.getlength(row)) / 2
@@ -405,6 +491,8 @@ def _art(pop: dict[str, Any], t: float) -> Image.Image:
         return _typed(name, t)
     if pop["kind"] == "name":
         return _stored(name, WIDTH - 190)
+    if pop["kind"] == "day":
+        return _flipped(name, t)
     if name == "clock":
         return _clock(t)
     if name == "calendar":

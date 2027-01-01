@@ -8,9 +8,11 @@
 
 # sounds of the story (! and a moment from pop_sounds.moments, found by the words under "said" below). The app has none
 # of its own: they are heard once somebody adds them
-build [end] = riser | | !build
+build [end] = riser, build up, uplifter | | !build
 roll [end, light] = drum roll, snare roll, drumroll, reverse cymbal, cymbal | | !build, trophy, wrapped-gift
-impact [start, big, light] = bass drop, braam | | !hit, collision, volcano
+bass [start, big, light] = bass drop, braam | | !hit, collision, volcano
+impact [start, big] = bass impact, impact, sub hit | | !hit, collision, volcano, mountain
+meme [start, big, light] = vine boom, fahhh, fah, among us, bruh, emotional damage | | !hit, exploding-head, clown-face, face-screaming-in-fear, eyes
 back [start, light] = rewind | | !back, clockwise-arrows, hourglass-not-done
 ahead [start, light] = fast forward | | !ahead, rocket, running-shoe, stopwatch, automobile, hourglass-not-done
 stop [start, light] = tape stop, record stop | | !stop, low-battery, snail, turtle, cross-mark, prohibited, chart-decreasing, sleeping-sign
@@ -20,22 +22,22 @@ focus [start] = focus, zoom in | | eyes, magnifying-glass-tilted-left, bullseye,
 static [start] = static, tv noise | | television, clapper-board, thought-balloon
 # things with their own sound
 alarm [start] = alarm | time-alarm | alarm-clock, warning, red-exclamation-mark
-tick [start] = tick tock, tick, ticking | time-stopwatch | clock, hourglass-not-done, stopwatch, calendar, alarm-clock
-camera [start] = shutter, camera | mechanical-shutter-light | camera
+tick [start] = tick tock, tick, ticking | time-stopwatch | ~flip, timer-clock, hourglass-done, watch, clock, hourglass-not-done, stopwatch, calendar, alarm-clock
+camera [start] = shutter, camera | mechanical-shutter-light | ~flip, camera, video-camera, movie-camera, film-frames
 buzz [start] = vibrate, vibration, phone buzz | phone-vibrate-hand | mobile-phone, envelope, megaphone
-money [start] = cash register, register, cash, till | money-register | money-bag, money-with-wings, receipt, shopping-cart, shopping-bags, pound-banknote, dollar-banknote, credit-card, label, chart-increasing, coin
+money [start] = cash register, register, cash, till | money-register | convenience-store, money-mouth-face, slot-machine, money-bag, money-with-wings, receipt, shopping-cart, shopping-bags, pound-banknote, dollar-banknote, credit-card, label, chart-increasing, coin
 coin [start] = coin, coins | money-coin-drop | coin, money-bag, money-with-wings, credit-card
-wrong [start] = error, buzzer, wrong | | cross-mark, prohibited, thumbs-down, warning, broken-chain, chart-decreasing, collision
-right [start] = correct, success, chime | notification-success-soft | check-mark-button, hundred-points, bullseye, thumbs-up, puzzle-piece, key, link, trophy, sports-medal, light-bulb, chart-increasing, clipboard
-sparkle [start] = sparkle, magic, shimmer, twinkle | notification-success-sparkle | trophy, star, gem-stone, shooting-star, light-bulb, crown, ring, sports-medal, wrapped-gift, sunrise, crescent-moon, hundred-points, butterfly, open-hands, thought-balloon, chart-increasing, red-heart, seedling
-ding [start] = notification, ding, ping | notification-message-in-clear | envelope, speech-balloon, red-exclamation-mark, light-bulb, megaphone, key, mobile-phone, laptop, check-mark-button, ear, clipboard, brain
+wrong [start] = error, buzzer, wrong | | no-entry, stop-sign, down-arrow, cross-mark, prohibited, thumbs-down, warning, broken-chain, chart-decreasing, collision
+right [start] = correct, success, chime, =right | notification-success-soft | check-box-with-check, handshake, check-mark-button, hundred-points, bullseye, thumbs-up, puzzle-piece, key, link, trophy, sports-medal, light-bulb, chart-increasing, clipboard
+sparkle [start] = sparkle, magic, shimmer, twinkle | notification-success-sparkle | smiling-face-with-heart-eyes, growing-heart, rainbow, fireworks, trophy, star, gem-stone, shooting-star, light-bulb, crown, ring, sports-medal, wrapped-gift, sunrise, crescent-moon, hundred-points, butterfly, open-hands, thought-balloon, chart-increasing, red-heart, seedling
+ding [start] = notification, ding, ping, bell | notification-message-in-clear | e-mail, pushpin, timer-clock, hourglass-done, envelope, speech-balloon, red-exclamation-mark, light-bulb, megaphone, key, mobile-phone, laptop, check-mark-button, ear, clipboard, brain
 heart [start] = heartbeat, heart beat | | anatomical-heart, red-heart, warning, running-shoe
 glass [start] = shatter, glass, smash | | broken-heart, collision
 boom [start, big] = boom, explosion | impact-heavy-soft | collision, volcano, !hit, mountain, red-exclamation-mark
-page [start] = page, paper | props-page-turn | open-book, newspaper, memo, clipboard, graduation-cap, calendar, envelope, magnifying-glass-tilted-left
+page [start] = page, paper | props-page-turn | ~flip, scroll, page-facing-up, ledger, bookmark, ticket, open-book, newspaper, memo, clipboard, graduation-cap, calendar, envelope, magnifying-glass-tilted-left
 zap [start] = zap, laser, electric | | high-voltage, rocket, robot, brain, battery, electric-plug
-glitch [start] = glitch | | robot, mobile-phone, laptop, warning, television, video-game
-click [start] = mouse click, click | mechanical-switch-light | laptop, camera, link, locked, clipboard, check-mark-button, key, mobile-phone
+glitch [start] = glitch, mechanical noise, vhs | | no-entry, exploding-head, desktop-computer, globe-with-meridians, robot, mobile-phone, laptop, warning, television, video-game
+click [start] = mouse click, click | mechanical-switch-light | ~flip, computer-mouse, file-folder, floppy-disk, desktop-computer, film-frames, check-box-with-check, pushpin, laptop, camera, link, locked, clipboard, check-mark-button, key, mobile-phone
 drip [start] = drip, drop of water | props-drip | droplet, sweat-droplets, drop-of-blood
 splash [start] = splash | props-splash | ocean-wave
 boing [start, light] = boing | | soccer-ball, basketball, party-popper, thumbs-up, running-shoe
@@ -45,9 +47,29 @@ scratch [peak, light] = scratch | | ~card
 typing [start] = typing, keyboard, typewriter | keyboard-typing-quick-medium | ~type
 slam [start] = thud, slam, hit | impact-medium-soft | ~slam, ~card
 down [peak] = swoosh down, whoosh down | whoosh-medium-soft | ~drop
+deep [peak] = deep woosh, deep whoosh, deep swoosh | whoosh-medium-soft | ~launch, ~card
 whoosh [peak] = woosh, whoosh, swoosh, swipe, swish, whip | whoosh-medium-medium, whoosh-medium-soft, whoosh-fast-medium | ~rise, ~slide, ~launch, ~swing, ~turn, ~spin, ~shake, ~drain, ~clock, ~calendar
-pop [start] = pop, bubble | pop-medium-bubble, pop-medium-in | ~grow, ~beat, ~sprout, ~spin-in, ~count
+pop [start] = pop, bubble | pop-medium-bubble, pop-medium-in | ~flip, ~grow, ~beat, ~sprout, ~spin-in, ~count
 tap [start] = tap | click-tap-soft | ~plus
+# how a reel opens, by the first kind whose words are in its hook: what comes with the first picture / what lands on the
+# word that matters. On a page about Islam or in a sad reel always "calm". (pop_sounds.opening)
+open calm = deep, whoosh, impact / page, sparkle, ding, right |
+open wrong = impact, glitch, boom, deep / wrong, glitch, buzz | never, wrong, mistake, mistakes, lie, lies, lied, stop, worst, don't, doesn't, nobody, hate, ruin, ruined, ruining, fail, failed, scam, shouldn't, can't, isn't
+open money = whoosh, deep, impact / money, coin | money, pay, pays, paid, free, cost, costs, price, cheap, expensive, save, pounds, rich, buy, sell, bill, rent
+open time = tick, whoosh, deep / tick, ding, click | minutes, minute, hours, hour, seconds, weeks, months, years, late, early, clock, time
+open odd = boom, meme, impact, glitch / sparkle, ding, glitch | secret, actually, weird, strange, imagine, turns, unbelievable, crazy, impossible, insane, real, reason
+open ask = whoosh, pop, camera / ding, pop | who, what, why, how, when, which, where, ever, you, your
+open plain = whoosh, deep, camera, impact / pop, click, camera |
+# what a clip itself shows can be heard for a moment as it comes up
+seen page = page, pages, book, books, quran, calendar, newspaper
+seen splash = splash, splashes, splashing, waves
+seen drip = dripping, drops, pouring, tap, faucet
+seen camera = photographer, camera, photo
+seen typing = typing, keyboard
+seen tick = clock, stopwatch, hourglass
+seen coin = coins
+seen money = checkout, cashier
+seen click = switch, mouse
 # said = the words that make a moment. "build" is what is revealed right after them
 said build = here's why, here's how, here's the trick, here's the thing, here's the catch, here's the part, the reason is, the answer is, the truth is, the secret is, it turns out, turns out, guess what, that's when, what happened next, the best part
 said back = years ago, back then, back in the day, centuries ago, rewind, looking back, when i was little
