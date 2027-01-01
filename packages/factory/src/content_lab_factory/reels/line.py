@@ -2208,7 +2208,17 @@ class ReelLine:
             key = hashlib.sha256(
                 json.dumps([models, name, style, text]).encode()
             ).hexdigest()[:32]
+            hurry = not turn.who or (len(text.split()) > 4 and not turn.how)
+
+            def ready(raw: bytes) -> bytes:
+                return voice_provider.tighten(raw, text, ffmpeg=self.config.ffmpeg_bin, hurry=hurry, pace=theirs["pace"], quick=quick)
+
             kept = _kept_take(takes, key)
+            if kept is not None and (takes / f"{key}.raw").is_file():
+                # Worked on again from the recording itself, so a fix to that reaches it too.
+                wav = ready((takes / f"{key}.raw").read_bytes())
+                path.write_bytes(wav)
+                return {"path": str(path), "text": text, **kept, "seconds": voice_provider.wav_seconds(wav), "reused": True}
             if kept is not None:
                 shutil.copyfile(takes / f"{key}.wav", path)
                 return {"path": str(path), "text": text, **kept, "reused": True}
@@ -2235,11 +2245,10 @@ class ReelLine:
             )
             # Dead air trimmed and a slow read brought up to a brisk pace (pitch kept).
             # Somebody told how to say it ("slowly, not believing it") takes the time that takes.
-            hurry = not turn.who or (len(text.split()) > 4 and not turn.how)
-            wav = voice_provider.tighten(said.wav, text, ffmpeg=self.config.ffmpeg_bin, hurry=hurry, pace=theirs["pace"], quick=quick)
+            wav = ready(said.wav)
             seconds = voice_provider.wav_seconds(wav)
             path.write_bytes(wav)
-            _keep_take(takes, key, wav, {"seconds": seconds, "model": said.model})
+            _keep_take(takes, key, wav, raw=said.wav, meta={"seconds": seconds, "model": said.model})
             return {"path": str(path), "seconds": seconds, "text": text, "model": said.model}
 
         try:
@@ -3874,14 +3883,17 @@ def _kept_take(folder: Path, key: str) -> dict[str, Any] | None:
     return None
 
 
-def _keep_take(folder: Path, key: str, wav: bytes, meta: dict[str, Any]) -> None:
-    """Keep a paid take for a few days (never needed for the reel to work)."""
+def _keep_take(folder: Path, key: str, wav: bytes, meta: dict[str, Any], *, raw: bytes | None = None) -> None:
+    """Keep a paid take for a few days (never needed for the reel to work), and ``raw``, as it was recorded."""
 
     try:
         folder.mkdir(parents=True, exist_ok=True)
         tmp = folder / f".{key}.{threading.get_ident()}"
         tmp.write_bytes(wav)
         tmp.replace(folder / f"{key}.wav")
+        if raw:
+            tmp.write_bytes(raw)
+            tmp.replace(folder / f"{key}.raw")
         (folder / f"{key}.json").write_text(json.dumps(meta), encoding="utf-8")
         cutoff = datetime.now(UTC).timestamp() - TAKE_DAYS * 86400
         for old in folder.parent.iterdir():
