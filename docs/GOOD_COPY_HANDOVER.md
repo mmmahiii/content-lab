@@ -21,19 +21,12 @@ A style gets a **kit**: drawing functions in JavaScript that the strong model (`
   `render/kit-check.mjs` tries every part without a browser and finds errors, text off screen, too small or under the words.
 - `props.direction.kit` (type `ReelKit` in `kit/types.ts`) makes `DesignedReel` draw the whole reel with the kit.
 
-## State
-- [x] `packages/reel-templates/src/designed/kit/*`, `render/kit-check.mjs`, Amiri font for Arabic. Type check passes, not run yet.
-- [ ] `reels/kits.py`: the form the planner fills for each reel (kind, from_words, lands_words, value, label, note, also, items),
-      its instructions made from the kit, and `to_document` (times from the narrator's words; `shows` and `says` in seconds of
-      the reel; scenes keep a `neon` layer with pages so `neon.calm`, `cover_at` and `cues` still work).
-- [ ] `studio/kitmaker.py`: write the kit, run kit-check, draw the example, compare with the original, correct while money is left.
-      Example scenes show the same kinds of scenes as the reel. Finished steps are kept, so trying again never pays twice.
-      If no usable kit comes out, the style falls back to the cheap look and says so.
-- [ ] Seams: `reels/copied.py` (`drawing`, `for_brief`), `reels/design.py` (every `_glows` branch), `reels/telling.py`
-      (what can be shown comes from the kit, not from glowing lines), `spend.py` (own 60p purse for a good copy; cheap stays 15p).
-- [ ] Web: two choices in `apps/web/app/(lab)/styles/styles-view.tsx`, `lib/studio.ts`.
-- [ ] Tests: `packages/factory/tests/test_kits.py`, `kit/safe.test.ts`, `kit/check.test.ts`, `styles-view.test.tsx`.
-- [ ] Paid test on the gold numbers reel, 60p at most. **Claude only.** No paid AI calls by anybody else.
+## State (1 January, 19:31)
+- [x] Everything is built: `kit/*`, `reels/kits.py`, `studio/kitmaker.py`, the seams, the 60p purse, the two options on the page, tests.
+- [x] Tried free on the gold numbers video with a stand-in kit: whole job ran and drew in 90 seconds.
+- [ ] Pull request to main: all checks green, then merge (Claude; Mahi wants Claude to merge).
+- [ ] Paid test on the gold numbers reel, 60p at most, on the laptop. **Claude only.** No paid AI calls by anybody else.
+      What is unknown until then: how good the parts are that the real AI writes, and what they cost.
 
 ## Rules
 Never skip or weaken a test. No wind or whoosh sounds, no computer-made music. Good copies are for the kinds `lines`, `drawn`

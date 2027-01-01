@@ -75,7 +75,7 @@ it('says the price and spends nothing until the button is pressed', async () => 
     expect(send).toHaveBeenCalledWith('/copied-styles', 'POST', {
       upload: 'up',
       name: '',
-      copy: 'cheap',
+      way: 'cheap',
     }),
   );
 });
@@ -93,7 +93,7 @@ it('sends the good copy only when that was chosen', async () => {
     expect(send).toHaveBeenCalledWith('/copied-styles', 'POST', {
       upload: 'up',
       name: '',
-      copy: 'good',
+      way: 'good',
     }),
   );
 });

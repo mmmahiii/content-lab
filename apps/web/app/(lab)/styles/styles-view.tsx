@@ -106,7 +106,7 @@ function Uploader({ info, onStarted }: { info: CopiedStylesResponse; onStarted: 
       await sendJson('/copied-styles', 'POST', {
         upload: id,
         name: name.trim(),
-        copy,
+        way: copy,
         ...(kind ? { kind } : {}),
       });
       setFile(null);

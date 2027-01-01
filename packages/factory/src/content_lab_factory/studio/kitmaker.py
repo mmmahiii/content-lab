@@ -16,6 +16,7 @@ Each step is kept, so trying again never pays twice.
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import re
@@ -205,7 +206,7 @@ class Reel:
         """Where most changes, well apart from each other: there you see how things come and go."""
 
         small = [Image.open(p).convert("L").resize((27, 48)) for p in self.paths]
-        change = [sum(abs(a - b) for a, b in zip(x.tobytes(), y.tobytes(), strict=True)) for x, y in zip(small, small[1:], strict=False)]  # fmt: skip
+        change = [sum(abs(a - b) for a, b in zip(x.tobytes(), y.tobytes(), strict=True)) for x, y in itertools.pairwise(small)]  # fmt: skip
         span = max(1, round(long * self.rate))
         score = [(sum(change[i : i + span]), i) for i in range(max(1, len(change) - span))]
         out: list[float] = []

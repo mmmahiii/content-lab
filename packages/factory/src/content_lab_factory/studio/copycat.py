@@ -887,6 +887,8 @@ def _own_parts(f: Any, style: dict[str, Any], folder: Path, measured: dict[str, 
         marks = [round((starts[n] + (ends[n] - starts[n]) * 0.72) * props["fps"]) for n in some]
         with f.line._browser:
             drawn = designed.draw_frames(props, folder, marks, folder / "drawn", size=(540, 960))
+        for old in folder.glob("original-?.jpg"):
+            old.unlink()
         for n, (path, scene) in enumerate(zip(drawn, some, strict=True)):
             path.replace(folder / f"sample-{n + 1}.jpg")
             reel.at(scenes[scene]["like"]).resize((540, 960)).save(folder / f"original-{n + 1}.jpg", quality=90)
@@ -1037,7 +1039,7 @@ def study(f: Any, ident: str) -> None:
                 log.exception("sample of %s not drawn", ident)
         _settle(f, style)
         style |= {"status": copied.READY, "step": "", "error": ""}
-        for name in ("sound.wav", "overview.jpg", "moves.jpg", "close-1.jpg", "close-2.jpg", "beside.jpg", "first.json", "measured.json", "heard.json", "studied.json", "kit.json"):  # fmt: skip
+        for name in ("sound.wav", "overview.jpg", "moves.jpg", "close-1.jpg", "close-2.jpg", "beside.jpg", "first.json", "measured.json", "heard.json", "studied.json", "kit.json", "designed-job.json"):  # fmt: skip
             (folder / name).unlink(missing_ok=True)
         for path in folder.glob("kit-*.jpg"):
             path.unlink(missing_ok=True)
@@ -1158,7 +1160,7 @@ def _tell(folder: Path, kind: str) -> None:
 
 class StudyIn(BaseModel):
     upload: str = Field(max_length=64)
-    copy_: Literal["cheap", "good"] = Field(default="cheap", alias="copy")
+    way: Literal["cheap", "good"] = "cheap"
     kind: Told | None = None
     name: str = Field(default="", max_length=40)
 
@@ -1175,7 +1177,7 @@ def begin(body: StudyIn) -> dict[str, Any]:
         if not job.movie.exists():
             raise HTTPException(422, "The upload didn't arrive. Choose the reel again.")
         # Which purse pays for it goes by its name (SpendGuard.purse_left).
-        ident = f"{'good' if body.copy_ == 'good' else 'copy'}-{uuid4().hex[:10]}"
+        ident = f"{'good' if body.way == 'good' else 'copy'}-{uuid4().hex[:10]}"
         folder = _folder(f, ident)
         folder.mkdir(parents=True)
         shutil.move(job.movie, folder / "reel.mov")
@@ -1187,7 +1189,7 @@ def begin(body: StudyIn) -> dict[str, Any]:
         job.temp.cleanup()
     style = copied.keep(f.db, {
         "id": ident, "name": " ".join(body.name.split()), "status": copied.STUDYING, "step": STEPS["measure"],
-        "created": now_iso(), "made": "neon", "copy": body.copy_, "again": False, "cost_gbp": 0.0,
+        "created": now_iso(), "made": "neon", "copy": body.way, "again": False, "cost_gbp": 0.0,
     })  # fmt: skip
     _pool.submit(study, f, ident)
     return _public(f, style)

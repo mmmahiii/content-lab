@@ -282,7 +282,7 @@ def words(text: str, brief: dict[str, Any] | None) -> str:
     if text.endswith(SHOWN.replace(CAN_SHOW, shows)):
         text += neon.OPENS
     if own:
-        return text.replace("over simple bold drawings that change with the words", "over pictures in a style of its own, with every sentence on screen as it is said")
+        return text.replace("off a black screen", "off the screen").replace("over simple bold drawings that change with the words", "over pictures in a style of its own, with every sentence on screen as it is said")
     return text.replace("over simple bold drawings that change with the words", "over glowing line drawings on black, with every word on screen as it is said").replace("simple drawings show it", "line drawings show it")
 
 

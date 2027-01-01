@@ -100,7 +100,7 @@ before it is said. `setting` is always "the style's own"."""
 def can_show(kit: dict[str, Any]) -> str:
     """For whoever writes the script: what there can be to see."""
 
-    kinds = "; ".join(f"{name}: {s['use']}" for name, s in kit["shapes"].items())
+    kinds = "; ".join(s["use"].rstrip(".") for s in kit["shapes"].values())
     return (
         "The pictures are drawn in a style of their own, one at a time, with every sentence on screen as it is said."
         f" It can show: {kinds}. Nothing else: no filmed footage or photographs."
