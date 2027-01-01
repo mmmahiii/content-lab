@@ -117,6 +117,25 @@ describe('the check before a style is saved', () => {
     expect(found(tag)).toEqual([]);
   });
 
+  it('says which rows the words take', () => {
+    const band: number[] = [];
+    check(kit(''), 2, { inter: [0.48, 0.59] }, 0.5, band);
+    expect(band[0]).toBeGreaterThan(340);
+    expect(band[1]).toBeLessThan(460);
+  });
+
+  it('has a current that closes in on itself', () => {
+    const p = pen({ ctx: {} as CanvasRenderingContext2D, family: (f) => f, weight: () => 400, fonts: ['inter'] });
+    // As much goes into a place as comes out of it: threads that follow it don't bundle up.
+    const e = 0.5;
+    const turn = (x: number, y: number) => p.flow(x, y, { scale: 200, seed: 3 });
+    let [x, y] = [500, 900];
+    for (let i = 0; i < 50; i++) [x, y] = [x + Math.cos(turn(x, y)) * e, y + Math.sin(turn(x, y)) * e];
+    expect(Number.isFinite(x + y)).toBe(true);
+    expect(turn(500, 900)).toBe(turn(500, 900));
+    expect(Math.abs(turn(500, 900) - turn(501, 900))).toBeLessThan(0.3);
+  });
+
   it('finds text on top of other text', () => {
     expect(found("p.text(d.value, 540, 900, { size: 60 }); p.text(d.label, 540, 900, { size: 60 });").map((f) => f.what).join()).toContain('on top of');
   });

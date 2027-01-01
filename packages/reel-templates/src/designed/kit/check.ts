@@ -58,7 +58,8 @@ export interface Found {
 const shapes = globalThis as { Path2D?: unknown };
 shapes.Path2D ??= class {};
 
-export function check(kit: ReelKit, seconds: number, widths: Record<string, [number, number]>, each = 0.25): Found[] {
+/** `band` gets the rows that the narrator's words take. */
+export function check(kit: ReelKit, seconds: number, widths: Record<string, [number, number]>, each = 0.25, band?: number[]): Found[] {
   const found = new Map<string, Found>();
   const add = (part: string, kind: Found['kind'], what: string) => {
     const key = `${part}|${what.replace(/[\d.]+/g, '#').slice(0, 70)}`;
@@ -118,6 +119,7 @@ export function check(kit: ReelKit, seconds: number, widths: Record<string, [num
       }
     });
     const said = texts.filter((d) => d.part === 'words');
+    for (const w of band ? said : []) band!.splice(0, 2, Math.min(band![0] ?? w.y0, w.y0), Math.max(band![1] ?? w.y1, w.y1));
     for (const d of texts) {
       if (d.part === 'words') continue;
       const hit = said.find((w) => Math.min(w.x1, d.x1) - Math.max(w.x0, d.x0) > 24 && Math.min(w.y1, d.y1) - Math.max(w.y0, d.y0) > 10);

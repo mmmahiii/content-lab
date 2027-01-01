@@ -154,11 +154,12 @@ def test_sound_parts_pass_and_others_are_named(tmp_path) -> None:
 
 @pytest.fixture()
 def app(factory, tmp_path, monkeypatch):
-    calls = SimpleNamespace(asked=[], models=[], kind="lines", mend=[], better="B", broke=set(), wrong=[])
+    calls = SimpleNamespace(prompts=[], asked=[], models=[], kind="lines", mend=[], better="B", broke=set(), wrong=[])
 
     def structured(**kw):
         calls.asked.append(kw["output"].__name__)
         calls.models.append(kw["model"])
+        calls.prompts.append(kw.get("prompt", ""))
         if kw["output"].__name__ in calls.broke:
             raise SpendBlocked("no more", reason="reel_cap")
         if kw["output"] is copycat.FirstLook:
@@ -193,6 +194,7 @@ def app(factory, tmp_path, monkeypatch):
     monkeypatch.setattr(designed, "render_designed", lambda props, folder, out, **kw: out.write_bytes(b"movie"))
     monkeypatch.setattr(kitmaker, "faults", lambda kit, folder: calls.wrong.pop(0) if calls.wrong else [])
     monkeypatch.setattr(kitmaker, "tried", lambda kit, folder, **kw: [])
+    monkeypatch.setattr(kitmaker, "words_band", lambda kit, folder: (0.14, 0.24))
     movie = tmp_path / "reel.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=180x320:rate=10:duration=5", "-c:v", "mpeg4", str(movie)], check=True)  # fmt: skip
     client = TestClient(server.app)
@@ -220,6 +222,10 @@ def test_a_good_copy_is_written_compared_corrected_and_kept(app, factory) -> Non
     assert "size: 300" in style["kit"]["shapes"]["bigNumber"]["code"] and "scenes" not in style["kit"]
     assert app.asked == ["FirstLook", "LinesStudied", "Kit", "Mended", "Mended"]
     assert app.models[2:] == [kitmaker.STRONG] * 3
+    # Numbers of the original before anything is written, and of both when they are compared.
+    written, compared = app.prompts[2], app.prompts[3]
+    assert "MEASURED, on the 1080" in written and written.count("px") + written.count("fills the screen") >= 4
+    assert "MEASURED:\n- " in compared and " there" in compared
     left = {p.name for p in copycat._folder(factory, style["id"]).iterdir()}
     assert left == {*(f"{k}-{n}.jpg" for k in ("original", "sample") for n in (1, 2)), "sample.mp4"}
 
@@ -280,11 +286,12 @@ def test_parts_can_be_corrected_by_hand_without_any_ai(app, factory) -> None:
     asked, url = len(app.asked), f"/copied-styles/{style['id']}/parts"
     scenes = _kit()["scenes"]
     bigger = NUMBER.replace("220", "300")
-    made = app.client.post(url, json={"parts": {"bigNumber": bigger}, "scenes": scenes})
+    made = app.client.post(url, json={"parts": {"bigNumber": bigger}, "scenes": scenes, "differs": ["The moon is smoother."]})
     assert made.status_code == 200, made.text
     now = app.client.get(f"/copied-styles/{style['id']}").json()
     assert now["kit"]["shapes"]["bigNumber"]["code"] == bigger and now["by_hand"] and not now["drawing"]
     assert "scenes" not in now["kit"] and len(app.asked) == asked
+    assert now["cannot"][0] == "The moon is smoother." and not any("cheap" in c for c in now["cannot"])
     assert (copycat._folder(factory, style["id"]) / "kit-before-corrections.json").exists()
     app.wrong = [[{"part": "bigNumber", "kind": "broken", "what": "no"}]]
     for parts in ({"bigNumber": "x"}, {"nothing": "x"}):
