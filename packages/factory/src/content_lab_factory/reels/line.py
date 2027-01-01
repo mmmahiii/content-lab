@@ -62,6 +62,7 @@ from content_lab_factory.reels import (
     neon,
     opening,
     patterns,
+    pops,
     propmaker,
     qa,
     quality,
@@ -3286,7 +3287,7 @@ class ReelLine:
         library = self._clips()
         ffmpeg = self.config.ffmpeg_bin
         if self.db.get_setting(f"same_clips:{reel_id}"):
-            return self._cut_again(reel_id, timed, seconds, visuals, page_id, folder, video, mix, library, timer)
+            return self._cut_again(reel_id, plan, page, lines, timed, seconds, visuals, folder, video, mix, library, timer)
         with tempfile.TemporaryDirectory(prefix="clips-") as tmp:
             work = Path(tmp)
             editor = footage.Editor(
@@ -3331,15 +3332,16 @@ class ReelLine:
             total = sum(seconds)
             base, _ = mix.result()
             sound = self._score_sound(reel_id, {}, base, voice_only=True)
+            extras = pops.choose(timed, seconds, shots, lines=lines, facts=_checked(plan), faith=faith.applies(page))
             timer.run(
                 "Rendering", footage.build,
-                shots, sources, footage.caption_chunks(timed, seconds), sound, total, work, video, ffmpeg,
+                shots, sources, footage.caption_chunks(timed, seconds), sound, total, work, video, ffmpeg, extras,
             )
             self._keep_scored_sound(reel_id, base)
             self._file_clips(shots, sources, visuals, page_id, work, library)
         record: dict[str, Any] = {
             "rendered": True, "kind": "animation", "footage": True, "pictures": [], "still_scenes": [],
-            "name": "Real clips", "designer": "real clips", "shown": round(share, 2), "cover_at": 0.4,
+            "name": "Real clips", "designer": "real clips", "shown": round(share, 2), "cover_at": 0.4, "extras": extras,
             "shots": [
                 {"at": round(s["at"], 2), "seconds": round(s["seconds"], 2), "says": s["says"], "see": s["seen"],
                  "searches": s["searches"], "clip": s["clip"]["url"], "from": round(s["from"], 2), "across": round(s["across"], 2)}
@@ -3367,8 +3369,8 @@ class ReelLine:
         design = ((reel or {}).get("recipe") or {}).get("design") or {}
         return design.get("shots") or [] if design.get("footage") and design.get("rendered") else []
 
-    def _cut_again(self, reel_id: str, timed: Any, seconds: list[float], visuals: list[BeatVisual], page_id: str | None, folder: Path,
-                   video: Path, mix: Future[tuple[Path | None, dict[str, Any]]], library: ClipSource, timer: StepTimer) -> dict[str, Any]:  # fmt: skip
+    def _cut_again(self, reel_id: str, plan: Any, page: dict[str, Any] | None, lines: list[str], timed: Any, seconds: list[float],
+                   visuals: list[BeatVisual], folder: Path, video: Path, mix: Future[tuple[Path | None, dict[str, Any]]], library: ClipSource, timer: StepTimer) -> dict[str, Any]:  # fmt: skip
         """The same clips in the same order, on the words as they are really heard. Nobody is asked anything."""
 
         first = self.require(str(self.db.get_setting(f"redo_of:{reel_id}")))
@@ -3389,11 +3391,12 @@ class ReelLine:
             footage.out_of_the_dark(shots, sources, self.config.ffmpeg_bin, drop=False)
             base, _ = mix.result()
             sound = self._score_sound(reel_id, {}, base, voice_only=True)
-            timer.run("Rendering", footage.build, shots, sources, footage.caption_chunks(timed, seconds), sound, sum(seconds), work, video, self.config.ffmpeg_bin)  # fmt: skip
+            extras = pops.choose(timed, seconds, shots, lines=lines, facts=_checked(plan), faith=faith.applies(page))
+            timer.run("Rendering", footage.build, shots, sources, footage.caption_chunks(timed, seconds), sound, sum(seconds), work, video, self.config.ffmpeg_bin, extras)  # fmt: skip
             self._keep_scored_sound(reel_id, base)
-            self._file_clips(shots, sources, visuals, page_id, work, library)
+            self._file_clips(shots, sources, visuals, page["id"] if page else None, work, library)
         moved = ("at", "seconds", "from")
-        record = design | {"cut_again": first["id"], "shots": [old | {k: round(s[k], 2) for k in moved} for old, s in zip(was, shots, strict=True)]}
+        record = design | {"cut_again": first["id"], "extras": extras, "shots": [old | {k: round(s[k], 2) for k in moved} for old, s in zip(was, shots, strict=True)]}
         (folder / "design.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
         return record
 
@@ -3873,6 +3876,12 @@ def _keep_take(folder: Path, key: str, wav: bytes, meta: dict[str, Any]) -> None
                 shutil.rmtree(old, ignore_errors=True)
     except OSError:
         pass
+
+
+def _checked(plan: ReelPlan) -> list[dict[str, Any]]:
+    """What the script states and where the check found it."""
+
+    return [f.model_dump() for f in plan.facts.facts] if plan.facts else []
 
 
 def _captions_text(plan: ReelPlan, template: TemplateSpec) -> str:
