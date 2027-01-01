@@ -181,7 +181,7 @@ export function ReelDetailView({ id }: { id: string }) {
         <ArrowLeft className="h-4 w-4" /> Reels
       </Link>
       <PageHeader
-        title={plan?.hook || data.topic || data.id}
+        title={plan?.hook || data.topic?.slice(0, 120) || data.id}
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             <Pill tone={REEL_STATUS_TONES[data.status]}>{REEL_STATUS_LABELS[data.status]}</Pill>

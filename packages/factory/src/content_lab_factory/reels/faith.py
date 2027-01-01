@@ -35,6 +35,7 @@ import certifi
 
 from content_lab_factory.providers import connection
 from content_lab_factory.providers.llm import NoConnection
+from content_lab_factory.reels.asked import gist
 
 log = logging.getLogger(__name__)
 
@@ -264,11 +265,14 @@ def notes(ctx: Any) -> list[str]:
     if not applies(ctx.page):
         return []
     out = [RULES]
-    topic = " ".join(str(ctx.brief.get(k) or "") for k in ("topic", "angle")).strip()
+    topic, angle = (str(ctx.brief.get(k) or "") for k in ("topic", "angle"))
+    about, topic = f"{gist(topic)} {angle}".strip(), f"{topic} {angle}".strip()
     if topic and ctx.texts is not None:
         named, _ = ctx.texts.references(topic)
-        found = list(dict.fromkeys([*named, *ctx.texts.search(topic, verses=5, hadiths=5)]))
-        rows = [f"- {p.name}: {_short(p.text, topic, PASSAGE_CHARS)}" for p in found]
+        found = [*named, *ctx.texts.search(about, verses=5, hadiths=5)]
+        if about != topic:  # a long brief may only name its point further on
+            found += ctx.texts.search(topic, verses=2, hadiths=2)
+        rows = [f"- {p.name}: {_short(p.text, about, PASSAGE_CHARS)}" for p in dict.fromkeys(found)]
         if rows:
             out.append(
                 "Passages found by searching for the topic's words. Exact wording; some won't fit, so use only"

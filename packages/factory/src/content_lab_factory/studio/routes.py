@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from content_lab_factory.pilot.pages import PageError
 from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import history, patterns, quality, styles
+from content_lab_factory.reels.asked import TOPIC_CHARS
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.spend import SpendBlocked
 from content_lab_factory.studio import islam_page
@@ -232,7 +233,7 @@ def learn(npc_id: str) -> dict[str, Any]:
 class MakeIn(BaseModel):
     page_id: str
     count: int = Field(ge=1, le=100)
-    topic: str = Field(default="", max_length=200)
+    topic: str = Field(default="", max_length=TOPIC_CHARS)
     themes: list[str] = Field(default_factory=list, max_length=12)
     kind: str | None = None
     kinds: list[str] = Field(default_factory=list, max_length=3)
@@ -401,7 +402,7 @@ def _plain_errors() -> Iterator[None]:
 
 
 class AnglesIn(BaseModel):
-    topic: str = Field(min_length=1, max_length=200)
+    topic: str = Field(min_length=1, max_length=TOPIC_CHARS)
     count: int = Field(default=12, ge=1, le=100)
     page_id: str | None = None
 
@@ -702,7 +703,7 @@ class PlanIn(BaseModel):
 
 
 class PostIn(BaseModel):
-    topic: str | None = Field(default=None, max_length=200)
+    topic: str | None = Field(default=None, max_length=TOPIC_CHARS)
     first_picture: str | None = Field(default=None, max_length=200)
     this_time: str | None = Field(default=None, max_length=300)
     why: str | None = Field(default=None, max_length=240)

@@ -52,6 +52,7 @@ from content_lab_factory.reels import (
     styles,
     talk,
 )
+from content_lab_factory.reels.asked import gist
 from content_lab_factory.reels.subject_icons import ICONS, fallback
 from content_lab_factory.spend import SCENES_MODEL, SpendBlocked
 
@@ -1126,7 +1127,7 @@ def board_prompt(
     parts = [
         explain.catalogue(CHAR_HAIR, CHAR_OUTFITS) if explains else form.catalogue(hair=CHAR_HAIR, outfits=CHAR_OUTFITS),
         explain.EXAMPLE if explains else form.EXAMPLE,
-        explain.ready(scenes, script.get("subject", ""), script.get("asked", "")) if explains else "",
+        explain.ready(scenes, script.get("subject", ""), gist(script.get("asked", ""))) if explains else "",
         # They are for the writer, who has used them already.
         "" if explains else script.get("ideas", ""),
         explain.GUIDE if explains else KIND_GUIDE["animation"],

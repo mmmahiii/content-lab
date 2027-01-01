@@ -22,6 +22,7 @@ from typing import Any
 from content_lab_factory.db import Database, dumps, now_iso
 from content_lab_factory.pilot.pages import KITCHEN_DNA, MIX, PageError, PageStore
 from content_lab_factory.reels import copied, faith, looks
+from content_lab_factory.reels.asked import TOPIC_CHARS
 from content_lab_factory.reels.history import CLIPS as OVER_CLIPS
 from content_lab_factory.reels.history import film_extra, typical_cost
 from content_lab_factory.reels.quality import CLIPS, FILMED
@@ -601,7 +602,7 @@ class NpcStore:
         elif copy and not quality:
             quality = str(copy.get("quality") or "")
         count = max(1, min(int(count), 100))
-        topic = topic.strip()[:200]
+        topic = " ".join(topic.split())[:TOPIC_CHARS]
         themes = [t.strip()[:120] for t in (themes or []) if t.strip()][:12]
         if npc_id:
             brain = self.brain(npc_id)

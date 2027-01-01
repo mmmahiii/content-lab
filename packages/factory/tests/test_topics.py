@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 
 from content_lab_factory import server
 from content_lab_factory.providers.llm import WriterUnavailable
+from content_lab_factory.reels import looks
+from content_lab_factory.reels.asked import TOPIC_CHARS, gist
 from content_lab_factory.spend import SpendBlocked, llm_cost_usd
 from content_lab_factory.studio import routes
 from content_lab_factory.studio.topics import (
@@ -119,3 +121,25 @@ def test_same_topic():
     for pool in BUILT_IN.values():
         topics = [i.topic for i in pool]
         assert not any(same_topic(a, b) for i, a in enumerate(topics) for b in topics[i + 1 :])
+
+
+LONG = "Why chips go soggy in the oven. " + "Say what steam does, and avoid frying. " * 24
+
+
+def test_a_long_brief_reaches_the_writer_whole(client, factory, no_render):
+    page_id = factory.pages.list()[0]["id"]
+    body = {"page_id": page_id, "count": 1, "topic": LONG, "kind": "text"}
+    made = client.post("/studio/batch", json=body)
+    assert made.status_code == 202, made.text
+    brief = factory.db.get_setting(f"reel_brief:{made.json()['reel_ids'][0]}")
+    assert 900 < len(LONG) <= TOPIC_CHARS and brief["topic"] == LONG.strip()
+    assert client.post("/studio/batch", json=body | {"topic": "a" * (TOPIC_CHARS + 1)}).status_code == 422
+
+
+def test_a_long_brief_is_matched_on_how_it_starts():
+    assert gist("tacos") == "tacos" and len(gist("a" * 999)) == 200
+    assert LONG.startswith(gist(LONG)) and len(gist(LONG)) <= 200
+    assert same_topic(LONG, "why chips go soggy")
+    rambling = LONG + " Rank nothing, and leave out cheap rice dinners."
+    assert not same_topic(rambling, "cheap rice dinners")
+    assert looks.suiting(rambling) == looks.suiting(gist(LONG))

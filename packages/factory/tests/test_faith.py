@@ -160,6 +160,13 @@ def test_only_an_islam_page_gets_the_rules_and_real_passages(books):
     assert faith.RULES not in plan_prompt(SOFT_LUXURY_POV, other)
 
 
+def test_a_long_brief_still_finds_its_passage(books):
+    filler = " Keep it calm and short, with a clear first line and nothing that sounds like a lecture." * 6
+    for topic in ("a strong man who controls his anger." + filler, filler + " A strong man who controls his anger."):
+        found = faith.notes(SimpleNamespace(page=PAGE, brief={"topic": topic}, texts=books))[0]
+        assert "Sahih al-Bukhari 6114" in found
+
+
 def test_nobody_holy_is_drawn():
     document = {
         "cast": [{"name": "the man", "look": "Prophet Musa, white robe"}, {"name": "student", "look": "woman, headscarf"}],

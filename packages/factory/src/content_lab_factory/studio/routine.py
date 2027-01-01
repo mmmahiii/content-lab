@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from content_lab_factory.db import dumps, now_iso
 from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import faith
+from content_lab_factory.reels.asked import TOPIC_CHARS
 from content_lab_factory.reels.history import typical_cost
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.reels.storyline import SEEN, happened, reels_of
@@ -571,7 +572,7 @@ class Routine:
     def _checked(self, page_id: str, fields: dict[str, Any]) -> dict[str, Any]:
         out: dict[str, Any] = {}
         if "topic" in fields:
-            out["topic"] = _clean(fields["topic"], 200)
+            out["topic"] = _clean(fields["topic"], TOPIC_CHARS)
             if not out["topic"]:
                 raise NpcError("Say what the post is about.")
         for key, limit in (("first_picture", 200), ("this_time", 300), ("why", 240)):

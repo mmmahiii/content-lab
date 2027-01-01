@@ -15,6 +15,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+from content_lab_factory.reels.asked import gist
 from content_lab_factory.reels.spec import EXTRA_LENGTH, SUGGESTION_LENGTH, CardDeck, CardScene
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -84,7 +85,7 @@ def suiting(topic: str) -> list[tuple[str, ...]]:
     """Groups of looks that suit a topic, the best group first. Free and always the same, so the
     preview on Create shows what will be made."""
 
-    said = topic.casefold().replace("’", "'")
+    said = gist(topic).casefold().replace("’", "'")
     for pattern, best in SHAPES:
         if re.search(pattern, said):
             return [best, PLAIN]
