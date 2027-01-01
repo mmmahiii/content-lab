@@ -537,7 +537,7 @@ def _strength(x: np.ndarray) -> float:
 
 
 def _landed(x: np.ndarray, e: dict[str, Any]) -> tuple[int, np.ndarray]:
-    """A sound at its level, moved so that its loudest moment or its beginning is heard at ``at``,
+    """A sound at its level, moved so that its loudest moment, its beginning or its end is heard at ``at``,
     and faded out by ``until``. Returns its first sample in the reel."""
 
     if not len(x):
@@ -546,7 +546,8 @@ def _landed(x: np.ndarray, e: dict[str, Any]) -> tuple[int, np.ndarray]:
     hop = max(1, int(0.01 * SR))
     steps = np.array([size[i : i + hop].max() for i in range(0, len(size), hop)])
     first = int(np.argmax(steps > steps.max() * 0.05)) * hop  # files often begin with silence
-    meets = int(np.argmax(steps)) * hop if e["lands"] == "peak" else first
+    ends = (len(steps) - int(np.argmax(steps[::-1] > steps.max() * 0.25))) * hop
+    meets = {"peak": int(np.argmax(steps)) * hop, "end": ends}.get(e["lands"], first)
     start = int(e["at"] * SR) - (meets - first)
     seg = x[first:] * _db(e["level"] - _strength(x))
     if start < 0:

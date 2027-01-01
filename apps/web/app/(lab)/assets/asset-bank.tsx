@@ -170,7 +170,10 @@ export function AssetBankView() {
       <AddSounds
         open={dialog === 'sounds'}
         onClose={() => setDialog(null)}
-        onDone={() => setParam('kind', 'sound')}
+        onDone={() => {
+          setParam('kind', 'sound');
+          assets.reload();
+        }}
       />
       <ReuseCheck
         open={dialog === 'check'}
