@@ -14,7 +14,7 @@ from test_narration import _speaker
 
 from content_lab_factory.providers import voice
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import faith, footage, history, planner, redo, telling
+from content_lab_factory.reels import faith, footage, history, planner, pops, redo, telling
 from content_lab_factory.reels.clips import ClipSource, _other_sizes
 from content_lab_factory.reels.line import NotUnderstood, ReelError
 from content_lab_factory.reels.spec import SOFT_LUXURY_POV
@@ -515,6 +515,8 @@ def test_a_finished_reel_is_cut_again_from_the_same_clips_for_nothing(factory, m
     was = first["recipe"]["design"]["shots"]
     line = factory.line
     monkeypatch.setattr(footage.Editor, "ask", lambda *a, **k: pytest.fail("nobody is asked anything"))
+    up = {"word": "love", "kind": "icon", "name": "red-heart", "move": "beat", "at": 2.0, "until": 3.5}
+    monkeypatch.setattr(pops, "choose", lambda *a, **k: [up])
     # The voice is heard later than was guessed the first time.
     real = line._word_times
     monkeypatch.setattr(line, "_word_times", lambda *a: [(w, at + 0.2) for w, at in real(*a)])
@@ -526,6 +528,8 @@ def test_a_finished_reel_is_cut_again_from_the_same_clips_for_nothing(factory, m
     assert [(s["clip"], s["says"]) for s in design["shots"]] == [(s["clip"], s["says"]) for s in was]
     assert again["plan"]["beats"] == first["plan"]["beats"] and factory.spend.spent_on(made["id"]) == 0
     assert (factory.config.files_dir / "reels" / made["id"] / "reel.mp4").exists()
+    # What pops up is heard, and it is on the reel's record.
+    assert "pop" in [x["word"] for x in again["recipe"]["sound"]["sounds"]]
     # It looks like the one it takes the place of, and that is no repeat.
     assert again["status"] == "ready", again["error"]
     line._set(made["id"], status="failed", recipe={})

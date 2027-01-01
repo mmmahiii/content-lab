@@ -16,6 +16,7 @@ import json
 import logging
 import shutil
 import tempfile
+import zipfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from functools import lru_cache
@@ -54,7 +55,7 @@ from content_lab_factory.pilot.pages import MIX, PageError
 from content_lab_factory.providers.errors import provider_message
 from content_lab_factory.providers.images import ImageProviderError
 from content_lab_factory.providers.llm import WriterUnavailable
-from content_lab_factory.reels import builder, history, redo, report
+from content_lab_factory.reels import builder, history, pop_sounds, redo, report
 from content_lab_factory.reels.imports import ImportError_, import_video
 from content_lab_factory.reels.line import ReelError
 from content_lab_factory.reels.quality import FILMED
@@ -467,6 +468,18 @@ async def upload_asset(
         except AssetError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _public(asset)
+
+
+@app.post("/sounds", status_code=201)
+def add_sounds(files: Annotated[list[UploadFile], File()]) -> dict[str, Any]:
+    """Sound effects, one by one or as a zip. Their names say what they are heard with."""
+
+    given = [(x.filename or "", x.file.read(200 * 1024 * 1024)) for x in files[: pop_sounds.MOST_FILES]]
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            return {"sounds": pop_sounds.add(factory().bank, given, Path(tmp))}
+        except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:  # broken, or locked
+            raise HTTPException(status_code=422, detail="That zip can't be opened.") from exc
 
 
 @app.get("/assets/{asset_id}")

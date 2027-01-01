@@ -62,6 +62,7 @@ from content_lab_factory.reels import (
     neon,
     opening,
     patterns,
+    pop_sounds,
     pops,
     propmaker,
     qa,
@@ -2448,6 +2449,8 @@ class ReelLine:
         cues: list[list[dict[str, Any]]] | None = None,
         *,
         voice_only: bool = False,
+        extras: list[dict[str, Any]] | None = None,
+        faith: bool = False,
     ) -> Path | None:
         """The sound re-scored to the art director's scenes; the first mix if that fails."""
 
@@ -2467,7 +2470,10 @@ class ReelLine:
                     state["design"], design_doc, state["total"], state["story"], cues
                 )
             if copied.heard_at(copied.of_reel(self.db, reel_id)) == {}:
-                scored = replace(scored, layers=[])  # its style has no effects at all, on cuts neither
+                scored, extras = replace(scored, layers=[]), None  # its style has no effects at all, on cuts neither
+            with_pops = pop_sounds.choose(extras or [], self.bank, reel_id=reel_id, page_id=state["page_id"], faith=faith)
+            files = {s["asset_id"]: self.bank.file_path(s["asset_id"]) for s in with_pops}
+            with_pops = [s | {"file": files[s["asset_id"]]} for s in with_pops if files[s["asset_id"]]]
             out, used = director.mix(
                 scored,
                 total=state["total"],
@@ -2479,7 +2485,9 @@ class ReelLine:
                 niche=state["niche"],
                 ffmpeg=self.config.ffmpeg_bin,
                 voice=self._voice_track(reel_id, state.get("spans") or []),
+                extras=with_pops,
             )
+            used = used + pop_sounds.heard(with_pops)
         except Exception as exc:  # noqa: BLE001 - the first mix still fits the reel
             self.db.log_event(reel_id, "sound_score_failed", {"error": str(exc)[:400]})
             return base
@@ -3331,8 +3339,8 @@ class ReelLine:
             missing = [s["says"] for s in shots if s.get("carries") is not None or s.get("loose")]
             total = sum(seconds)
             base, _ = mix.result()
-            sound = self._score_sound(reel_id, {}, base, voice_only=True)
             extras = pops.choose(timed, seconds, shots, lines=lines, facts=_checked(plan), faith=faith.applies(page))
+            sound = self._score_sound(reel_id, {}, base, voice_only=True, extras=extras, faith=faith.applies(page))
             timer.run(
                 "Rendering", footage.build,
                 shots, sources, footage.caption_chunks(timed, seconds), sound, total, work, video, ffmpeg, extras,
@@ -3390,8 +3398,8 @@ class ReelLine:
                 raise ReelError("A clip could not be downloaded again. Try once more in a minute.")
             footage.out_of_the_dark(shots, sources, self.config.ffmpeg_bin, drop=False)
             base, _ = mix.result()
-            sound = self._score_sound(reel_id, {}, base, voice_only=True)
             extras = pops.choose(timed, seconds, shots, lines=lines, facts=_checked(plan), faith=faith.applies(page))
+            sound = self._score_sound(reel_id, {}, base, voice_only=True, extras=extras, faith=faith.applies(page))
             timer.run("Rendering", footage.build, shots, sources, footage.caption_chunks(timed, seconds), sound, sum(seconds), work, video, self.config.ffmpeg_bin, extras)  # fmt: skip
             self._keep_scored_sound(reel_id, base)
             self._file_clips(shots, sources, visuals, page["id"] if page else None, work, library)

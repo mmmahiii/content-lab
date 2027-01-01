@@ -1,0 +1,39 @@
+# What is heard when something pops up over a clip (reels/pop_sounds.py).
+#   what [how it is played, marks] = words in a sound's name | the app's own | the icons it goes with
+# Any sound added on the Asset bank page is used by its NAME: "Woosh 2" is a whoosh, "Dog bark" goes with the
+# dog because "dog" is a word in words.txt. The first line that fits wins. Added sounds are used before the
+# app's own. How: peak = its loudest moment lands on the picture, start = its beginning does.
+# Marks: worldly = never on a page about Islam; big = once a reel at most; saved = kept, nothing plays it yet.
+
+# not tied to one thing: kept, so that a name below can't take them by accident
+later [start, saved] = riser, drum roll, snare roll, reverse cymbal, cymbal, rewind, fast forward, tape stop, static, bass drop, braam, door slam, typewriter ding, focus beep | |
+# things with their own sound
+alarm [start] = alarm | time-alarm | alarm-clock
+tick [start] = tick tock, tick, ticking | time-stopwatch | clock, hourglass-not-done, stopwatch
+camera [start] = shutter, camera | mechanical-shutter-light | camera
+buzz [start] = vibrate, vibration, phone buzz | phone-vibrate-hand | mobile-phone
+money [start] = cash register, register, cash, till | money-register | money-bag, money-with-wings, receipt, shopping-cart, shopping-bags, pound-banknote, dollar-banknote, credit-card, label
+coin [start] = coin, coins | money-coin-drop | coin
+wrong [start] = error, buzzer, wrong | | cross-mark, prohibited, thumbs-down, warning
+right [start] = correct, success, chime | notification-success-soft | check-mark-button, hundred-points, bullseye, thumbs-up
+sparkle [start] = sparkle, magic, shimmer, twinkle | notification-success-sparkle | trophy, star, gem-stone, shooting-star, light-bulb, crown, ring, sports-medal
+ding [start] = notification, ding, ping | notification-message-in-clear | envelope, speech-balloon, red-exclamation-mark
+heart [start] = heartbeat, heart beat | | anatomical-heart
+glass [start] = shatter, glass, smash | | broken-heart
+boom [start, big] = boom, explosion | impact-heavy-soft | collision, volcano
+page [start] = page, paper | props-page-turn | open-book, newspaper, memo, clipboard, graduation-cap
+zap [start] = zap, laser, electric | | high-voltage
+glitch [start] = glitch | | robot
+click [start] = mouse click, click | mechanical-switch-light | laptop
+drip [start] = drip, drop of water | props-drip | droplet, sweat-droplets, drop-of-blood
+splash [start] = splash | props-splash | ocean-wave
+boing [start, worldly] = boing | | soccer-ball, basketball
+party [start, worldly] = party, popper | celebration-popper | party-popper
+# how something comes in (~ and the move from words.txt)
+scratch [peak, worldly] = scratch | | ~card
+typing [start] = typing, keyboard, typewriter | keyboard-typing-quick-medium | ~type
+slam [start] = thud, slam, hit | impact-medium-soft | ~slam, ~card
+down [peak] = swoosh down, whoosh down | whoosh-medium-soft | ~drop
+whoosh [peak] = woosh, whoosh, swoosh, swipe, swish, whip | whoosh-medium-medium, whoosh-medium-soft, whoosh-fast-medium | ~rise, ~slide, ~launch, ~swing, ~turn, ~spin, ~shake, ~drain, ~clock, ~calendar
+pop [start] = pop, bubble | pop-medium-bubble, pop-medium-in | ~grow, ~beat, ~sprout, ~spin-in, ~count
+tap [start] = tap | click-tap-soft | ~plus
