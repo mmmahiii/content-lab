@@ -274,6 +274,20 @@ def test_a_restart_never_pays_for_the_parts_twice(app, factory, monkeypatch) -> 
     assert app.asked.count("Kit") == 1
 
 
+def test_the_last_paid_correction_is_used_after_a_stop(tmp_path, monkeypatch) -> None:
+    old, new = _kit(), _kit(how="corrected")
+    kept = kitmaker.Draft(kit=old, next=new, rounds=kitmaker.ROUNDS)
+    (tmp_path / "kit.json").write_text(kept.model_dump_json(), "utf-8")
+    monkeypatch.setattr(kitmaker, "faults", lambda *_: [])
+    monkeypatch.setattr(kitmaker, "Reel", lambda *_: None)
+    monkeypatch.setattr(kitmaker.Maker, "mended", lambda self, kit, found: kit)
+    monkeypatch.setattr(kitmaker.Maker, "compare", lambda *_: pytest.fail("no more rounds"))
+    same = kitmaker.Better(better="B", match="close", differs=[])
+    monkeypatch.setattr(kitmaker.Maker, "better", lambda *_: same)
+    made = kitmaker.make(None, subject="s", folder=tmp_path, rate=30.0, prompt="", claude=True, said="", tidy=None, step=lambda _: None)  # fmt: skip
+    assert made.kit["how"] == "corrected" and made.next is None
+
+
 def test_the_cheap_copy_is_still_what_it_was(app) -> None:
     style = app.upload("cheap")
     assert style["id"].startswith("copy-") and not style.get("kit") and "Kit" not in app.asked

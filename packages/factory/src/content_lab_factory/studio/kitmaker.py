@@ -546,7 +546,7 @@ def make(f: Any, *, subject: str, folder: Path, rate: float, prompt: str, claude
     if not draft.rounds and not draft.done:
         draft.kit = maker.mended(draft.kit, faults(draft.kit, folder))
         keep(draft)
-    while not draft.done and draft.rounds < ROUNDS:
+    while not draft.done and (draft.next is not None or draft.rounds < ROUNDS):
         step("compare")
         if draft.next is None:
             try:

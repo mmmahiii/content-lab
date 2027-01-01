@@ -241,7 +241,9 @@ export function pen({ ctx, family, weight, fonts, pictures, seen }: Surface) {
         if (o.text === text || Math.min(r, o.x1) - Math.max(l, o.x0) < 4) continue;
         // Arabic under or over other letters needs more air to be read as a line of its own.
         const [air, most] = reach(text)[1] > 0.1 || reach(o.text)[1] > 0.1 ? [0.35, 14] : [0.1, 8];
-        const room = Math.min(most, air * Math.min(size * m.d, o.size));
+        const gap = way || !o.moved ? 0 : o.moved > 0 ? top - (o.y1 - o.moved) : o.y0 - o.moved - low;
+        // What stood at a distance from something that was moved keeps some of it.
+        const room = Math.max(Math.min(most, air * Math.min(size * m.d, o.size)), Math.min(24, gap));
         const over = Math.min(low + by, o.y1) - Math.max(top + by, o.y0);
         // As the two were put, before either was moved.
         const [y0, y1] = [o.y0 - o.moved, o.y1 - o.moved];
@@ -258,7 +260,8 @@ export function pen({ ctx, family, weight, fonts, pictures, seen }: Surface) {
   const report = (text: string, x0: number, y0: number, x1: number, y1: number, size: number) => {
     if (!text.trim()) return;
     const m = ctx.getTransform();
-    if (alpha > 0.03)
+    // Turned text has no box that says where it is.
+    if (alpha > 0.03 && Math.abs(m.b) < 0.01 && Math.abs(m.c) < 0.01)
       written.push({ text, x0: m.a * x0 + m.e, x1: m.a * x1 + m.e, y0: m.d * y0 + m.f, y1: m.d * y1 + m.f, size: size * Math.hypot(m.a, m.b), moved: moved * m.d });
     if (!seen) return;
     const corner = (x: number, y: number) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f] as const;
