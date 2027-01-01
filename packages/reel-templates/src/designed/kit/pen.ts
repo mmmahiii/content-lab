@@ -233,6 +233,8 @@ export function pen({ ctx, family, weight, fonts, pictures, seen }: Surface) {
     });
   };
   const letters = (s: string, x: number, y: number, l: Letters, size: number) => {
+    // Decides on which side a full stop or a number goes.
+    ctx.direction = /[\u0590-\u08ff]/.test(s) ? 'rtl' : 'ltr';
     if (l.edge) {
       ctx.strokeStyle = paint(l.edge);
       ctx.lineWidth = l.edgeWidth ?? size * 0.12;

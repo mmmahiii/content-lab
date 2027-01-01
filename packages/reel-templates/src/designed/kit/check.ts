@@ -54,6 +54,10 @@ export interface Found {
   what: string;
 }
 
+/** Node has no canvas, so nothing that stands for a shape either. */
+const shapes = globalThis as { Path2D?: unknown };
+shapes.Path2D ??= class {};
+
 export function check(kit: ReelKit, seconds: number, widths: Record<string, [number, number]>, each = 0.25): Found[] {
   const found = new Map<string, Found>();
   const add = (part: string, kind: Found['kind'], what: string) => {

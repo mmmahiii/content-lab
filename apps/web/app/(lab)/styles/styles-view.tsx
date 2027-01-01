@@ -77,6 +77,7 @@ function Uploader({ info, onStarted }: { info: CopiedStylesResponse; onStarted: 
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState('');
   const [kind, setKind] = useState('');
+  const [copy, setCopy] = useState<'cheap' | 'good' | ''>('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -91,7 +92,7 @@ function Uploader({ info, onStarted }: { info: CopiedStylesResponse; onStarted: 
   }
 
   async function study() {
-    if (!file || message) return;
+    if (!file || !copy || message) return;
     setError('');
     setMessage('Uploading…');
     try {
@@ -105,11 +106,13 @@ function Uploader({ info, onStarted }: { info: CopiedStylesResponse; onStarted: 
       await sendJson('/copied-styles', 'POST', {
         upload: id,
         name: name.trim(),
+        copy,
         ...(kind ? { kind } : {}),
       });
       setFile(null);
       setName('');
       setKind('');
+      setCopy('');
       onStarted();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The upload was interrupted. Try again.');
@@ -118,7 +121,25 @@ function Uploader({ info, onStarted }: { info: CopiedStylesResponse; onStarted: 
     }
   }
 
-  const { typical_gbp, most_gbp, minutes } = info.price;
+  const { price, good } = info;
+  const ways = [
+    {
+      id: 'cheap',
+      title: 'Cheap copy',
+      price: `about ${pence(price.typical_gbp)}, ${price.minutes} minutes`,
+      most: price.most_gbp,
+      gives:
+        'Picks the nearest colours, letters and drawings from what the app already has. You get the mood of the reel, not its details.',
+    },
+    {
+      id: 'good',
+      title: 'Good copy',
+      price: `about ${pence(good.from_gbp)} to ${pence(good.most_gbp)}, ${good.minutes} minutes or so`,
+      most: good.most_gbp,
+      gives:
+        'Builds new drawing parts for this style: its background, pictures, letters and movement. Then it holds its version next to your reel and corrects it. Much closer, not identical.',
+    },
+  ] as const;
   return (
     <Card>
       <CardTitle>Make a style from a reel</CardTitle>
@@ -166,6 +187,38 @@ function Uploader({ info, onStarted }: { info: CopiedStylesResponse; onStarted: 
         </div>
       </dl>
       {file ? (
+        <fieldset className="mt-4">
+          <legend className="mb-1.5 text-sm font-semibold">How close should it be?</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {ways.map((w) => (
+              <label
+                key={w.id}
+                className={`cursor-pointer rounded-xl border p-3 text-sm ${copy === w.id ? 'border-accent' : 'border-line'}`}
+              >
+                <span className="flex items-center gap-2 font-semibold">
+                  <input
+                    type="radio"
+                    name="copy"
+                    checked={copy === w.id}
+                    disabled={!!message}
+                    onChange={() => setCopy(w.id)}
+                  />
+                  {w.title} · {w.price}
+                </span>
+                <span className="mt-1 block text-fg-muted">{w.gives}</span>
+                <span className="mt-1 block text-xs text-fg-subtle">
+                  Never more than {pence(w.most)} for this reel.
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-fg-subtle">
+            The good copy works for moving words, flat drawings and text screens. 3D cartoons and
+            still pictures are always copied the cheap way, for the cheap price.
+          </p>
+        </fieldset>
+      ) : null}
+      {file ? (
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="flex-1">
             <Field label="Name (optional)">
@@ -190,15 +243,17 @@ function Uploader({ info, onStarted }: { info: CopiedStylesResponse; onStarted: 
               </select>
             </Field>
           </div>
-          <Button variant="accent" disabled={!!message || !info.ready} onClick={() => void study()}>
+          <Button variant="accent" disabled={!!message || !info.ready || !copy} onClick={() => void study()}>
             {message ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-            {message || `Study this reel · about ${pence(typical_gbp)}`}
+            {message ||
+              (copy
+                ? `Make the ${copy} copy · up to ${pence(copy === 'good' ? good.most_gbp : price.most_gbp)}`
+                : 'Choose one of the two first')}
           </Button>
         </div>
       ) : null}
       <p className="mt-3 text-xs text-fg-subtle">
-        About {pence(typical_gbp)} and {minutes} minutes for each reel you upload, never more than{' '}
-        {pence(most_gbp)}. After that the style is free to pick, and reels made in it cost the same
+        You pay once for each reel you upload. After that the style is free to pick, and reels made in it cost the same
         as any other. The uploaded video is deleted once it has been looked at; three small pictures
         of it stay to compare with.
       </p>
@@ -274,6 +329,7 @@ export function StyleCard({
     <Card data-testid={style.id}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-lg font-bold">{style.name || 'New style'}</h2>
+        {style.kit ? <Pill>Good copy</Pill> : null}
         {style.match ? <Pill>{MATCH[style.match]}</Pill> : null}
         <span className="text-xs text-fg-subtle">Cost {pence(style.cost_gbp)}</span>
       </div>
@@ -323,7 +379,7 @@ export function StyleCard({
       {style.status === 'ready' ? (
         <>
           <p className="mt-1 text-xs text-fg-subtle">
-            {MADE[style.made]}
+            {style.kit ? 'Drawing parts of its own, with a narrator' : MADE[style.made]}
             {style.quality && LEVEL[style.quality] ? `, in ${LEVEL[style.quality]}` : ''}
           </p>
           <div className="mt-4 flex flex-col gap-4 sm:flex-row">
@@ -348,7 +404,10 @@ export function StyleCard({
           ) : null}
           {style.stills.sample.length ? (
             <p className="mt-2 text-xs text-fg-subtle">
-              {SAMPLE[style.made]} It shows the look only, not how good a whole reel is.
+              {style.kit
+                ? 'These are scenes like the ones in the reel, about something else.'
+                : SAMPLE[style.made]}{' '}
+              It shows the look only, not how good a whole reel is.
               {style.quality && style.quality !== '3d'
                 ? ' Real 3D takes longer to draw, so this sample stands in for it with a simpler 3D look.'
                 : ''}
@@ -518,7 +577,7 @@ function Tweaks({
             </select>
           </Field>
         ) : null}
-        {style.made === 'neon' || style.made === 'text' ? (
+        {(style.made === 'neon' && !style.kit) || style.made === 'text' ? (
           <Field label="Background and accent colour">
             <div className="flex items-center gap-2">
               <input

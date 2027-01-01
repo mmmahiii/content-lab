@@ -27,7 +27,7 @@ from typing import Any, ClassVar, Literal
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, ConfigDict, Field
 
-from content_lab_factory.providers.errors import WriterUnavailable
+from content_lab_factory.providers.llm import WriterUnavailable
 from content_lab_factory.reels import design as art
 from content_lab_factory.reels import kits, linelook, neon
 from content_lab_factory.reels.form import Text, Yes
@@ -536,7 +536,10 @@ def make(f: Any, *, subject: str, folder: Path, rate: float, prompt: str, claude
         except SpendBlocked as exc:
             raise NoKit(str(exc)) from exc
         keep(Draft(kit=kit))  # paid for: whatever happens next, it isn't asked for again
-        draft = keep(Draft(kit=maker.mended(kit, faults(kit, folder))))
+        draft = Draft(kit=kit)
+    if not draft.rounds and not draft.done:
+        draft.kit = maker.mended(draft.kit, faults(draft.kit, folder))
+        keep(draft)
     while not draft.done and draft.rounds < ROUNDS:
         step("compare")
         try:
@@ -556,7 +559,7 @@ def make(f: Any, *, subject: str, folder: Path, rate: float, prompt: str, claude
             log.warning("a correction that doesn't run is dropped: %s", exc)
             keep(draft)
             continue
-        draft.before, draft.kit = draft.kit, new
+        draft.before, draft.kit, draft.differs = draft.kit, new, []
         keep(draft)
     if draft.before and not draft.done:
         try:
