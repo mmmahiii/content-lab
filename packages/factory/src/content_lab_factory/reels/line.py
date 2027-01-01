@@ -3881,7 +3881,8 @@ class ReelLine:
         if status == "approved" and (reel["status"] == "failed" or blocked):
             raise ReelError("a reel that failed its checks can't be approved")
         if status == "ready" and blocked:
-            status = "needs_look" if (reel.get("qa") or {}).get("media") else "failed"
+            seen = reel.get("qa") or {}  # a playable video was made, by either of its own checks
+            status = "needs_look" if seen.get("media") or seen.get("frames") else "failed"
         from content_lab_factory import publish
 
         with self.db.tx():
