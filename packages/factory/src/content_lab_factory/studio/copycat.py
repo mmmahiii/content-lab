@@ -28,7 +28,7 @@ import wave
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 import numpy as np
@@ -851,6 +851,26 @@ def _show(f: Any, style: dict[str, Any], folder: Path) -> None:
     style["sample"] = True
 
 
+def _draw_kit(f: Any, style: dict[str, Any], kit: dict[str, Any], folder: Path) -> list[int]:
+    """The sample of a style with its own parts, still and moving. Gives back which scenes the stills show."""
+
+    from content_lab_factory.render import designed
+
+    props, starts = kitmaker.example(kit, (style.get("voice") or {}).get("pace"))
+    last = len(kit["scenes"]) - 1
+    some = sorted({0, (last + 1) // 2, last})
+    ends = [*starts[1:], props["durationInFrames"] / props["fps"]]
+    marks = [round((starts[n] + (ends[n] - starts[n]) * 0.72) * props["fps"]) for n in some]
+    with f.line._browser:
+        drawn = designed.draw_frames(props, folder, marks, folder / "drawn", size=(540, 960))
+    for n, path in enumerate(drawn):
+        path.replace(folder / f"sample-{n + 1}.jpg")
+    shutil.rmtree(folder / "drawn", ignore_errors=True)
+    with f.line._browser:
+        designed.render_designed(props, folder, folder / "sample.mp4", audio=None, ffmpeg=f.config.ffmpeg_bin)
+    return some
+
+
 def _own_parts(f: Any, style: dict[str, Any], folder: Path, measured: dict[str, Any], heard: Heard | None, studied: dict[str, Any], step: Any) -> bool:  # fmt: skip
     """The good copy: drawing parts written for this style. False: none came out, so it goes on the cheap way."""
 
@@ -880,22 +900,12 @@ def _own_parts(f: Any, style: dict[str, Any], folder: Path, measured: dict[str, 
         )  # fmt: skip
         step("draw")
         kit = made.kit
-        props, starts = kitmaker.example(kit, (style.get("voice") or {}).get("pace"))
         reel = kitmaker.Reel(folder, measured["frame_rate"])
-        scenes = kit["scenes"]
-        some = sorted({0, len(scenes) // 2, len(scenes) - 1})
-        ends = [*starts[1:], props["durationInFrames"] / props["fps"]]
-        marks = [round((starts[n] + (ends[n] - starts[n]) * 0.72) * props["fps"]) for n in some]
-        with f.line._browser:
-            drawn = designed.draw_frames(props, folder, marks, folder / "drawn", size=(540, 960))
+        some = _draw_kit(f, style, kit, folder)
         for old in folder.glob("original-?.jpg"):
             old.unlink()
-        for n, (path, scene) in enumerate(zip(drawn, some, strict=True)):
-            path.replace(folder / f"sample-{n + 1}.jpg")
-            reel.at(scenes[scene]["like"]).resize((540, 960)).save(folder / f"original-{n + 1}.jpg", quality=90)
-        shutil.rmtree(folder / "drawn", ignore_errors=True)
-        with f.line._browser:
-            designed.render_designed(props, folder, folder / "sample.mp4", audio=None, ffmpeg=f.config.ffmpeg_bin)
+        for n, scene in enumerate(some):
+            reel.at(kit["scenes"][scene]["like"]).resize((540, 960)).save(folder / f"original-{n + 1}.jpg", quality=90)
     except (kitmaker.NoKit, designed.DesignedRenderError) as exc:
         log.warning("no good copy of %s: %s", style["id"], exc)
         style["cannot"].append("The good copy didn't work out for this reel, so this is the cheap copy.")
@@ -1285,6 +1295,54 @@ def change(ident: str, body: ChangeIn) -> dict[str, Any]:
     if redraw:
         _pool.submit(_redraw, f, ident)
     return _public(f, style)
+
+
+class PartsIn(BaseModel):
+    parts: dict[str, Annotated[str, Field(max_length=40_000)]] = Field(min_length=1, max_length=20)
+    # What the sample shows: a style keeps its parts, not the scenes of its example.
+    scenes: list[dict[str, Any]] = Field(min_length=1, max_length=12)
+
+
+@router.post("/{ident}/parts")
+def correct(ident: str, body: PartsIn) -> dict[str, Any]:
+    """Parts of a good copy corrected by hand, tried like the AI's own. No AI is asked."""
+
+    f = _factory()
+    with _lock:
+        style = _found(f, ident)
+        if style["status"] != copied.READY or style.get("drawing") or not style.get("kit"):
+            raise HTTPException(409, "This only works on a finished good copy.")
+        unknown = [n for n in body.parts if n not in style["kit"]["parts"] and n not in style["kit"]["shapes"]]
+        if unknown:
+            raise HTTPException(422, f"This style has no part called {unknown[0]}.")
+        folder = _folder(f, ident)
+        try:
+            kit = kitmaker.changed(style["kit"], [{"name": n, "code": c} for n, c in body.parts.items()]) | {"scenes": body.scenes}  # fmt: skip
+            broken = [w for w in kitmaker.faults(kit, folder) if w["kind"] == "broken"]
+        except (kitmaker.NoKit, KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(422, f"These parts can't be tried: {exc}") from exc
+        if broken:
+            raise HTTPException(422, f"{broken[0]['part']}: {broken[0]['what']}")
+        before = folder / "kit-before-corrections.json"
+        if not before.exists():  # the AI's own, to go back to
+            before.write_text(json.dumps(style["kit"]), "utf-8")
+        style |= {"kit": {k: v for k, v in kit.items() if k != "scenes"}, "by_hand": True, "drawing": True}
+        copied.keep(f.db, style)
+    _pool.submit(_redraw_kit, f, ident, kit)
+    return _public(f, style)
+
+
+def _redraw_kit(f: Any, ident: str, kit: dict[str, Any]) -> None:
+    style = copied.get(f.db, ident)
+    if style is None:
+        return
+    try:
+        f.line._bundle.start()
+        f.line._bundle.wait()
+        _draw_kit(f, style, kit, _folder(f, ident))
+    except Exception:  # the parts are saved either way
+        log.exception("sample of %s not redrawn", ident)
+    _save(f, style | {"drawing": False})
 
 
 def _redraw(f: Any, ident: str) -> None:

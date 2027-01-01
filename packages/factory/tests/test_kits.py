@@ -274,6 +274,24 @@ def test_a_restart_never_pays_for_the_parts_twice(app, factory, monkeypatch) -> 
     assert app.asked.count("Kit") == 1
 
 
+def test_parts_can_be_corrected_by_hand_without_any_ai(app, factory) -> None:
+    app.mend = [_mend(good=True)]
+    style = app.upload()
+    asked, url = len(app.asked), f"/copied-styles/{style['id']}/parts"
+    scenes = _kit()["scenes"]
+    bigger = NUMBER.replace("220", "300")
+    made = app.client.post(url, json={"parts": {"bigNumber": bigger}, "scenes": scenes})
+    assert made.status_code == 200, made.text
+    now = app.client.get(f"/copied-styles/{style['id']}").json()
+    assert now["kit"]["shapes"]["bigNumber"]["code"] == bigger and now["by_hand"] and not now["drawing"]
+    assert "scenes" not in now["kit"] and len(app.asked) == asked
+    assert (copycat._folder(factory, style["id"]) / "kit-before-corrections.json").exists()
+    app.wrong = [[{"part": "bigNumber", "kind": "broken", "what": "no"}]]
+    for parts in ({"bigNumber": "x"}, {"nothing": "x"}):
+        assert app.client.post(url, json={"parts": parts, "scenes": scenes}).status_code == 422
+    assert app.client.get(f"/copied-styles/{style['id']}").json()["kit"] == now["kit"]
+
+
 def test_the_last_paid_correction_is_used_after_a_stop(tmp_path, monkeypatch) -> None:
     old, new = _kit(), _kit(how="corrected")
     kept = kitmaker.Draft(kit=old, next=new, rounds=kitmaker.ROUNDS)
