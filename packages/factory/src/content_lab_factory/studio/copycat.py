@@ -1315,6 +1315,10 @@ def correct(ident: str, body: PartsIn) -> dict[str, Any]:
         unknown = [n for n in body.parts if n not in style["kit"]["parts"] and n not in style["kit"]["shapes"]]
         if unknown:
             raise HTTPException(422, f"This style has no part called {unknown[0]}.")
+        # Only what a scene shows is tried, and the shared part reaches every picture.
+        shown = {(sc.get("picture") or {}).get("kind") for sc in body.scenes}
+        if unseen := [n for n in style["kit"]["shapes"] if n not in shown]:
+            raise HTTPException(422, f"No scene shows {unseen[0]}, so it can't be tried.")
         folder = _folder(f, ident)
         try:
             kit = kitmaker.changed(style["kit"], [{"name": n, "code": c} for n, c in body.parts.items()]) | {"scenes": body.scenes}  # fmt: skip

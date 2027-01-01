@@ -289,6 +289,7 @@ def test_parts_can_be_corrected_by_hand_without_any_ai(app, factory) -> None:
     app.wrong = [[{"part": "bigNumber", "kind": "broken", "what": "no"}]]
     for parts in ({"bigNumber": "x"}, {"nothing": "x"}):
         assert app.client.post(url, json={"parts": parts, "scenes": scenes}).status_code == 422
+    assert app.client.post(url, json={"parts": {"dotRow": "x"}, "scenes": scenes[:1]}).status_code == 422  # never tried
     assert app.client.get(f"/copied-styles/{style['id']}").json()["kit"] == now["kit"]
 
 
