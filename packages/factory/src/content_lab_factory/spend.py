@@ -71,6 +71,8 @@ INFORMATIVE_CAP_GBP = 0.16
 
 #: The most a person can add at a time so that a stopped or weak reel gets another go at its pictures.
 MORE_GBP = 0.03
+#: The same for a reel that stopped at a line of its script, before its voice and pictures were paid for.
+FINISH_GBP = 0.05
 
 
 def is_informative(brief: dict[str, Any] | None) -> bool:

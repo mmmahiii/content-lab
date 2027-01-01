@@ -173,7 +173,7 @@ class FactCheck(BaseModel):
 
     def findings(self) -> list[tuple[Literal["blocker", "warning"], str]]:
         if not self.checked and self.needed:
-            return [("blocker", "The Quran and hadith in this script couldn't be checked, so it was not made. Try it again.")]
+            return [("blocker", "The Quran and hadith in this script couldn't be checked. Check every line of them before posting.")]
         if not self.checked:
             return [("warning", "The facts check couldn't run, so check any facts yourself.")]
         out: list[tuple[Literal["blocker", "warning"], str]] = []
@@ -187,7 +187,7 @@ class FactCheck(BaseModel):
                 out.append(("blocker", f"Wrong fact: “{line}”.{truth}"))
             elif f.status == "unsure" and f.serious:
                 out.append(
-                    ("blocker", f"“{line}” could do harm if it's wrong, and no source backs it.")
+                    ("blocker", f"No source backs “{line}”. Check it before posting: getting it wrong could do harm.")
                 )
             elif f.status == "not_read":
                 out.append(
@@ -459,7 +459,11 @@ def _source_of(words: str, sources: dict[str, list[str]]) -> str:
     # REEL_0098 had every quotation right and lost its paid script to the label in front of each:
     # Sahih al-Bukhari 6009: "he went down the well (again) ..."
     found = [_holder(p, sources) or _spoken(p, sources) for part in words.splitlines() if (p := _unlabelled(part, sources))]
-    return found[0] if found and all(found) else ""
+    if not found or not all(found):
+        return ""
+    # REEL_0115: one line took its verse from the Quran and its count from Wikipedia, both word for word, and
+    # was refused because Wikipedia came first. What the Quran or a hadith backs is named as that.
+    return next((name for name in found if faith.from_texts(name)), found[0])
 
 
 def _unlabelled(part: str, sources: dict[str, list[str]]) -> str:

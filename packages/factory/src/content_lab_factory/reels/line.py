@@ -89,6 +89,7 @@ from content_lab_factory.reels.planner import (
     plan_reel,
     police,
     settle_opening,
+    swap_lines,
 )
 from content_lab_factory.reels.report import StepTimer
 from content_lab_factory.reels.spec import BeatSpec, TemplateSpec
@@ -251,6 +252,22 @@ def only_the_facts_failed(db: Database, reel: dict[str, Any]) -> bool:
         return False
     stops = {f["check"] for f in (reel.get("qa") or {}).get("findings", []) if f["severity"] == "blocker"}
     return stops == {"facts"} and not db.get_setting(f"script_from:{reel['id']}")
+
+
+def _cannot_be_made(finding: Finding) -> bool:
+    """The one fault of a script that leaves nothing to draw: it has no scenes, or scenes that don't fit."""
+
+    return finding.severity == "blocker" and finding.check == "structure"
+
+
+def _warned(findings: list[Finding]) -> tuple[list[Finding], list[str]]:
+    """What a check says against a script goes on the reel as a warning, and the reel is made.
+
+    REEL_0115's script cost 8.6p and was thrown away for one true line of its caption. The script is
+    paid for by then, so the person gets the video and the doubt, and decides."""
+
+    held = [f.message for f in findings if f.severity == "blocker"]
+    return [Finding(f.check, "warning", f.message) for f in findings], held
 
 
 #: What a reel in the queue says when it will carry on by itself with what it has paid for.
@@ -511,7 +528,13 @@ class ReelLine:
         self.db.set_setting(f"script_from:{reel_id}", row["id"])
         self.db.log_event(reel_id, "script_reused", {"from": row["id"]})
         plan = dict(row["plan"])
-        return plan | {"facts": None, "captions": faith.uncredited(plan["captions"])}
+        plan |= {"facts": None, "captions": faith.uncredited(plan["captions"])}
+        return swap_lines(plan, self._own_lines(reel_id))
+
+    def _own_lines(self, reel_id: str) -> dict[str, str]:
+        """Lines a person put right when they asked for this redo: the old one, and what it says now."""
+
+        return dict(self.db.get_setting(f"lines_for:{reel_id}") or {})
 
     def _script_to_draw_again(self, reel_id: str) -> dict[str, Any] | None:
         """The finished script and voices of the reel this one redoes, when only its pictures failed.
@@ -632,7 +655,8 @@ class ReelLine:
                     return self.require(reel_id)
                 if template_row is None and source == "claude":
                     source = "brief"  # written from the brief alone, no saved format
-            if template.freeform and not retrying and not again and source != "built-in":
+            own_lines = set(self._own_lines(reel_id).values()) if recheck else set()
+            if template.freeform and not retrying and not again and not own_lines and source != "built-in":
                 # Whoever wrote it knows the page. Somebody who doesn't has to be able to place it.
                 plan, looks_at = timer.run(
                     "Opening", settle_opening, plan, template, ctx, writer=self.writer, subject=reel_id
@@ -642,12 +666,14 @@ class ReelLine:
             canvas_template = template
             template = canvas.fit(canvas_template, plan)
             plan, findings = police(plan, template, ctx)
+            if any(f.check == "sacred" for f in findings):
+                plan = ReelPlan.model_validate(faith.without_them(plan.model_dump()))
             if template.cards is not None:
                 # A still-pictures template: its fixed words stay word for word.
                 plan = builder.keep_fixed(template.cards, plan)
-            passed = not any(f.severity == "blocker" for f in findings)
-            if passed and not retrying and not again and source != "built-in":
-                own = [s.text for s in template.cards.scenes if s.fixed] if template.cards else []
+            makeable = not any(_cannot_be_made(f) for f in findings)
+            if makeable and not retrying and not again and source != "built-in":
+                own = [s.text for s in template.cards.scenes if s.fixed] if template.cards else [*own_lines]
                 plan = timer.run(
                     "Facts", check_facts, plan, canvas_template, ctx,
                     writer=self.writer, subject=reel_id, fixed=frozenset(own),
@@ -658,18 +684,21 @@ class ReelLine:
             if not retrying:
                 reel["recipe"] = {"patterns": selected.matches(page, plan.model_dump())}
             self._set(reel_id, plan=plan.model_dump() | {"source": source}, recipe=reel["recipe"])
-        if any(f.severity == "blocker" for f in findings):
+        if not makeable:
             self._set(
                 reel_id,
                 status="failed",
                 qa={"findings": [f.as_dict() for f in findings]},
-                error=next(f.message for f in findings if f.severity == "blocker"),
+                error=next(f.message for f in findings if _cannot_be_made(f)),
                 cost_gbp=self._spent(reel_id),
             )
             self.db.log_event(
                 reel_id, "plan_rejected", {"findings": [f.as_dict() for f in findings]}
             )
             return self.require(reel_id)
+        findings, held = _warned(findings)
+        if held:
+            self.db.log_event(reel_id, "made_with_warning", {"why": held})
 
         self._set(reel_id, status="rendering", qa={})
         folder = self.config.files_dir / "reels" / reel_id
@@ -936,7 +965,7 @@ class ReelLine:
             music_record=music_record, hook_asset=hook_asset, design_record=design_record,
             findings=findings + media_findings, media_info=media_info,
             frames={**frame_report, "attempts": attempts}, needs_look=bool(problems),
-            voiceless=voiceless,
+            voiceless=voiceless, held=held,
         )
 
     def _make_cards(
@@ -976,17 +1005,9 @@ class ReelLine:
                 reel_id, status="rendering", plan=plan.model_dump() | {"source": "builder"},
                 recipe=reel["recipe"],
             )
-        if any(f.severity == "blocker" for f in facts):
-            found = [f.as_dict() for f in facts]
-            self._set(
-                reel_id,
-                status="failed",
-                qa={"findings": found},
-                error=next(f.message for f in facts if f.severity == "blocker"),
-                cost_gbp=self._spent(reel_id),
-            )
-            self.db.log_event(reel_id, "plan_rejected", {"findings": found})
-            return self.require(reel_id)
+        facts, held = _warned(facts)
+        if held:
+            self.db.log_event(reel_id, "made_with_warning", {"why": held})
         folder = self.config.files_dir / "reels" / reel_id
         folder.mkdir(parents=True, exist_ok=True)
         batch = self.db.get_setting(f"batch:{reel_id}") or [reel_id]
@@ -1037,7 +1058,7 @@ class ReelLine:
             reel, row, template, plan, "builder", folder, visuals,
             music_record={"mode": "effects" if drawn.sounds and record.get("rendered") else "none"},
             design_record=record,
-            findings=facts + checks, media_info=info,
+            findings=facts + checks, media_info=info, held=held,
         )
 
     def _package(
@@ -1058,8 +1079,12 @@ class ReelLine:
         frames: dict[str, Any] | None = None,
         needs_look: bool = False,
         voiceless: bool = False,
+        held: Sequence[str] = (),
     ) -> dict[str, Any]:
+        """``held``: what the script's checks found, which a person should read before posting it."""
+
         reel_id = reel["id"]
+        needs_look = needs_look or bool(held)
         placeholders = sorted(
             {
                 u["asset_id"]
@@ -1234,7 +1259,7 @@ class ReelLine:
             qa=report,
             package_dir=str(folder.relative_to(self.config.files_dir)),
             cost_gbp=recipe["cost_gbp"],
-            error="; ".join(f.message for f in blockers) or None,
+            error="; ".join([*held, *(f.message for f in blockers)]) or None,
         )
         self.db.log_event(
             reel_id,

@@ -390,6 +390,56 @@ def test_a_script_stopped_at_one_line_is_put_right_and_not_bought_again(store, f
     assert left == pytest.approx(factory.maker.spend.reel_cap_of(made["id"]) - paid)  # one limit for both
 
 
+def test_a_person_can_put_the_stopped_line_right_themselves(store, factory, monkeypatch):
+    """REEL_0115's redo: its own first wording put back, never rewritten, and 3p more to draw it with."""
+
+    monkeypatch.setattr(faith, "texts", lambda *_a, **_k: faith.Texts([faith.Passage("Sahih al-Bukhari 2363", DOG)]))
+    page = next(p for p in store.pages.list() if p["niche"] == "islam")
+    beats = [
+        {"role": f"scene {i}", "say": s, "text": "", "seconds": 4.0,
+         "shot": {"action": "a well at dusk", "camera": "push_in", "setting": "desert"}}
+        for i, s in enumerate(["The surah has 14 verses.", "It is a short one.", "Which one is next?"])
+    ]  # fmt: skip
+    plan = {
+        "hook": "", "concept": "c", "subject": "a surah", "subject_visuals": ["a dial"], "music_mood": "no music",
+        "voice_style": "warm", "hashtags": ["#a", "#b", "#c"], "cover_text": "x", "captions": ["a"], "alt_text": "x",
+        "source": "brief", "beats": beats,
+    }  # fmt: skip
+    stop = {"findings": [{"check": "facts", "severity": "blocker", "message": "x"}]}
+    brief = {"kind": "animation", "topic": "a surah"}
+    [old, other] = [factory.line.queue(template_id=None, page_id=page["id"], run=False, brief=brief)[0] for _ in range(2)]
+    factory.db.execute("UPDATE reels SET status='failed', plan=?, qa=? WHERE id=?", (json.dumps(plan), json.dumps(stop), old))
+    factory.db.execute("UPDATE reels SET status='failed' WHERE id=?", (other,))
+    factory.maker.spend.record(provider="anthropic", model="m", purpose="plan_reel", cost_usd=0.1, subject=old)
+    mine = "13 of them end in nun or mim."
+    with pytest.raises(redo.ReelError, match="stopped at a line"):
+        redo.redo(factory.line, [other], run=False, lines={"It is a short one.": mine})
+    left = redo.most_gbp(factory.line, factory.line.require(old))
+    [made] = redo.redo(factory.line, [old], run=False, more_gbp=0.03, lines={"It is a short one.": mine})["made"]
+    assert factory.maker.spend.reel_cap_of(made["id"]) == pytest.approx(0.1 + 0.03)
+
+    doubt = Claims(claims=[Claim(line=2, claim=mine, serious=True, look_up=[])])
+    monkeypatch.setattr(factory.line, "writer", Writer(doubt, ruled("unsure")))  # any third question would fail
+    heard = []
+
+    def lost(plan, page, reel_id, *_):
+        heard.extend(b.say for b in plan.beats)
+        factory.line._voice_failed[reel_id] = "still busy"
+        return [None] * len(plan.beats)
+
+    monkeypatch.setattr(factory.line, "_narrate", lost)
+    factory.line.make(made["id"])
+    assert mine in heard and "It is a short one." not in heard
+    assert factory.maker.spend.reel_left_gbp(made["id"]) == pytest.approx(left + 0.03)
+
+
+def test_a_picture_note_with_the_prophet_in_it_is_dropped_and_the_reel_still_made():
+    shot = {"action": "The Prophet sits by a well", "cast_roles": ["Prophet", "a boy"], "setting": "desert"}
+    clean = faith.without_them({"first_frame": "The Prophet at dusk", "beats": [{"say": "x", "shot": shot}]})
+    assert not faith.shown_wrongly(clean)
+    assert clean["beats"][0]["say"] == "x" and clean["beats"][0]["shot"]["setting"] == "desert"
+
+
 def test_no_other_religions_signs_on_the_islam_page():
     icons = ["torii gate", "church", "zodiac leo", "flame", "mosque", "praying hands", "red cross mark"]
     document = {"scenes": [

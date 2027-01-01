@@ -1058,13 +1058,13 @@ def fact_lines(plan: ReelPlan) -> list[facts.Line]:
     return out + [facts.Line("note", text) for text in notes]
 
 
-def _swap_lines(value: Any, swaps: dict[str, str]) -> Any:
+def swap_lines(value: Any, swaps: dict[str, str]) -> Any:
     if isinstance(value, str):
         return swaps.get(value.strip(), value)
     if isinstance(value, list):
-        return [_swap_lines(v, swaps) for v in value]
+        return [swap_lines(v, swaps) for v in value]
     if isinstance(value, dict):
-        return {k: _swap_lines(v, swaps) for k, v in value.items()}
+        return {k: swap_lines(v, swaps) for k, v in value.items()}
     return value
 
 
@@ -1081,7 +1081,7 @@ def check_facts(
     """A finished, policed plan with its facts looked up and any wrong ones put right."""
 
     def edit(old: ReelPlan, swaps: dict[str, str]) -> ReelPlan | None:
-        data = _swap_lines(old.model_dump(), swaps)
+        data = swap_lines(old.model_dump(), swaps)
         gone = set()
         for i, (was, beat) in enumerate(zip(old.beats, data["beats"], strict=True)):
             # Looked up without its pauses, so it is found again without them.

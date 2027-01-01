@@ -18,6 +18,7 @@ from content_lab_factory.reels.line import (
     only_the_voice_failed,
 )
 from content_lab_factory.reels.telling import films
+from content_lab_factory.spend import MORE_GBP
 from content_lab_factory.studio.formats import template_kind
 
 BUSY = ("queued", "planning", "rendering")
@@ -130,19 +131,25 @@ def drawn_again(line: ReelLine, reels: list[dict[str, Any]]) -> list[dict[str, A
     ]  # fmt: skip
 
 
-def redo(line: ReelLine, reel_ids: list[str], *, run: bool = True, more_gbp: float = 0.0, same_clips: bool = False) -> dict[str, Any]:  # fmt: skip
+def redo(line: ReelLine, reel_ids: list[str], *, run: bool = True, more_gbp: float = 0.0, same_clips: bool = False, lines: dict[str, str] | None = None) -> dict[str, Any]:  # fmt: skip
     """Queue each reel again. Two presses at once can't make the same redo twice. ``more_gbp`` gives
     one stopped or weak clip reel another go at its pictures for that much and no more, when a person has said
     yes to it, whatever is left of its limit. ``same_clips`` cuts a finished clip reel
-    again from the very same script, voice and clips, for nothing: only the timing is new."""
+    again from the very same script, voice and clips, for nothing: only the timing is new. ``lines`` puts a
+    person's own wording into a script that stopped at a line ({old: new}); it is reported on, never rewritten."""
 
     made: list[dict[str, str]] = []
     with line.db.tx():
         ready, skipped = sort_out(line, reel_ids)
         if more_gbp:
             brief = line.db.get_setting(f"reel_brief:{ready[0]['id']}") if len(ready) == 1 else None
-            if not films(brief) or not only_the_pictures_failed(line.db, ready[0], paid=True):
-                raise ReelError("Only one stopped or weak Real clips reel at a time can be finished with more money")
+            clips = films(brief) and only_the_pictures_failed(line.db, ready[0], paid=True)
+            if len(ready) != 1 or not (clips or only_the_facts_failed(line.db, ready[0])):
+                raise ReelError("Only one stopped or weak Real clips reel, or one stopped at a line, can be finished with more money")
+            if clips and more_gbp > MORE_GBP:
+                raise ReelError(f"Choosing clips again never needs more than {MORE_GBP * 100:.0f}p")
+        if lines and not (len(ready) == 1 and only_the_facts_failed(line.db, ready[0])):
+            raise ReelError("Only a reel that stopped at a line can be finished with other lines")
         if same_clips and (more_gbp or any(not line.clips_of(reel) for reel in ready)):
             raise ReelError("Only a finished Real clips reel can be cut again from the same clips")
         for reel in ready:
@@ -154,12 +161,16 @@ def redo(line: ReelLine, reel_ids: list[str], *, run: bool = True, more_gbp: flo
             new = line.add(template_id=reel["template_id"], page_id=reel["page_id"], brief=brief)
             line.db.set_setting(f"redo_of:{new}", reel["id"])
             line.db.set_setting(f"same_clips:{new}", same_clips)
+            if lines:
+                line.db.set_setting(f"lines_for:{new}", lines)
             if more_gbp or same_clips:
                 # On the new reel, so that the yes is for this one go and the old one's price stays what it was.
                 spend = line.maker.spend
                 spent = spend.spent_on(reel["id"]) + spend.spent_before(reel["id"])
                 line.db.set_setting(f"script_from:{new}", reel["id"])  # counted from the start, whatever happens
-                line.db.set_setting(f"more_for:{new}", round(spent + more_gbp - spend.cap_for(brief), 6))
+                # A reel stopped at a line still has its voice and pictures to pay for: on top of what is left.
+                before = spent - spend.cap_for(brief) if films(brief) else 0.0
+                line.db.set_setting(f"more_for:{new}", round(before + more_gbp, 6))
             line.db.execute(
                 "DELETE FROM instagram_posts WHERE reel_id=? AND state IN ('queued','retry','failed','tested')",
                 (reel["id"],),

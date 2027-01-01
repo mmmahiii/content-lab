@@ -426,6 +426,23 @@ def shown_wrongly(plan: dict[str, Any]) -> str:
     return next((who for note in notes if (who := _somebody_holy(note))), "")
 
 
+def without_them(plan: dict[str, Any]) -> dict[str, Any]:
+    """The script with every picture note that asks for somebody who may not be drawn taken out. The
+    writer was told and asked for it again; the reel is still made, without that picture."""
+
+    plain = "Only the words being said, over soft light and a plain pattern"
+    if _somebody_holy(str(plan.get("first_frame") or "")):
+        plan = plan | {"first_frame": plain}
+    beats = []
+    for beat in plan.get("beats") or []:
+        shot = dict(beat.get("shot") or {})
+        if _somebody_holy(str(shot.get("action") or "")):
+            shot["action"] = plain
+        shot["cast_roles"] = [r for r in shot.get("cast_roles") or [] if not _somebody_holy(str(r))]
+        beats.append(beat | {"shot": shot})
+    return plan | {"beats": beats}
+
+
 def _somebody_holy(text: str) -> str:
     """The prophet, companion or angel a text is about; '' = nobody, or only something named after them."""
 
