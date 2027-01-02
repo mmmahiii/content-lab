@@ -3072,6 +3072,7 @@ class ReelLine:
                     "known_cast": {} if explains else self._known_cast(ctx, page, reel_id, kind),
                     "explains": explains and not glows,
                     "glows": glows,
+                    "scripture": ctx.texts,
                 }
                 | copied.drawing(copied_style)
                 | ({"drawing_feedback": feedback} if feedback else {}),

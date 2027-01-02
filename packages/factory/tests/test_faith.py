@@ -24,6 +24,11 @@ FILES = {
         {"chapter": 94, "verse": 5, "text": EASE},
         {"chapter": 37, "verse": 142, "text": "Then the fish swallowed him, while he was blameworthy. Jonah"},
     ]},
+    "quran-arabic.json": {"quran": [
+        {"chapter": 94, "verse": 5, "text": "فَإِنَّ مَعَ الْعُسْرِ يُسْرًا"},
+        {"chapter": 94, "verse": 7, "text": "فَإِذَا فَرَغْتَ فَانْصَبْ"},
+        {"chapter": 94, "verse": 8, "text": "وَإِلَىٰ رَبِّكَ فَارْغَبْ"},
+    ]},
     "bukhari.json": {"hadiths": [{"hadithnumber": 6114, "arabicnumber": 6114, "text": STRONG}]},
     "muslim.json": {"hadiths": [
         {"hadithnumber": 1, "text": ""},
@@ -268,15 +273,16 @@ def test_a_story_from_long_ago_has_nothing_of_today_in_it():
     assert places[1] == "street" and shoe["name"] == "shoe"
 
 
-def test_a_detail_the_hadith_does_not_have_is_caught_inside_a_true_line():
+def test_a_detail_the_quran_does_not_have_is_caught_inside_a_true_line_and_a_hadith_may_be_retold():
     told = "He went down the well again, filled his shoe with water, caught hold of it with his teeth and climbed up."
-    texts = faith.Texts([faith.Passage("Sahih al-Bukhari 2363", told)])
+    texts = faith.Texts([faith.Passage(n, told) for n in ("Quran 105:1", "Sahih al-Bukhari 2363")])
     line = "There was no bucket. So he went down again, filled his shoe with water, and climbed back up."
 
-    def fact(text):
-        return facts.Fact(claim="c", line=text, status="confirmed", serious=True, actually="", source="Sahih al-Bukhari 2363", url="", source_words="", unmatched_words="")
+    def fact(text, source="Quran 105:1"):
+        return facts.Fact(claim="c", line=text, status="confirmed", serious=True, actually="", source=source, url="", source_words="", unmatched_words="")
 
     (added,) = facts._added([fact(line), fact(line)], texts)
+    assert not facts._added([fact(line, "Sahih al-Bukhari 2363")], texts)
     assert (added.status, added.serious, added.line) == ("unsure", True, line) and "There was no bucket" in added.actually
     assert not facts._added([fact("So he went down again, filled his shoe with water, and climbed back up.")], texts)
     assert faith.not_told("Nobody was watching him.", told) and not faith.not_told("He went without hesitation.", told)

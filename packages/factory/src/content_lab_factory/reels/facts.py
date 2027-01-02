@@ -578,7 +578,7 @@ def _look(
     if texts:
         for c in claims:
             c.serious = c.serious or faith.is_holy_word(c.claim)
-        sources = _passages_of(claims, shown, texts) | sources
+        sources = _passages_of(claims, shown, texts, topic) | sources
     prompt = dumps(
         {
             "reel": [x.text for x in shown],
@@ -625,7 +625,8 @@ def _added(facts: list[Fact], texts: faith.Texts) -> list[Fact]:
 
     told: dict[str, list[str]] = {}
     for f in facts:
-        if f.status == "confirmed" and (p := texts.get(f.source)):
+        # A hadith only has to be understood rightly (Mahi, 2 January 2027).
+        if f.status == "confirmed" and f.source.startswith(faith.QURAN) and (p := texts.get(f.source)):
             told.setdefault(f.line, []).append(p.text)
     return [
         Fact(
@@ -636,11 +637,14 @@ def _added(facts: list[Fact], texts: faith.Texts) -> list[Fact]:
     ]  # fmt: skip
 
 
-def _passages_of(claims: list[Claim], shown: list[Line], texts: faith.Texts) -> dict[str, list[str]]:
+def _passages_of(claims: list[Claim], shown: list[Line], texts: faith.Texts, topic: str = "") -> dict[str, list[str]]:
     """What the Quran and the hadith books say on these claims: what a line names, then what says most like it."""
 
-    out: dict[str, list[str]] = {}
+    whole = " ".join([topic, *(x.text for x in shown)])
+    out: dict[str, list[str]] = {p.name: [p.text] for p in texts.counted(whole)}
     for c in claims:
+        for p in texts.verses_of(f"{shown[c.line - 1].text} {c.claim}", whole):
+            out.setdefault(p.name, [_around(c.claim, p.text)])
         named, _ = texts.references(f"{shown[c.line - 1].text} {c.claim}")
         for p in [*named, *texts.search(c.claim)]:
             stretch = _around(c.claim, p.text)
