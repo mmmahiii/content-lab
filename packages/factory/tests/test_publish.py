@@ -528,7 +528,8 @@ def test_a_long_caption_keeps_its_sources():
 
 
 @pytest.mark.parametrize("revoke", [True, False])
-def test_repost_delivery(setup, monkeypatch, revoke):
+@pytest.mark.parametrize("credit", [False, True])
+def test_repost_delivery(setup, monkeypatch, revoke, credit):
     from content_lab_factory import instagram, reposts
 
     f, page, calls = setup
@@ -561,13 +562,19 @@ def test_repost_delivery(setup, monkeypatch, revoke):
         reposts.enqueue(f, page)
 
     add_video(1)
+    if not credit:
+        reposts.change(f, page, reposts.Change(action="add_credit", handle="owner", enabled=False))
     rid = f.db.scalar("SELECT reel_id FROM instagram_posts WHERE kind='repost'")
     publish.update(f.db, rid, scheduled=now_iso())
     original = publish.post
 
     def write(path, fields, token):
         if path.endswith("/media"):
-            assert "is_ai_generated" not in fields and "owner" not in fields["caption"]
+            assert "is_ai_generated" not in fields
+            if credit:
+                assert fields["caption"].endswith("Credit: @owner")
+            else:
+                assert "owner" not in fields["caption"]
             if revoke:
                 reposts.change(f, page, reposts.Change(action="revoke", handle="owner"))
             return {"id": "456"}
@@ -581,8 +588,11 @@ def test_repost_delivery(setup, monkeypatch, revoke):
         assert not publish.row(f.db, rid)
         return
     data = reposts.view(f, page)
-    assert data["credits"] == 1 and data["items"][0]["permalink"] == LINK
-    reposts.change(f, page, reposts.Change(action="credit", item=rid))
+    if credit:
+        assert not data["items"] and data["history"][0]["credited"]
+    else:
+        assert data["credits"] == 1 and data["items"][0]["permalink"] == LINK
+        reposts.change(f, page, reposts.Change(action="credit", item=rid))
     assert not reposts.view(f, page)["credits"]
     add_video(1)
     add_video(2)

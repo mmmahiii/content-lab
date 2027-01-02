@@ -10,6 +10,13 @@ import { sendJson, useFactory, formatWhen } from '@/lib/factory';
 import { useToast } from '@/components/ui/toast';
 
 type Source = {
+  add_credit: number;
+  search_status: 'searching' | 'done' | 'failed' | null;
+  searched_at: string | null;
+  checked: number;
+  standouts: number;
+  ready: number;
+  left_out: Record<string, number>;
   handle: string;
   reason: string;
   note: string;
@@ -27,7 +34,8 @@ type Item = {
   scheduled: string | null;
   link: string;
   permalink: string | null;
-  caption: string;
+  final_caption: string;
+  route: string;
   error: string | null;
 };
 type Done = {
@@ -35,10 +43,13 @@ type Done = {
   handle: string;
   link: string;
   credited: number;
+  route: string;
   posted_at: string;
   permalink: string | null;
 };
 type Data = {
+  chosen: string | null;
+  search_problem: string;
   enabled: boolean;
   weekly: number;
   connected: boolean;
@@ -53,6 +64,47 @@ const groups = ['Add credit', 'Waiting to post', 'Left out'];
 function group(item: Item) {
   if (item.state === 'posted') return 'Add credit';
   return item.stage === 'skipped' ? 'Left out' : 'Waiting to post';
+}
+
+function SearchResult({ source: s }: { source: Source }) {
+  const reasons = Object.entries(s.left_out);
+  const total = reasons.reduce((sum, [, count]) => sum + count, 0);
+  return (
+    <div className="space-y-1 break-words">
+      <p className="font-semibold">
+        {s.search_status === 'searching'
+          ? 'Searching…'
+          : s.search_status === 'failed'
+            ? 'Search failed'
+            : s.search_status === 'done'
+              ? 'Search done'
+              : 'No search yet'}
+        {s.searched_at && ' · ' + formatWhen(s.searched_at)}
+      </p>
+      {s.search_status === 'done' && !s.checked && (
+        <p>Instagram returned no posts for this page.</p>
+      )}
+      {(s.checked > 0 || s.search_status === 'done') && (
+        <>
+          <p>
+            {s.checked} checked · {s.standouts} standouts · {s.ready} ready
+          </p>
+          {!!total && (
+            <details key={s.searched_at} open>
+              <summary className="cursor-pointer font-medium">{total} left out</summary>
+              <ul className="space-y-1 text-fg-muted">
+                {reasons.map(([reason, count]) => (
+                  <li key={reason}>
+                    {count} · {reason}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
+      )}
+    </div>
+  );
 }
 
 function Board({ page }: { page: string }) {
@@ -166,9 +218,9 @@ function Board({ page }: { page: string }) {
           </label>
         </div>
         <p className="mt-2 text-fg-muted">
-          Uses your normal posting times and pauses. Confirmed pages are checked daily. Reposts go
-          live automatically. Anything the app can’t check by itself is left out, and it moves on to
-          the next best one. AI cost so far £{data.cost.toFixed(4)}.
+          Automatic reposts controls posting only. Confirmed pages are searched daily, even when
+          it’s off. Searching alone never schedules a post. With automatic reposts off, the app uses
+          free built-in captions. AI cost so far £{data.cost.toFixed(4)}.
         </p>
         {!data.posting && (
           <Link href={'/pages/' + page} className="mt-2 block underline">
@@ -195,10 +247,16 @@ function Board({ page }: { page: string }) {
                 {i.permalink ? 'Open live post' : 'See original'}
               </a>
             </div>
+            {data.chosen === i.id && <strong className="text-signal">Chosen next</strong>}
+            {i.stage === 'ready' && (
+              <p>{i.route === 'public' ? 'Public post via yt-dlp' : 'Instagram API'}</p>
+            )}
             {i.reason && <p>{i.reason}</p>}
             {problem?.at === i.id && <Notice tone="danger">Not posted. {problem.text}</Notice>}
             {i.error && <Notice tone="danger">{i.error}</Notice>}
-            {i.caption && !i.permalink && <p className="break-words text-fg-muted">{i.caption}</p>}
+            {i.final_caption && !i.permalink && (
+              <p className="whitespace-pre-wrap break-words text-fg-muted">{i.final_caption}</p>
+            )}
             {['retry', 'fetching', 'sending'].includes(i.state ?? '') && <p>On its way</p>}
             {i.state === 'queued' && i.scheduled && <p>Scheduled for {formatWhen(i.scheduled)}</p>}
             {i.state === 'posted' ? (
@@ -239,7 +297,7 @@ function Board({ page }: { page: string }) {
         return (
           <Card key={title}>
             {title === 'Left out' ? (
-              <details>
+              <details open key={data.sources.map((s) => s.searched_at).join()}>
                 <summary className="cursor-pointer text-fg-muted">
                   {title} ({items.length})
                 </summary>
@@ -262,6 +320,7 @@ function Board({ page }: { page: string }) {
             <li key={d.id} className="space-y-1 border-t border-line py-3">
               <div className="flex flex-wrap items-center justify-between gap-x-3">
                 <strong className="break-all">@{d.handle}</strong>
+                <span>{d.route === 'public' ? 'Public post via yt-dlp' : 'Instagram API'}</span>
                 <span className="text-fg-muted">{formatWhen(d.posted_at)}</span>
               </div>
               <div className="flex flex-wrap items-center gap-x-4">
@@ -369,6 +428,32 @@ function Board({ page }: { page: string }) {
                       {s.confirmed && <span>{formatWhen(s.confirmed)}</span>}
                     </div>
                     <p className="break-words text-fg-muted">{s.note || s.reason}</p>
+                    {s.confirmed && (
+                      <>
+                        <SearchResult source={s} />
+                        {data.search_problem && data.search_problem !== s.error && (
+                          <p>{data.search_problem}</p>
+                        )}
+                        <label className="flex min-h-11 items-center gap-3">
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            className="size-5 shrink-0 accent-accent"
+                            checked={!!s.add_credit}
+                            onChange={(e) =>
+                              change('add_credit', { handle: h, enabled: e.target.checked })
+                            }
+                          />
+                          Add credit to the caption
+                        </label>
+                        <Button
+                          disabled={!!data.search_problem || s.search_status === 'searching'}
+                          onClick={() => change('search', { handle: h })}
+                        >
+                          Search again
+                        </Button>
+                      </>
+                    )}
                     {s.error && <Notice tone="danger">{s.error}</Notice>}
                     {state === 'ask' && (
                       <input

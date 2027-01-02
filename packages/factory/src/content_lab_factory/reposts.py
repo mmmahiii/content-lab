@@ -2,11 +2,13 @@
 
 import base64
 import http.client
+import json
 import re
 import shutil
 import subprocess
 import time
 import uuid
+from collections import Counter
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 
-from content_lab_factory import feed, instagram, publish
+from content_lab_factory import feed, instagram, post_video, public_video, publish
 from content_lab_factory.db import now_iso
 from content_lab_factory.media import sha256_file
 from content_lab_factory.reels import faith
@@ -75,6 +77,8 @@ SCRIPTURE = re.compile(
 class Change(BaseModel):
     action: Literal[
         "settings",
+        "search",
+        "add_credit",
         "suggest",
         "add",
         "confirm",
@@ -103,6 +107,30 @@ def connected(f):
     return bool(instagram.account_id(f) and f.config.env.get("INSTAGRAM_ACCESS_TOKEN"))
 
 
+def final_caption(db, item):
+    enabled = db.scalar(
+        "SELECT add_credit FROM repost_sources WHERE page_id=? AND handle=?",
+        (item["page_id"], item["handle"]),
+    )
+    credit = "Credit: @" + item["handle"]
+    body = (item["caption"] or "").rstrip()
+    while body.lower().endswith(credit.lower()):
+        body = body[: -len(credit)].rstrip()
+    if not enabled:
+        return body[:2200]
+    return (body[: 2198 - len(credit)].rstrip() + "\n\n" + credit).lstrip()
+
+
+def search_problem(f, page):
+    if not active(f, page, demand=True):
+        return "Search paused. Resume the page, posting and network access first."
+    if not connected(f):
+        return "Connect reading other pages first."
+    if f.db.get_setting("repost_limit") == today(f):
+        return "Meta’s daily limit was reached. Try tomorrow."
+    return ""
+
+
 def view(f, page):
     db = f.db
     items = db.all(
@@ -111,7 +139,12 @@ def view(f, page):
         AND i.credited=0 ORDER BY i.multiple DESC""",
         (page,),
     )
+    for item in items:
+        if item["stage"] == "ready" and item["state"] != "posted":
+            item["final_caption"] = final_caption(db, item)
     return dict(
+        chosen=best_waiting(f, page),
+        search_problem=search_problem(f, page),
         **options(db, page),
         connected=connected(f),
         posting=publish.settings(db, page)["mode"] != "off" and bool(publish.connected(f, page)),
@@ -121,7 +154,7 @@ def view(f, page):
         ),
         items=items,
         history=db.all(
-            """SELECT i.id,i.handle,i.link,i.credited,p.posted_at,p.permalink FROM repost_items i
+            """SELECT i.id,i.handle,i.link,i.route,i.credited,p.posted_at,p.permalink FROM repost_items i
             JOIN instagram_posts p ON p.reel_id=i.id WHERE i.page_id=? AND p.state='posted'
             ORDER BY julianday(p.posted_at) DESC""",
             (page,),
@@ -202,7 +235,7 @@ def change(f, page, c):
             stamp = now_iso()
             for h, note in c.notes.items():
                 if not db.execute(
-                    """UPDATE repost_sources SET confirmed=?,note=?,state='confirmed',last_day=NULL,error=NULL
+                    """UPDATE repost_sources SET confirmed=?,note=?,state='confirmed',last_day=NULL,error=NULL,search_status='searching',searched_at=NULL,checked=0,standouts=0,ready=0,left_out='{}'
                   WHERE page_id=? AND handle=? AND state='ask'""",
                     (stamp, note[:500], page, h),
                 ).rowcount:
@@ -253,6 +286,23 @@ def change(f, page, c):
             or "@" + h == f.pages.require(page)["handle"].lower()
         ):
             raise ValueError("Enter another Instagram page’s name.")
+        if c.action in ("search", "add_credit"):
+            if not allowed(db, page, h):
+                raise ValueError("Confirm permission first.")
+            if c.action == "add_credit":
+                db.execute(
+                    "UPDATE repost_sources SET add_credit=? WHERE page_id=? AND handle=?",
+                    (c.enabled, page, h),
+                )
+            else:
+                if problem := search_problem(f, page):
+                    raise ValueError(problem)
+                db.execute(
+                    """UPDATE repost_sources SET last_day=NULL,search_status='searching',searched_at=NULL,error=NULL,
+                checked=0,standouts=0,ready=0,left_out='{}' WHERE page_id=? AND handle=?""",
+                    (page, h),
+                )
+            return
         if c.action == "add":
             if not db.execute(
                 """INSERT INTO repost_sources(page_id,handle,reason) VALUES(?,?,'Added by you')
@@ -337,46 +387,135 @@ def one_now(f, page):
     db.set_setting("repost_one:" + page, {"looking": True, "message": ""})
 
 
-def find_one(f, page):
-    db = f.db
-    found, message = [], ""
-    for row in db.all(
-        "SELECT handle FROM repost_sources WHERE page_id=? AND state='confirmed'", (page,)
-    ):
-        h = row["handle"]
+def search(f, page, one=False):
+    """Collect candidates first so a one-off request can rank across sources."""
+    db, day = f.db, today(f)
+    reports, found = {}, []
+    message = ""
+    sources = db.all(
+        """SELECT * FROM repost_sources WHERE page_id=? AND state='confirmed'
+        AND confirmed IS NOT NULL AND (? OR last_day IS NULL OR last_day<? OR search_status='searching')
+        ORDER BY last_day NULLS FIRST""",
+        (page, one, day),
+    )
+    for source in sources:
+        h = source["handle"]
+        problem = search_problem(f, page)
+        if problem and not one and source["search_status"] != "searching":
+            continue
+        stamp = now_iso()
+        if not db.execute(
+            """UPDATE repost_sources SET search_status='searching',searched_at=?,last_day=?,
+            checked=0,standouts=0,ready=0,left_out='{}',error=NULL WHERE page_id=? AND handle=? AND confirmed=?""",
+            # Nothing was looked up, so it stays due and runs by itself once the problem is gone.
+            (stamp, None if problem else day, page, h, source["confirmed"]),
+        ).rowcount:
+            continue
+        left = Counter()
         try:
+            if problem:
+                raise instagram.DiscoveryError(problem)
             posts = instagram.discover(
                 instagram.account_id(f), f.config.env["INSTAGRAM_ACCESS_TOKEN"], h, ownership=True
             )
-            found += [(m, h, post) for post, m in standouts(posts, datetime.now(UTC))]
+            # Previously scored standouts can fall outside today's comparison group.
+            old = {
+                r["original"]: r["multiple"]
+                for r in db.all(
+                    """SELECT original,multiple FROM repost_items
+                WHERE page_id=? AND handle=? AND stage='skipped' AND reason IN (?,?,?,?,?,?)""",
+                    (page, h, COLLAB, SHARED, LOOK, UNCHECKED, NO_FILE, NO_FETCH),
+                )
+            }
+            hits = list(standouts(posts, datetime.now(UTC), left, old))
+            reports[h] = dict(
+                stamp=stamp, checked=len(posts), hits=len(hits), left=left, ready=0, error=None
+            )
+            found.extend((m, h, post) for post, m in hits)
         except Exception as exc:
             message = (
                 str(exc)
                 if isinstance(exc, instagram.DiscoveryError)
                 else "Could not check @" + h + ". Try again later."
             )
-            if "limit" in message:
-                db.set_setting("repost_limit", today(f))
-                break
-    for multiple, h, post in sorted(found, key=lambda x: -x[0]):
-        intake(f, page, h, post, multiple, demand=True)
-        with db.tx():
-            if rid := best_waiting(f, page):
-                try:
-                    post_now(f, page, rid)
-                    message = ""
-                except ValueError as exc:
-                    message = str(exc)
-                db.set_setting("repost_one:" + page, {"looking": False, "message": message})
-                return
-    db.set_setting(
-        "repost_one:" + page,
-        {
-            "looking": False,
-            "message": message
-            or "Nothing left to repost right now. Your confirmed pages have no new standout posts the app can use.",
-        },
-    )
+            if "limit" in message.lower():
+                db.set_setting("repost_limit", day)
+            db.execute(
+                """UPDATE repost_sources SET search_status='failed',error=? WHERE page_id=? AND handle=? AND searched_at=?""",
+                (message, page, h, stamp),
+            )
+
+    chosen = False
+    prepared = False  # Only the best usable candidate needs a public download.
+    for multiple, h, post in sorted(found, key=lambda entry: -entry[0]):
+        report = reports[h]
+        if chosen:
+            report["left"]["A higher-ranked post was chosen."] += 1
+            continue
+        try:
+            if not active(f, page, True) or not allowed(db, page, h):
+                report["error"] = "Search paused or permission removed."
+                continue
+            intake(
+                f,
+                page,
+                h,
+                post,
+                multiple,
+                ai=options(db, page)["enabled"],
+                fallback=not prepared,
+            )
+            item = db.one(
+                """SELECT i.*,p.state FROM repost_items i LEFT JOIN instagram_posts p ON i.id=p.reel_id
+                WHERE i.page_id=? AND i.original=?""",
+                (page, str(post["id"])),
+            )
+            if (
+                item
+                and item["stage"] == "ready"
+                and item["state"] in (None, "queued")
+                and item["handle"] == h
+            ):
+                report["ready"] += 1
+                prepared = True
+                chosen = one
+            else:
+                report["left"][
+                    (item or {}).get("reason") or "Already used or being processed."
+                ] += 1
+        except Exception:
+            report["error"] = "Could not prepare a standout. Try again later."
+    for h, r in reports.items():
+        db.execute(
+            """UPDATE repost_sources SET search_status=?,checked=?,standouts=?,ready=?,left_out=?,error=?
+            WHERE page_id=? AND handle=? AND searched_at=?""",
+            (
+                "failed" if r["error"] else "done",
+                r["checked"],
+                r["hits"],
+                r["ready"],
+                json.dumps(r["left"]),
+                r["error"],
+                page,
+                h,
+                r["stamp"],
+            ),
+        )
+    return message
+
+
+def find_one(f, page):
+    message = search(f, page, one=True)
+    with f.db.tx():
+        if rid := best_waiting(f, page):
+            try:
+                post_now(f, page, rid)
+                message = ""
+            except ValueError as exc:
+                message = str(exc)
+        elif not message:
+            message = "Nothing left to repost right now. Check the results beside each page."
+        f.db.set_setting("repost_one:" + page, dict(looking=False, message=message))
 
 
 def looks(f, video):
@@ -510,17 +649,27 @@ def suggest(f, page):
             )
 
 
-def standouts(posts, now):
+def standouts(posts, now, left=None, old=None):
+    left = Counter() if left is None else left
+    old = old or {}
     videos = {}
     for post in posts:
         if post.get("media_type") != "VIDEO" or not LINK.fullmatch(post.get("permalink") or ""):
+            left["Not a video with an Instagram link."] += 1
             continue
         try:
             age = (now - datetime.fromisoformat(post["timestamp"])).total_seconds() / 86400
         except (TypeError, ValueError, KeyError):
+            left["Missing or invalid date."] += 1
             continue
         mid = str(post.get("id", ""))
-        if 2 <= age <= 90 and instagram.ACCOUNT.fullmatch(mid):
+        if not instagram.ACCOUNT.fullmatch(mid) or mid in videos:
+            left["Missing or repeated post ID."] += 1
+        elif age < 2:
+            left["Less than 2 days old."] += 1
+        elif age > 90:
+            left["More than 90 days old."] += 1
+        else:
             videos[mid] = dict(
                 media_id=mid,
                 age=age,
@@ -541,19 +690,24 @@ def standouts(posts, now):
             ),
             key=lambda r: abs(r["age"] - age),
         )[:30]
-        if (
-            len(peers) >= 8
-            and (multiple := instagram.score(v, peers))
-            and multiple >= instagram.STANDOUT
-        ):
+        multiple = instagram.score(v, peers) if len(peers) >= 8 else None
+        if multiple and multiple >= instagram.STANDOUT:
             yield v["post"], multiple
+        elif v["media_id"] in old:
+            yield v["post"], old[v["media_id"]]
+        elif len(peers) < 8:
+            left["Fewer than 8 similar posts to compare."] += 1
+        elif multiple is None:
+            left["Not enough engagement data to compare."] += 1
+        else:
+            left["Below 2x the page’s usual performance."] += 1
 
 
 def path(f, rid):
     return Path(f.config.files_dir) / "reposts" / (rid + ".mp4")
 
 
-def intake(f, page, h, post, multiple, demand=False, ai=True):
+def intake(f, page, h, post, multiple, demand=False, ai=True, fallback=True):
     db = f.db
     rid = "RP_" + uuid.uuid4().hex
     reason = ownership(post, h)
@@ -565,7 +719,17 @@ def intake(f, page, h, post, multiple, demand=False, ai=True):
         for x in [*collaborators, post.get("username") or h]
     } - {h}
     # Nothing waits for the owner: what can't pass by itself is left out and the next one is tried.
-    if not reason and not post.get("media_url"):
+    public = not post.get("media_url")
+    if (
+        not reason
+        and public
+        and (
+            not fallback
+            or not LINK.fullmatch(post.get("permalink") or "")
+            or post.get("media_type") != "VIDEO"
+            or multiple < instagram.STANDOUT
+        )
+    ):
         reason = NO_FILE
     with db.tx():
         if not allowed(db, page, h):
@@ -576,8 +740,8 @@ def intake(f, page, h, post, multiple, demand=False, ai=True):
         # Nothing with a post is touched.
         for old in db.all(
             """SELECT id FROM repost_items WHERE page_id=? AND original=? AND (stage IN ('cancelled','file')
-            OR (stage='skipped' AND reason IN (?,?,?,?,?,?,?))) AND id NOT IN (SELECT reel_id FROM instagram_posts)""",
-            (page, str(post["id"]), *AGAIN),
+            OR (stage='skipped' AND (reason IN (?,?,?,?,?,?,?) OR route='public' AND reason NOT IN (?,?)))) AND id NOT IN (SELECT reel_id FROM instagram_posts)""",
+            (page, str(post["id"]), *AGAIN, TWICE, "You chose not to post this."),
         ):
             db.execute("DELETE FROM repost_owners WHERE item=?", (old["id"],))
             db.execute("DELETE FROM repost_items WHERE id=?", (old["id"],))
@@ -601,7 +765,14 @@ def intake(f, page, h, post, multiple, demand=False, ai=True):
             db.execute("INSERT INTO repost_owners VALUES(?,?)", (rid, n))
     if not reason:
         try:
-            ingest(f, page, rid, post["media_url"], post.get("caption") or "", ai)
+            if public:
+                db.execute("UPDATE repost_items SET route='public' WHERE id=?", (rid,))
+            ingest(f, page, rid, post.get("media_url"), post.get("caption") or "", ai)
+        except public_video.Unavailable as exc:
+            db.execute(
+                "UPDATE repost_items SET stage='skipped',reason=? WHERE id=? AND stage='file'",
+                (str(exc), rid),
+            )
         except (ValueError, OSError, http.client.HTTPException):
             db.execute(
                 "UPDATE repost_items SET stage='skipped',reason=? WHERE id=? AND stage='file'",
@@ -674,30 +845,59 @@ def ingest(f, page, rid, url, text="", ai=True):
     item = db.one(
         "SELECT * FROM repost_items WHERE page_id=? AND id=? AND stage='file'", (page, rid)
     )
-    demand = bool(item and item["demand"])
-    if not item or not active(f, page, demand) or not permitted(db, item):
-        raise ValueError("Turn on reposts and check permission first.")
+    if not item or not active(f, page, demand=True) or not permitted(db, item):
+        raise ValueError("Resume searches and check permission first.")
     dest = path(f, rid)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=dest.parent) as folder:
         video = Path(folder) / "video.mp4"
         if not permitted(db, item):
             raise ValueError("Permission was removed.")
-        if not instagram._download(url, video, instagram.MAX_VIDEO_BYTES):
+        if not url:
+            public_video.fetch(
+                db,
+                today(f),
+                item["link"],
+                video,
+                lambda: (
+                    active(f, page, True)
+                    and permitted(db, item)
+                    and db.get_setting("repost_limit") != today(f)
+                ),
+            )
+            try:
+                with post_video.prepare(video, f.config) as (prepared, _):
+                    if prepared != video:
+                        shutil.copyfile(prepared, video)
+            except post_video.VideoError:
+                raise public_video.Unavailable(public_video.INVALID) from None
+        elif not instagram._download(url, video, instagram.MAX_VIDEO_BYTES):
             raise ValueError(NO_FETCH)
         with video.open("rb") as src:
             if src.read(8)[4:] != b"ftyp":
                 raise ValueError(NO_FETCH)
         digest = sha256_file(video)
-        if not active(f, page, demand) or not permitted(db, item):
+        if not active(f, page, demand=True) or not permitted(db, item):
             return
         look = looks(f, video)
-        if already_posted(db, {**item, "digest": digest, "look": look}):
+        if not url and not look:
+            raise public_video.Unavailable(public_video.INVALID)
+        if already_posted(db, {**item, "digest": digest, "look": look}) or (
+            not url
+            and any(
+                r["digest"] == digest or same_video(r["look"], look)
+                for r in db.all(
+                    "SELECT digest,look FROM repost_items WHERE stage='ready' AND page_id=?",
+                    (page,),
+                )
+            )
+        ):
             db.execute(
                 "UPDATE repost_items SET stage='skipped',reason=?,digest=?,look=? WHERE id=? AND stage='file'",
                 (TWICE, digest, look, rid),
             )
             return
+        ai = ai and options(db, page)["enabled"]
         islam = faith.applies(f.pages.require(page))
         result = None
         if islam and ai:
@@ -723,7 +923,7 @@ def ingest(f, page, rid, url, text="", ai=True):
         caption = fresh_caption(item, text, result, islam)
         with db.tx():
             if (
-                not active(f, page, demand)
+                not active(f, page, demand=True)
                 or not permitted(db, item)
                 or not db.scalar("SELECT 1 FROM repost_items WHERE id=? AND stage='file'", (rid,))
             ):
@@ -836,35 +1036,6 @@ def enqueue(f, page):
             return
 
 
-def old_rules(f, page, day):
-    """Bring back what the dropped Quran, hadith and sharing checks left out, even with automatic
-    reposts off. Nothing is sent, and no AI is used: the captions are the app's own lines."""
-    db = f.db
-    rules = (COLLAB, SHARED, LOOK, UNCHECKED)
-    old = db.all(
-        """SELECT handle,original,multiple FROM repost_items WHERE page_id=? AND stage='skipped'
-        AND reason IN (?,?,?,?)""",
-        (page, *rules),
-    )
-    if not old or db.get_setting("repost_old:" + page) == day or not active(f, page, demand=True):
-        return
-    db.set_setting("repost_old:" + page, day)
-    for h in {r["handle"] for r in old if allowed(db, page, r["handle"])}:
-        try:
-            posts = instagram.discover(
-                instagram.account_id(f), f.config.env["INSTAGRAM_ACCESS_TOKEN"], h, ownership=True
-            )
-        except Exception as exc:
-            if "limit" in str(exc):
-                db.set_setting("repost_limit", day)
-                return
-            continue
-        multiples = {r["original"]: r["multiple"] for r in old if r["handle"] == h}
-        for post in posts:
-            if str(post["id"]) in multiples:
-                intake(f, page, h, post, multiples[str(post["id"])], demand=True, ai=False)
-
-
 def today(f):
     return datetime.now(ZoneInfo(f.config.timezone)).date().isoformat()
 
@@ -912,7 +1083,6 @@ def tidy(f):
 def check_due(f):
     db = f.db
     tidy(f)
-    day = today(f)
     for p in f.pages.list():
         page = p["id"]
         if (db.get_setting("repost_one:" + page) or {}).get("looking"):
@@ -923,49 +1093,8 @@ def check_due(f):
                     "Posting was paused, so nothing was reposted. Press again when it’s back on."
                 )
                 db.set_setting("repost_one:" + page, {"looking": False, "message": message})
-        if connected(f) and db.get_setting("repost_limit") != day:
-            old_rules(f, page, day)
-        if not active(f, page):
-            continue
-        enqueue(f, page)
-        if not connected(f) or db.get_setting("repost_limit") == day:
-            continue
-        for row in db.all(
-            "SELECT * FROM repost_sources WHERE page_id=? AND confirmed IS NOT NULL AND state='confirmed'",
-            (page,),
-        ):
-            h = row["handle"]
-            if (
-                not active(f, page)
-                or not db.execute(
-                    """UPDATE repost_sources SET last_day=?,error=NULL
-                WHERE page_id=? AND handle=? AND confirmed=? AND (last_day IS NULL OR last_day<?)""",
-                    (day, page, h, row["confirmed"], day),
-                ).rowcount
-            ):
-                continue
-            try:
-                posts = instagram.discover(
-                    instagram.account_id(f),
-                    f.config.env["INSTAGRAM_ACCESS_TOKEN"],
-                    h,
-                    ownership=True,
-                )
-                for post, multiple in standouts(posts, datetime.now(UTC)):
-                    if not active(f, page) or not allowed(db, page, h):
-                        break
-                    intake(f, page, h, post, multiple)
-            except Exception as exc:
-                message = (
-                    str(exc)
-                    if isinstance(exc, instagram.DiscoveryError)
-                    else "Could not check this page today."
-                )
-                db.execute(
-                    "UPDATE repost_sources SET error=? WHERE page_id=? AND handle=?",
-                    (message, page, h),
-                )
-                if "limit" in message:
-                    db.set_setting("repost_limit", day)
-                    return
+                search(f, page)
+        else:
+            search(f, page)
+        if active(f, page):
             enqueue(f, page)

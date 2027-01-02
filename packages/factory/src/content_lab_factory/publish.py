@@ -117,6 +117,13 @@ def update(db, rid, **fields):
     columns = ",".join(k + "=?" for k in fields)
     db.execute(f"UPDATE instagram_posts SET {columns} WHERE reel_id=?", (*fields.values(), rid))
 
+    if fields.get("state") == "posted" and rid.startswith("RP_"):
+        db.execute(
+            """UPDATE repost_items SET credited=1 WHERE id=? AND
+            substr((SELECT caption FROM instagram_posts WHERE reel_id=?), -length('Credit: @' || handle)) = 'Credit: @' || handle""",
+            (rid, rid),
+        )
+
 
 def busy(db, rid):
     return (row(db, rid) or {}).get("state") in ("fetching", "sending", "check", "posted")
@@ -385,6 +392,14 @@ def send(f, job, ig, token):
     with f.db.tx():
         if stopped(f, job) or PageTokens(f.config.data_dir).all().get(job["page_id"]) != token:
             raise PostingError("Posting stopped. Add this reel again when ready.")
+        if job["kind"] == "repost":
+            from content_lab_factory import reposts
+
+            item = f.db.one("SELECT * FROM repost_items WHERE id=?", (rid,))
+            if reposts.final_caption(f.db, item) != job["caption"]:
+                # Instagram containers have immutable captions. Rebuild before sending.
+                retry(f, rid)
+                return
         if not f.db.execute(
             "UPDATE instagram_posts SET state='sending' WHERE reel_id=? AND state='fetching' AND container_id=?",
             (rid, job["container_id"]),
@@ -429,10 +444,13 @@ def fetch(f, job, ig, token):
         end = time.monotonic() + PATIENCE
         while True:
             try:
-                if job["kind"] == "repost" and stopped(f, job):
-                    raise PostingError("Repost stopped.")
+                if job["kind"] == "repost":
+                    if stopped(f, job):
+                        raise PostingError("Repost stopped.")
+                    item = f.db.one("SELECT * FROM repost_items WHERE id=?", (rid,))
+                    fields["caption"] = job["caption"] = reposts.final_caption(f.db, item)
                 container = create(ig, fields, token)
-                update(f.db, rid, container_id=container)
+                update(f.db, rid, container_id=container, caption=job["caption"])
                 job["container_id"] = container
                 wait(f, job, container, token)
                 return
