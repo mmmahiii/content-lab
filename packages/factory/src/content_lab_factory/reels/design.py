@@ -1072,6 +1072,8 @@ def _glowing(filled: dict[str, Any], scenes: list[dict[str, Any]], script: dict[
     """The planned words and drawings, in Glowing lines, a copied look, or a style's own parts."""
 
     kit = script.get("line_kit")
+    if kit and kits.arabic(kit):
+        filled = faith.real_arabic(filled, scenes, script.get("scripture"))
     icons = neon.draw_icons((kits if kit else neon).names(filled), fitting=fitting, **who)
     if kit:
         return kits.to_document(filled, scenes, kit, icons, fitting)

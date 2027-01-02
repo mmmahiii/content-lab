@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel, ConfigDict, Field
 
 from content_lab_factory.providers.llm import ClaudeWriter, WriterUnavailable
-from content_lab_factory.reels import clear, facts, faith, looks, opening, storyline
+from content_lab_factory.reels import asked, clear, facts, faith, looks, opening, storyline
 from content_lab_factory.reels.planner import PlanContext, PlannedBeat, PlannedShot, ReelPlan
 from content_lab_factory.reels.spec import (
     BeatSpec,
@@ -241,7 +241,9 @@ def _word_limit(scene: CardScene, screen: str) -> int:
 
 
 SYSTEM = (
-    "Write one short text reel about required_topic. It is drawn as the screen described, so the "
+    "Write one short text reel about required_topic. When the topic says what to tell, and not only what "
+    "it is about, tell exactly that: its main point is the reel's point and nothing it says is left out or "
+    "swapped for a safer idea; what you can't be sure of is said as something noticed. It is drawn as the screen described, so the "
     "words must read like the real thing, not like a caption about it. Follow the screen's voice "
     "and craft closely, unless direction, which is the owner's own wish, asks for something else. "
     "Plain meaning comes before the screen, the joke and everything else: someone scrolling reads "
@@ -406,6 +408,9 @@ def compose(
         copy = ask(request)
         plan, drawn, broken, weak = _planned(deck, ctx, copy)
         if plan is not None and not broken:
+            found = asked.compare(writer, str(ctx.brief.get("topic") or ""), _shown(drawn), subject=ctx.seed)
+            if missing := asked.left_out(found):
+                weak.append(asked.complaint(missing))
             weak += clear.unclear(writer, drawn, plan, premise=copy.premise, subject=ctx.seed)
             if not deck.scenes[0].fixed:
                 first = drawn.scenes[0]
@@ -434,6 +439,10 @@ def compose(
     if broken or plan is None:
         raise ValueError(f"The words didn't fit this design. {broken[0]}")
     return plan, drawn
+
+
+def _shown(deck: CardDeck) -> list[str]:
+    return list(dict.fromkeys(t.strip() for s in deck.scenes for t in (s.text, *s.extras) if t.strip()))
 
 
 def _planned(
@@ -525,6 +534,15 @@ def check_facts(
         again, filled, broken, _ = _planned(deck, ctx, copy)
         return None if broken or again is None else (again, filled)
 
+    topic = str(ctx.brief.get("topic") or "")
+    told = _shown(drawn)
+    found = asked.compare(writer, topic, told, subject=ctx.seed)
+    missing = asked.left_out(found)
+
+    def keeps(reel: tuple[ReelPlan, CardDeck]) -> bool:
+        again = asked.compare(writer, topic, _shown(reel[1]), subject=ctx.seed)
+        return again is None or len(asked.left_out(again)) <= len(missing)
+
     (plan, drawn), result = facts.settle(
         writer,
         (plan, drawn),
@@ -535,10 +553,12 @@ def check_facts(
         subject=ctx.seed,
         fetch=fetch,
         texts=ctx.texts,
+        owned=asked.telling(found, told),
+        keeps=keeps,
     )
     if ctx.texts:
         plan.captions = faith.credit(plan.captions, result)
-    return plan.model_copy(update={"facts": result}), drawn
+    return plan.model_copy(update={"facts": result, "left_out": missing, "read_as": found.read_as if found else ""}), drawn
 
 
 def card_cut(deck: CardDeck, index: int, text: str) -> Cut:

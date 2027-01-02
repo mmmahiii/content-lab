@@ -24,6 +24,7 @@ from content_lab_factory.providers.llm import (
     WriterUnavailable,
 )
 from content_lab_factory.reels import (
+    asked,
     canvas,
     copied,
     facts,
@@ -220,6 +221,9 @@ class ReelPlan(BaseModel):
     idea: SkipJsonSchema[ideas.ChosenIdea | None] = None
     # What the script states as true and what the sources say (see facts.py).
     facts: SkipJsonSchema[FactCheck | None] = None
+    # What the owner asked it to tell and it doesn't, and how a slip in what they typed was read (asked.py).
+    left_out: SkipJsonSchema[list[str]] = Field(default_factory=list)
+    read_as: SkipJsonSchema[str] = ""
     concept: str = Field(description="The reel's idea in one sentence")
     voices: list[PlannedVoice] = Field(
         default_factory=list, description="Everybody who speaks a line. Empty when nobody does"
@@ -579,13 +583,20 @@ def plan_prompt(template: TemplateSpec, ctx: PlanContext) -> str:
     return "\n\n".join(parts)
 
 
+def _only_left_out(review: writing.ScriptReview | None) -> bool:
+    """Nothing wrong with a script but that it doesn't tell all of what was asked for."""
+
+    return bool(review and review.left_out and review.model_copy(update={"left_out": []}).strong)
+
+
 def repair_prompt(template: TemplateSpec, ctx: PlanContext, plan: ReelPlan) -> str:
     """What fixing a draft takes. How to pick a form, what was told before and what spreads on
     other pages were for inventing the reel, and the draft already is one."""
 
     return "\n\n".join(
         [
-            writing.writing_notes(template, ctx),
+            # A missing point is put in for less: the money is for the pictures.
+            *([] if _only_left_out(plan.review) else [writing.writing_notes(template, ctx)]),
             _story(ctx),
             f"Page DNA:\n{dumps(_page_dna(template, ctx))}" if ctx.page else "Page: none yet",
             *([f"Never use: {dumps(template.avoid)}"] if template.avoid else []),
@@ -861,10 +872,7 @@ def _brief_lines(brief: dict[str, Any]) -> list[str]:
 
     out = []
     if brief.get("topic"):
-        out.append(
-            f"THIS REEL'S TOPIC (keep the subject even when adapting template hints): {brief['topic']}. Each reel in the batch takes a different"
-            " angle on it, so make this one specific and unlike the obvious take."
-        )
+        out.append(asked.line(str(brief["topic"])))
     themes = [str(t) for t in brief.get("themes") or [] if str(t).strip()]
     if themes:
         out.append(
@@ -907,10 +915,11 @@ def plan_reel(
     editor = "claude-haiku-5-5" if model.startswith("claude-") else model
     brief = plan_prompt(template, ctx)
     told = template.freeform and telling.informs(ctx.brief)
-    # A saved format brings its own idea. A blank canvas needs one worth writing first.
+    # A saved format brings its own idea, and so does a brief that says what to tell (REEL_0115 was asked
+    # for one thing and told one of eight others). A blank canvas needs one worth writing first.
     idea = (
         _choose_idea(template, ctx, writer, script_model, editor, subject)
-        if template.freeform and draft is None
+        if template.freeform and draft is None and not asked.says_what(str(ctx.brief.get("topic") or ""))
         else None
     )
     if idea:
@@ -997,7 +1006,8 @@ def plan_reel(
                 continue
             plan.review, voice_failed = _review(plan, shaped, ctx, writer, editor, subject)
             if plan.review.good_enough and (
-                best is None or sum(plan.review.scores) >= sum(best.review.scores)
+                best is None
+                or (-len(plan.review.left_out), sum(plan.review.scores)) >= (-len(best.review.left_out), sum(best.review.scores))
             ):
                 best = plan
             # One rewrite is enough to act on a suggestion. A weaker script gets the last, cheap
@@ -1017,7 +1027,7 @@ def plan_reel(
         if best and not (
             plan.review
             and plan.review.passed
-            and sum(plan.review.scores) >= sum(best.review.scores) - 1
+            and (best.review.left_out or sum(plan.review.scores) >= sum(best.review.scores) - 1)
         ):
             return best, "claude"
         if template.freeform and not repaired and plan.review and plan.review.passed:
@@ -1039,6 +1049,12 @@ def plan_reel(
         # A review or repair failure cannot turn the last draft into an approval.
         plan.review = writing.rejection(f"Script review unavailable. {reason}")
         return plan, "claude"
+
+
+def _told_lines(plan: ReelPlan) -> list[str]:
+    """What a viewer reads or hears in the video itself, each line once."""
+
+    return list(dict.fromkeys(t for x in fact_lines(plan) if x.where in ("screen", "said") and (t := x.text.strip())))
 
 
 def fact_lines(plan: ReelPlan) -> list[facts.Line]:
@@ -1111,6 +1127,15 @@ def check_facts(
 
         return keep_fixed(template.cards, clean)
 
+    topic = str(ctx.brief.get("topic") or "")
+    told = _told_lines(plan)
+    found = asked.compare(writer, topic, told, subject=subject)
+    missing = asked.left_out(found)
+
+    def keeps(new: ReelPlan) -> bool:
+        again = asked.compare(writer, topic, _told_lines(new), subject=subject)
+        return again is None or len(asked.left_out(again)) <= len(missing)
+
     checked, result = facts.settle(
         writer,
         plan,
@@ -1124,11 +1149,13 @@ def check_facts(
         keep=NARRATED_GBP if telling.informs(ctx.brief) else facts.FINISHING_GBP,
         can_cut=template.freeform,
         texts=ctx.texts,
+        owned=asked.telling(found, told),
+        keeps=keeps,
     )
     checked, result = _without_doubtful_posts(checked, result)
     if ctx.texts:
         checked.captions = faith.credit(checked.captions, result)
-    return checked.model_copy(update={"facts": result})
+    return checked.model_copy(update={"facts": result, "left_out": missing, "read_as": found.read_as if found else ""})
 
 
 def _without_doubtful_posts(plan: ReelPlan, found: facts.FactCheck) -> tuple[ReelPlan, facts.FactCheck]:
@@ -1165,7 +1192,10 @@ def _without_doubtful_posts(plan: ReelPlan, found: facts.FactCheck) -> tuple[Ree
 
 def fact_findings(plan: ReelPlan) -> list[Finding]:
     found = plan.facts.findings() if plan.facts else []
-    return [Finding("facts", severity, message) for severity, message in found]
+    return [
+        *(Finding("asked", severity, message) for severity, message in asked.warnings(plan.left_out, plan.read_as)),  # type: ignore[arg-type]
+        *(Finding("facts", severity, message) for severity, message in found),
+    ]
 
 
 # What narration, design, editing and checks can still cost once the script is done.
@@ -1404,6 +1434,7 @@ def _review(
         doubts = [*plan.unsure_facts, *review.unsure_facts]
         plan.fact_checks = [*plan.fact_checks, *(f"Look up: {d}" for d in doubts)]
         plan.unsure_facts, review.unsure_facts = [], []
+    review.left_out = asked.left_out(asked.compare(writer, str(ctx.brief.get("topic") or ""), _told_lines(clean), subject=subject))
     return review, review.voice == 0
 
 
