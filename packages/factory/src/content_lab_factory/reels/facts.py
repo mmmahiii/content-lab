@@ -163,6 +163,8 @@ class Fact(BaseModel):
     unmatched_words: str = ""
     # The owner's own fixed words: pointed out, never changed and never a reason to stop.
     own_words: bool = False
+    # What the owner asked the reel to tell: said as an observation if nothing confirms it, never cut.
+    asked_for: bool = False
 
 
 class FactCheck(BaseModel):
@@ -185,6 +187,8 @@ class FactCheck(BaseModel):
             elif f.status == "wrong":
                 truth = f" {f.source} says: “{f.source_words}”" if f.source else ""
                 out.append(("blocker", f"Wrong fact: “{line}”.{truth}"))
+            elif f.status == "unsure" and f.asked_for:
+                out.append(("blocker", f"You asked for this, and no source confirms it: “{line}”. Check it before posting."))
             elif f.status == "unsure" and f.serious:
                 out.append(
                     ("blocker", f"No source backs “{line}”. Check it before posting: getting it wrong could do harm.")
@@ -283,6 +287,13 @@ These lines were corrected once already and still say something that doesn't hol
 claim itself has to go. Say what the source says instead, or keep only the part of the line nobody disputes.
 {cut}Read the new line once more next to the source before you give it. If the source contradicts what the
 whole reel is there to say, set point_is_false and change nothing."""
+#: The owner's own point (asked.py). REEL_0115's was cut here, line by line, because no page confirmed it.
+OWNED = """
+
+Lines marked asked_for tell what the owner asked this reel to be about. They are never cut, and never made to say something
+else. When no source confirms one, keep its point and say it as what it is: something you noticed, or how you see it ("look at
+what the ones ending in N talk about"), with no claim about what it proves. Only what a source shows to be wrong is put right, and
+the rest of the line stays."""
 CUT = """If the reel is as good without the line, give an empty `instead` and it is cut. Never cut the opening, and
 never cut a warning or a condition that keeps somebody safe.
 """
@@ -512,9 +523,10 @@ def _spoken(part: str, sources: dict[str, list[str]]) -> str:
 # ---- the check --------------------------------------------------------------------------
 
 
-def _numbered(lines: list[Line], fixed: frozenset[str]) -> list[dict[str, Any]]:
+def _numbered(lines: list[Line], fixed: frozenset[str], owned: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:
     return [
-        {"line": i, "where": x.where, "text": x.text} | ({"fixed": True} if x.text in fixed else {})
+        {"line": i, "where": x.where, "text": x.text}
+        | ({"fixed": True} if x.text in fixed else {"asked_for": True} if x.text in owned else {})
         for i, x in enumerate(lines, start=1)
     ]
 
@@ -668,12 +680,15 @@ def settle(
     keep: float = FINISHING_GBP,
     can_cut: bool = False,
     texts: faith.Texts | None = None,
+    owned: frozenset[str] = frozenset(),
+    keeps: Callable[[T], bool] | None = None,
 ) -> tuple[T, FactCheck]:
     """The script with its facts put right, and what was found.
 
     ``lines_of`` lists the words to check. ``edit`` swaps whole lines ({old: new}) and returns None
     when the result doesn't fit. ``fixed`` lines are the owner's own words: never rewritten, only
-    reported. ``texts``: the Quran and hadith, for a page about Islam (faith.py). ``can_cut``: ``edit`` may be given an empty new line, which takes the line out. ``keep``: pounds the rest of the reel needs. Any failure leaves the script as it was and says that it wasn't checked.
+    reported. ``owned`` lines tell what the owner asked for: reworded at most, and only while ``keeps`` says
+    that the reel still tells it. ``texts``: the Quran and hadith, for a page about Islam (faith.py). ``can_cut``: ``edit`` may be given an empty new line, which takes the line out. ``keep``: pounds the rest of the reel needs. Any failure leaves the script as it was and says that it wasn't checked.
     """
 
     writer = getattr(writer, "active", writer)
@@ -692,12 +707,14 @@ def settle(
     # One disputed line used to lose the whole paid script (REEL_0067, REEL_0083, REEL_0088): what would
     # stop the reel gets a second, stricter go, and a harmless line that still doesn't hold is cut.
     strong, sound = model, False
+    mine = set(owned)
     # A page about Islam gets more goes: each look can find one more small detail the text doesn't have.
     for again in (False, True, True, True) if texts else (False, True):
         problems = [
             f
             for f in facts
-            if f.line not in fixed and (f.status == "wrong" or (f.status == "unsure" and (f.serious or not again)))
+            if f.line not in fixed
+            and (f.status == "wrong" or (f.status == "unsure" and (not again or (f.serious and f.line not in mine))))
         ]
         if not problems:
             break
@@ -712,7 +729,7 @@ def settle(
             prompt = dumps(
                 {
                     "topic": topic,
-                    "reel": _numbered(lines, fixed),
+                    "reel": _numbered(lines, fixed, mine),
                     "problems": [
                         {
                             "problem": i,
@@ -731,7 +748,7 @@ def settle(
                 }
             )
             answer = _ask(
-                writer, "fix_facts", FIX + (faith.FIX if texts else "") + (AGAIN.format(cut=CUT if can_cut else "") if again else ""), prompt, Rewrites,
+                writer, "fix_facts", FIX + (faith.FIX if texts else "") + (OWNED if mine else "") + (AGAIN.format(cut=CUT if can_cut else "") if again else ""), prompt, Rewrites,
                 max_tokens=2500, subject=subject, model=model,
             )  # fmt: skip
             if again and answer.point_is_false:
@@ -743,7 +760,7 @@ def settle(
                     problems[n - 1].status = "known"
             still = [p for p in problems if p.status != "known"]
             # What could hurt somebody is put right or stops the reel: left out, it may be the warning.
-            grave = {p.line for p in still if p.serious}
+            grave = {p.line for p in still if p.serious} | mine
             fine = {p.line for p in problems} - {p.line for p in still}
             swaps = {
                 lines[r.line - 1].text: r.instead.strip()
@@ -754,7 +771,12 @@ def settle(
                 and r.instead.strip() != lines[r.line - 1].text
             }
             edited = edit(item, swaps) if swaps else None
+            if edited is not None and keeps and mine & swaps.keys() and not keeps(edited):
+                # The fix took the owner's point out: their own lines stay as written, with the doubt on the reel.
+                swaps = {was: new for was, new in swaps.items() if was not in mine}
+                edited = edit(item, swaps) if swaps else None
             if edited is not None:
+                mine = {swaps.get(t, t) for t in mine}
                 # The new lines are claims too, so they are looked up like the first ones.
                 found, more = _look(writer, _distinct(lines_of(edited)), library, **look)
                 for f in found:
@@ -768,7 +790,7 @@ def settle(
                 sources = sources | more
                 lines = _distinct(lines_of(edited))
                 item, facts = edited, [*(f for f in facts if f.status == "fixed"), *fixes, *found]
-    stuck = [f for f in facts if f.line not in fixed and (f.status == "wrong" or (f.serious and f.status == "unsure"))]
+    stuck = [f for f in facts if f.line not in fixed | mine and (f.status == "wrong" or (f.serious and f.status == "unsure"))]
     if stuck and sound and can_cut and not any(f.serious for f in stuck):
         shorter = edit(item, {f.line: "" for f in stuck})
         if shorter is not None:
@@ -777,6 +799,7 @@ def settle(
                 f.status = "fixed"
     for f in facts:
         f.own_words = f.line in fixed
+        f.asked_for = f.line in mine
     return item, FactCheck(facts=facts)
 
 

@@ -47,7 +47,7 @@ class _Reviewer:
             self.asked.append(prompt)
             return output(what_happens="a", point="b", why_watch="c")
         scores = {
-            n: 2 for n, f in output.model_fields.items() if n not in ("problem", "unsure_facts")
+            n: 2 for n, f in output.model_fields.items() if n not in ("problem", "unsure_facts", "left_out")
         }
         return output(**scores, problem="", unsure_facts=["honey keeps for 3,000 years"])
 

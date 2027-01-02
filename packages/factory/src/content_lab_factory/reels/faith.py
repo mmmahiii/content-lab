@@ -236,12 +236,14 @@ def texts(data_dir: Path, *, download: Any = None) -> Texts:
 RULES = """THIS PAGE IS ABOUT ISLAM. These rules come before every other one, and the owner set them.
 - What Allah says, what the Prophet (peace be upon him) said or did, and what a verse means comes only from the
   passages below, or from others in the Quran, Sahih al-Bukhari or Sahih Muslim you are certain of. Everything is
-  looked up afterwards, and a reel with a verse or hadith that can't be found is thrown away. Never invent,
+  looked up afterwards, and a verse or hadith that can't be found is taken out. Never invent,
   improve, stretch or join them, add no detail they don't have (that nobody was watching, what somebody felt), and
   never promise a reward or punishment they don't.
 - Quotation marks only around words copied exactly from a passage. Otherwise tell it in your own plain words
   ("the Quran says that with hardship comes ease"). Say which surah, or that it is a hadith.
 - A verse or hadith keeps its meaning: never cut one so that it says something else.
+- What the owner noticed in the text (a pattern in its words or its endings) is told as something noticed, with the verses
+  it rests on, and never as what Allah meant by it.
 - History that isn't in the passages: only what is widely agreed. Popular stories nobody can trace are left out.
 - No rulings (what is halal or haram for somebody, whose prayer counts), nothing on which Muslims differ told as the
   only view, no politics, no sects, nothing against people of any faith, no guilt or fear to get shares.
