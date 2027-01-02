@@ -1,6 +1,7 @@
 """What the owner typed is what the reel tells (asked.py)."""
 
 import pytest
+from test_facts import SAID, shelf
 from test_facts import Writer as FactsWriter
 from test_ideas import Writer
 from test_sharpen import GOOD, _plan
@@ -121,3 +122,25 @@ def test_the_facts_check_never_takes_the_owners_point_out(kept):
 def test_only_what_is_in_the_video_counts_as_told():
     lines = _told_lines(_plan())
     assert "they bought my belief" in lines and "one receipt" not in lines and len(lines) == len(set(lines))
+
+
+def test_cutting_another_line_cannot_take_the_owners_point_with_it():
+    """A scene whose spoken line is cut goes whole, with the words it shows."""
+
+    shown = {"a loose claim": "nun is this world"}
+    wrong = Verdicts(verdicts=[Verdict(claim=1, verdict="false", source_words=SAID, actually="")])
+    claim = Claims(claims=[Claim(line=2, claim="a loose claim", serious=False, look_up=["Amazing Fantasy"])])
+    writer = FactsWriter(
+        claim, wrong, Rewrites(correct_after_all=[], rewrites=[]), Rewrites(correct_after_all=[], rewrites=[Rewrite(line=2, instead="")]),
+    )  # fmt: skip
+
+    def lines_of(item):
+        return [facts.Line("said", t) for t in item] + [facts.Line("screen", shown[t]) for t in item if t in shown]
+
+    after, _ = facts.settle(
+        writer, ["the opening", "a loose claim"], lines_of=lines_of,
+        edit=lambda item, swaps: [t for was in item if (t := swaps.get(was, was))],
+        subject="R", fetch=shelf, can_cut=True, owned=frozenset(["nun is this world"]),
+        keeps=lambda item: "a loose claim" in item,
+    )  # fmt: skip
+    assert after == ["the opening", "a loose claim"]

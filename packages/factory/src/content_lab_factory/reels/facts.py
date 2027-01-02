@@ -712,6 +712,17 @@ def settle(
     # stop the reel gets a second, stricter go, and a harmless line that still doesn't hold is cut.
     strong, sound = model, False
     mine = set(owned)
+
+    def put_in(swaps: dict[str, str]) -> tuple[T | None, dict[str, str]]:
+        """The lines changed, unless that takes the owner's point out: cutting one line can take its whole scene,
+        and with it what that scene shows. Then their own lines stay as written and nothing is cut."""
+
+        new = edit(item, swaps) if swaps else None
+        if new is None or keeps is None or mine <= {x.text for x in _distinct(lines_of(new))} or keeps(new):
+            return new, swaps
+        swaps = {was: now for was, now in swaps.items() if was not in mine and now}
+        return (edit(item, swaps) if swaps else None), swaps
+
     # A page about Islam gets more goes: each look can find one more small detail the text doesn't have.
     for again in (False, True, True, True) if texts else (False, True):
         problems = [
@@ -774,11 +785,7 @@ def settle(
                 and lines[r.line - 1].text not in fixed | fine
                 and r.instead.strip() != lines[r.line - 1].text
             }
-            edited = edit(item, swaps) if swaps else None
-            if edited is not None and keeps and mine & swaps.keys() and not keeps(edited):
-                # The fix took the owner's point out: their own lines stay as written, with the doubt on the reel.
-                swaps = {was: new for was, new in swaps.items() if was not in mine}
-                edited = edit(item, swaps) if swaps else None
+            edited, swaps = put_in(swaps)
             if edited is not None:
                 mine = {swaps.get(t, t) for t in mine}
                 # The new lines are claims too, so they are looked up like the first ones.
@@ -796,7 +803,7 @@ def settle(
                 item, facts = edited, [*(f for f in facts if f.status == "fixed"), *fixes, *found]
     stuck = [f for f in facts if f.line not in fixed | mine and (f.status == "wrong" or (f.serious and f.status == "unsure"))]
     if stuck and sound and can_cut and not any(f.serious for f in stuck):
-        shorter = edit(item, {f.line: "" for f in stuck})
+        shorter, _ = put_in({f.line: "" for f in stuck})
         if shorter is not None:
             item = shorter
             for f in stuck:
