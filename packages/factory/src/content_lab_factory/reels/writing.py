@@ -6,8 +6,10 @@ import re
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from content_lab_factory.db import dumps
+from content_lab_factory.reels import asked
 
 if TYPE_CHECKING:
     from content_lab_factory.reels.planner import PlanContext, ReelPlan
@@ -46,6 +48,8 @@ class ScriptReview(BaseModel):
     lands: int = 2
     problem: str
     unsure_facts: list[str]
+    #: What the owner asked the reel to tell and it doesn't (asked.py).
+    left_out: SkipJsonSchema[list[str]] = Field(default_factory=list)
 
     @property
     def scores(self) -> tuple[int, ...]:
@@ -80,9 +84,9 @@ class ScriptReview(BaseModel):
 
     @property
     def strong(self) -> bool:
-        """At most three minor weaknesses, whatever the reviewer would still change."""
+        """At most three minor weaknesses, whatever the reviewer would still change, and all of what was asked for."""
 
-        return self.good_enough and sum(self.scores) >= 2 * len(self.scores) - 3
+        return self.good_enough and not self.left_out and sum(self.scores) >= 2 * len(self.scores) - 3
 
     @property
     def passed(self) -> bool:
@@ -827,7 +831,9 @@ def complaint(review: ScriptReview | None) -> str:
     parts = [review.problem.strip()] if review.problem.strip() else []
     if review.unsure_facts:
         parts.append("Can't be verified: " + "; ".join(review.unsure_facts))
-    scores = review.model_dump(exclude={"problem", "unsure_facts"})
+    if review.left_out:
+        parts.insert(0, asked.complaint(review.left_out))
+    scores = review.model_dump(exclude={"problem", "unsure_facts", "left_out"})
     # A draft that failed a check in code is marked 0 throughout, which says nothing more.
     if any(scores.values()):
         for label, mark in (("Failed", 0), ("Weak", 1)):

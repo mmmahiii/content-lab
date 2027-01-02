@@ -107,12 +107,25 @@ def can_show(kit: dict[str, Any]) -> str:
     )[:1800]
 
 
+#: Whatever page it is for: nobody but the saved Quran writes the Quran's Arabic.
+ARABIC = (
+    " The Quran's own words are the one exception: never write them, or your translation of them. Beside a sentence that tells"
+    " one verse put only its number, like 61:4, and the real Arabic is put there. Beside any other sentence about Allah, the"
+    " Quran, a hadith or a prophet put ''."
+)
+
+
+def arabic(kit: dict[str, Any]) -> bool:
+    return "arab" in str(kit.get("also") or "").casefold()
+
+
 def told(kit: dict[str, Any], notes: str = "") -> str:
     second = kit.get("also") or ""
     return (
         SYSTEM
         + (f"\n- This style writes a second language under the first: {second}. Fill every `also` with a correct, natural {second}"
            " translation: of each sentence in the scene's list, and of labels. Never leave it in the first language."
+           + (ARABIC if arabic(kit) else "")
            if second else "\n- This style has one language: leave every `also` empty.")
         + (f"\n\nHOW THIS STYLE USES ITS PICTURES: {notes}" if notes else "")
     )  # fmt: skip

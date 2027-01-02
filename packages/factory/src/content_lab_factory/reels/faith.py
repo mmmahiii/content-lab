@@ -16,6 +16,7 @@ It goes by what the page is about, so it holds for any Islam page, however it wa
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import logging
@@ -35,6 +36,7 @@ import certifi
 
 from content_lab_factory.providers import connection
 from content_lab_factory.providers.llm import NoConnection
+from content_lab_factory.reels import quran
 from content_lab_factory.reels.asked import gist
 
 log = logging.getLogger(__name__)
@@ -57,10 +59,12 @@ def applies(page: dict[str, Any] | None) -> bool:
 
 _RAW = "https://raw.githubusercontent.com/fawazahmed0/"
 _QURAN = f"{_RAW}quran-api/93e6f64925ae76273520d636fcaaf061129f2316/editions/eng-ummmuhammad.min.json"
+_ARABIC = f"{_RAW}quran-api/93e6f64925ae76273520d636fcaaf061129f2316/editions/ara-quransimple.min.json"
 _HADITH = f"{_RAW}hadith-api/df57907be35291c91ad6a6691180e22ca9920784/editions/"
 #: file name: where it is, and its SHA-256
 FILES = {
     "quran.json": (_QURAN, "2b151ae6829e1edff538189a5ec8b102e00eaae820bbc343df53a605ec5f463f"),
+    "quran-arabic.json": (_ARABIC, "ef8a46246dca0806eaa1990e82a15d9f1be404ca2a739a550316d3feb4ce6e62"),
     "bukhari.json": (_HADITH + "eng-bukhari.min.json", "60f8dfcf2cb8bcd2c8e281be68d912ee153e0fc4d02ad317d33c532d3814a04f"),
     "muslim.json": (_HADITH + "eng-muslim.min.json", "b5a04a66206b2cfaab18e2439ed2efeb824c6e179627e36a883dc060c03d4960"),
 }  # fmt: skip
@@ -117,11 +121,15 @@ _VERSE = re.compile(r"(?<![\d:])(\d{1,3}):(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?(?!
 _BOOK = re.compile(r"\b(bukhari|muslim)\b[\s,:#(]*(?:hadith)?[\s,:#]*(?:no\.?|number)?\s*(\d{1,5})\b", re.IGNORECASE)
 
 
-class Texts:
-    """The Quran, Bukhari and Muslim in English, looked up by reference or by what they say."""
+_NUMBERED = re.compile(r"\bverses?\s+\d{1,3}(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+)\d{1,3})*\b", re.IGNORECASE)
 
-    def __init__(self, passages: list[Passage]) -> None:
+
+class Texts:
+    """The Quran, Bukhari and Muslim in English, looked up by reference or by what they say, and the Quran in Arabic."""
+
+    def __init__(self, passages: list[Passage], arabic: quran.Arabic | None = None) -> None:
         self.passages = passages
+        self.arabic = arabic or quran.Arabic({})
         self._at = {p.name: i for i, p in enumerate(passages)}
         self._found: dict[str, list[tuple[int, int]]] = defaultdict(list)
         self._long = []
@@ -146,7 +154,21 @@ class Texts:
                 if number and h["text"].strip():
                     joined[number] = "\n".join(filter(None, [joined.get(number), " ".join(h["text"].split())]))
             out += [Passage(f"{book} {n}", text) for n, text in joined.items()]
-        return cls(out)
+        return cls(out, quran.Arabic.of(json.loads((folder / "quran-arabic.json").read_text(encoding="utf-8"))["quran"]))
+
+    def counted(self, text: str) -> list[Passage]:
+        """What the saved Arabic itself says of the surahs a text names: their verses and the letters those end in."""
+
+        return [Passage(f"{QURAN} {n}", self.arabic.about(n)) for n in quran.named(text)[:3] if self.arabic.count(n)]
+
+    def verses_of(self, line: str, text: str) -> list[Passage]:
+        """ "Verse 4", in a reel about one surah."""
+
+        surahs = quran.named(line) or quran.named(text)
+        if len(surahs) != 1:
+            return []
+        numbers = [int(n) for m in _NUMBERED.finditer(line) for n in re.findall(r"\d+", m[0])]
+        return [p for n in dict.fromkeys(numbers) if (p := self.get(f"{QURAN} {surahs[0]}:{n}"))]
 
     def get(self, name: str) -> Passage | None:
         at = self._at.get(name)
@@ -236,12 +258,17 @@ def texts(data_dir: Path, *, download: Any = None) -> Texts:
 RULES = """THIS PAGE IS ABOUT ISLAM. These rules come before every other one, and the owner set them.
 - What Allah says, what the Prophet (peace be upon him) said or did, and what a verse means comes only from the
   passages below, or from others in the Quran, Sahih al-Bukhari or Sahih Muslim you are certain of. Everything is
-  looked up afterwards, and a reel with a verse or hadith that can't be found is thrown away. Never invent,
+  looked up afterwards, and a verse or hadith that can't be found is taken out. Never invent,
   improve, stretch or join them, add no detail they don't have (that nobody was watching, what somebody felt), and
   never promise a reward or punishment they don't.
 - Quotation marks only around words copied exactly from a passage. Otherwise tell it in your own plain words
   ("the Quran says that with hardship comes ease"). Say which surah, or that it is a hadith.
+- A hadith doesn't need quoting: what it is getting at, in everyday words, is enough ("there's a hadith about how small
+  kindnesses count"). Leave out what you don't need, and keep its point.
+- What is counted in a surah (its verses, the letters they end in) is taken from the counts below, never from memory.
 - A verse or hadith keeps its meaning: never cut one so that it says something else.
+- What the owner noticed in the text (a pattern in its words or its endings) is told as something noticed, with the verses
+  it rests on, and never as what Allah meant by it.
 - History that isn't in the passages: only what is widely agreed. Popular stories nobody can trace are left out.
 - No rulings (what is halal or haram for somebody, whose prayer counts), nothing on which Muslims differ told as the
   only view, no politics, no sects, nothing against people of any faith, no guilt or fear to get shares.
@@ -269,9 +296,12 @@ def notes(ctx: Any) -> list[str]:
     about, topic = f"{gist(topic)} {angle}".strip(), f"{topic} {angle}".strip()
     if topic and ctx.texts is not None:
         named, _ = ctx.texts.references(topic)
-        found = [*named, *ctx.texts.search(about, verses=5, hadiths=5)]
-        if about != topic:  # a long brief may only name its point further on
+        surahs = _surahs(topic, ctx.texts)
+        # A reel about one surah has it in front of it: the rest only matched on "verse" and "surah".
+        found = [*named, *ctx.texts.search(about, verses=2 if surahs else 5, hadiths=2 if surahs else 5)]
+        if about != topic and not surahs:  # a long brief may only name its point further on
             found += ctx.texts.search(topic, verses=2, hadiths=2)
+        out += surahs
         rows = [f"- {p.name}: {_short(p.text, about, PASSAGE_CHARS)}" for p in dict.fromkeys(found)]
         if rows:
             out.append(
@@ -279,6 +309,56 @@ def notes(ctx: Any) -> list[str]:
                 " what does:\n" + "\n".join(rows)
             )
     return ["\n\n".join(out)]
+
+
+def _surahs(topic: str, known: Texts) -> list[str]:
+    """Each surah the topic names, as it is: what can be counted in it, and a short one whole."""
+
+    out = []
+    for p in known.counted(topic):
+        number = int(p.name.rpartition(" ")[2])
+        count = known.arabic.count(number)
+        said = f"{p.name}, counted by the app in the Arabic itself, so it is certain: {p.text}"
+        if count <= quran.WHOLE:
+            said += "\nThe whole surah, with the letter each verse ends in:\n" + "\n".join(
+                f"{v}. ({known.arabic.ending(number, v)}) {_short(q.text, topic, PASSAGE_CHARS)}"
+                for v in range(1, count + 1) if (q := known.get(f"{QURAN} {number}:{v}"))
+            )  # fmt: skip
+        out.append(said)
+    return out
+
+
+def real_arabic(filled: dict[str, Any], scenes: list[dict[str, Any]], known: Texts | None) -> dict[str, Any]:
+    """A plan whose second language is Arabic, with the Quran's words only ever the Quran's. The planner names the
+    verse and the saved text is put there. What it wrote itself beside a line about Allah, the Quran or a prophet goes:
+    REEL_0116 showed a translation of the English where a verse belonged."""
+
+    filled = copy.deepcopy(filled)
+    for scene in filled.get("scenes") or []:
+        beat = scene.get("beat")
+        said = str(scenes[beat].get("said") or "") if isinstance(beat, int) and 0 <= beat < len(scenes) else ""
+        holy = is_holy_word(said) or bool(_HOLY.search(said))
+
+        def real(text: Any, said: str = said, holy: bool = holy) -> str:
+            text = str(text or "").strip()
+            if m := _VERSE.search(text):
+                at = int(m[1]), int(m[2])
+                english = known.get(f"{QURAN} {at[0]}:{at[1]}") if known and not m[3] else None
+                if not known or not english:
+                    return ""
+                # The verse has to be the one being told, and not any verse.
+                told = len(set(_terms(said)) & set(_terms(english.text))) >= 2 or bool(re.search(rf"\bverse {at[1]}\b", said, re.IGNORECASE))
+                return known.arabic.shown(*at) if told else ""
+            if not holy or not text:
+                return text
+            return known.arabic.whole_verse(text) if known else ""
+
+        scene["also"] = [real(t) for t in scene.get("also") or []]
+        for box in [x for p in scene.get("pictures") or [] for x in (p, *(p.get("items") or []))]:
+            if box.get("also"):
+                # A label of a word or two ("آية") says nothing for the Quran; a longer one might.
+                box["also"] = real(box["also"]) if len(str(box["also"]).split()) > 2 or _VERSE.search(str(box["also"])) else box["also"]
+    return filled
 
 
 def _short(text: str, about: str, room: int) -> str:
@@ -670,10 +750,11 @@ FIND = """
 
 This reel is from a page about Islam. Here every line that says what Allah says or promises, what the Quran or a hadith
 says or means, what the Prophet said, did or felt, what a prophet or companion did, or what Islam teaches is a claim, however
-simply it is told, and it is always serious. So is every detail of a story told from a hadith, the Quran or history: who was
+simply it is told, and it is always serious. So is every detail of a story told from the Quran or history: who was
 there, what somebody thought, that nobody was watching. So are the source a line names and every event of Islamic history. Write the
 claim with the words the English translation is likely to use, and with the surah and verse or hadith number if one is given.
-Each detail is a claim of its own: "there was no bucket" is never tucked into the claim that he filled his shoe.
+Each detail from the Quran is a claim of its own. A hadith told in the reel's own words is one claim: what the reel makes of it.
+How many verses a surah has, or what letter a verse ends in, is a claim, and a serious one.
 How the narrator feels about it, and plain encouragement that puts no words in anybody's mouth, is not a claim."""
 
 JUDGE = """
@@ -681,7 +762,10 @@ JUDGE = """
 This reel is from a page about Islam. What Allah or the Quran says, and what any prophet said or did, is settled only by the
 sources named Quran, Sahih al-Bukhari and Sahih Muslim, by what the passage says and never by your memory. True needs a passage
 that says it: same meaning, nothing added, no promise made bigger, no condition left out. A plain retelling in everyday
-English is fine. A passage on the same subject that doesn't say it settles nothing: unsure. If one detail of a claim isn't in the passage, the claim is unsure, however true the rest is. A reference that belongs to another
+English is fine. A hadith only has to be understood rightly: a claim that gives its general point in other words, leaves
+details out or sums it up is true, and so is one with a harmless detail of how it happened. It is false or unsure only if
+the point is another one, a promise, threat or ruling is added, or it goes against what the passage says. A source named
+"Quran" and one number was counted in the Arabic by computer: it settles how many verses there are and how they end. A passage on the same subject that doesn't say it settles nothing: unsure. If one detail of a claim isn't in the passage, the claim is unsure, however true the rest is. A reference that belongs to another
 passage is false. History can be settled by the other sources. A ruling or view on which Muslim scholars differ, told as the only
 one, is unsure."""
 
@@ -809,8 +893,9 @@ def sources_line(found: list[str]) -> str:
     names = list(dict.fromkeys(f for f in found if from_texts(f)))[:5]
     if not names:
         return ""
-    if any(n.startswith(QURAN) for n in names):
-        last = max(i for i, n in enumerate(names) if n.startswith(QURAN))
+    translated = [i for i, n in enumerate(names) if n.startswith(QURAN) and ":" in n]
+    if translated:
+        last = translated[-1]
         names[last] += f" ({TRANSLATION})"
     return "Sources: " + ", ".join(names)
 
