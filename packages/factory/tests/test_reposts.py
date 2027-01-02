@@ -27,6 +27,12 @@ def media(n, age=12, **kw):
 
 @pytest.fixture
 def board(factory, monkeypatch):
+    monkeypatch.setattr(
+        reposts.public_video,
+        "download",
+        Mock(side_effect=reposts.public_video.Unavailable(reposts.NO_FILE)),
+    )
+    monkeypatch.setattr(reposts.public_video, "PAUSE", 0)
     f = factory
     page = f.pages.create("@destination")["id"]
     monkeypatch.setattr(server, "factory", lambda: f)
@@ -569,3 +575,168 @@ def test_only_waiting_videos_are_kept_and_the_record_stays(board, tmp_path):
     reposts.intake(f, page, "owner", media(3, media_url="3"), 6)
     again = f.db.one("SELECT * FROM repost_items WHERE original='3'")
     assert again["stage"] == "ready" and reposts.path(f, again["id"]).exists()
+
+
+def discover_stub(board, monkeypatch, posts):
+    f, _, _ = board
+    monkeypatch.setitem(f.config.env, "INSTAGRAM_ACCESS_TOKEN", "fake")
+    f.db.set_setting(instagram.ACCOUNT_SETTING, "123")
+    lookup = Mock(return_value=posts)
+    monkeypatch.setattr(instagram, "discover", lookup)
+    return lookup
+
+
+def test_confirm_and_search_without_posting(board, monkeypatch):
+    f, page, api = board
+    change(board, "add", handle="owner")
+    normal = [media(i) for i in range(40)]
+    lookup = discover_stub(
+        board,
+        monkeypatch,
+        [
+            *normal,
+            media(50, view_count=900, media_url="file"),
+            media(51, 1),
+            media(52, 91),
+            media(53, 70),
+        ],
+    )
+    assert (
+        change(board, "confirm", notes={"owner": "yes"})["sources"][0]["search_status"]
+        == "searching"
+    )
+    reposts.check_due(f)
+    data = reposts.view(f, page)
+    [s] = data["sources"]
+    assert not data["enabled"] and not data["cost"]
+    assert s["search_status"] == "done" and s["searched_at"]
+    assert (s["checked"], s["standouts"], s["ready"]) == (44, 1, 1)
+    assert sorted(s["left_out"].values()) == [1, 1, 1, 40]
+    assert data["chosen"] == data["items"][0]["id"]
+    assert not f.db.scalar("SELECT count(*) FROM instagram_posts")
+    reposts.public_video.download.assert_not_called()
+    lookup.return_value = normal
+    change(board, "search", handle="owner")
+    reposts.check_due(f)
+    [s] = reposts.view(f, page)["sources"]
+    assert s["checked"] == 40 and not s["standouts"] and sum(s["left_out"].values()) == 40
+    assert not f.db.scalar("SELECT count(*) FROM instagram_posts")
+    lookup.side_effect = instagram.DiscoveryError("Meta's daily limit was reached.")
+    change(board, "search", handle="owner")
+    reposts.check_due(f)
+    assert reposts.view(f, page)["sources"][0]["search_status"] == "failed"
+    assert (
+        api.post("/reposts/" + page, json={"action": "search", "handle": "owner"}).status_code
+        == 422
+    )
+    assert lookup.call_count == 3
+
+
+def test_public_retry_duplicate_and_permission(board, monkeypatch, tmp_path):
+    f, page, _ = board
+    change(board, "add", handle="owner")
+    post = media(88)
+    reposts.intake(f, page, "owner", post, 5)
+    download = reposts.public_video.download
+    download.assert_not_called()
+    change(board, "confirm", notes={"owner": "yes"})
+    reposts.intake(f, page, "owner", post, 5, fallback=False)
+    assert f.db.scalar("SELECT reason FROM repost_items") == reposts.NO_FILE
+    clip = tmp_path / "standin.mp4"
+    subprocess.run(
+        [
+            f.config.ffmpeg_bin,
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=180x320:r=30:d=4",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=4",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            str(clip),
+        ],
+        check=True,
+    )
+    download.side_effect = lambda link, path: path.write_bytes(clip.read_bytes())
+    discover_stub(board, monkeypatch, [post])
+    reposts.check_due(f)
+    [item] = reposts.view(f, page)["items"]
+    assert item["route"] == "public" and item["stage"] == "ready"
+    assert download.call_args.args[0] == post["permalink"]
+    assert not f.db.scalar("SELECT count(*) FROM instagram_posts")
+    change(board, "one")
+    reposts.intake(f, page, "owner", media(89), 4)
+    assert f.db.scalar("SELECT reason FROM repost_items WHERE original='89'") == reposts.TWICE
+    change(board, "revoke", handle="owner")
+    reposts.intake(f, page, "owner", media(90), 6)
+    assert download.call_count == 2
+
+
+@pytest.mark.parametrize("error", ["HTTP Error 429", "login required", "403 Forbidden"])
+def test_public_stop_and_next_best(board, monkeypatch, error):
+    f, page, _ = board
+    setup(board)
+    change(board, "settings", enabled=False)
+    download = reposts.public_video.download
+    download.side_effect = RuntimeError(error)
+    discover_stub(
+        board,
+        monkeypatch,
+        [
+            *(media(i) for i in range(20)),
+            media(40, view_count=2000),
+            media(41, view_count=1500),
+            media(42, view_count=1000, media_url="file"),
+        ],
+    )
+    reposts.check_due(f)
+    data = reposts.view(f, page)
+    assert data["sources"][0]["left_out"][reposts.public_video.STOP] == 2
+    assert data["chosen"] == f.db.scalar("SELECT id FROM repost_items WHERE original='42'")
+    download.assert_called_once()
+
+
+def test_public_broken_and_daily_cap(board, monkeypatch):
+    f, page, _ = board
+    setup(board)
+    public = reposts.public_video
+    public.download.side_effect = lambda link, path: path.write_bytes(VIDEO)
+    sleep = Mock()
+    monkeypatch.setattr(public, "PAUSE", 10)
+    monkeypatch.setattr(public.time, "sleep", sleep)
+    for n in range(4):
+        reposts.intake(f, page, "owner", media(n), 4)
+    assert sleep.call_count == 2 and public.download.call_count == 3
+    assert f.db.scalar("SELECT count(*) FROM repost_items WHERE reason=?", (public.INVALID,)) == 3
+    assert f.db.scalar("SELECT reason FROM repost_items WHERE original='3'") == public.LIMIT
+    assert not reposts.best_waiting(f, page)
+
+
+@pytest.mark.parametrize("action", ["now", "one"])
+def test_credit_while_waiting(board, action):
+    f, page, _ = board
+    setup(board)
+    reposts.intake(f, page, "owner", media(9, media_url="file"), 4)
+    [item] = reposts.view(f, page)["items"]
+    credit = "Credit: @owner"
+    assert item["final_caption"] == item["caption"] + "\n\n" + credit
+    rid = item["id"]
+    reposts.enqueue(f, page)
+    f.db.execute("UPDATE repost_items SET caption=?", ("a" * 3000 + "\n" + credit,))
+    off = change(board, "add_credit", handle="owner", enabled=False)
+    assert off["items"][0]["final_caption"] == "a" * 2200
+    on = change(board, "add_credit", handle="owner", enabled=True)
+    text = on["items"][0]["final_caption"]
+    assert len(text) == 2200 and text.endswith(credit) and text.count(credit) == 1
+    change(board, action, item=rid)
+    assert publish.row(f.db, rid)["state"] == "retry"
+    assert reposts.view(f, page)["items"][0]["final_caption"] == text
