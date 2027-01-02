@@ -407,7 +407,8 @@ def search(f, page, one=False):
         if not db.execute(
             """UPDATE repost_sources SET search_status='searching',searched_at=?,last_day=?,
             checked=0,standouts=0,ready=0,left_out='{}',error=NULL WHERE page_id=? AND handle=? AND confirmed=?""",
-            (stamp, day, page, h, source["confirmed"]),
+            # Nothing was looked up, so it stays due and runs by itself once the problem is gone.
+            (stamp, None if problem else day, page, h, source["confirmed"]),
         ).rowcount:
             continue
         left = Counter()

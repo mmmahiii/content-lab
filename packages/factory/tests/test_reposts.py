@@ -1,5 +1,7 @@
 import subprocess
+import time
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -431,6 +433,8 @@ def test_repost_one_now(board, monkeypatch):
     posts[2].update(view_count=5000, like_count=900, comments_count=90)
     find = Mock(return_value=posts)
     monkeypatch.setattr(instagram, "discover", find)
+    # The day's own search is done, so only the button can look.
+    f.db.execute("UPDATE repost_sources SET last_day=?,search_status='done'", (reposts.today(f),))
     # Paused after the press: nothing is looked up, and nothing goes out later by surprise.
     assert press().json()["one"]["looking"]
     f.db.set_setting("stop_posting", True)
@@ -632,6 +636,24 @@ def test_confirm_and_search_without_posting(board, monkeypatch):
     assert lookup.call_count == 3
 
 
+def test_search_waits_for_a_pause_to_end(board, monkeypatch):
+    f, page, _ = board
+    change(board, "add", handle="owner")
+    lookup = discover_stub(board, monkeypatch, [media(1)])
+    change(board, "confirm", notes={"owner": "yes"})
+    f.db.set_setting("stop_posting", True)
+    reposts.check_due(f)
+    reposts.check_due(f)
+    [s] = reposts.view(f, page)["sources"]
+    assert s["search_status"] == "failed" and "paused" in s["error"]
+    lookup.assert_not_called()
+    f.db.set_setting("stop_posting", None)
+    reposts.check_due(f)
+    assert reposts.view(f, page)["sources"][0]["search_status"] == "done"
+    reposts.check_due(f)
+    lookup.assert_called_once()
+
+
 def test_public_retry_duplicate_and_permission(board, monkeypatch, tmp_path):
     f, page, _ = board
     change(board, "add", handle="owner")
@@ -712,7 +734,8 @@ def test_public_broken_and_daily_cap(board, monkeypatch):
     public.download.side_effect = lambda link, path: path.write_bytes(VIDEO)
     sleep = Mock()
     monkeypatch.setattr(public, "PAUSE", 10)
-    monkeypatch.setattr(public.time, "sleep", sleep)
+    # Only this module's clock: ffmpeg's own waiting uses time.sleep too.
+    monkeypatch.setattr(public, "time", SimpleNamespace(time=time.time, sleep=sleep))
     for n in range(4):
         reposts.intake(f, page, "owner", media(n), 4)
     assert sleep.call_count == 2 and public.download.call_count == 3
